@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import lint_jsonutility as gate  # noqa: E402 - path setup is above.
+import lint_jsonutility as gate
 
 LINTER = ROOT / "scripts" / "lint_jsonutility.py"
 
@@ -88,7 +88,8 @@ def test_baseline_file_allows_its_frozen_count() -> None:
     path = "Runtime/Core/Random/UnityRandom.cs"
     allowed = gate.BASELINE[path]
     source = "\n".join(
-        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed)
+        "class C { string M() { return JsonUtility.ToJson(this); } }"
+        for _ in range(allowed)
     )
     assert gate.analyze_source(path, source) == []
 
@@ -97,18 +98,24 @@ def test_baseline_file_rejects_one_more_use() -> None:
     path = "Runtime/Core/Random/UnityRandom.cs"
     allowed = gate.BASELINE[path]
     source = "\n".join(
-        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed + 1)
+        "class C { string M() { return JsonUtility.ToJson(this); } }"
+        for _ in range(allowed + 1)
     )
-    assert gate.analyze_source(path, source) == [f"{allowed + 1} use(s), frozen baseline {allowed}"]
+    assert gate.analyze_source(path, source) == [
+        f"{allowed + 1} use(s), frozen baseline {allowed}"
+    ]
 
 
 def test_baseline_file_rejects_one_fewer_use() -> None:
     path = "Runtime/Core/Random/UnityRandom.cs"
     allowed = gate.BASELINE[path]
     source = "\n".join(
-        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed - 1)
+        "class C { string M() { return JsonUtility.ToJson(this); } }"
+        for _ in range(allowed - 1)
     )
-    assert gate.analyze_source(path, source) == [f"{allowed - 1} use(s), frozen baseline {allowed}"]
+    assert gate.analyze_source(path, source) == [
+        f"{allowed - 1} use(s), frozen baseline {allowed}"
+    ]
 
 
 def test_namespace_alias_static_using_is_rejected() -> None:
@@ -143,6 +150,62 @@ def test_interpolated_string_expression_is_rejected() -> None:
         'class C { string M() { return $"{UnityEngine.JsonUtility.ToJson(this)}"; } }',
     )
     assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
+def test_interpolation_hole_with_braced_string_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { return $"{M("}", UnityEngine.JsonUtility.ToJson(this))}"; } }',
+    )
+    assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
+def test_interpolation_hole_with_verbatim_string_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { return $"{M(@"a } b", UnityEngine.JsonUtility.ToJson(this))}"; } }',
+    )
+    assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
+def test_escaped_braces_in_interpolated_text_are_ignored() -> None:
+    assert (
+        gate.analyze_source(
+            "Runtime/Text.cs", 'class C { string M() { return $"{{ JsonUtility }}"; } }'
+        )
+        == []
+    )
+
+
+def test_interpolated_string_in_comment_is_ignored() -> None:
+    assert (
+        gate.analyze_source("Runtime/Comment.cs", '// $"JsonUtility"\nclass C { }')
+        == []
+    )
+
+
+def test_verbatim_static_using_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Static.cs",
+        "using static UnityEngine.@JsonUtility;\nclass C { string M() { return ToJson(1); } }",
+    )
+    assert reasons == ["static using of JsonUtility hides the call site"]
+
+
+def test_verbatim_alias_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Alias.cs",
+        "using J = UnityEngine.@JsonUtility;\nclass C { string M() { return J.ToJson(1); } }",
+    )
+    assert reasons == ["alias of JsonUtility hides the call site"]
+
+
+def test_verbatim_identifier_call_is_counted() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/verbatim.cs",
+        "class C { string M() { return UnityEngine.@JsonUtility.ToJson(this); } }",
+    )
+    assert reasons == ["1 use(s), frozen baseline 0"]
 
 
 def test_repository_matches_baseline() -> None:

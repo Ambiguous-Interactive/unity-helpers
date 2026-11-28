@@ -18,7 +18,9 @@ LABEL = "[lint-jsonutility]"
 USE = re.compile(r"\b(?:Editor)?JsonUtility\b")
 QUALIFIER = r"(?:global::)?[A-Za-z_][A-Za-z0-9_.]*\."
 STATIC_USING = re.compile(
-    r"\b(?:global\s+)?using\s+static\s+(?:" + QUALIFIER + r")?(?:Editor)?JsonUtility\s*;"
+    r"\b(?:global\s+)?using\s+static\s+(?:"
+    + QUALIFIER
+    + r")?(?:Editor)?JsonUtility\s*;"
 )
 ALIAS = re.compile(
     r"\b(?:global\s+)?using\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:"
@@ -43,43 +45,129 @@ def decode_identifiers(code: str) -> str:
     return IDENTIFIER_ESCAPE.sub(lambda match: chr(int(match[1] or match[2], 16)), code)
 
 
-def interpolation_holes(literal: str) -> list[str]:
-    holes: list[str] = []
-    depth = 0
-    start = -1
-    index = 0
-    while index < len(literal):
-        character = literal[index]
-        if character == "{":
-            if depth == 0 and literal.startswith("{{", index):
+def strip_verbatim_identifiers(code: str) -> str:
+    return code.replace("@", "")
+
+
+def skip_plain_literal(source: str, index: int) -> int:
+    quote = source[index]
+    verbatim = quote == '"' and index > 0 and source[index - 1] == "@"
+    index += 1
+    while index < len(source):
+        character = source[index]
+        if character == quote:
+            if verbatim and source[index + 1 : index + 2] == quote:
                 index += 2
                 continue
-            if depth == 0:
-                start = index + 1
+            return index + 1
+        if not verbatim and character == "\\":
+            index += 2
+            continue
+        index += 1
+    return index
+
+
+def parse_interpolated_body(
+    source: str, index: int, verbatim: bool, holes: list[str]
+) -> int:
+    while index < len(source):
+        character = source[index]
+        if character == "}":
+            if source.startswith("}}", index):
+                index += 2
+                continue
+            index += 1
+            continue
+        if character == "{":
+            if source.startswith("{{", index):
+                index += 2
+                continue
+            hole_start = index + 1
+            index = parse_hole(source, hole_start, holes)
+            continue
+        if character == '"':
+            if verbatim and source[index + 1 : index + 2] == '"':
+                index += 2
+                continue
+            return index + 1
+        if not verbatim and character == "\\":
+            index += 2
+            continue
+        index += 1
+    return index
+
+
+def parse_hole(source: str, index: int, holes: list[str]) -> int:
+    depth = 1
+    hole_start = index
+    while index < len(source):
+        if source.startswith("//", index):
+            newline = source.find("\n", index)
+            index = len(source) if newline < 0 else newline + 1
+            continue
+        if source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            index = len(source) if end < 0 else end + 2
+            continue
+        character = source[index]
+        if character in "\"'":
+            index = skip_plain_literal(source, index)
+            continue
+        if character == "$" and source.startswith('$"', index):
+            index = parse_interpolated_body(source, index + 2, False, holes)
+            continue
+        if character == "{":
             depth += 1
-        elif character == "}" and depth > 0:
+            index += 1
+            continue
+        if character == "}":
             depth -= 1
-            if depth == 0 and start >= 0:
-                holes.append(literal[start:index])
-                start = -1
+            index += 1
+            if depth == 0:
+                holes.append(source[hole_start : index - 1])
+                return index
+            continue
+        index += 1
+    return index
+
+
+def interpolated_string_holes(source: str) -> list[str]:
+    holes: list[str] = []
+    index = 0
+    while index < len(source):
+        if source.startswith("//", index):
+            newline = source.find("\n", index)
+            index = len(source) if newline < 0 else newline + 1
+            continue
+        if source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            index = len(source) if end < 0 else end + 2
+            continue
+        character = source[index]
+        if character in "\"'":
+            index = skip_plain_literal(source, index)
+            continue
+        if source.startswith('$@"', index) or source.startswith('@$"', index):
+            index = parse_interpolated_body(source, index + 3, True, holes)
+            continue
+        if source.startswith('$"', index):
+            index = parse_interpolated_body(source, index + 2, False, holes)
+            continue
         index += 1
     return holes
 
 
 def analyze_source(relative: str, source: str) -> list[str]:
     tokens = tokenize(source)
-    code = decode_identifiers(tokens.code)
+    code = strip_verbatim_identifiers(decode_identifiers(tokens.code))
     reasons: list[str] = []
     if STATIC_USING.search(code):
         reasons.append("static using of JsonUtility hides the call site")
     if ALIAS.search(code):
         reasons.append("alias of JsonUtility hides the call site")
     count = len(USE.findall(ALIAS.sub(" ", STATIC_USING.sub(" ", code))))
-    for literal in tokens.ranges:
-        if "$" not in source[max(0, literal.start - 2) : literal.start]:
-            continue
-        raw = source[literal.start : literal.end]
-        if any(USE.search(hole) for hole in interpolation_holes(raw)):
+    for hole in interpolated_string_holes(source):
+        if USE.search(strip_verbatim_identifiers(decode_identifiers(hole))):
             reasons.append("interpolated string may hide a JsonUtility call")
             break
     allowed = BASELINE.get(relative, 0)
@@ -137,7 +225,9 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    print(f"{LABEL} {len(source_files(root))} production source file(s) match the frozen baseline.")
+    print(
+        f"{LABEL} {len(source_files(root))} production source file(s) match the frozen baseline."
+    )
     return 0
 
 
