@@ -271,40 +271,44 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             SpritePackingRotation rotation
         )
         {
-            if (rotation == SpritePackingRotation.FlipHorizontal)
+            switch (rotation)
             {
-                int halfWidth = width / 2;
-                for (int y = 0; y < height; ++y)
+                case SpritePackingRotation.FlipHorizontal:
                 {
-                    int row = y * width;
-                    for (int x = 0; x < halfWidth; ++x)
+                    int halfWidth = width / 2;
+                    for (int y = 0; y < height; ++y)
                     {
-                        int left = row + x;
-                        int right = row + width - 1 - x;
-                        Color32 swap = pixels[left];
-                        pixels[left] = pixels[right];
-                        pixels[right] = swap;
+                        int row = y * width;
+                        for (int x = 0; x < halfWidth; ++x)
+                        {
+                            int left = row + x;
+                            int right = row + width - 1 - x;
+                            Color32 swap = pixels[left];
+                            pixels[left] = pixels[right];
+                            pixels[right] = swap;
+                        }
                     }
+                    break;
                 }
-            }
-            else if (rotation == SpritePackingRotation.FlipVertical)
-            {
-                int halfHeight = height / 2;
-                for (int y = 0; y < halfHeight; ++y)
+                case SpritePackingRotation.FlipVertical:
                 {
-                    int upper = y * width;
-                    int lower = (height - 1 - y) * width;
-                    for (int x = 0; x < width; ++x)
+                    int halfHeight = height / 2;
+                    for (int y = 0; y < halfHeight; ++y)
                     {
-                        Color32 swap = pixels[upper + x];
-                        pixels[upper + x] = pixels[lower + x];
-                        pixels[lower + x] = swap;
+                        int upper = y * width;
+                        int lower = (height - 1 - y) * width;
+                        for (int x = 0; x < width; ++x)
+                        {
+                            Color32 swap = pixels[upper + x];
+                            pixels[upper + x] = pixels[lower + x];
+                            pixels[lower + x] = swap;
+                        }
                     }
+                    break;
                 }
-            }
-            else if (rotation == SpritePackingRotation.Rotate180)
-            {
-                Array.Reverse(pixels);
+                case SpritePackingRotation.Rotate180:
+                    Array.Reverse(pixels);
+                    break;
             }
         }
 
