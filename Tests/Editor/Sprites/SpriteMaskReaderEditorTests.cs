@@ -216,7 +216,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         [Test]
         public void ReadsImportedTextureWhenRequested()
         {
-            string path = CreatePng();
+            string path = CreatePngWithOpaqueBlock();
             TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
             Assert.IsTrue(importer != null);
             importer.textureType = TextureImporterType.Sprite;
@@ -733,6 +733,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             texture.SetPixels32(pixels);
             texture.Apply();
             string path = _folder + "/Source.png";
+            TrackAssetPath(path);
+            File.WriteAllBytes(path, texture.EncodeToPNG());
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            return path;
+        }
+
+        private string CreatePngWithOpaqueBlock()
+        {
+            const int blockStart = 16;
+            const int blockEnd = 32;
+            Texture2D texture = Track(new Texture2D(64, 64, TextureFormat.RGBA32, false));
+            Color32[] pixels = new Color32[64 * 64];
+            for (int y = blockStart; y < blockEnd; ++y)
+            {
+                int row = y * 64;
+                for (int x = blockStart; x < blockEnd; ++x)
+                {
+                    pixels[row + x] = new Color32(255, 255, 255, 255);
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            string path = _folder + "/SourceBlock.png";
             TrackAssetPath(path);
             File.WriteAllBytes(path, texture.EncodeToPNG());
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
