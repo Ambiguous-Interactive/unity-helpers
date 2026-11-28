@@ -8,7 +8,6 @@ import sys
 from pathlib import Path
 
 from cli_encoding import configure_output
-from lint_production_test_hooks import tokenize
 
 ROOT = Path(__file__).resolve().parents[1]
 SCAN_ROOTS = ("Runtime", "Editor")
@@ -16,15 +15,13 @@ SKIPPED = {"bin", "obj", ".git", "node_modules"}
 LABEL = "[lint-jsonutility]"
 
 USE = re.compile(r"\b(?:Editor)?JsonUtility\b")
-QUALIFIER = r"(?:global::)?[A-Za-z_][A-Za-z0-9_.]*\."
-STATIC_USING = re.compile(
-    r"\b(?:global\s+)?using\s+static\s+(?:" + QUALIFIER + r")?(?:Editor)?JsonUtility\s*;"
-)
+USE_CALL = re.compile(r"\b(?:Editor)?JsonUtility\s*\.")
+QUALIFIER = r"(?:global\s*::\s*)?(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)*"
+STATIC_USING = re.compile(r"\busing\s+static\s+" + QUALIFIER + r"(?:Editor)?JsonUtility\s*;")
 ALIAS = re.compile(
-    r"\b(?:global\s+)?using\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:"
-    + QUALIFIER
-    + r")?(?:Editor)?JsonUtility\s*;"
+    r"\busing\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*" + QUALIFIER + r"(?:Editor)?JsonUtility\s*;"
 )
+RAW_INTERPOLATION = "\0raw-interpolation\0"
 IDENTIFIER_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
 
 BASELINE = {
@@ -65,21 +62,26 @@ def skip_plain_literal(source: str, index: int) -> int:
     return index
 
 
+def _starts_raw_interpolation(source: str, index: int) -> bool:
+    if source[index] != "$":
+        return False
+    end = index
+    while end < len(source) and source[end] == "$":
+        end += 1
+    return source.startswith('"""', end)
+
+
 def parse_interpolated_body(source: str, index: int, verbatim: bool, holes: list[str]) -> int:
     while index < len(source):
         character = source[index]
-        if character == "}":
-            if source.startswith("}}", index):
-                index += 2
-                continue
+        if character == "}" and not source.startswith("}}", index):
             index += 1
             continue
         if character == "{":
             if source.startswith("{{", index):
                 index += 2
                 continue
-            hole_start = index + 1
-            index = parse_hole(source, hole_start, holes)
+            index = parse_hole(source, index + 1, holes)
             continue
         if character == '"':
             if verbatim and source[index + 1 : index + 2] == '"':
@@ -105,9 +107,15 @@ def parse_hole(source: str, index: int, holes: list[str]) -> int:
             end = source.find("*/", index + 2)
             index = len(source) if end < 0 else end + 2
             continue
+        if _starts_raw_interpolation(source, index):
+            holes.append(RAW_INTERPOLATION)
+            return len(source)
         character = source[index]
         if character in "\"'":
             index = skip_plain_literal(source, index)
+            continue
+        if source.startswith('$@"', index) or source.startswith('@$"', index):
+            index = parse_interpolated_body(source, index + 3, True, holes)
             continue
         if character == "$" and source.startswith('$"', index):
             index = parse_interpolated_body(source, index + 2, False, holes)
@@ -127,43 +135,80 @@ def parse_hole(source: str, index: int, holes: list[str]) -> int:
     return index
 
 
-def interpolated_string_holes(source: str) -> list[str]:
-    holes: list[str] = []
+def mask_hole(hole: str) -> str:
+    masked = list(hole)
     index = 0
-    while index < len(source):
-        if source.startswith("//", index):
-            newline = source.find("\n", index)
-            index = len(source) if newline < 0 else newline + 1
+    while index < len(hole):
+        if hole.startswith("//", index):
+            end = hole.find("\n", index)
+            end = len(hole) if end < 0 else end
+            for position in range(index, end):
+                masked[position] = " "
+            index = end
             continue
-        if source.startswith("/*", index):
-            end = source.find("*/", index + 2)
-            index = len(source) if end < 0 else end + 2
+        if hole.startswith("/*", index):
+            end = hole.find("*/", index + 2)
+            end = len(hole) if end < 0 else end + 2
+            for position in range(index, end):
+                masked[position] = " "
+            index = end
             continue
-        character = source[index]
-        if character in "\"'":
-            index = skip_plain_literal(source, index)
-            continue
-        if source.startswith('$@"', index) or source.startswith('@$"', index):
-            index = parse_interpolated_body(source, index + 3, True, holes)
-            continue
-        if source.startswith('$"', index):
-            index = parse_interpolated_body(source, index + 2, False, holes)
+        if hole[index] in "\"'":
+            end = skip_plain_literal(hole, index)
+            for position in range(index, end):
+                masked[position] = " "
+            index = end
             continue
         index += 1
-    return holes
+    return "".join(masked)
+
+
+def scan_source(source: str) -> tuple[str, list[str]]:
+    masked = list(source)
+    holes: list[str] = []
+    index = 0
+    length = len(source)
+    while index < length:
+        if source.startswith("//", index):
+            end = source.find("\n", index)
+            end = length if end < 0 else end
+        elif source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            end = length if end < 0 else end + 2
+        elif _starts_raw_interpolation(source, index):
+            holes.append(RAW_INTERPOLATION)
+            end = length
+        elif source.startswith('$@"', index) or source.startswith('@$"', index):
+            end = parse_interpolated_body(source, index + 3, True, holes)
+        elif source.startswith('$"', index):
+            end = parse_interpolated_body(source, index + 2, False, holes)
+        elif source[index] in "\"'":
+            end = skip_plain_literal(source, index)
+        else:
+            index += 1
+            continue
+        for position in range(index, end):
+            if masked[position] != "\n":
+                masked[position] = " "
+        index = end
+    return "".join(masked), holes
 
 
 def analyze_source(relative: str, source: str) -> list[str]:
-    tokens = tokenize(source)
-    code = strip_verbatim_identifiers(decode_identifiers(tokens.code))
+    masked, holes = scan_source(source)
+    code = strip_verbatim_identifiers(decode_identifiers(masked))
     reasons: list[str] = []
     if STATIC_USING.search(code):
         reasons.append("static using of JsonUtility hides the call site")
     if ALIAS.search(code):
         reasons.append("alias of JsonUtility hides the call site")
     count = len(USE.findall(ALIAS.sub(" ", STATIC_USING.sub(" ", code))))
-    for hole in interpolated_string_holes(source):
-        if USE.search(strip_verbatim_identifiers(decode_identifiers(hole))):
+    for hole in holes:
+        if hole == RAW_INTERPOLATION:
+            reasons.append("raw interpolated string may hide a JsonUtility call")
+            break
+        expression = mask_hole(strip_verbatim_identifiers(decode_identifiers(hole)))
+        if USE_CALL.search(expression):
             reasons.append("interpolated string may hide a JsonUtility call")
             break
     allowed = BASELINE.get(relative, 0)

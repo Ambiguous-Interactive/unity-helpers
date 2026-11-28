@@ -198,5 +198,49 @@ def test_verbatim_identifier_call_is_counted() -> None:
     assert reasons == ["1 use(s), frozen baseline 0"]
 
 
+def test_raw_interpolated_string_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { return $"""{JsonUtility.ToJson(this)}"""; } }',
+    )
+    assert reasons == ["raw interpolated string may hide a JsonUtility call"]
+
+
+def test_interpolation_format_specifier_is_ignored() -> None:
+    assert (
+        gate.analyze_source(
+            "Runtime/Interp.cs",
+            'class C { string M() { return $"{value:JsonUtility}"; } }',
+        )
+        == []
+    )
+
+
+def test_string_mention_in_interpolation_hole_is_ignored() -> None:
+    assert (
+        gate.analyze_source(
+            "Runtime/Interp.cs",
+            'class C { string M() { return $"{M("JsonUtility.ToJson")}"; } }',
+        )
+        == []
+    )
+
+
+def test_nested_verbatim_interpolation_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { return $"{ $@"{UnityEngine.JsonUtility.ToJson(this)}" }"; } }',
+    )
+    assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
+def test_static_using_with_whitespace_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Static.cs",
+        "using static UnityEngine . JsonUtility;\nclass C { string M() { return ToJson(1); } }",
+    )
+    assert reasons == ["static using of JsonUtility hides the call site"]
+
+
 def test_repository_matches_baseline() -> None:
     assert gate.scan(ROOT) == []
