@@ -52,6 +52,30 @@ def test_static_using_is_rejected() -> None:
     assert reasons == ["static using of JsonUtility hides the call site"]
 
 
+def test_global_static_using_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Static.cs",
+        "using static global::UnityEngine.JsonUtility;\nclass C { string M() { return ToJson(1); } }",
+    )
+    assert reasons == ["static using of JsonUtility hides the call site"]
+
+
+def test_unity_editor_static_using_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Static.cs",
+        "using static UnityEditor.EditorJsonUtility;\nclass C { string M() { return ToJson(1); } }",
+    )
+    assert reasons == ["static using of JsonUtility hides the call site"]
+
+
+def test_global_alias_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Alias.cs",
+        "using J = global::UnityEngine.JsonUtility;\nclass C { string M() { return J.ToJson(1); } }",
+    )
+    assert reasons == ["alias of JsonUtility hides the call site"]
+
+
 def test_alias_is_rejected() -> None:
     reasons = gate.analyze_source(
         "Runtime/Alias.cs",
@@ -76,6 +100,15 @@ def test_baseline_file_rejects_one_more_use() -> None:
         "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed + 1)
     )
     assert gate.analyze_source(path, source) == [f"{allowed + 1} use(s), frozen baseline {allowed}"]
+
+
+def test_baseline_file_rejects_one_fewer_use() -> None:
+    path = "Runtime/Core/Random/UnityRandom.cs"
+    allowed = gate.BASELINE[path]
+    source = "\n".join(
+        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed - 1)
+    )
+    assert gate.analyze_source(path, source) == [f"{allowed - 1} use(s), frozen baseline {allowed}"]
 
 
 def test_repository_matches_baseline() -> None:

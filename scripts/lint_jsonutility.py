@@ -16,11 +16,10 @@ SKIPPED = {"bin", "obj", ".git", "node_modules"}
 LABEL = "[lint-jsonutility]"
 
 USE = re.compile(r"\b(?:Editor)?JsonUtility\b")
-STATIC_USING = re.compile(
-    r"\b(?:global\s+)?using\s+static\s+(?:UnityEngine\.)?(?:Editor)?JsonUtility\s*;"
-)
+QUALIFIED_TYPE = r"(?:(?:global::)?(?:UnityEngine|UnityEditor)\.)?(?:Editor)?JsonUtility"
+STATIC_USING = re.compile(r"\b(?:global\s+)?using\s+static\s+" + QUALIFIED_TYPE + r"\s*;")
 ALIAS = re.compile(
-    r"\b(?:global\s+)?using\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:UnityEngine\.)?(?:Editor)?JsonUtility\s*;"
+    r"\b(?:global\s+)?using\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*" + QUALIFIED_TYPE + r"\s*;"
 )
 
 BASELINE = {
@@ -45,7 +44,7 @@ def analyze_source(relative: str, source: str) -> list[str]:
         reasons.append("alias of JsonUtility hides the call site")
     count = len(USE.findall(ALIAS.sub(" ", STATIC_USING.sub(" ", code))))
     allowed = BASELINE.get(relative, 0)
-    if allowed < count:
+    if allowed != count:
         reasons.append(f"{count} use(s), frozen baseline {allowed}")
     return reasons
 
@@ -64,7 +63,11 @@ def source_files(root: Path) -> list[Path]:
 
 
 def scan(root: Path) -> list[tuple[str, list[str]]]:
-    violations: list[tuple[str, list[str]]] = []
+    violations = [
+        (relative, ["frozen baseline file is missing"])
+        for relative in BASELINE
+        if not (root / relative).is_file()
+    ]
     for path in source_files(root):
         relative = path.relative_to(root).as_posix()
         reasons = analyze_source(relative, path.read_text(encoding="utf-8"))
