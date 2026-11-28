@@ -95,9 +95,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    print(
-        f"{LABEL} {len(source_files(root))} production source file(s) match the frozen baseline."
-    )
+    print(f"{LABEL} {len(source_files(root))} production source file(s) match the frozen baseline.")
     return 0
 
 

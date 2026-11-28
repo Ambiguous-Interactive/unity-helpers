@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import lint_jsonutility as gate
+import lint_jsonutility as gate  # noqa: E402 - path setup is above.
 
 
 def test_new_use_is_rejected() -> None:
@@ -58,8 +58,7 @@ def test_baseline_file_allows_its_frozen_count() -> None:
     path = "Runtime/Core/Random/UnityRandom.cs"
     allowed = gate.BASELINE[path]
     source = "\n".join(
-        "class C { string M() { return JsonUtility.ToJson(this); } }"
-        for _ in range(allowed)
+        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed)
     )
     assert gate.analyze_source(path, source) == []
 
@@ -68,12 +67,9 @@ def test_baseline_file_rejects_one_more_use() -> None:
     path = "Runtime/Core/Random/UnityRandom.cs"
     allowed = gate.BASELINE[path]
     source = "\n".join(
-        "class C { string M() { return JsonUtility.ToJson(this); } }"
-        for _ in range(allowed + 1)
+        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed + 1)
     )
-    assert gate.analyze_source(path, source) == [
-        f"{allowed + 1} use(s), frozen baseline {allowed}"
-    ]
+    assert gate.analyze_source(path, source) == [f"{allowed + 1} use(s), frozen baseline {allowed}"]
 
 
 def test_repository_matches_baseline() -> None:
