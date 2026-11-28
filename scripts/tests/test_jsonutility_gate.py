@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import lint_jsonutility as gate
+import lint_jsonutility as gate  # noqa: E402 - path setup is above.
 
 LINTER = ROOT / "scripts" / "lint_jsonutility.py"
 
@@ -88,8 +88,7 @@ def test_baseline_file_allows_its_frozen_count() -> None:
     path = "Runtime/Core/Random/UnityRandom.cs"
     allowed = gate.BASELINE[path]
     source = "\n".join(
-        "class C { string M() { return JsonUtility.ToJson(this); } }"
-        for _ in range(allowed)
+        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed)
     )
     assert gate.analyze_source(path, source) == []
 
@@ -98,24 +97,18 @@ def test_baseline_file_rejects_one_more_use() -> None:
     path = "Runtime/Core/Random/UnityRandom.cs"
     allowed = gate.BASELINE[path]
     source = "\n".join(
-        "class C { string M() { return JsonUtility.ToJson(this); } }"
-        for _ in range(allowed + 1)
+        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed + 1)
     )
-    assert gate.analyze_source(path, source) == [
-        f"{allowed + 1} use(s), frozen baseline {allowed}"
-    ]
+    assert gate.analyze_source(path, source) == [f"{allowed + 1} use(s), frozen baseline {allowed}"]
 
 
 def test_baseline_file_rejects_one_fewer_use() -> None:
     path = "Runtime/Core/Random/UnityRandom.cs"
     allowed = gate.BASELINE[path]
     source = "\n".join(
-        "class C { string M() { return JsonUtility.ToJson(this); } }"
-        for _ in range(allowed - 1)
+        "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed - 1)
     )
-    assert gate.analyze_source(path, source) == [
-        f"{allowed - 1} use(s), frozen baseline {allowed}"
-    ]
+    assert gate.analyze_source(path, source) == [f"{allowed - 1} use(s), frozen baseline {allowed}"]
 
 
 def test_namespace_alias_static_using_is_rejected() -> None:
@@ -178,10 +171,7 @@ def test_escaped_braces_in_interpolated_text_are_ignored() -> None:
 
 
 def test_interpolated_string_in_comment_is_ignored() -> None:
-    assert (
-        gate.analyze_source("Runtime/Comment.cs", '// $"JsonUtility"\nclass C { }')
-        == []
-    )
+    assert gate.analyze_source("Runtime/Comment.cs", '// $"JsonUtility"\nclass C { }') == []
 
 
 def test_verbatim_static_using_is_rejected() -> None:

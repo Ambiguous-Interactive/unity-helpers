@@ -18,9 +18,7 @@ LABEL = "[lint-jsonutility]"
 USE = re.compile(r"\b(?:Editor)?JsonUtility\b")
 QUALIFIER = r"(?:global::)?[A-Za-z_][A-Za-z0-9_.]*\."
 STATIC_USING = re.compile(
-    r"\b(?:global\s+)?using\s+static\s+(?:"
-    + QUALIFIER
-    + r")?(?:Editor)?JsonUtility\s*;"
+    r"\b(?:global\s+)?using\s+static\s+(?:" + QUALIFIER + r")?(?:Editor)?JsonUtility\s*;"
 )
 ALIAS = re.compile(
     r"\b(?:global\s+)?using\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:"
@@ -67,9 +65,7 @@ def skip_plain_literal(source: str, index: int) -> int:
     return index
 
 
-def parse_interpolated_body(
-    source: str, index: int, verbatim: bool, holes: list[str]
-) -> int:
+def parse_interpolated_body(source: str, index: int, verbatim: bool, holes: list[str]) -> int:
     while index < len(source):
         character = source[index]
         if character == "}":
@@ -225,9 +221,7 @@ def main(argv: list[str] | None = None) -> int:
             file=sys.stderr,
         )
         return 1
-    print(
-        f"{LABEL} {len(source_files(root))} production source file(s) match the frozen baseline."
-    )
+    print(f"{LABEL} {len(source_files(root))} production source file(s) match the frozen baseline.")
     return 0
 
 
