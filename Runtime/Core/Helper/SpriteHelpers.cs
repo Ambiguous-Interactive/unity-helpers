@@ -135,13 +135,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         /// <summary>
         /// Returns a new Texture2D containing the pixels of <paramref name="sprite"/>'s region in
-        /// its source texture. A fractional rect expands to the whole pixels it touches.
+        /// its source texture, undone from rectangular packing flips and half turns. A fractional
+        /// rect expands to the whole pixels it touches.
         /// </summary>
         /// <param name="sprite">The sprite to extract.</param>
         /// <returns>
         /// The extracted texture in the source's format, or RGBA32 for compressed sources. Returns
         /// null when <paramref name="sprite"/> is null, its texture is not readable, its rect lies
-        /// outside the texture, packing is tight or rotated, or pixel conversion fails.
+        /// outside the texture, packing is tight, <see cref="SpritePackingRotation.Any"/> hides the
+        /// actual transform, or pixel conversion fails.
         /// The caller owns the returned texture.
         /// </returns>
         public static Texture2D ExtractSpriteRect(this Sprite sprite)
@@ -163,18 +165,23 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return null;
             }
 
-            if (
-                sprite.packed
-                && (
-                    sprite.packingMode != SpritePackingMode.Rectangle
-                    || sprite.packingRotation != SpritePackingRotation.None
-                )
-            )
+            SpritePackingRotation packingRotation = SpritePackingRotation.None;
+            if (sprite.packed)
             {
-                sprite.LogError(
-                    $"ExtractSpriteRect requires an unrotated rectangular packed sprite."
-                );
-                return null;
+                if (sprite.packingMode != SpritePackingMode.Rectangle)
+                {
+                    sprite.LogError($"ExtractSpriteRect requires a rectangular packed sprite.");
+                    return null;
+                }
+
+                packingRotation = sprite.packingRotation;
+                if (packingRotation == SpritePackingRotation.Any)
+                {
+                    sprite.LogError(
+                        $"ExtractSpriteRect cannot determine the packed sprite's Any rotation."
+                    );
+                    return null;
+                }
             }
 
             Rect rect;
@@ -253,7 +260,52 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return null;
             }
 
+            UndoPackingRotation(region, width, height, packingRotation);
             return CreateTexture(texture, width, height, region);
+        }
+
+        private static void UndoPackingRotation(
+            Color32[] pixels,
+            int width,
+            int height,
+            SpritePackingRotation rotation
+        )
+        {
+            if (rotation == SpritePackingRotation.FlipHorizontal)
+            {
+                int halfWidth = width / 2;
+                for (int y = 0; y < height; ++y)
+                {
+                    int row = y * width;
+                    for (int x = 0; x < halfWidth; ++x)
+                    {
+                        int left = row + x;
+                        int right = row + width - 1 - x;
+                        Color32 swap = pixels[left];
+                        pixels[left] = pixels[right];
+                        pixels[right] = swap;
+                    }
+                }
+            }
+            else if (rotation == SpritePackingRotation.FlipVertical)
+            {
+                int halfHeight = height / 2;
+                for (int y = 0; y < halfHeight; ++y)
+                {
+                    int upper = y * width;
+                    int lower = (height - 1 - y) * width;
+                    for (int x = 0; x < width; ++x)
+                    {
+                        Color32 swap = pixels[upper + x];
+                        pixels[upper + x] = pixels[lower + x];
+                        pixels[lower + x] = swap;
+                    }
+                }
+            }
+            else if (rotation == SpritePackingRotation.Rotate180)
+            {
+                Array.Reverse(pixels);
+            }
         }
 
         private static Texture2D CreateTexture(
