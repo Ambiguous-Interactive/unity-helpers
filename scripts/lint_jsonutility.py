@@ -47,7 +47,7 @@ def strip_verbatim_identifiers(code: str) -> str:
 def skip_plain_literal(source: str, index: int) -> int:
     quote = source[index]
     verbatim = quote == '"' and index > 0 and source[index - 1] == "@"
-    if quote == '"' and source.startswith('"""', index):
+    if quote == '"' and not verbatim and source.startswith('"""', index):
         width = 0
         while index + width < len(source) and source[index + width] == '"':
             width += 1
@@ -101,10 +101,24 @@ def parse_interpolated_body(source: str, index: int, verbatim: bool, holes: list
     return index
 
 
+def find_hole_close(source: str, index: int) -> int:
+    end = source.find("}", index)
+    return len(source) if end < 0 else end + 1
+
+
 def parse_hole(source: str, index: int, holes: list[str]) -> int:
     depth = 1
     hole_start = index
+    ternary = 0
     while index < len(source):
+        if source.startswith("//", index):
+            newline = source.find("\n", index)
+            index = len(source) if newline < 0 else newline + 1
+            continue
+        if source.startswith("/*", index):
+            end = source.find("*/", index + 2)
+            index = len(source) if end < 0 else end + 2
+            continue
         if _starts_raw_interpolation(source, index):
             holes.append(RAW_INTERPOLATION)
             return len(source)
@@ -118,6 +132,17 @@ def parse_hole(source: str, index: int, holes: list[str]) -> int:
         if character == "$" and source.startswith('$"', index):
             index = parse_interpolated_body(source, index + 2, False, holes)
             continue
+        if character == "?" and not source.startswith(("?.", "??", "?["), index):
+            ternary += 1
+            index += 1
+            continue
+        if character == ":":
+            if ternary > 0:
+                ternary -= 1
+                index += 1
+                continue
+            holes.append(source[hole_start:index])
+            return find_hole_close(source, index + 1)
         if character == "{":
             depth += 1
             index += 1

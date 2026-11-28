@@ -284,5 +284,31 @@ def test_verbatim_backslash_in_interpolation_hole_is_rejected() -> None:
     assert reasons == ["interpolated string may hide a JsonUtility call"]
 
 
+def test_comment_in_interpolation_hole_does_not_hide_a_call() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { return $"{M(/* } */ UnityEngine.JsonUtility.ToJson(this))}"; } }',
+    )
+    assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
+def test_call_like_format_text_is_ignored() -> None:
+    assert (
+        gate.analyze_source(
+            "Runtime/Interp.cs",
+            'class C { string M() { return $"{value:JsonUtility.ToJson}"; } }',
+        )
+        == []
+    )
+
+
+def test_verbatim_string_of_quotes_does_not_mask_following_code() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Text.cs",
+        'class C { string M() { var quote = @""""; return UnityEngine.JsonUtility.ToJson(this); } }',
+    )
+    assert reasons == ["1 use(s), frozen baseline 0"]
+
+
 def test_repository_matches_baseline() -> None:
     assert gate.scan(ROOT) == []
