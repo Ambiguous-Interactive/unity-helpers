@@ -10,6 +10,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import lint_jsonutility as gate  # noqa: E402 - path setup is above.
 
+LINTER = ROOT / "scripts" / "lint_jsonutility.py"
+
+
+def test_linter_source_is_named() -> None:
+    assert LINTER.is_file()
+
 
 def test_new_use_is_rejected() -> None:
     reasons = gate.analyze_source(
