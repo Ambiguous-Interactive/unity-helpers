@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 from cli_encoding import configure_output
@@ -16,11 +17,9 @@ LABEL = "[lint-jsonutility]"
 
 USE = re.compile(r"\b(?:Editor)?JsonUtility\b")
 USE_CALL = re.compile(r"\b(?:Editor)?JsonUtility\s*\.")
-QUALIFIER = r"(?:global\s*::\s*)?(?:[A-Za-z_][A-Za-z0-9_]*\s*\.\s*)*"
+QUALIFIER = r"(?:global\s*::\s*)?(?:[^\W\d]\w*\s*\.\s*)*"
 STATIC_USING = re.compile(r"\busing\s+static\s+" + QUALIFIER + r"(?:Editor)?JsonUtility\s*;")
-ALIAS = re.compile(
-    r"\busing\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*" + QUALIFIER + r"(?:Editor)?JsonUtility\s*;"
-)
+ALIAS = re.compile(r"\busing\s+[^\W\d]\w*\s*=\s*" + QUALIFIER + r"(?:Editor)?JsonUtility\s*;")
 RAW_INTERPOLATION = "\0raw-interpolation\0"
 IDENTIFIER_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
 
@@ -37,7 +36,8 @@ BASELINE = {
 
 
 def decode_identifiers(code: str) -> str:
-    return IDENTIFIER_ESCAPE.sub(lambda match: chr(int(match[1] or match[2], 16)), code)
+    decoded = IDENTIFIER_ESCAPE.sub(lambda match: chr(int(match[1] or match[2], 16)), code)
+    return "".join(character for character in decoded if unicodedata.category(character) != "Cf")
 
 
 def strip_verbatim_identifiers(code: str) -> str:
@@ -47,6 +47,12 @@ def strip_verbatim_identifiers(code: str) -> str:
 def skip_plain_literal(source: str, index: int) -> int:
     quote = source[index]
     verbatim = quote == '"' and index > 0 and source[index - 1] == "@"
+    if quote == '"' and source.startswith('"""', index):
+        width = 0
+        while index + width < len(source) and source[index + width] == '"':
+            width += 1
+        end = source.find('"' * width, index + width)
+        return len(source) if end < 0 else end + width
     index += 1
     while index < len(source):
         character = source[index]
@@ -99,14 +105,6 @@ def parse_hole(source: str, index: int, holes: list[str]) -> int:
     depth = 1
     hole_start = index
     while index < len(source):
-        if source.startswith("//", index):
-            newline = source.find("\n", index)
-            index = len(source) if newline < 0 else newline + 1
-            continue
-        if source.startswith("/*", index):
-            end = source.find("*/", index + 2)
-            index = len(source) if end < 0 else end + 2
-            continue
         if _starts_raw_interpolation(source, index):
             holes.append(RAW_INTERPOLATION)
             return len(source)
@@ -207,7 +205,7 @@ def analyze_source(relative: str, source: str) -> list[str]:
         if hole == RAW_INTERPOLATION:
             reasons.append("raw interpolated string may hide a JsonUtility call")
             break
-        expression = mask_hole(strip_verbatim_identifiers(decode_identifiers(hole)))
+        expression = strip_verbatim_identifiers(decode_identifiers(mask_hole(hole)))
         if USE_CALL.search(expression):
             reasons.append("interpolated string may hide a JsonUtility call")
             break

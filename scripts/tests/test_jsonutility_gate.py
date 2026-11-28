@@ -242,5 +242,47 @@ def test_static_using_with_whitespace_is_rejected() -> None:
     assert reasons == ["static using of JsonUtility hides the call site"]
 
 
+def test_raw_plain_string_is_ignored() -> None:
+    assert (
+        gate.analyze_source(
+            "Runtime/Text.cs",
+            'class C { const string Text = """JsonUtility.ToJson"""; }',
+        )
+        == []
+    )
+
+
+def test_unicode_alias_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Alias.cs",
+        "using π = UnityEngine.JsonUtility;\nclass C { string M() { return π.ToJson(1); } }",
+    )
+    assert reasons == ["alias of JsonUtility hides the call site"]
+
+
+def test_format_text_does_not_hide_a_following_call() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Format.cs",
+        'class C { string M() { var text = $"{0://}"; return UnityEngine.JsonUtility.ToJson(this); } }',
+    )
+    assert reasons == ["1 use(s), frozen baseline 0"]
+
+
+def test_zero_width_identifier_is_counted() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Unicode.cs",
+        "class C { string M() { return UnityEngine.Json\\u200DUtility.ToJson(this); } }",
+    )
+    assert reasons == ["1 use(s), frozen baseline 0"]
+
+
+def test_verbatim_backslash_in_interpolation_hole_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { var text = $"{string.Concat(@"\\", UnityEngine.JsonUtility.ToJson(this))}"; } }',
+    )
+    assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
 def test_repository_matches_baseline() -> None:
     assert gate.scan(ROOT) == []
