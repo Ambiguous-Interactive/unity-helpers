@@ -1,0 +1,105 @@
+"""Keep internal Unity JSON interop behind a frozen production baseline."""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+from cli_encoding import configure_output
+from lint_production_test_hooks import tokenize
+
+ROOT = Path(__file__).resolve().parents[1]
+SCAN_ROOTS = ("Runtime", "Editor")
+SKIPPED = {"bin", "obj", ".git", "node_modules"}
+LABEL = "[lint-jsonutility]"
+
+USE = re.compile(r"\b(?:Editor)?JsonUtility\b")
+STATIC_USING = re.compile(
+    r"\b(?:global\s+)?using\s+static\s+(?:UnityEngine\.)?(?:Editor)?JsonUtility\s*;"
+)
+ALIAS = re.compile(
+    r"\b(?:global\s+)?using\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:UnityEngine\.)?(?:Editor)?JsonUtility\s*;"
+)
+
+BASELINE = {
+    "Runtime/Core/Random/UnityRandom.cs": 4,
+    "Editor/Sprites/SpriteSheetAnimationCreator.cs": 2,
+    "Editor/Tools/OdinMigration/OdinMigrationApplyRecord.cs": 2,
+    "Editor/Utils/ScriptableObjectSingletonCreator.cs": 2,
+    "Editor/Validation/Continuous/ValidationWorkspaceSettings.API.cs": 3,
+    "Editor/Validation/Continuous/ValidationProjectRule.cs": 1,
+    "Editor/CustomDrawers/SerializableSetPropertyDrawer.cs": 2,
+    "Editor/CustomDrawers/SerializableDictionaryPropertyDrawer.cs": 2,
+}
+
+
+def analyze_source(relative: str, source: str) -> list[str]:
+    tokens = tokenize(source)
+    code = tokens.code
+    reasons: list[str] = []
+    if STATIC_USING.search(code):
+        reasons.append("static using of JsonUtility hides the call site")
+    if ALIAS.search(code):
+        reasons.append("alias of JsonUtility hides the call site")
+    count = len(USE.findall(ALIAS.sub(" ", STATIC_USING.sub(" ", code))))
+    allowed = BASELINE.get(relative, 0)
+    if allowed < count:
+        reasons.append(f"{count} use(s), frozen baseline {allowed}")
+    return reasons
+
+
+def source_files(root: Path) -> list[Path]:
+    paths: list[Path] = []
+    for scan_root in SCAN_ROOTS:
+        base = root / scan_root
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.cs")):
+            if any(part in SKIPPED for part in path.parts):
+                continue
+            paths.append(path)
+    return paths
+
+
+def scan(root: Path) -> list[tuple[str, list[str]]]:
+    violations: list[tuple[str, list[str]]] = []
+    for path in source_files(root):
+        relative = path.relative_to(root).as_posix()
+        reasons = analyze_source(relative, path.read_text(encoding="utf-8"))
+        if reasons:
+            violations.append((relative, reasons))
+    return violations
+
+
+def main(argv: list[str] | None = None) -> int:
+    configure_output()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--verbose", action="store_true")
+    arguments = parser.parse_args(argv)
+    root = arguments.root.resolve()
+    violations = scan(root)
+    if arguments.verbose:
+        for path in source_files(root):
+            relative = path.relative_to(root).as_posix()
+            print(f"{relative}: {BASELINE.get(relative, 0)} frozen use(s)")
+    if violations:
+        for relative, reasons in violations:
+            for reason in reasons:
+                print(f"::error file={relative}::{LABEL} {reason}", file=sys.stderr)
+        print(
+            f"{LABEL} {len(violations)} file(s) exceed the frozen JsonUtility baseline. "
+            "Move the call through the package serializer or justify a baseline update.",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        f"{LABEL} {len(source_files(root))} production source file(s) match the frozen baseline."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
