@@ -111,6 +111,32 @@ def test_baseline_file_rejects_one_fewer_use() -> None:
     assert gate.analyze_source(path, source) == [f"{allowed - 1} use(s), frozen baseline {allowed}"]
 
 
+def test_namespace_alias_static_using_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Static.cs",
+        "using U = UnityEngine;\nusing static U.JsonUtility;\nclass C { string M() { return ToJson(1); } }",
+    )
+    assert reasons == ["static using of JsonUtility hides the call site"]
+
+
+def test_unicode_escaped_identifier_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Unicode.cs",
+        "class C { string M() { return UnityEngine.Json\\u0055tility.ToJson(this); } }",
+    )
+    assert reasons == ["1 use(s), frozen baseline 0"]
+
+
+def test_interpolated_text_is_ignored() -> None:
+    assert (
+        gate.analyze_source(
+            "Runtime/Text.cs",
+            'class C { string M() { return $"JsonUtility is disabled"; } }',
+        )
+        == []
+    )
+
+
 def test_interpolated_string_expression_is_rejected() -> None:
     reasons = gate.analyze_source(
         "Runtime/Interp.cs",

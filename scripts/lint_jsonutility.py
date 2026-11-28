@@ -16,11 +16,16 @@ SKIPPED = {"bin", "obj", ".git", "node_modules"}
 LABEL = "[lint-jsonutility]"
 
 USE = re.compile(r"\b(?:Editor)?JsonUtility\b")
-QUALIFIED_TYPE = r"(?:(?:global::)?(?:UnityEngine|UnityEditor)\.)?(?:Editor)?JsonUtility"
-STATIC_USING = re.compile(r"\b(?:global\s+)?using\s+static\s+" + QUALIFIED_TYPE + r"\s*;")
-ALIAS = re.compile(
-    r"\b(?:global\s+)?using\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*" + QUALIFIED_TYPE + r"\s*;"
+QUALIFIER = r"(?:global::)?[A-Za-z_][A-Za-z0-9_.]*\."
+STATIC_USING = re.compile(
+    r"\b(?:global\s+)?using\s+static\s+(?:" + QUALIFIER + r")?(?:Editor)?JsonUtility\s*;"
 )
+ALIAS = re.compile(
+    r"\b(?:global\s+)?using\s+[A-Za-z_][A-Za-z0-9_]*\s*=\s*(?:"
+    + QUALIFIER
+    + r")?(?:Editor)?JsonUtility\s*;"
+)
+IDENTIFIER_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
 
 BASELINE = {
     "Runtime/Core/Random/UnityRandom.cs": 4,
@@ -34,9 +39,36 @@ BASELINE = {
 }
 
 
+def decode_identifiers(code: str) -> str:
+    return IDENTIFIER_ESCAPE.sub(lambda match: chr(int(match[1] or match[2], 16)), code)
+
+
+def interpolation_holes(literal: str) -> list[str]:
+    holes: list[str] = []
+    depth = 0
+    start = -1
+    index = 0
+    while index < len(literal):
+        character = literal[index]
+        if character == "{":
+            if depth == 0 and literal.startswith("{{", index):
+                index += 2
+                continue
+            if depth == 0:
+                start = index + 1
+            depth += 1
+        elif character == "}" and depth > 0:
+            depth -= 1
+            if depth == 0 and start >= 0:
+                holes.append(literal[start:index])
+                start = -1
+        index += 1
+    return holes
+
+
 def analyze_source(relative: str, source: str) -> list[str]:
     tokens = tokenize(source)
-    code = tokens.code
+    code = decode_identifiers(tokens.code)
     reasons: list[str] = []
     if STATIC_USING.search(code):
         reasons.append("static using of JsonUtility hides the call site")
@@ -46,7 +78,8 @@ def analyze_source(relative: str, source: str) -> list[str]:
     for literal in tokens.ranges:
         if "$" not in source[max(0, literal.start - 2) : literal.start]:
             continue
-        if USE.search(source[literal.start : literal.end]):
+        raw = source[literal.start : literal.end]
+        if any(USE.search(hole) for hole in interpolation_holes(raw)):
             reasons.append("interpolated string may hide a JsonUtility call")
             break
     allowed = BASELINE.get(relative, 0)
