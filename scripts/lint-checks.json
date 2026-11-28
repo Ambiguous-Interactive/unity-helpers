@@ -238,6 +238,17 @@
     "inputs": ["@csharp", "@tooling"]
   },
   {
+    "id": "jsonutility-usage",
+    "name": "Frozen production JsonUtility interop",
+    "run": "uv run --project scripts/python~ --locked --no-dev python scripts/lint_jsonutility.py",
+    "inputs": [
+      "@csharp",
+      "@tooling",
+      "scripts/lint_jsonutility.py",
+      "scripts/tests/test_jsonutility_gate.py"
+    ]
+  },
+  {
     "id": "xml-doc-summaries",
     "name": "One <summary> per doc comment block",
     "run": "npm run lint:xml-doc-summaries",

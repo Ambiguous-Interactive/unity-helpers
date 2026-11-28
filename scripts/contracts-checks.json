@@ -18,6 +18,17 @@
     ]
   },
   {
+    "id": "jsonutility-production-gate",
+    "name": "Frozen production JsonUtility interop baseline",
+    "run": "npm run test:jsonutility-gate",
+    "inputs": [
+      "@csharp",
+      "@tooling",
+      "scripts/lint_jsonutility.py",
+      "scripts/tests/test_jsonutility_gate.py"
+    ]
+  },
+  {
     "id": "bounded-sampling-parser",
     "name": "Typed production arithmetic parser",
     "run": "npm run test:bounded-sampling",
