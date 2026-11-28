@@ -291,7 +291,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
                 error
             );
             AssertVector(sourceInk, ExpectedCentroid(sourceMask));
-            AssertVector(importedInk, ExpectedCentroid(importedMask));
+            AssertVector(importedInk, ExpectedOpaqueCentroid(sprite.texture, importedMask));
         }
 
         [Test]
@@ -719,6 +719,33 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
                 }
             }
             Assert.That(count, Is.GreaterThan(0), "The mask has no opaque pixels.");
+            return new Vector2(
+                (float)((sumX / count - mask.Pivot.x) * mask.UnitsPerPixel.x),
+                (float)((sumY / count - mask.Pivot.y) * mask.UnitsPerPixel.y)
+            );
+        }
+
+        private Vector2 ExpectedOpaqueCentroid(Texture2D texture, SpriteAlphaMask mask)
+        {
+            Color32[] pixels = texture.GetPixels32();
+            double sumX = 0;
+            double sumY = 0;
+            int count = 0;
+            for (int index = 0; index < pixels.Length; ++index)
+            {
+                if (pixels[index].a != byte.MaxValue)
+                {
+                    continue;
+                }
+                sumX += index % mask.Width + 0.5;
+                sumY += index / mask.Width + 0.5;
+                ++count;
+            }
+            Assert.That(
+                count,
+                Is.GreaterThan(0),
+                "The imported texture has no fully opaque pixels."
+            );
             return new Vector2(
                 (float)((sumX / count - mask.Pivot.x) * mask.UnitsPerPixel.x),
                 (float)((sumY / count - mask.Pivot.y) * mask.UnitsPerPixel.y)
