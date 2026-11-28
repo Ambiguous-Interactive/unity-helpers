@@ -2368,6 +2368,38 @@ if (-not $groupedDefaultModesAreComplete -or -not $defaultOutcomeGateIsComplete)
     Write-Info 'Checked all grouped default mode stages remain isolated and fail closed through the final outcome gate.'
 }
 
+$groupedSingleThreadedVariantsAreGated = $true
+foreach ($name in @(
+        'Report slowest EditMode tests (SINGLE_THREADED)',
+        'Report slowest PlayMode tests (SINGLE_THREADED)',
+        'Report slowest Standalone tests (SINGLE_THREADED)',
+        'Dump EditMode log tail on failure (SINGLE_THREADED)',
+        'Dump PlayMode log tail on failure (SINGLE_THREADED)',
+        'Dump Standalone log tail on failure (SINGLE_THREADED)',
+        'Verify EditMode tests actually ran (SINGLE_THREADED)',
+        'Verify PlayMode tests actually ran (SINGLE_THREADED)',
+        'Verify Standalone tests actually ran (SINGLE_THREADED)',
+        'Redact credentials from EditMode artifacts (SINGLE_THREADED)',
+        'Upload EditMode artifacts (SINGLE_THREADED)',
+        'Upload separate EditMode shard artifacts (SINGLE_THREADED)',
+        'Redact credentials from PlayMode artifacts (SINGLE_THREADED)',
+        'Upload PlayMode artifacts (SINGLE_THREADED)',
+        'Redact credentials from Standalone artifacts (SINGLE_THREADED)',
+        'Upload Standalone artifacts (SINGLE_THREADED)'
+    )) {
+    $step = Get-UnityWorkflowStepText -JobText $unityTestsMatrixJob -StepName $name
+    $groupedSingleThreadedVariantsAreGated = (
+        $groupedSingleThreadedVariantsAreGated -and
+        $step.Contains("github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true'")
+    )
+}
+if (-not $groupedSingleThreadedVariantsAreGated) {
+    Write-Host '::error file=.github/workflows/unity-tests.yml::Grouped SINGLE_THREADED report, dump, verify, redact and upload steps must use the same non-pull-request gate as the run step; otherwise they fail with missing artifacts on every pull request.'
+    $failed = $true
+} elseif ($VerboseOutput) {
+    Write-Info 'Checked grouped SINGLE_THREADED artifact steps share the run step non-pull-request gate.'
+}
+
 $singleThreadedMatrixIsVersionGrouped = (
     [regex]::Matches($unityTestsSingleThreadedJob, '(?m)^        unity-version:\s*$').Count -eq 1 -and
     [regex]::Matches($unityTestsSingleThreadedJob, '(?m)^          - 6000\.6\.0f1\s*$').Count -eq 1 -and
