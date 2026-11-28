@@ -310,5 +310,13 @@ def test_verbatim_string_of_quotes_does_not_mask_following_code() -> None:
     assert reasons == ["1 use(s), frozen baseline 0"]
 
 
+def test_global_qualified_call_in_interpolation_hole_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { return $"{global::UnityEngine.JsonUtility.ToJson(this)}"; } }',
+    )
+    assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
 def test_repository_matches_baseline() -> None:
     assert gate.scan(ROOT) == []

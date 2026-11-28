@@ -137,6 +137,9 @@ def parse_hole(source: str, index: int, holes: list[str]) -> int:
             index += 1
             continue
         if character == ":":
+            if source.startswith("::", index):
+                index += 2
+                continue
             if ternary > 0:
                 ternary -= 1
                 index += 1
