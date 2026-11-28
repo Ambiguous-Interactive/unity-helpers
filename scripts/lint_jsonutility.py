@@ -110,6 +110,8 @@ def parse_hole(source: str, index: int, holes: list[str]) -> int:
     depth = 1
     hole_start = index
     ternary = 0
+    parentheses = 0
+    brackets = 0
     while index < len(source):
         if source.startswith("//", index):
             newline = source.find("\n", index)
@@ -136,12 +138,31 @@ def parse_hole(source: str, index: int, holes: list[str]) -> int:
             ternary += 1
             index += 1
             continue
+        if character == "(":
+            parentheses += 1
+            index += 1
+            continue
+        if character == ")":
+            parentheses = max(0, parentheses - 1)
+            index += 1
+            continue
+        if character == "[":
+            brackets += 1
+            index += 1
+            continue
+        if character == "]":
+            brackets = max(0, brackets - 1)
+            index += 1
+            continue
         if character == ":":
             if source.startswith("::", index):
                 index += 2
                 continue
             if ternary > 0:
                 ternary -= 1
+                index += 1
+                continue
+            if parentheses > 0 or brackets > 0:
                 index += 1
                 continue
             holes.append(source[hole_start:index])

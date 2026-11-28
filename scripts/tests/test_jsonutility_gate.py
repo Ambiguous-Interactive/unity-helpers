@@ -327,5 +327,13 @@ def test_skipped_directories_are_relative_to_the_scan_root(tmp_path: Path) -> No
     assert gate.source_files(root) == [source]
 
 
+def test_named_argument_in_interpolation_hole_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { return $"{Serialize(value: UnityEngine.JsonUtility.ToJson(this))}"; } }',
+    )
+    assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
 def test_repository_matches_baseline() -> None:
     assert gate.scan(ROOT) == []
