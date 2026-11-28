@@ -212,6 +212,12 @@ changelog examples and lockfile root versions. UPM notes retain the 8,000 UTF-16
 budget and whole-line truncation. `npm run test:release-tools` replays 42 original helper
 observations and eight original UPM file outputs, then checks publication and CLI failures.
 
+Unity reads inline version-history notes from `_upm.changelog` in the package metadata. npm removes
+underscore-prefixed fields from its published registry document, so an uninstalled version shows
+only the `changelogUrl` link while the tarball and the installed package carry the full notes.
+`sync:upm-changelog` therefore validates the package file and the tarball; the Changelog link is
+the supported surface for available versions, not a missing changelog.
+
 Selected release files publish atomically and preserve hard-linked authored aliases.
 Invalid input and redirected source paths fail before preparation writes. A later filesystem
 failure can still leave a partially published batch. Diagnostic wording for malformed types
