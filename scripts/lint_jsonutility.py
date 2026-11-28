@@ -43,6 +43,12 @@ def analyze_source(relative: str, source: str) -> list[str]:
     if ALIAS.search(code):
         reasons.append("alias of JsonUtility hides the call site")
     count = len(USE.findall(ALIAS.sub(" ", STATIC_USING.sub(" ", code))))
+    for literal in tokens.ranges:
+        if "$" not in source[max(0, literal.start - 2) : literal.start]:
+            continue
+        if USE.search(source[literal.start : literal.end]):
+            reasons.append("interpolated string may hide a JsonUtility call")
+            break
     allowed = BASELINE.get(relative, 0)
     if allowed != count:
         reasons.append(f"{count} use(s), frozen baseline {allowed}")

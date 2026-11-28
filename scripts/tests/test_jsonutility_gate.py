@@ -111,5 +111,13 @@ def test_baseline_file_rejects_one_fewer_use() -> None:
     assert gate.analyze_source(path, source) == [f"{allowed - 1} use(s), frozen baseline {allowed}"]
 
 
+def test_interpolated_string_expression_is_rejected() -> None:
+    reasons = gate.analyze_source(
+        "Runtime/Interp.cs",
+        'class C { string M() { return $"{UnityEngine.JsonUtility.ToJson(this)}"; } }',
+    )
+    assert reasons == ["interpolated string may hide a JsonUtility call"]
+
+
 def test_repository_matches_baseline() -> None:
     assert gate.scan(ROOT) == []
