@@ -250,7 +250,7 @@ def source_files(root: Path) -> list[Path]:
         if not base.is_dir():
             continue
         for path in sorted(base.rglob("*.cs")):
-            if any(part in SKIPPED for part in path.parts):
+            if any(part in SKIPPED for part in path.relative_to(root).parts):
                 continue
             paths.append(path)
     return paths

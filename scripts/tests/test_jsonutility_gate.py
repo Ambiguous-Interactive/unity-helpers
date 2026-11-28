@@ -318,5 +318,14 @@ def test_global_qualified_call_in_interpolation_hole_is_rejected() -> None:
     assert reasons == ["interpolated string may hide a JsonUtility call"]
 
 
+def test_skipped_directories_are_relative_to_the_scan_root(tmp_path: Path) -> None:
+    root = tmp_path / "obj" / "repo"
+    runtime = root / "Runtime"
+    runtime.mkdir(parents=True)
+    source = runtime / "New.cs"
+    source.write_text("class C { }", encoding="utf-8")
+    assert gate.source_files(root) == [source]
+
+
 def test_repository_matches_baseline() -> None:
     assert gate.scan(ROOT) == []
