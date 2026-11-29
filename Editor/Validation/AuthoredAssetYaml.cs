@@ -363,6 +363,42 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             return items;
         }
 
+        /// <summary>Reads a named direct block sequence of a document.</summary>
+        /// <param name="lines">The same source lines used to parse the document.</param>
+        /// <param name="document">The document that owns the sequence.</param>
+        /// <param name="field">The exact serialized key, with an optional trailing colon.</param>
+        /// <returns>The direct elements in source order, or an empty list when the field is absent or ambiguous.</returns>
+        public static IReadOnlyList<AuthoredSequenceElement> ReadBlockItems(
+            IReadOnlyList<string> lines,
+            AuthoredAssetDocument document,
+            string field
+        )
+        {
+            return TryGetOnlyDirectEntry(document, field, out AuthoredAssetEntry entry)
+                ? ReadBlockItems(lines, entry)
+                : Array.Empty<AuthoredSequenceElement>();
+        }
+
+        /// <summary>Reads the first named direct block sequence matching any candidate, in candidate order.</summary>
+        /// <param name="lines">The same source lines used to parse the document.</param>
+        /// <param name="document">The document that owns the sequence.</param>
+        /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
+        /// <returns>The direct elements in source order, or an empty list when no candidate resolves uniquely.</returns>
+        public static IReadOnlyList<AuthoredSequenceElement> ReadBlockItemsFromNames(
+            IReadOnlyList<string> lines,
+            AuthoredAssetDocument document,
+            IEnumerable<string> candidateNames
+        )
+        {
+            return TryGetOnlyDirectEntryFromNames(
+                document,
+                candidateNames,
+                out AuthoredAssetEntry entry
+            )
+                ? ReadBlockItems(lines, entry)
+                : Array.Empty<AuthoredSequenceElement>();
+        }
+
         /// <summary>Counts block-sequence markers beneath a field, including nested markers by default.</summary>
         /// <param name="lines">The same source lines used to parse the entry.</param>
         /// <param name="entry">The field whose source span to count.</param>
@@ -426,6 +462,46 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 }
             }
             return count;
+        }
+
+        /// <summary>Counts block-sequence markers beneath a named direct field of a document.</summary>
+        /// <param name="lines">The same source lines used to parse the document.</param>
+        /// <param name="document">The document that owns the field.</param>
+        /// <param name="field">The exact serialized key, with an optional trailing colon.</param>
+        /// <param name="includeNested">Whether to include deeper sequences as well as direct elements.</param>
+        /// <returns>The marker count, or zero when the field is absent or ambiguous.</returns>
+        public static int CountBlockItems(
+            IReadOnlyList<string> lines,
+            AuthoredAssetDocument document,
+            string field,
+            bool includeNested = true
+        )
+        {
+            return TryGetOnlyDirectEntry(document, field, out AuthoredAssetEntry entry)
+                ? CountBlockItems(lines, entry, includeNested)
+                : 0;
+        }
+
+        /// <summary>Counts block-sequence markers beneath the first direct field matching any candidate.</summary>
+        /// <param name="lines">The same source lines used to parse the document.</param>
+        /// <param name="document">The document that owns the field.</param>
+        /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
+        /// <param name="includeNested">Whether to include deeper sequences as well as direct elements.</param>
+        /// <returns>The marker count, or zero when no candidate resolves uniquely.</returns>
+        public static int CountBlockItemsFromNames(
+            IReadOnlyList<string> lines,
+            AuthoredAssetDocument document,
+            IEnumerable<string> candidateNames,
+            bool includeNested = true
+        )
+        {
+            return TryGetOnlyDirectEntryFromNames(
+                document,
+                candidateNames,
+                out AuthoredAssetEntry entry
+            )
+                ? CountBlockItems(lines, entry, includeNested)
+                : 0;
         }
 
         /// <summary>Reads a named direct sequence beneath an owned mapping or each of its sequence elements.</summary>
@@ -668,6 +744,56 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             return found;
         }
 
+        /// <summary>Finds the first uniquely named direct entry matching any candidate, in candidate order.</summary>
+        /// <param name="document">The document to inspect.</param>
+        /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
+        /// <param name="entry">The first matching entry, or the default entry when no candidate resolves uniquely.</param>
+        /// <returns>Whether any candidate names exactly one direct entry.</returns>
+        public static bool TryGetOnlyDirectEntryFromNames(
+            AuthoredAssetDocument document,
+            IEnumerable<string> candidateNames,
+            out AuthoredAssetEntry entry
+        )
+        {
+            if (candidateNames != null)
+            {
+                foreach (string candidate in candidateNames)
+                {
+                    if (TryGetOnlyDirectEntry(document, candidate, out entry))
+                    {
+                        return true;
+                    }
+                }
+            }
+            entry = default;
+            return false;
+        }
+
+        /// <summary>Reads the first direct field whose name matches any candidate, in candidate order.</summary>
+        /// <param name="document">The document to inspect.</param>
+        /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
+        /// <param name="value">The first matching inline value, or an empty string when none match.</param>
+        /// <returns>Whether any candidate names a direct field.</returns>
+        public static bool TryGetFieldFromNames(
+            AuthoredAssetDocument document,
+            IEnumerable<string> candidateNames,
+            out string value
+        )
+        {
+            if (candidateNames != null)
+            {
+                foreach (string candidate in candidateNames)
+                {
+                    if (TryGetField(document, candidate, out value))
+                    {
+                        return true;
+                    }
+                }
+            }
+            value = string.Empty;
+            return false;
+        }
+
         /// <summary>Reads a direct field's inline value, or an empty string when it is absent.</summary>
         /// <param name="document">The document to inspect.</param>
         /// <param name="field">The exact serialized key, with an optional trailing colon.</param>
@@ -675,6 +801,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         public static string Field(AuthoredAssetDocument document, string field)
         {
             return TryGetField(document, field, out string value) ? value : string.Empty;
+        }
+
+        /// <summary>Reads the first direct field whose name matches any candidate, in candidate order.</summary>
+        /// <param name="document">The document to inspect.</param>
+        /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
+        /// <returns>The first matching inline value, or an empty string when none match.</returns>
+        public static string FieldFromNames(
+            AuthoredAssetDocument document,
+            IEnumerable<string> candidateNames
+        )
+        {
+            return TryGetFieldFromNames(document, candidateNames, out string value)
+                ? value
+                : string.Empty;
         }
 
         /// <summary>Tests a MonoBehaviour's direct script GUID for an exact, case-insensitive match.</summary>
@@ -694,6 +834,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
             return string.Equals(guid, scriptGuid, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Finds the script GUID Unity writes for a type, when a MonoScript defines it.</summary>
+        /// <param name="type">The type to resolve.</param>
+        /// <param name="guid">Receives the GUID, or null when no script defines the type.</param>
+        /// <returns>Whether a script asset binds the type.</returns>
+        /// <remarks>Forwards to <see cref="MonoScriptIndex.TryGetScriptGuid"/>. A lookup that cannot run on the calling thread reports no match instead of throwing. A caller that requires the GUID should fail its own assertion; this API never throws.</remarks>
+        public static bool TryGetScriptGuid(Type type, out string guid)
+        {
+            try
+            {
+                return MonoScriptIndex.TryGetScriptGuid(type, out guid);
+            }
+            catch (Exception)
+            {
+                guid = null;
+                return false;
+            }
+        }
+
+        /// <summary>Finds the script GUID Unity writes for a type, or an empty string when none exists.</summary>
+        /// <param name="type">The type to resolve.</param>
+        /// <returns>The GUID, or an empty string when no script defines the type.</returns>
+        public static string ScriptGuidOf(Type type)
+        {
+            return TryGetScriptGuid(type, out string guid) ? guid : string.Empty;
         }
 
         /// <summary>Finds one direct child of an entry, refusing duplicate child names.</summary>

@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the list of judged fields to authored requirement scans ([#1271](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1271)).
 - Add reusable `MotionCurves` easing presets and use them for `BendableLine` drawing and endpoint animations ([#1272](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1272)).
 - Add support for passing read-only extension lists directly to `AuthoredAssetYaml.EnumerateAuthoredAssets` ([#1127](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1127)).
+- Add authored YAML reads by candidate name, direct-document block reads, a unique-anchor `Documents` map and `ScriptGuidOf` ([#1127](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1127)).
 
 ### Fixed
 

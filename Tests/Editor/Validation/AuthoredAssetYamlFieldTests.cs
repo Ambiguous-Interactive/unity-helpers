@@ -482,5 +482,97 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             CollectionAssert.IsEmpty(AuthoredAssetYaml.SerializedNames(null));
             CollectionAssert.IsEmpty(AuthoredAssetYaml.SerializedNames(string.Empty));
         }
+
+        [Test]
+        public void CandidateNamesReadTheFirstMatchingDirectFieldInOrder()
+        {
+            AuthoredAssetDocument document = Document("  _speed: 1", "  speed: 2");
+            string[] exactFirst = { "_speed", "speed" };
+            string[] legacyFirst = { "speed", "_speed" };
+
+            Assert.That(
+                AuthoredAssetYaml.TryGetFieldFromNames(document, exactFirst, out string exactValue),
+                Is.True
+            );
+            Assert.That(exactValue, Is.EqualTo("1"));
+            Assert.That(AuthoredAssetYaml.FieldFromNames(document, exactFirst), Is.EqualTo("1"));
+            Assert.That(
+                AuthoredAssetYaml.TryGetFieldFromNames(
+                    document,
+                    legacyFirst,
+                    out string legacyValue
+                ),
+                Is.True
+            );
+            Assert.That(legacyValue, Is.EqualTo("2"));
+            Assert.That(AuthoredAssetYaml.FieldFromNames(document, legacyFirst), Is.EqualTo("2"));
+        }
+
+        [Test]
+        public void CandidateNamesReadLegacySpellingThroughSerializedNames()
+        {
+            AuthoredAssetDocument document = Document("  speed: 3");
+            Assert.That(
+                AuthoredAssetYaml.TryGetFieldFromNames(
+                    document,
+                    AuthoredAssetYaml.SerializedNames("_speed"),
+                    out string value
+                ),
+                Is.True
+            );
+            Assert.That(value, Is.EqualTo("3"));
+            Assert.That(
+                AuthoredAssetYaml.FieldFromNames(
+                    document,
+                    AuthoredAssetYaml.SerializedNames("_speed")
+                ),
+                Is.EqualTo("3")
+            );
+        }
+
+        [TestCase(null, TestName = "Candidates.Null.FailsSoft")]
+        [TestCase(true, TestName = "Candidates.Empty.FailsSoft")]
+        public void CandidateNamesFailSoftWhenNoneCanMatch(object candidates)
+        {
+            AuthoredAssetDocument document = Document("  speed: 3");
+            IReadOnlyList<string> names = candidates == null ? null : Array.Empty<string>();
+            Assert.That(
+                AuthoredAssetYaml.TryGetFieldFromNames(document, names, out string value),
+                Is.False
+            );
+            Assert.That(value, Is.Empty);
+            Assert.That(AuthoredAssetYaml.FieldFromNames(document, names), Is.Empty);
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyDirectEntryFromNames(
+                    document,
+                    names,
+                    out AuthoredAssetEntry entry
+                ),
+                Is.False
+            );
+            Assert.That(entry, Is.EqualTo(default(AuthoredAssetEntry)));
+        }
+
+        [Test]
+        public void NullLiteralFieldNameStillCompilesAndFailsSoft()
+        {
+            AuthoredAssetDocument document = Document("  value: 1");
+            Assert.That(AuthoredAssetYaml.Field(document, null), Is.Empty);
+            Assert.That(AuthoredAssetYaml.TryGetField(document, null, out string value), Is.False);
+            Assert.That(value, Is.Empty);
+        }
+
+        [Test]
+        public void CandidateNamesReadTheFirstDuplicateDirectField()
+        {
+            AuthoredAssetDocument document = Document("  speed: 1", "  speed: 2", "  legacy: 3");
+            string[] names = { "speed", "legacy" };
+            Assert.That(
+                AuthoredAssetYaml.TryGetFieldFromNames(document, names, out string value),
+                Is.True
+            );
+            Assert.That(value, Is.EqualTo("1"));
+            Assert.That(AuthoredAssetYaml.FieldFromNames(document, names), Is.EqualTo("1"));
+        }
     }
 }

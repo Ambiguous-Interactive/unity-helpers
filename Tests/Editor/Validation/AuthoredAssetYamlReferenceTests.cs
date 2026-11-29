@@ -5,8 +5,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
 {
     using System;
     using System.Collections.Generic;
+    using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEditor;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Editor.Validation;
 
     [TestFixture]
@@ -125,5 +127,68 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 ((IList<string>)AuthoredAssetYaml.SceneExtensions)[0] = ".other"
             );
         }
+
+        [Test]
+        public void ScriptGuidLookupForwardsToTheScriptIndex()
+        {
+            Type type = typeof(MonoScriptBindingValidator);
+            Assert.That(MonoScriptIndex.TryGetScriptGuid(type, out string expected), Is.True);
+            Assert.That(AuthoredAssetYaml.TryGetScriptGuid(type, out string actual), Is.True);
+            Assert.That(actual, Is.EqualTo(expected));
+            Assert.That(AuthoredAssetYaml.ScriptGuidOf(type), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void ScriptGuidLookupFailsSoftWithoutAScript()
+        {
+            Assert.That(AuthoredAssetYaml.TryGetScriptGuid(null, out string guid), Is.False);
+            Assert.That(guid, Is.Null);
+            Assert.That(AuthoredAssetYaml.ScriptGuidOf(null), Is.Empty);
+            Assert.That(AuthoredAssetYaml.TryGetScriptGuid(typeof(int), out guid), Is.False);
+            Assert.That(guid, Is.Null);
+            Assert.That(AuthoredAssetYaml.ScriptGuidOf(typeof(int)), Is.Empty);
+        }
+
+        [Test]
+        public void ScriptGuidLookupFailsSoftOffTheMainThread()
+        {
+            MonoScriptIndex.ClearCaches();
+            bool found = true;
+            string guid = "sentinel";
+            string byType = "sentinel";
+            Exception failure = null;
+            bool previousIgnore = LogAssert.ignoreFailingMessages;
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                Task.Run(() =>
+                    {
+                        try
+                        {
+                            found = AuthoredAssetYaml.TryGetScriptGuid(
+                                typeof(NotAScriptType),
+                                out guid
+                            );
+                            byType = AuthoredAssetYaml.ScriptGuidOf(typeof(NotAScriptType));
+                        }
+                        catch (Exception exception)
+                        {
+                            failure = exception;
+                        }
+                    })
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            finally
+            {
+                LogAssert.ignoreFailingMessages = previousIgnore;
+            }
+            Assert.That(failure, Is.Null);
+            Assert.That(found, Is.False);
+            Assert.That(guid, Is.Null);
+            Assert.That(byType, Is.Empty);
+        }
+
+        private sealed class NotAScriptType { }
     }
 }

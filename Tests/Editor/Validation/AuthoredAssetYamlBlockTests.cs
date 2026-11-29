@@ -418,5 +418,122 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             Assert.That(items[9999].LineNumber, Is.EqualTo(10003));
             Assert.That(AuthoredAssetYaml.CountBlockItems(lines, entry), Is.EqualTo(10000));
         }
+
+        [Test]
+        public void NamedDocumentBlockReadsSelectTheRootSequenceNotANestedOne()
+        {
+            string[] lines =
+            {
+                "--- !u!114 &7",
+                "MonoBehaviour:",
+                "  child:",
+                "    values:",
+                "    - nested",
+                "  values:",
+                "  - root",
+            };
+            AuthoredAssetDocument document = Parse(lines);
+
+            IReadOnlyList<AuthoredSequenceElement> items = AuthoredAssetYaml.ReadBlockItems(
+                lines,
+                document,
+                "values"
+            );
+            Assert.That(items.Count, Is.EqualTo(1));
+            Assert.That(items[0].Value, Is.EqualTo("root"));
+            Assert.That(
+                AuthoredAssetYaml.CountBlockItems(lines, document, "values"),
+                Is.EqualTo(1)
+            );
+        }
+
+        [Test]
+        public void NamedDocumentBlockReadsUseCandidateOrderAndLegacySpelling()
+        {
+            string[] lines =
+            {
+                "--- !u!114 &7",
+                "MonoBehaviour:",
+                "  _values:",
+                "  - exact",
+                "  values:",
+                "  - legacy",
+            };
+            AuthoredAssetDocument document = Parse(lines);
+            string[] exactFirst = { "_values", "values" };
+            string[] legacyFirst = { "values", "_values" };
+
+            IReadOnlyList<AuthoredSequenceElement> exact =
+                AuthoredAssetYaml.ReadBlockItemsFromNames(lines, document, exactFirst);
+            Assert.That(exact.Count, Is.EqualTo(1));
+            Assert.That(exact[0].Value, Is.EqualTo("exact"));
+            Assert.That(
+                AuthoredAssetYaml.CountBlockItemsFromNames(lines, document, exactFirst),
+                Is.EqualTo(1)
+            );
+
+            IReadOnlyList<AuthoredSequenceElement> legacy =
+                AuthoredAssetYaml.ReadBlockItemsFromNames(lines, document, legacyFirst);
+            Assert.That(legacy.Count, Is.EqualTo(1));
+            Assert.That(legacy[0].Value, Is.EqualTo("legacy"));
+            Assert.That(
+                AuthoredAssetYaml.CountBlockItemsFromNames(lines, document, legacyFirst),
+                Is.EqualTo(1)
+            );
+        }
+
+        [TestCase(null, TestName = "NamedBlock.Null.FailsSoft")]
+        [TestCase("absent", TestName = "NamedBlock.Absent.FailsSoft")]
+        public void NamedDocumentBlockReadsFailSoft(string field)
+        {
+            string[] lines = { "--- !u!114 &7", "MonoBehaviour:", "  values:", "  - root" };
+            AuthoredAssetDocument document = Parse(lines);
+            Assert.That(AuthoredAssetYaml.ReadBlockItems(lines, document, field), Is.Empty);
+            Assert.That(AuthoredAssetYaml.CountBlockItems(lines, document, field), Is.EqualTo(0));
+        }
+
+        [Test]
+        public void NamedDocumentBlockReadsRefuseAmbiguousDirectFields()
+        {
+            string[] lines =
+            {
+                "--- !u!114 &7",
+                "MonoBehaviour:",
+                "  values:",
+                "  - first",
+                "  values:",
+                "  - second",
+            };
+            AuthoredAssetDocument document = Parse(lines);
+            Assert.That(AuthoredAssetYaml.ReadBlockItems(lines, document, "values"), Is.Empty);
+            Assert.That(
+                AuthoredAssetYaml.CountBlockItems(lines, document, "values"),
+                Is.EqualTo(0)
+            );
+        }
+
+        [Test]
+        public void NamedDocumentBlockReadsBracketNestedMarkersOnlyWhenAsked()
+        {
+            string[] lines =
+            {
+                "--- !u!114 &7",
+                "MonoBehaviour:",
+                "  groups:",
+                "  - name: first",
+                "    children:",
+                "    - a",
+                "    - b",
+            };
+            AuthoredAssetDocument document = Parse(lines);
+            Assert.That(
+                AuthoredAssetYaml.CountBlockItems(lines, document, "groups"),
+                Is.EqualTo(3)
+            );
+            Assert.That(
+                AuthoredAssetYaml.CountBlockItems(lines, document, "groups", includeNested: false),
+                Is.EqualTo(1)
+            );
+        }
     }
 }

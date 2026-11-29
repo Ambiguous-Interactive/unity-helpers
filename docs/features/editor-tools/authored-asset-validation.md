@@ -315,14 +315,19 @@ an identical anchor to borrow membership. External references never resolve thro
 Duplicate direct owner or parent fields and duplicate component lists are refused. Inline reference
 maps with repeated `fileID` or `guid` keys are also refused by `TryParseObjectReference`.
 The index captures document membership at construction; rebuild it after reparsing a file.
+`Documents` exposes that membership as a read-only map: zero anchors and every occurrence of a
+duplicate anchor are absent, so each value is the document `TryGetDocument` resolves.
 `OwnerName` returns YAML text as written, including any scalar quotes.
 
 `AuthoredAssetYaml.GameObjectField` and `ScriptField` expose the serialized reference keys.
-`IsScriptedBy` compares the direct script GUID exactly, ignoring GUID letter case. It requires a
+`AuthoredAssetYaml.NullObjectReference` is the `{fileID: 0}` literal every null object reference
+uses. `IsScriptedBy` compares the direct script GUID exactly, ignoring GUID letter case. It requires a
 MonoBehaviour document and a nonzero script reference; a nested `m_Script` field cannot establish
 the document's identity. Duplicate direct script fields are ambiguous and cannot match.
 `AuthoredAssetDocument.ScriptGuid` also requires a unique direct script field.
-For a GUID resolved from a C# type, use `MonoScriptIndex.TryGetScriptGuid`.
+`AuthoredAssetYaml.ScriptGuidOf(type)` and `TryGetScriptGuid(type, out guid)` forward to
+`MonoScriptIndex`, returning an empty string or `false` when no script defines the type. A check that
+must fail on a missing script owns that assertion; these reads never throw.
 
 ### Field reads
 
@@ -355,6 +360,10 @@ if (document.TryGetEntry("settings", out AuthoredAssetEntry settings)
 - `SerializedNames` yields the exact key followed by the spelling without its first underscore.
   Field reads do not apply this fallback automatically. A caller chooses whether legacy names
   are acceptable.
+- `TryGetFieldFromNames(document, names, out value)` and `FieldFromNames(document, names)` accept
+  those candidates and read the first direct field that matches, in sequence order. The distinct
+  names keep a null-literal call to `Field(document, null)` compiling. Pass `SerializedNames` to
+  try the exact spelling first.
 
 Field helpers accept a trailing colon, such as `"m_Name:"`, and use ordinal case-sensitive
 matching. Null documents and missing names return empty or default outputs. These helpers read
@@ -373,6 +382,11 @@ counts markers at every depth below the field, including serialized dictionary k
 Pass `includeNested: false` to count only direct elements. Blank lines, comments, nested sequences, inline values such as `[]`,
 and block-scalar text do not become direct elements. Invalid source spans return an empty result;
 spans extending past the supplied lines stop at the end of the source.
+
+`ReadBlockItems(lines, document, "field")` and `CountBlockItems(lines, document, "field")` find the
+unique direct field first, so a nested sequence with the same name cannot satisfy the read.
+`ReadBlockItemsFromNames` and `CountBlockItemsFromNames` use the first unique candidate match.
+An absent or ambiguous field reads as an empty list or zero.
 
 `NestedBlockItems(lines, document, sequence, field)` collects a named direct sequence beneath a
 mapping field or from each mapping element of an outer sequence. It preserves source order and ignores fields nested more

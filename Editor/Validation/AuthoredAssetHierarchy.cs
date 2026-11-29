@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 #if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
+    using System.Collections.ObjectModel;
     using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>Resolves component and hierarchy references within one authored YAML file.</summary>
@@ -24,11 +25,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         private const string FatherField = "m_Father";
         private const string NameField = "m_Name";
 
+        /// <summary>The uniquely anchored documents, keyed by file identifier.</summary>
+        /// <remarks>Zero and duplicate anchors are omitted, so every value resolves through <see cref="TryGetDocument"/>.</remarks>
+        public IReadOnlyDictionary<long, AuthoredAssetDocument> Documents { get; }
+
         private readonly Dictionary<long, AuthoredAssetDocument> _documents = new();
+        private readonly HashSet<long> _ambiguousFileIds = new();
 
         /// <summary>Indexes nonzero document anchors, retaining duplicate anchors as ambiguous.</summary>
         public AuthoredAssetHierarchy(IReadOnlyList<AuthoredAssetDocument> documents)
         {
+            Documents = new ReadOnlyDictionary<long, AuthoredAssetDocument>(_documents);
             if (documents == null)
             {
                 return;
@@ -41,11 +48,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 {
                     continue;
                 }
-                if (_documents.ContainsKey(document.FileId))
+                if (_documents.Remove(document.FileId))
                 {
-                    _documents[document.FileId] = null;
+                    _ambiguousFileIds.Add(document.FileId);
                 }
-                else
+                else if (!_ambiguousFileIds.Contains(document.FileId))
                 {
                     _documents.Add(document.FileId, document);
                 }
