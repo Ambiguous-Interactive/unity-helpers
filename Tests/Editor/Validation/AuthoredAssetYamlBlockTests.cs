@@ -463,27 +463,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             string[] exactFirst = { "_values", "values" };
             string[] legacyFirst = { "values", "_values" };
 
-            IReadOnlyList<AuthoredSequenceElement> exact = AuthoredAssetYaml.ReadBlockItems(
-                lines,
-                document,
-                exactFirst
-            );
+            IReadOnlyList<AuthoredSequenceElement> exact =
+                AuthoredAssetYaml.ReadBlockItemsFromNames(lines, document, exactFirst);
             Assert.That(exact.Count, Is.EqualTo(1));
             Assert.That(exact[0].Value, Is.EqualTo("exact"));
             Assert.That(
-                AuthoredAssetYaml.CountBlockItems(lines, document, exactFirst),
+                AuthoredAssetYaml.CountBlockItemsFromNames(lines, document, exactFirst),
                 Is.EqualTo(1)
             );
 
-            IReadOnlyList<AuthoredSequenceElement> legacy = AuthoredAssetYaml.ReadBlockItems(
-                lines,
-                document,
-                legacyFirst
-            );
+            IReadOnlyList<AuthoredSequenceElement> legacy =
+                AuthoredAssetYaml.ReadBlockItemsFromNames(lines, document, legacyFirst);
             Assert.That(legacy.Count, Is.EqualTo(1));
             Assert.That(legacy[0].Value, Is.EqualTo("legacy"));
             Assert.That(
-                AuthoredAssetYaml.CountBlockItems(lines, document, legacyFirst),
+                AuthoredAssetYaml.CountBlockItemsFromNames(lines, document, legacyFirst),
                 Is.EqualTo(1)
             );
         }

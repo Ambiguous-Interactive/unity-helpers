@@ -491,17 +491,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             string[] legacyFirst = { "speed", "_speed" };
 
             Assert.That(
-                AuthoredAssetYaml.TryGetField(document, exactFirst, out string exactValue),
+                AuthoredAssetYaml.TryGetFieldFromNames(document, exactFirst, out string exactValue),
                 Is.True
             );
             Assert.That(exactValue, Is.EqualTo("1"));
-            Assert.That(AuthoredAssetYaml.Field(document, exactFirst), Is.EqualTo("1"));
+            Assert.That(AuthoredAssetYaml.FieldFromNames(document, exactFirst), Is.EqualTo("1"));
             Assert.That(
-                AuthoredAssetYaml.TryGetField(document, legacyFirst, out string legacyValue),
+                AuthoredAssetYaml.TryGetFieldFromNames(
+                    document,
+                    legacyFirst,
+                    out string legacyValue
+                ),
                 Is.True
             );
             Assert.That(legacyValue, Is.EqualTo("2"));
-            Assert.That(AuthoredAssetYaml.Field(document, legacyFirst), Is.EqualTo("2"));
+            Assert.That(AuthoredAssetYaml.FieldFromNames(document, legacyFirst), Is.EqualTo("2"));
         }
 
         [Test]
@@ -509,7 +513,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         {
             AuthoredAssetDocument document = Document("  speed: 3");
             Assert.That(
-                AuthoredAssetYaml.TryGetField(
+                AuthoredAssetYaml.TryGetFieldFromNames(
                     document,
                     AuthoredAssetYaml.SerializedNames("_speed"),
                     out string value
@@ -518,7 +522,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             );
             Assert.That(value, Is.EqualTo("3"));
             Assert.That(
-                AuthoredAssetYaml.Field(document, AuthoredAssetYaml.SerializedNames("_speed")),
+                AuthoredAssetYaml.FieldFromNames(
+                    document,
+                    AuthoredAssetYaml.SerializedNames("_speed")
+                ),
                 Is.EqualTo("3")
             );
         }
@@ -529,11 +536,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         {
             AuthoredAssetDocument document = Document("  speed: 3");
             IReadOnlyList<string> names = candidates == null ? null : Array.Empty<string>();
-            Assert.That(AuthoredAssetYaml.TryGetField(document, names, out string value), Is.False);
-            Assert.That(value, Is.Empty);
-            Assert.That(AuthoredAssetYaml.Field(document, names), Is.Empty);
             Assert.That(
-                AuthoredAssetYaml.TryGetOnlyDirectEntry(
+                AuthoredAssetYaml.TryGetFieldFromNames(document, names, out string value),
+                Is.False
+            );
+            Assert.That(value, Is.Empty);
+            Assert.That(AuthoredAssetYaml.FieldFromNames(document, names), Is.Empty);
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyDirectEntryFromNames(
                     document,
                     names,
                     out AuthoredAssetEntry entry
@@ -544,13 +554,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void NullLiteralFieldNameStillCompilesAndFailsSoft()
+        {
+            AuthoredAssetDocument document = Document("  value: 1");
+            Assert.That(AuthoredAssetYaml.Field(document, null), Is.Empty);
+            Assert.That(AuthoredAssetYaml.TryGetField(document, null, out string value), Is.False);
+            Assert.That(value, Is.Empty);
+        }
+
+        [Test]
         public void CandidateNamesReadTheFirstDuplicateDirectField()
         {
             AuthoredAssetDocument document = Document("  speed: 1", "  speed: 2", "  legacy: 3");
             string[] names = { "speed", "legacy" };
-            Assert.That(AuthoredAssetYaml.TryGetField(document, names, out string value), Is.True);
+            Assert.That(
+                AuthoredAssetYaml.TryGetFieldFromNames(document, names, out string value),
+                Is.True
+            );
             Assert.That(value, Is.EqualTo("1"));
-            Assert.That(AuthoredAssetYaml.Field(document, names), Is.EqualTo("1"));
+            Assert.That(AuthoredAssetYaml.FieldFromNames(document, names), Is.EqualTo("1"));
         }
     }
 }

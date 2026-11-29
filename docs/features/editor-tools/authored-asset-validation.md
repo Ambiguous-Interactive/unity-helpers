@@ -360,9 +360,10 @@ if (document.TryGetEntry("settings", out AuthoredAssetEntry settings)
 - `SerializedNames` yields the exact key followed by the spelling without its first underscore.
   Field reads do not apply this fallback automatically. A caller chooses whether legacy names
   are acceptable.
-- `TryGetField(document, names, out value)` and `Field(document, names)` accept those candidates
-  and read the first direct field that matches, in list order. No candidate resolves when the
-  first match is ambiguous or absent; pass `SerializedNames` to try the exact spelling first.
+- `TryGetFieldFromNames(document, names, out value)` and `FieldFromNames(document, names)` accept
+  those candidates and read the first direct field that matches, in sequence order. The distinct
+  names keep a null-literal call to `Field(document, null)` compiling. Pass `SerializedNames` to
+  try the exact spelling first.
 
 Field helpers accept a trailing colon, such as `"m_Name:"`, and use ordinal case-sensitive
 matching. Null documents and missing names return empty or default outputs. These helpers read
@@ -383,9 +384,9 @@ and block-scalar text do not become direct elements. Invalid source spans return
 spans extending past the supplied lines stop at the end of the source.
 
 `ReadBlockItems(lines, document, "field")` and `CountBlockItems(lines, document, "field")` find the
-unique direct field first, so a nested sequence with the same name cannot satisfy the read. Both also
-accept a candidate name list and use the first unique match, like the field overloads. An absent or
-ambiguous field reads as an empty list or zero.
+unique direct field first, so a nested sequence with the same name cannot satisfy the read.
+`ReadBlockItemsFromNames` and `CountBlockItemsFromNames` use the first unique candidate match.
+An absent or ambiguous field reads as an empty list or zero.
 
 `NestedBlockItems(lines, document, sequence, field)` collects a named direct sequence beneath a
 mapping field or from each mapping element of an outer sequence. It preserves source order and ignores fields nested more

@@ -384,13 +384,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="document">The document that owns the sequence.</param>
         /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
         /// <returns>The direct elements in source order, or an empty list when no candidate resolves uniquely.</returns>
-        public static IReadOnlyList<AuthoredSequenceElement> ReadBlockItems(
+        public static IReadOnlyList<AuthoredSequenceElement> ReadBlockItemsFromNames(
             IReadOnlyList<string> lines,
             AuthoredAssetDocument document,
             IEnumerable<string> candidateNames
         )
         {
-            return TryGetOnlyDirectEntry(document, candidateNames, out AuthoredAssetEntry entry)
+            return TryGetOnlyDirectEntryFromNames(
+                document,
+                candidateNames,
+                out AuthoredAssetEntry entry
+            )
                 ? ReadBlockItems(lines, entry)
                 : Array.Empty<AuthoredSequenceElement>();
         }
@@ -484,14 +488,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
         /// <param name="includeNested">Whether to include deeper sequences as well as direct elements.</param>
         /// <returns>The marker count, or zero when no candidate resolves uniquely.</returns>
-        public static int CountBlockItems(
+        public static int CountBlockItemsFromNames(
             IReadOnlyList<string> lines,
             AuthoredAssetDocument document,
             IEnumerable<string> candidateNames,
             bool includeNested = true
         )
         {
-            return TryGetOnlyDirectEntry(document, candidateNames, out AuthoredAssetEntry entry)
+            return TryGetOnlyDirectEntryFromNames(
+                document,
+                candidateNames,
+                out AuthoredAssetEntry entry
+            )
                 ? CountBlockItems(lines, entry, includeNested)
                 : 0;
         }
@@ -741,7 +749,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
         /// <param name="entry">The first matching entry, or the default entry when no candidate resolves uniquely.</param>
         /// <returns>Whether any candidate names exactly one direct entry.</returns>
-        public static bool TryGetOnlyDirectEntry(
+        public static bool TryGetOnlyDirectEntryFromNames(
             AuthoredAssetDocument document,
             IEnumerable<string> candidateNames,
             out AuthoredAssetEntry entry
@@ -766,7 +774,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
         /// <param name="value">The first matching inline value, or an empty string when none match.</param>
         /// <returns>Whether any candidate names a direct field.</returns>
-        public static bool TryGetField(
+        public static bool TryGetFieldFromNames(
             AuthoredAssetDocument document,
             IEnumerable<string> candidateNames,
             out string value
@@ -799,12 +807,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="document">The document to inspect.</param>
         /// <param name="candidateNames">Serialized keys to try, each with an optional trailing colon.</param>
         /// <returns>The first matching inline value, or an empty string when none match.</returns>
-        public static string Field(
+        public static string FieldFromNames(
             AuthoredAssetDocument document,
             IEnumerable<string> candidateNames
         )
         {
-            return TryGetField(document, candidateNames, out string value) ? value : string.Empty;
+            return TryGetFieldFromNames(document, candidateNames, out string value)
+                ? value
+                : string.Empty;
         }
 
         /// <summary>Tests a MonoBehaviour's direct script GUID for an exact, case-insensitive match.</summary>
