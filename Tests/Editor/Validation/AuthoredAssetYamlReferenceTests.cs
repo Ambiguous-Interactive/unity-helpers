@@ -5,8 +5,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
 {
     using System;
     using System.Collections.Generic;
+    using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEditor;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Editor.Validation;
 
     [TestFixture]
@@ -146,5 +148,47 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             Assert.That(guid, Is.Null);
             Assert.That(AuthoredAssetYaml.ScriptGuidOf(typeof(int)), Is.Empty);
         }
+
+        [Test]
+        public void ScriptGuidLookupFailsSoftOffTheMainThread()
+        {
+            MonoScriptIndex.ClearCaches();
+            bool found = true;
+            string guid = "sentinel";
+            string byType = "sentinel";
+            Exception failure = null;
+            bool previousIgnore = LogAssert.ignoreFailingMessages;
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                Task.Run(() =>
+                    {
+                        try
+                        {
+                            found = AuthoredAssetYaml.TryGetScriptGuid(
+                                typeof(NotAScriptType),
+                                out guid
+                            );
+                            byType = AuthoredAssetYaml.ScriptGuidOf(typeof(NotAScriptType));
+                        }
+                        catch (Exception exception)
+                        {
+                            failure = exception;
+                        }
+                    })
+                    .GetAwaiter()
+                    .GetResult();
+            }
+            finally
+            {
+                LogAssert.ignoreFailingMessages = previousIgnore;
+            }
+            Assert.That(failure, Is.Null);
+            Assert.That(found, Is.False);
+            Assert.That(guid, Is.Null);
+            Assert.That(byType, Is.Empty);
+        }
+
+        private sealed class NotAScriptType { }
     }
 }

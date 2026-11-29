@@ -840,10 +840,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="type">The type to resolve.</param>
         /// <param name="guid">Receives the GUID, or null when no script defines the type.</param>
         /// <returns>Whether a script asset binds the type.</returns>
-        /// <remarks>Forwards to <see cref="MonoScriptIndex.TryGetScriptGuid"/>. A caller that requires the GUID should fail its own assertion; this API never throws.</remarks>
+        /// <remarks>Forwards to <see cref="MonoScriptIndex.TryGetScriptGuid"/>. A lookup that cannot run on the calling thread reports no match instead of throwing. A caller that requires the GUID should fail its own assertion; this API never throws.</remarks>
         public static bool TryGetScriptGuid(Type type, out string guid)
         {
-            return MonoScriptIndex.TryGetScriptGuid(type, out guid);
+            try
+            {
+                return MonoScriptIndex.TryGetScriptGuid(type, out guid);
+            }
+            catch (Exception)
+            {
+                guid = null;
+                return false;
+            }
         }
 
         /// <summary>Finds the script GUID Unity writes for a type, or an empty string when none exists.</summary>
@@ -851,7 +859,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <returns>The GUID, or an empty string when no script defines the type.</returns>
         public static string ScriptGuidOf(Type type)
         {
-            return MonoScriptIndex.TryGetScriptGuid(type, out string guid) ? guid : string.Empty;
+            return TryGetScriptGuid(type, out string guid) ? guid : string.Empty;
         }
 
         /// <summary>Finds one direct child of an entry, refusing duplicate child names.</summary>
