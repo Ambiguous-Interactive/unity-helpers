@@ -125,5 +125,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 ((IList<string>)AuthoredAssetYaml.SceneExtensions)[0] = ".other"
             );
         }
+
+        [Test]
+        public void ScriptGuidLookupForwardsToTheScriptIndex()
+        {
+            Type type = typeof(MonoScriptBindingValidator);
+            Assert.That(MonoScriptIndex.TryGetScriptGuid(type, out string expected), Is.True);
+            Assert.That(AuthoredAssetYaml.TryGetScriptGuid(type, out string actual), Is.True);
+            Assert.That(actual, Is.EqualTo(expected));
+            Assert.That(AuthoredAssetYaml.ScriptGuidOf(type), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void ScriptGuidLookupFailsSoftWithoutAScript()
+        {
+            Assert.That(AuthoredAssetYaml.TryGetScriptGuid(null, out string guid), Is.False);
+            Assert.That(guid, Is.Null);
+            Assert.That(AuthoredAssetYaml.ScriptGuidOf(null), Is.Empty);
+            Assert.That(AuthoredAssetYaml.TryGetScriptGuid(typeof(int), out guid), Is.False);
+            Assert.That(guid, Is.Null);
+            Assert.That(AuthoredAssetYaml.ScriptGuidOf(typeof(int)), Is.Empty);
+        }
     }
 }
