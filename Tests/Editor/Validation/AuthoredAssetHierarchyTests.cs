@@ -56,15 +56,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             IReadOnlyList<AuthoredAssetDocument> documents = Hierarchy();
             AuthoredAssetHierarchy hierarchy = new(documents);
             Assert.That(hierarchy.Documents.Count, Is.EqualTo(5));
-            Assert.That(hierarchy.Documents.TryGetValue(1, out var first), Is.True);
+            Assert.That(
+                hierarchy.Documents.TryGetValue(1, out AuthoredAssetDocument first),
+                Is.True
+            );
             Assert.That(first, Is.SameAs(documents[0]));
-            Assert.That(hierarchy.Documents.TryGetValue(11, out var second), Is.True);
+            Assert.That(
+                hierarchy.Documents.TryGetValue(11, out AuthoredAssetDocument second),
+                Is.True
+            );
             Assert.That(second, Is.SameAs(documents[1]));
-            Assert.That(hierarchy.Documents.TryGetValue(10, out var third), Is.True);
+            Assert.That(
+                hierarchy.Documents.TryGetValue(10, out AuthoredAssetDocument third),
+                Is.True
+            );
             Assert.That(third, Is.SameAs(documents[2]));
-            Assert.That(hierarchy.Documents.TryGetValue(2, out var fourth), Is.True);
+            Assert.That(
+                hierarchy.Documents.TryGetValue(2, out AuthoredAssetDocument fourth),
+                Is.True
+            );
             Assert.That(fourth, Is.SameAs(documents[3]));
-            Assert.That(hierarchy.Documents.TryGetValue(20, out var fifth), Is.True);
+            Assert.That(
+                hierarchy.Documents.TryGetValue(20, out AuthoredAssetDocument fifth),
+                Is.True
+            );
             Assert.That(fifth, Is.SameAs(documents[4]));
             Assert.That(hierarchy.Documents.ContainsKey(0), Is.False);
             Assert.That(hierarchy.Documents.ContainsKey(999), Is.False);
@@ -78,7 +93,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 new[] { documents[0], documents[1], documents[0] }
             );
             Assert.That(hierarchy.Documents.ContainsKey(1), Is.False);
-            Assert.That(hierarchy.Documents.TryGetValue(11, out var remaining), Is.True);
+            Assert.That(
+                hierarchy.Documents.TryGetValue(11, out AuthoredAssetDocument remaining),
+                Is.True
+            );
             Assert.That(remaining, Is.SameAs(documents[1]));
             Assert.That(hierarchy.Documents.Count, Is.EqualTo(1));
             Assert.That(hierarchy.TryGetDocument(1, out _), Is.False);
