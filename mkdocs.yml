@@ -225,6 +225,7 @@ nav:
           - Reference Identity: features/utilities/reference-identity.md
           - Reflection Helpers: features/utilities/reflection-helpers.md
           - Helper Utilities: features/utilities/helper-utilities.md
+          - Durable File Guarantees: features/utilities/durable-file-guarantees.md
           - Pooling Guide: features/utilities/pooling-guide.md
       - Logging:
           - Logging Extensions: features/logging/logging-extensions.md

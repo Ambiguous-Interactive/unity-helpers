@@ -1335,6 +1335,9 @@ is best effort: a deletion failure can leave that temporary file behind. Cancell
 that final check can still publish the complete new file. Appending records has a separate contract: a
 cancelled append may have written part of its new record.
 
+[Durable File Guarantees](./durable-file-guarantees.md) records the platform matrix, the failure
+model, and the design options for a stronger multi-file transaction API.
+
 **What it promises:**
 
 - A supported replacement publishes a complete file. If Windows moves the previous file aside and
