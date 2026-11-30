@@ -409,3 +409,18 @@ def test_contextual_keyword_type_name_is_detected(
     assert "'record'" in capsys.readouterr().out
     write(tmp_path, "Runtime/A.cs", "internal class record { }\n")
     assert run(tmp_path, baseline) == 0
+
+
+def test_baseline_key_includes_the_declaring_type(tmp_path: Path) -> None:
+    path = write(
+        tmp_path,
+        "Runtime/A.cs",
+        "internal class HostA { public class Helper { } }\n",
+    )
+    baseline = tmp_path / "baseline.json"
+    assert run(tmp_path, baseline, "--update-baseline") == 0
+    payload = json.loads(baseline.read_text(encoding="utf-8"))
+    assert payload["violations"][0]["container"] == "HostA"
+    assert run(tmp_path, baseline) == 0
+    path.write_text("internal class HostB { public class Helper { } }\n", encoding="utf-8")
+    assert run(tmp_path, baseline) == 1

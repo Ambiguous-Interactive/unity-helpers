@@ -48,6 +48,7 @@ class Violation(NamedTuple):
     """One declaration that the one-type-per-file rule rejects."""
 
     line: int
+    container: str
     name: str
     kind: str
 
@@ -232,6 +233,24 @@ def _declarations(masked: str) -> list[Declaration]:
     return sorted(declarations)
 
 
+def _container_path(declaration: Declaration, declarations: list[Declaration]) -> str:
+    parts: list[str] = []
+    current = declaration
+    while True:
+        parent = None
+        for other in declarations:
+            if other is current:
+                continue
+            if other.start < current.start < other.end and (
+                parent is None or other.start > parent.start
+            ):
+                parent = other
+        if parent is None:
+            return ".".join(reversed(parts))
+        parts.append(parent.name)
+        current = parent
+
+
 def analyze(source: str) -> list[Violation]:
     """Return the rule violations in one C# source file."""
     masked = mask_noise(source)
@@ -255,18 +274,25 @@ def analyze(source: str) -> list[Violation]:
             if is_private is None:
                 is_private = container.keyword != "interface"
             if not is_private:
-                violations.append(Violation(line, declaration.name, "nested"))
+                violations.append(
+                    Violation(
+                        line,
+                        _container_path(declaration, declarations),
+                        declaration.name,
+                        "nested",
+                    )
+                )
     for declaration in top_level[1:]:
         line = source.count("\n", 0, declaration.start) + 1
-        violations.append(Violation(line, declaration.name, "top-level"))
+        violations.append(Violation(line, "", declaration.name, "top-level"))
     return sorted(violations)
 
 
-def _key(relative: str, violation: Violation) -> tuple[str, str, str]:
-    return (relative, violation.name, violation.kind)
+def _key(relative: str, violation: Violation) -> tuple[str, str, str, str]:
+    return (relative, violation.container, violation.name, violation.kind)
 
 
-def _load_baseline(path: Path) -> Counter[tuple[str, str, str]]:
+def _load_baseline(path: Path) -> Counter[tuple[str, str, str, str]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(payload, dict):
         raise TypeError(f"Baseline at {path} is not an object.")
@@ -275,24 +301,34 @@ def _load_baseline(path: Path) -> Counter[tuple[str, str, str]]:
     if not isinstance(raw_violations, list):
         raise TypeError(f"Baseline at {path} does not contain a violations list.")
     violations = cast("list[object]", raw_violations)
-    entries: Counter[tuple[str, str, str]] = Counter()
+    entries: Counter[tuple[str, str, str, str]] = Counter()
     for raw_entry in violations:
         if not isinstance(raw_entry, dict):
             raise TypeError(f"Baseline entry at {path} is not an object.")
         entry = cast("dict[str, object]", raw_entry)
         entry_path = entry.get("path")
+        container = entry.get("container")
         name = entry.get("name")
         kind = entry.get("kind")
-        if not all(isinstance(value, str) for value in (entry_path, name, kind)):
+        if not all(isinstance(value, str) for value in (entry_path, container, name, kind)):
             raise ValueError(f"Baseline entry at {path} is malformed.")
-        entries[(cast("str", entry_path), cast("str", name), cast("str", kind))] += 1
+        entries[
+            (
+                cast("str", entry_path),
+                cast("str", container),
+                cast("str", name),
+                cast("str", kind),
+            )
+        ] += 1
     return entries
 
 
 def _baseline_payload(findings: Iterable[tuple[str, Violation]], checked: int) -> dict[str, object]:
-    ordered = sorted((path, violation.name, violation.kind) for path, violation in findings)
+    ordered = sorted(
+        (path, violation.container, violation.name, violation.kind) for path, violation in findings
+    )
     counts: dict[str, int] = {}
-    for path, _name, _kind in ordered:
+    for path, _container, _name, _kind in ordered:
         root = path.split("/", 1)[0]
         counts[root] = counts.get(root, 0) + 1
     return {
@@ -302,7 +338,10 @@ def _baseline_payload(findings: Iterable[tuple[str, Violation]], checked: int) -
         ),
         "checkedFiles": checked,
         "counts": counts,
-        "violations": [{"path": path, "name": name, "kind": kind} for path, name, kind in ordered],
+        "violations": [
+            {"path": path, "container": container, "name": name, "kind": kind}
+            for path, container, name, kind in ordered
+        ],
     }
 
 
@@ -364,10 +403,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{LABEL} Baseline is missing: {args.baseline}")
             return 1
         baseline = _load_baseline(args.baseline)
-        current: Counter[tuple[str, str, str]] = Counter(
+        current: Counter[tuple[str, str, str, str]] = Counter(
             _key(path, violation) for path, violation in findings
         )
-        seen: Counter[tuple[str, str, str]] = Counter()
+        seen: Counter[tuple[str, str, str, str]] = Counter()
         failed = False
         for path, violation in findings:
             key = _key(path, violation)
@@ -387,13 +426,14 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error file={path},line={violation.line}::{RULE}: {reason}")
             failed = True
         if not args.staged_only:
-            for (path, name, kind), count in sorted(baseline.items()):
-                deficit = count - current[(path, name, kind)]
+            for (path, container, name, kind), count in sorted(baseline.items()):
+                deficit = count - current[(path, container, name, kind)]
+                location = f" in '{container}'" if container else ""
                 for _ in range(deficit):
                     print(
-                        f"::error file={path},line=1::{RULE}: Baseline entry '{name}' "
-                        f"({kind}) no longer exists; run --update-baseline to record the "
-                        "migration."
+                        f"::error file={path},line=1::{RULE}: Baseline entry '{name}'"
+                        f"{location} ({kind}) no longer exists; run --update-baseline to "
+                        "record the migration."
                     )
                     failed = True
         if args.verbose or failed:
