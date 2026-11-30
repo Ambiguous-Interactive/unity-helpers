@@ -15,6 +15,12 @@ sys.path.insert(0, str(ROOT / "scripts"))
 
 import lint_one_type_per_file as gate  # noqa: E402 - path setup is above.
 
+LINTER = "scripts/lint_one_type_per_file.py"
+
+
+def test_linter_source_is_named() -> None:
+    assert (ROOT / LINTER).is_file()
+
 
 def write(repository: Path, relative: str, source: str) -> Path:
     path = repository / relative
