@@ -1,6 +1,9 @@
 // MIT License - Copyright (c) 2025 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+// The test deliberately enumerates loaded assemblies to validate the package reflection helpers.
+#pragma warning disable UAC0005
+
 /*
     This reflection-only helper lives in an assembly without REFLEX_PRESENT; guarding it would break integration
     references.

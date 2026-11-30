@@ -1,6 +1,9 @@
 // MIT License - Copyright (c) 2025 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+// Development-build branches are deliberate contract fixtures.
+#pragma warning disable UAC0009
+
 // UNH-SUPPRESS: This IS the CommonTestBase class
 namespace WallstopStudios.UnityHelpers.Tests.Core
 {

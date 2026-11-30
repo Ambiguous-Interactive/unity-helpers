@@ -1,6 +1,9 @@
 // MIT License - Copyright (c) 2025 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+// The fixture deliberately declares serialization shapes the Unity analyzer rejects.
+#pragma warning disable UAC1009
+
 #if UNITY_EDITOR
 #pragma warning disable CS0414 // Field is assigned but its value is never used
 namespace WallstopStudios.UnityHelpers.Tests.WGroup
