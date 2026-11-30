@@ -397,6 +397,85 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void AnEditorConstraintWinsOverAPlayerPlatform()
+        {
+            string directory = CreateAsmdefDirectory(
+                "\"includePlatforms\": [\"Editor\", \"LinuxStandalone64\"], \"defineConstraints\": [\"UNITY_EDITOR\"]"
+            );
+            try
+            {
+                string source =
+                    "using Package.EditorOnly;\n"
+                    + "public class Subject { }\n"
+                    + "#if UNITY_EDITOR\n"
+                    + "namespace Package.EditorOnly { public static class Helper { } }\n"
+                    + "#endif";
+
+                Assert.IsEmpty(
+                    Analyze(
+                            source,
+                            new[] { "UNITY_EDITOR" },
+                            filePath: Path.Combine(directory, "Consumer.cs")
+                        )
+                        .Select(diagnostic => diagnostic.ToString())
+                        .ToArray()
+                );
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public void ATestAssemblyConstraintIsExcluded()
+        {
+            string directory = CreateAsmdefDirectory(
+                "\"includePlatforms\": [], \"defineConstraints\": [\"UNITY_INCLUDE_TESTS\"]"
+            );
+            try
+            {
+                string source =
+                    "using Package.EditorOnly;\n"
+                    + "public class Subject { }\n"
+                    + "#if UNITY_EDITOR\n"
+                    + "namespace Package.EditorOnly { public static class Helper { } }\n"
+                    + "#endif";
+
+                Assert.IsEmpty(
+                    Analyze(
+                            source,
+                            new[] { "UNITY_EDITOR" },
+                            filePath: Path.Combine(directory, "Consumer.cs")
+                        )
+                        .Select(diagnostic => diagnostic.ToString())
+                        .ToArray()
+                );
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public void APartialTypeWithAPlayerDeclarationIsNotEditorOnly()
+        {
+            string source =
+                "using Package.Partial;\n"
+                + "#if UNITY_EDITOR\n"
+                + "namespace Package.Partial { public partial class Helper { } }\n"
+                + "#endif\n"
+                + "namespace Package.Partial { public partial class Helper { } }";
+
+            Assert.IsEmpty(
+                Analyze(source, new[] { "UNITY_EDITOR" })
+                    .Select(diagnostic => diagnostic.ToString())
+                    .ToArray()
+            );
+        }
+
+        [Test]
         public void UnityEditorItselfIsNotReported()
         {
             string source =
@@ -709,7 +788,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             private static readonly AnalyzerConfigOptions NoOptions =
                 new TestAnalyzerConfigOptions();
 
-            public override AnalyzerConfigOptions GlobalOptions => _global;
+            public override AnalyzerConfigOptions GlobalOptions => NoOptions;
             private readonly AnalyzerConfigOptions _global;
 
             internal TestAnalyzerConfigOptionsProvider(string key, string value)
