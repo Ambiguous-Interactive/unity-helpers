@@ -186,3 +186,9 @@ nested type in the middle reads as the start of a new file's worth of content. O
 boundary into a different build. The backlog it was written for -- 459 sites across 177 files --
 is swept to zero ([#575](https://github.com/Ambiguous-Interactive/unity-helpers/issues/575)); the
 member-ordering sweep that adopted the full rule across 2224 files is #672.
+
+**One named type per file (#865).** A new top-level type gets its own `.cs` file, and a nested
+type must be `private`. `npm run lint:one-type-per-file` enforces both, with the legacy shapes
+frozen in `scripts/one-type-per-file-baseline.json`; run it with `--update-baseline` when a split
+removes an entry. Private nested implementation types (state machines, cache keys, test helpers)
+remain allowed, and they still go last.
