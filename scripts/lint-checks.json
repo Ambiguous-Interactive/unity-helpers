@@ -208,6 +208,18 @@
     "inputs": ["@csharp", "@tooling"]
   },
   {
+    "id": "one-type-per-file-test",
+    "name": "One-type-per-file gate controls",
+    "run": "npm run test:lint-one-type-per-file",
+    "inputs": ["@tooling"]
+  },
+  {
+    "id": "one-type-per-file",
+    "name": "One named type per file",
+    "run": "npm run lint:one-type-per-file",
+    "inputs": ["@csharp", "@tooling"]
+  },
+  {
     "id": "preserve-attributes",
     "name": "IL2CPP-preserved runtime attributes",
     "run": "npm run lint:preserve-attributes",
