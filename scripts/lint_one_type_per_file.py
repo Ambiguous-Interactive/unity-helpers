@@ -7,7 +7,7 @@ import json
 import subprocess
 from collections import Counter
 from pathlib import Path
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, cast
 
 from cli_encoding import configure_output
 from csharp_sources import mask_noise, source_files
@@ -130,9 +130,7 @@ def _delegate_name_start(masked: str, index: int) -> int | None:
             following = close + 1
             while following < len(masked) and masked[following].isspace():
                 following += 1
-            word_end, following_word, following_escaped = _identifier_end(
-                masked, following
-            )
+            word_end, following_word, following_escaped = _identifier_end(masked, following)
             if (
                 following_word
                 and (following_word != "where" or following_escaped)
@@ -215,24 +213,19 @@ def _declarations(masked: str) -> list[Declaration]:
             while name_start < len(masked) and masked[name_start].isspace():
                 name_start += 1
             if keyword == "delegate":
-                name_start = _delegate_name_start(masked, after)
-                if name_start is None:
+                delegate_name_start = _delegate_name_start(masked, after)
+                if delegate_name_start is None:
                     continue
+                name_start = delegate_name_start
             name_end, name, escaped = _identifier_end(masked, name_start)
-            if (
-                not name
-                or (not escaped and name in NOT_A_TYPE_NAME)
-                or name[0].isdigit()
-            ):
+            if not name or (not escaped and name in NOT_A_TYPE_NAME) or name[0].isdigit():
                 continue
             if escaped:
                 name = f"@{name}"
             end = _body_end(masked, name_end)
             if end is None:
                 continue
-            declarations.append(
-                Declaration(index, end, name, _is_private(masked, index))
-            )
+            declarations.append(Declaration(index, end, name, _is_private(masked, index)))
     return sorted(declarations)
 
 
@@ -247,9 +240,8 @@ def analyze(source: str) -> list[Violation]:
         for other in declarations:
             if other is declaration:
                 continue
-            if (
-                other.start < declaration.start < other.end
-                and (container is None or other.start > container.start)
+            if other.start < declaration.start < other.end and (
+                container is None or other.start > container.start
             ):
                 container = other
         line = source.count("\n", 0, declaration.start) + 1
@@ -269,22 +261,28 @@ def _key(relative: str, violation: Violation) -> tuple[str, str, str]:
 
 def _load_baseline(path: Path) -> Counter[tuple[str, str, str]]:
     payload = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(payload, dict) or not isinstance(payload.get("violations"), list):
+    if not isinstance(payload, dict):
+        raise TypeError(f"Baseline at {path} is not an object.")
+    mapping = cast("dict[str, object]", payload)
+    raw_violations = mapping.get("violations")
+    if not isinstance(raw_violations, list):
         raise TypeError(f"Baseline at {path} does not contain a violations list.")
+    violations = cast("list[object]", raw_violations)
     entries: Counter[tuple[str, str, str]] = Counter()
-    for entry in payload["violations"]:
-        if not isinstance(entry, dict):
+    for raw_entry in violations:
+        if not isinstance(raw_entry, dict):
             raise TypeError(f"Baseline entry at {path} is not an object.")
-        try:
-            entries[(entry["path"], entry["name"], entry["kind"])] += 1
-        except KeyError as error:
-            raise ValueError(f"Baseline entry at {path} is malformed.") from error
+        entry = cast("dict[str, object]", raw_entry)
+        entry_path = entry.get("path")
+        name = entry.get("name")
+        kind = entry.get("kind")
+        if not all(isinstance(value, str) for value in (entry_path, name, kind)):
+            raise ValueError(f"Baseline entry at {path} is malformed.")
+        entries[(cast("str", entry_path), cast("str", name), cast("str", kind))] += 1
     return entries
 
 
-def _baseline_payload(
-    findings: Iterable[tuple[str, Violation]], checked: int
-) -> dict[str, object]:
+def _baseline_payload(findings: Iterable[tuple[str, Violation]], checked: int) -> dict[str, object]:
     ordered = sorted((path, violation.name, violation.kind) for path, violation in findings)
     counts: dict[str, int] = {}
     for path, _name, _kind in ordered:
@@ -297,16 +295,12 @@ def _baseline_payload(
         ),
         "checkedFiles": checked,
         "counts": counts,
-        "violations": [
-            {"path": path, "name": name, "kind": kind} for path, name, kind in ordered
-        ],
+        "violations": [{"path": path, "name": name, "kind": kind} for path, name, kind in ordered],
     }
 
 
 def _write_baseline(path: Path, payload: dict[str, object]) -> None:
-    path.write_text(
-        json.dumps(payload, indent=2, sort_keys=False) + "\n", encoding="utf-8"
-    )
+    path.write_text(json.dumps(payload, indent=2, sort_keys=False) + "\n", encoding="utf-8")
 
 
 def _in_scope(relative: str) -> bool:
@@ -317,15 +311,11 @@ def _in_scope(relative: str) -> bool:
     return not any(relative.startswith(prefix) for prefix in EXCLUDED_PREFIXES)
 
 
-def _collect(
-    repository: Path, *, staged_only: bool
-) -> tuple[int, list[tuple[str, Violation]]]:
+def _collect(repository: Path, *, staged_only: bool) -> tuple[int, list[tuple[str, Violation]]]:
     if staged_only:
         files = files_to_check(repository, staged_only=True)
     else:
-        roots = tuple(
-            root for root in SOURCE_ROOTS if (repository / root).exists()
-        )
+        roots = tuple(root for root in SOURCE_ROOTS if (repository / root).exists())
         if not roots:
             raise ValueError("No Unity source roots were found.")
         files = source_files(repository, roots)
@@ -337,8 +327,7 @@ def _collect(
             continue
         checked += 1
         source = read_source(repository, path, staged_only=staged_only)
-        for violation in analyze(source):
-            findings.append((relative, violation))
+        findings.extend((relative, violation) for violation in analyze(source))
     return checked, findings
 
 
@@ -406,7 +395,13 @@ def main(argv: list[str] | None = None) -> int:
                 f"{sum(baseline.values())} baselined."
             )
         return int(failed)
-    except (OSError, TypeError, UnicodeError, ValueError, subprocess.SubprocessError) as error:
+    except (
+        OSError,
+        TypeError,
+        UnicodeError,
+        ValueError,
+        subprocess.SubprocessError,
+    ) as error:
         print(f"{LABEL} {error}")
         return 1
 

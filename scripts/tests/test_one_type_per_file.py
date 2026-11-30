@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-import lint_one_type_per_file as gate  # path setup is above.
+import lint_one_type_per_file as gate  # noqa: E402 - path setup is above.
 
 
 def write(repository: Path, relative: str, source: str) -> Path:
@@ -24,9 +24,7 @@ def write(repository: Path, relative: str, source: str) -> Path:
 
 
 def run(repository: Path, baseline: Path, *extra: str) -> int:
-    return gate.main(
-        ["--repo-root", str(repository), "--baseline", str(baseline), *extra]
-    )
+    return gate.main(["--repo-root", str(repository), "--baseline", str(baseline), *extra])
 
 
 def empty_baseline(path: Path) -> None:
@@ -55,7 +53,11 @@ def test_second_top_level_type_fails(tmp_path: Path, capsys: pytest.CaptureFixtu
 def test_non_private_nested_type_fails(
     tmp_path: Path, access: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    write(tmp_path, "Runtime/A.cs", f"internal class A {{ {access} class Nested {{ }} }}\n")
+    write(
+        tmp_path,
+        "Runtime/A.cs",
+        f"internal class A {{ {access} class Nested {{ }} }}\n",
+    )
     baseline = tmp_path / "baseline.json"
     empty_baseline(baseline)
     assert run(tmp_path, baseline) == 1
@@ -126,7 +128,11 @@ def test_partial_types_in_separate_files_pass(tmp_path: Path) -> None:
 
 
 def test_records_and_same_line_declarations_are_detected(tmp_path: Path) -> None:
-    write(tmp_path, "Runtime/A.cs", "internal record A(int Value) { }\ninternal record struct B(int Value);\n")
+    write(
+        tmp_path,
+        "Runtime/A.cs",
+        "internal record A(int Value) { }\ninternal record struct B(int Value);\n",
+    )
     baseline = tmp_path / "baseline.json"
     empty_baseline(baseline)
     assert run(tmp_path, baseline) == 1
@@ -303,7 +309,11 @@ internal class First
 
 @pytest.mark.parametrize("access", ["private", "public", "internal"])
 def test_nested_delegate_accessibility(tmp_path: Path, access: str) -> None:
-    write(tmp_path, "Runtime/A.cs", f"internal class First {{ {access} delegate void Callback(); }}\n")
+    write(
+        tmp_path,
+        "Runtime/A.cs",
+        f"internal class First {{ {access} delegate void Callback(); }}\n",
+    )
     baseline = tmp_path / "baseline.json"
     empty_baseline(baseline)
     assert run(tmp_path, baseline) == (0 if access == "private" else 1)
@@ -312,7 +322,11 @@ def test_nested_delegate_accessibility(tmp_path: Path, access: str) -> None:
 def test_escaped_keyword_identifier_counts_as_a_type(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    write(tmp_path, "Runtime/A.cs", "internal class First { }\ninternal class @class { }\n")
+    write(
+        tmp_path,
+        "Runtime/A.cs",
+        "internal class First { }\ninternal class @class { }\n",
+    )
     baseline = tmp_path / "baseline.json"
     empty_baseline(baseline)
     assert run(tmp_path, baseline) == 1
