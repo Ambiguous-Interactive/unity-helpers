@@ -337,7 +337,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     builder.Append(type.ContainingNamespace.ToDisplayString()).Append('.');
                 }
 
-                for (int index = parts.Count - 1; index >= 0; --index)
+                for (int index = parts.Count - 1; 0 <= index; --index)
                 {
                     if (index != parts.Count - 1)
                     {

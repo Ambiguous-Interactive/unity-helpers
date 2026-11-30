@@ -439,9 +439,15 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 _global = new TestAnalyzerConfigOptions(key, value);
             }
 
-            public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => NoOptions;
+            public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
+            {
+                return NoOptions;
+            }
 
-            public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => NoOptions;
+            public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
+            {
+                return NoOptions;
+            }
         }
 
         private sealed class TestAnalyzerConfigOptions : AnalyzerConfigOptions
