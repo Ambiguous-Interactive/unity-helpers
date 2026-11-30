@@ -41,7 +41,7 @@
     },
     {
       "name": "create-csharp-file",
-      "sha256": "f1c59625bb2c06776c5e6e1ef82c61993f1dae76a64db9b9ff39736d00738409",
+      "sha256": "e8e0c9e32154278c31726ca8ce7eee92bad48cb1a9b6f56dda7c952eb881e573",
       "parts": [
         "create-csharp-file-part-1.md",
         "create-csharp-file-part-2.md",

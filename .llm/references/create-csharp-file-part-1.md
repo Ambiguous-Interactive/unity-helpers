@@ -190,5 +190,6 @@ member-ordering sweep that adopted the full rule across 2224 files is #672.
 **One named type per file (#865).** A new top-level type gets its own `.cs` file, and a nested
 type must be `private`. `npm run lint:one-type-per-file` enforces both, with the legacy shapes
 frozen in `scripts/one-type-per-file-baseline.json`; run it with `--update-baseline` when a split
-removes an entry. Private nested implementation types (state machines, cache keys, test helpers)
-remain allowed, and they still go last.
+removes an entry. Private nested implementation types (state machines, cache keys, JSON models and
+test helpers) remain allowed, and they still go last; a public or internal JSON model gets its own
+file. Vendored `Runtime/Utils/SevenZip/` is excluded so the next upstream diff stays readable.
