@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE_ROOTS = ("Runtime", "Editor", "Tests", "Generator~")
+SOURCE_ROOTS = ("Runtime", "Editor", "Tests", "Generator~", "Samples~")
 EXCLUDED_PREFIXES = ("Runtime/Utils/SevenZip/",)
 BASELINE_PATH = Path(__file__).with_name("one-type-per-file-baseline.json")
 LABEL = "[lint-one-type-per-file]"

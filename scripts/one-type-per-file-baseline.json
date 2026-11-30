@@ -1,10 +1,11 @@
 {
   "note": "Frozen legacy shapes for #865. New non-private nested types and second top-level types fail UNH014. Remove entries as files are split.",
-  "checkedFiles": 2991,
+  "checkedFiles": 3011,
   "counts": {
     "Editor": 217,
     "Generator~": 238,
     "Runtime": 265,
+    "Samples~": 1,
     "Tests": 441
   },
   "violations": [
@@ -3607,6 +3608,11 @@
       "path": "Runtime/Visuals/UGUI/NonDrawingGraphic.cs",
       "name": "HitShape",
       "kind": "nested"
+    },
+    {
+      "path": "Samples~/Serialization - JSON/Scripts/JsonSerializationDemo.cs",
+      "name": "JsonSerializationDemo",
+      "kind": "top-level"
     },
     {
       "path": "Tests/Acceptance~/NullableMapConsumer/Assets/Consumer/BrowserSafetyCases.cs",
