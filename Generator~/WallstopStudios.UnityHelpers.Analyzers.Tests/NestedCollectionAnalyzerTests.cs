@@ -252,6 +252,62 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             StringAssert.Contains("_field", reported.GetMessage());
         }
 
+        [TestCase("int[,] _grid;", "multi-dimensional array", TestName = "AMultiDimensionalArray")]
+        [TestCase("Dictionary<string, int> _map;", "dictionary", TestName = "ARawDictionary")]
+        [TestCase(
+            "SortedDictionary<string, int> _map;",
+            "dictionary",
+            TestName = "ASortedDictionary"
+        )]
+        [TestCase(
+            "IDictionary<string, int> _map;",
+            "dictionary",
+            TestName = "ADictionaryInterface"
+        )]
+        [TestCase("HashSet<int> _set;", "set", TestName = "ARawSet")]
+        [TestCase("SortedSet<int> _set;", "set", TestName = "ASortedSet")]
+        [TestCase("ISet<int> _set;", "set", TestName = "ASetInterface")]
+        [TestCase("Action _callback;", "delegate", TestName = "ADelegate")]
+        [TestCase("Func<int, int> _callback;", "delegate", TestName = "AGenericDelegate")]
+        [TestCase("int? _optional;", "Nullable", TestName = "ANullable")]
+        public void EveryShapeUnityDoesNotSerializeIsReported(string declaration, string reason)
+        {
+            Diagnostic reported = Single($"[SerializeField] private {declaration}");
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.Contains("_", reported.GetMessage());
+            StringAssert.Contains(reason, reported.GetMessage());
+        }
+
+        [Test]
+        public void UnsupportedShapesRespectTheUnitySerializationGate()
+        {
+            Assert.IsEmpty(
+                Analyze("private Dictionary<string, int> _map;"),
+                "a private field with no [SerializeField] never reaches Unity's serializer"
+            );
+            Assert.IsEmpty(
+                Analyze("private int? _optional;"),
+                "a private nullable field with no [SerializeField] is not serialized"
+            );
+            Assert.IsEmpty(
+                Analyze("[SerializeField] private static Dictionary<string, int> Shared;"),
+                "Unity serializes no static field"
+            );
+            Assert.IsEmpty(
+                Analyze("[NonSerialized] public Dictionary<string, int> Map;"),
+                "[NonSerialized] is the author saying so outright"
+            );
+            Assert.IsEmpty(
+                AnalyzeInPlainClass("public Dictionary<string, int> Map;"),
+                "a public field on a plain class may never reach Unity at all"
+            );
+            Assert.IsNotEmpty(
+                Analyze("public Dictionary<string, int> Map;"),
+                "a public field on a MonoBehaviour certainly does"
+            );
+        }
+
         /// <summary>
         /// The wrapper the package ships for exactly this, and the ordinary declarations that
         /// resemble the broken one closely enough to be worth pinning.
@@ -264,7 +320,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [TestCase("SerializableHashSet<string> _set;", TestName = "ASetOfScalars")]
         [TestCase("List<int> _list;", TestName = "APlainList")]
         [TestCase("string[] _names;", TestName = "AnArrayOfStrings")]
-        [TestCase("int[,] _grid;", TestName = "AMultiDimensionalArray")]
         [TestCase("List<Sprite> _sprites;", TestName = "AListOfUnityObjects")]
         [TestCase(
             "SerializableDictionary<string, Sprite> _byName;",

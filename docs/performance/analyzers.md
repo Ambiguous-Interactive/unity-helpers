@@ -112,7 +112,7 @@ hashes. The broader compiler/tooling work in issue #1200 remains open.
 | Id                                                                       | Reports                                                               |
 | ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
 | [`WUH001`](#wuh001-a-lookup-factory-passed-as-a-method-group)            | A lookup factory passed as a method group                             |
-| [`WUH002`](#wuh002-a-nested-collection-unity-does-not-serialize)         | A nested collection Unity does not serialize                          |
+| [`WUH002`](#wuh002-a-field-shape-unity-does-not-serialize)               | A field shape Unity does not serialize                                |
 | [`WUH003`](#wuh003-null-propagation-on-a-unityengineobject)              | `?.` / `?[]` / `??` / `??=` / `is null` on a `UnityEngine.Object`     |
 | [`WUH004`](#wuh004-a-null-assertion-that-passes-over-a-destroyed-object) | An NUnit null assertion that passes over a destroyed object           |
 | [`WUH005`](#wuh005-unityenginerandom)                                    | `UnityEngine.Random`, which no test can replay in isolation           |
@@ -218,23 +218,47 @@ finds the key. Same defect.
   the compilation's language version and stays silent above C# 10.
 - A method named `GetOrAdd` on a type that is not in the list above. Your own cache type is yours.
 
-## `WUH002`: a nested collection Unity does not serialize
+## `WUH002`: a field shape Unity does not serialize
 
-Unity's serializer flattens a `List<T>` or a `T[]` into a repeated field, and it will not do that
-twice. A field that resolves onto a collection **of collections** is dropped in full, with no error
-and no warning: the asset records the outer structure and none of the inner values, and the
-Inspector goes on accepting edits that vanish on the next reload.
+Unity's serializer handles a single-dimension array or a `List<T>` by flattening it into a repeated
+field. It does not handle every shape a field can declare. Unity drops a nested collection, a
+multi-dimensional array, a raw dictionary or set, a delegate and a `Nullable<T>` entirely, with no
+error and no warning: the asset records nothing, and the Inspector goes on accepting edits that
+vanish on the next reload.
 
 ```csharp
-// WUH002: backs onto List<Foo>[], so every value is lost on save.
+// WUH002: a nested collection; Unity will not flatten twice.
 [SerializeField] private SerializableDictionary<string, List<Foo>> _byTier;
 
-// Saves: the outer array now holds a class, which Unity does serialize.
-[SerializeField] private SerializableDictionary<string, SerializableList<Foo>> _byTier;
+// WUH002: Unity does not serialize a multi-dimensional array.
+[SerializeField] private int[,] _grid;
+
+// WUH002: a raw dictionary and a raw set have no Unity-serialized backing.
+[SerializeField] private Dictionary<string, Foo> _rawByName;
+[SerializeField] private HashSet<Foo> _rawTags;
+
+// WUH002: delegates and Nullable<T> are not serialized fields.
+[SerializeField] private Action _onChanged;
+[SerializeField] private int? _optionalCount;
 ```
 
-[`SerializableList<T>`](../features/serialization/serialization-types.md) ships for exactly this. It
-is a `[Serializable]` class wrapping one `List<T>`, which is the layer of indirection Unity needs.
+Use a shape Unity serializes:
+
+```csharp
+[SerializeField] private SerializableDictionary<string, SerializableList<Foo>> _byTier;
+[SerializeField] private int[] _grid;
+[SerializeField] private SerializableDictionary<string, Foo> _byName;
+[SerializeField] private SerializableHashSet<Foo> _tags;
+[SerializeField] private string _onChanged;
+[SerializeField] private int _count;
+[SerializeField] private bool _hasCount;
+```
+
+[`SerializableList<T>`](../features/serialization/serialization-types.md) ships for the nested
+collection case. `SerializableDictionary<TKey, TValue>` and `SerializableHashSet<T>` provide the
+Unity-serialized backing a raw `Dictionary<TKey, TValue>` or `HashSet<T>` does not. Unity 6.6 can
+serialize a raw dictionary behind `[SerializeField]`; the rule still reports it because the
+package supports editors that drop it, and the package adapters work across the supported range.
 
 ### Why the declaration does not look nested
 
@@ -254,6 +278,10 @@ Any field Unity will serialize:
   written the ordinary way (`[Serializable]`, public fields, no `[SerializeField]` anywhere) is
   exactly what a dictionary value usually is, and Unity serializes its public fields.
 
+The nested-collection walk reaches those nested public fields. The multi-dimensional array, raw
+collection, delegate and nullable checks run on the declared field, including a public field on a
+`UnityEngine.Object`; a raw shape inside a nested DTO is a follow-up.
+
 ### What it deliberately does not report
 
 - A public field on a plain class that has no `[SerializeField]`, where nothing has established
@@ -262,8 +290,8 @@ Any field Unity will serialize:
 - Anything marked `[NonSerialized]`, `static`, or `const`.
 - A collection of `UnityEngine.Object` references. Those are serialized as references to a separate
   asset, so the nesting never happens.
-- A multi-dimensional array. Unity serializes `int[,]` at no nesting at all, so reporting it here
-  would name the wrong cause.
+- The package's `SerializableDictionary<TKey, TValue>` and `SerializableHashSet<T>` fields: their
+  backing arrays are the shape Unity serializes, so they are not raw collections.
 
 ## `WUH003`: null-propagation on a `UnityEngine.Object`
 

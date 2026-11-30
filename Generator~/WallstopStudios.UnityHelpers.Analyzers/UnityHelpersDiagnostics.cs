@@ -42,8 +42,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             );
 
         /// <summary>
-        /// A Unity-serialized field that resolves onto a collection of collections, which Unity
-        /// drops entirely and silently.
+        /// A Unity-serialized field whose declared shape Unity does not serialize, including a
+        /// collection of collections, a multi-dimensional array, a raw dictionary or set, a
+        /// delegate, and a <c>Nullable&lt;T&gt;</c>.
         /// </summary>
         /// <remarks>
         /// The declaration compiles, the Inspector renders it, and edits made there survive until
@@ -55,8 +56,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         internal static readonly DiagnosticDescriptor NestedCollectionIsNotSerialized =
             new DiagnosticDescriptor(
                 "WUH002",
-                "Unity does not serialize a nested collection",
-                "'{0}' resolves onto '{1}', a collection whose elements are themselves '{2}'. Unity serializes neither, and reports nothing: the asset keeps the outer structure and loses every inner value, while the Inspector goes on accepting edits that vanish on reload. Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection.",
+                "Unity does not serialize this field shape",
+                "'{0}' is {1}. Unity does not serialize this shape and reports nothing: the asset loses the value while the Inspector keeps accepting edits. {2}",
                 "Correctness",
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: true
