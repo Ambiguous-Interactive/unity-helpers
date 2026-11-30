@@ -30,7 +30,6 @@ NOT_A_TYPE_NAME = frozenset(
         "new",
         "class",
         "struct",
-        "record",
         "interface",
         "enum",
         "unmanaged",

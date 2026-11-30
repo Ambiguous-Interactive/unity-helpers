@@ -397,3 +397,15 @@ def test_escaped_name_without_whitespace_after_the_keyword(
     assert "@A" in capsys.readouterr().out
     write(tmp_path, "Runtime/A.cs", "internal class@A { }\n")
     assert run(tmp_path, baseline) == 0
+
+
+def test_contextual_keyword_type_name_is_detected(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tmp_path, "Runtime/A.cs", "internal class First { }\ninternal class record { }\n")
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 1
+    assert "'record'" in capsys.readouterr().out
+    write(tmp_path, "Runtime/A.cs", "internal class record { }\n")
+    assert run(tmp_path, baseline) == 0
