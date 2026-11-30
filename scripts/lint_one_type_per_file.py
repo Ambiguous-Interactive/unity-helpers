@@ -209,7 +209,7 @@ def _declarations(masked: str) -> list[Declaration]:
             if before >= 0 and (masked[before].isalnum() or masked[before] in "_@"):
                 continue
             after = index + len(needle)
-            if after >= len(masked) or not masked[after].isspace():
+            if after >= len(masked) or not (masked[after].isspace() or masked[after] == "@"):
                 continue
             name_start = after
             while name_start < len(masked) and masked[name_start].isspace():

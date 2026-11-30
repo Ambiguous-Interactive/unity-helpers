@@ -385,3 +385,15 @@ def test_repository_baseline_totals_match_its_counts() -> None:
         for root in counts
     }
     assert by_root == counts
+
+
+def test_escaped_name_without_whitespace_after_the_keyword(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tmp_path, "Runtime/A.cs", "internal class Existing { }\ninternal class@A { }\n")
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 1
+    assert "@A" in capsys.readouterr().out
+    write(tmp_path, "Runtime/A.cs", "internal class@A { }\n")
+    assert run(tmp_path, baseline) == 0
