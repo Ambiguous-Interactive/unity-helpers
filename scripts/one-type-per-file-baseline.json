@@ -2,10 +2,10 @@
   "note": "Frozen legacy shapes for #865. New non-private nested types and second top-level types fail UNH014. Remove entries as files are split.",
   "checkedFiles": 2991,
   "counts": {
-    "Editor": 215,
+    "Editor": 217,
     "Generator~": 238,
-    "Runtime": 264,
-    "Tests": 438
+    "Runtime": 265,
+    "Tests": 441
   },
   "violations": [
     {
@@ -101,6 +101,11 @@
     {
       "path": "Editor/CustomDrawers/SerializableDictionaryPropertyDrawer.cs",
       "name": "PaginationState",
+      "kind": "nested"
+    },
+    {
+      "path": "Editor/CustomDrawers/SerializableDictionaryPropertyDrawer.cs",
+      "name": "PaletteValueDrawHandler",
       "kind": "nested"
     },
     {
@@ -976,6 +981,11 @@
     {
       "path": "Editor/Utils/WButton/WButtonStyles.cs",
       "name": "ColoredButtonStyle",
+      "kind": "nested"
+    },
+    {
+      "path": "Editor/Utils/WGroup/WGroupGUI.cs",
+      "name": "PropertyOverride",
       "kind": "nested"
     },
     {
@@ -2872,6 +2882,11 @@
       "path": "Runtime/Core/Helper/ReflectionHelpers.Factory.cs",
       "name": "ReflectionDelegateStrategy",
       "kind": "nested"
+    },
+    {
+      "path": "Runtime/Core/Helper/ReflectionHelpers.cs",
+      "name": "ReflectionHelpers",
+      "kind": "top-level"
     },
     {
       "path": "Runtime/Core/Helper/RestorableGlobal.cs",
@@ -4776,6 +4791,21 @@
     {
       "path": "Tests/Runtime/Extensions/EnumGeneratedFastPathTests.cs",
       "name": "GeneratedFlags",
+      "kind": "nested"
+    },
+    {
+      "path": "Tests/Runtime/Extensions/IListExtensionTests.cs",
+      "name": "ContainerFactory",
+      "kind": "nested"
+    },
+    {
+      "path": "Tests/Runtime/Extensions/IListExtensionTests.cs",
+      "name": "IntSortAlgorithm",
+      "kind": "nested"
+    },
+    {
+      "path": "Tests/Runtime/Extensions/IListExtensionTests.cs",
+      "name": "TupleSortAlgorithm",
       "kind": "nested"
     },
     {

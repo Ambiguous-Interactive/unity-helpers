@@ -262,3 +262,65 @@ internal class After { }
     baseline = tmp_path / "baseline.json"
     empty_baseline(baseline)
     assert run(tmp_path, baseline) == 1
+
+
+def test_delegate_declarations_count_as_named_types(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(
+        tmp_path,
+        "Runtime/A.cs",
+        "internal class First { }\n"
+        "internal delegate T Generic<T>(T value) where T : class;\n"
+        "internal delegate (int, int) Tuple(int value);\n"
+        "internal delegate void Attributed([System.Obsolete(new int[] { 1 })] int value);\n",
+    )
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 1
+    output = capsys.readouterr().out
+    assert "'Generic'" in output
+    assert "'Tuple'" in output
+    assert "'Attributed'" in output
+
+
+def test_anonymous_delegates_and_function_pointers_do_not_count(tmp_path: Path) -> None:
+    source = """
+internal class First
+{
+    private void M()
+    {
+        System.Action action = delegate { };
+        System.Func<int, int> function = delegate (int value) { return value; };
+    }
+}
+"""
+    write(tmp_path, "Runtime/A.cs", source)
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 0
+
+
+@pytest.mark.parametrize("access", ["private", "public", "internal"])
+def test_nested_delegate_accessibility(tmp_path: Path, access: str) -> None:
+    write(tmp_path, "Runtime/A.cs", f"internal class First {{ {access} delegate void Callback(); }}\n")
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == (0 if access == "private" else 1)
+
+
+def test_escaped_keyword_identifier_counts_as_a_type(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tmp_path, "Runtime/A.cs", "internal class First { }\ninternal class @class { }\n")
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 1
+    assert "@class" in capsys.readouterr().out
+
+
+def test_a_single_escaped_keyword_type_passes(tmp_path: Path) -> None:
+    write(tmp_path, "Runtime/A.cs", "internal class @class { }\n")
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 0

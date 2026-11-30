@@ -22,7 +22,7 @@ EXCLUDED_PREFIXES = ("Runtime/Utils/SevenZip/",)
 BASELINE_PATH = Path(__file__).with_name("one-type-per-file-baseline.json")
 LABEL = "[lint-one-type-per-file]"
 RULE = "UNH014"
-KEYWORDS = ("class", "struct", "interface", "record", "enum")
+KEYWORDS = ("class", "struct", "interface", "record", "enum", "delegate")
 ACCESS = frozenset(("public", "private", "protected", "internal", "file"))
 NOT_A_TYPE_NAME = frozenset(
     (
@@ -62,14 +62,89 @@ class Declaration(NamedTuple):
     is_private: bool
 
 
-def _identifier_end(masked: str, index: int) -> tuple[int, str]:
+def _identifier_end(masked: str, index: int) -> tuple[int, str, bool]:
     cursor = index
-    if cursor < len(masked) and masked[cursor] == "@":
+    escaped = cursor < len(masked) and masked[cursor] == "@"
+    if escaped:
         cursor += 1
     start = cursor
     while cursor < len(masked) and (masked[cursor].isalnum() or masked[cursor] == "_"):
         cursor += 1
-    return cursor, masked[start:cursor]
+    return cursor, masked[start:cursor], escaped
+
+
+def _name_before(masked: str, paren: int) -> int | None:
+    cursor = paren - 1
+    while cursor >= 0 and masked[cursor].isspace():
+        cursor -= 1
+    if cursor >= 0 and masked[cursor] == ">":
+        depth = 0
+        while cursor >= 0:
+            if masked[cursor] == ">":
+                depth += 1
+            elif masked[cursor] == "<":
+                depth -= 1
+                if depth == 0:
+                    cursor -= 1
+                    break
+            cursor -= 1
+        while cursor >= 0 and masked[cursor].isspace():
+            cursor -= 1
+    if cursor < 0 or not (masked[cursor].isalnum() or masked[cursor] == "_"):
+        return None
+    while cursor >= 0 and (masked[cursor].isalnum() or masked[cursor] == "_"):
+        cursor -= 1
+    start = cursor + 1
+    if start > 0 and masked[start - 1] == "@":
+        start -= 1
+    return start
+
+
+def _delegate_name_start(masked: str, index: int) -> int | None:
+    cursor = index
+    brackets = 0
+    angles = 0
+    while cursor < len(masked):
+        character = masked[cursor]
+        if character == "[":
+            brackets += 1
+        elif character == "]":
+            brackets = max(0, brackets - 1)
+        elif brackets == 0 and character == "<":
+            angles += 1
+        elif brackets == 0 and character == ">":
+            angles = max(0, angles - 1)
+        elif brackets == 0 and angles == 0 and character == "(":
+            depth = 0
+            close = cursor
+            while close < len(masked):
+                if masked[close] == "(":
+                    depth += 1
+                elif masked[close] == ")":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                close += 1
+            if close >= len(masked):
+                return None
+            following = close + 1
+            while following < len(masked) and masked[following].isspace():
+                following += 1
+            word_end, following_word, following_escaped = _identifier_end(
+                masked, following
+            )
+            if (
+                following_word
+                and (following_word != "where" or following_escaped)
+                and word_end > following
+            ):
+                cursor = close + 1
+                continue
+            return _name_before(masked, cursor)
+        elif brackets == 0 and angles == 0 and character == ";":
+            return None
+        cursor += 1
+    return None
 
 
 def _body_end(masked: str, start: int) -> int | None:
@@ -139,9 +214,19 @@ def _declarations(masked: str) -> list[Declaration]:
             name_start = after
             while name_start < len(masked) and masked[name_start].isspace():
                 name_start += 1
-            name_end, name = _identifier_end(masked, name_start)
-            if not name or name in NOT_A_TYPE_NAME or name[0].isdigit():
+            if keyword == "delegate":
+                name_start = _delegate_name_start(masked, after)
+                if name_start is None:
+                    continue
+            name_end, name, escaped = _identifier_end(masked, name_start)
+            if (
+                not name
+                or (not escaped and name in NOT_A_TYPE_NAME)
+                or name[0].isdigit()
+            ):
                 continue
+            if escaped:
+                name = f"@{name}"
             end = _body_end(masked, name_end)
             if end is None:
                 continue
