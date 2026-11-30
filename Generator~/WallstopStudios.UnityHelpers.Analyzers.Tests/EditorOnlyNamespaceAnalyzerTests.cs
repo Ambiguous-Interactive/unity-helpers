@@ -336,6 +336,67 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void ACustomEditorPrefixDoesNotMakeTheAssemblyEditorOnly()
+        {
+            string directory = CreateAsmdefDirectory(
+                "\"includePlatforms\": [], \"defineConstraints\": [\"UNITY_EDITOR_TOOLS\"]"
+            );
+            try
+            {
+                string source =
+                    "using Package.EditorOnly;\n"
+                    + "public class Subject { }\n"
+                    + "#if UNITY_EDITOR\n"
+                    + "namespace Package.EditorOnly { public static class Helper { } }\n"
+                    + "#endif";
+
+                ImmutableArray<Diagnostic> reported = Analyze(
+                    source,
+                    new[] { "UNITY_EDITOR" },
+                    filePath: Path.Combine(directory, "Consumer.cs")
+                );
+                Assert.AreEqual(1, reported.Length);
+                Assert.AreEqual(DiagnosticId, reported[0].Id);
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public void AConfiguredEditorDefineConstraintMakesTheAssemblyEditorOnly()
+        {
+            string directory = CreateAsmdefDirectory(
+                "\"includePlatforms\": [], \"defineConstraints\": [\"TOOLS_ONLY\"]"
+            );
+            try
+            {
+                string source =
+                    "using Package.EditorOnly;\n"
+                    + "public class Subject { }\n"
+                    + "#if UNITY_EDITOR\n"
+                    + "namespace Package.EditorOnly { public static class Helper { } }\n"
+                    + "#endif";
+
+                Assert.IsEmpty(
+                    Analyze(
+                            source,
+                            new[] { "UNITY_EDITOR" },
+                            configuredSymbols: "TOOLS_ONLY",
+                            filePath: Path.Combine(directory, "Consumer.cs")
+                        )
+                        .Select(diagnostic => diagnostic.ToString())
+                        .ToArray()
+                );
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
         public void UnityEditorItselfIsNotReported()
         {
             string source =

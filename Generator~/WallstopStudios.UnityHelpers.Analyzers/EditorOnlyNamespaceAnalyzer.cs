@@ -78,8 +78,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private static readonly ImmutableArray<DiagnosticDescriptor> SupportedRules =
             ImmutableArray.Create(UnityHelpersDiagnostics.EditorOnlyNamespaceImported);
 
-        private static readonly Func<string, bool> EvaluateDirectoryDelegate = EvaluateDirectory;
-
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
 
@@ -89,7 +87,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 string,
                 bool
             >(StringComparer.Ordinal);
-            PlayerView view = new PlayerView(context.Compilation, context.Options, directoryCache);
+            ImmutableHashSet<string> editorSymbols = ReadEditorOnlySymbols(context.Options, null);
+            PlayerView view = new PlayerView(
+                context.Compilation,
+                context.Options,
+                directoryCache,
+                editorSymbols
+            );
             context.RegisterSyntaxNodeAction(
                 syntaxContext => AnalyzeUsing(syntaxContext, view),
                 SyntaxKind.UsingDirective
@@ -147,7 +151,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
         private static bool IsEditorOnlyTree(
             SyntaxTree tree,
-            ConcurrentDictionary<string, bool> directoryCache
+            ConcurrentDictionary<string, bool> directoryCache,
+            ImmutableHashSet<string> editorSymbols
         )
         {
             string filePath = tree.FilePath;
@@ -174,14 +179,17 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             bool verdict;
             if (!directoryCache.TryGetValue(directory, out verdict))
             {
-                verdict = EvaluateDirectoryDelegate(directory);
+                verdict = EvaluateDirectory(directory, editorSymbols);
                 directoryCache.TryAdd(directory, verdict);
             }
 
             return verdict;
         }
 
-        private static bool EvaluateDirectory(string directory)
+        private static bool EvaluateDirectory(
+            string directory,
+            ImmutableHashSet<string> editorSymbols
+        )
         {
             string current = directory;
             for (int depth = 0; depth < 128 && !string.IsNullOrEmpty(current); ++depth)
@@ -220,7 +228,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 {
                     foreach (string definition in definitions)
                     {
-                        if (IsEditorOnlyAsmdef(definition))
+                        if (IsEditorOnlyAsmdef(definition, editorSymbols))
                         {
                             return true;
                         }
@@ -253,7 +261,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             return HasEditorFolder(directory);
         }
 
-        private static bool IsEditorOnlyAsmdef(string path)
+        private static bool IsEditorOnlyAsmdef(string path, ImmutableHashSet<string> editorSymbols)
         {
             string text;
             try
@@ -298,7 +306,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 foreach (string constraint in constraints.Split(','))
                 {
                     string trimmed = constraint.Trim().Trim('"').Trim();
-                    if (trimmed.StartsWith("UNITY_EDITOR", StringComparison.Ordinal))
+                    if (editorSymbols.Contains(trimmed))
                     {
                         return true;
                     }
@@ -455,6 +463,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             private readonly Compilation _compilation;
             private readonly AnalyzerOptions _options;
             private readonly ConcurrentDictionary<string, bool> _directoryCache;
+            private readonly ImmutableHashSet<string> _editorSymbols;
             private readonly ConcurrentDictionary<SyntaxTree, PlayerTreeInfo> _playerTrees = new();
             private readonly ConcurrentDictionary<string, bool> _namespaceVerdicts = new();
             private readonly Func<SyntaxTree, PlayerTreeInfo> _parsePlayerTree;
@@ -462,12 +471,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             internal PlayerView(
                 Compilation compilation,
                 AnalyzerOptions options,
-                ConcurrentDictionary<string, bool> directoryCache
+                ConcurrentDictionary<string, bool> directoryCache,
+                ImmutableHashSet<string> editorSymbols
             )
             {
                 _compilation = compilation;
                 _options = options;
                 _directoryCache = directoryCache;
+                _editorSymbols = editorSymbols;
                 _parsePlayerTree = ParsePlayerTree;
             }
 
@@ -644,7 +655,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
             internal bool IsEditorOnlyTree(SyntaxTree tree)
             {
-                return EditorOnlyNamespaceAnalyzer.IsEditorOnlyTree(tree, _directoryCache);
+                return EditorOnlyNamespaceAnalyzer.IsEditorOnlyTree(
+                    tree,
+                    _directoryCache,
+                    _editorSymbols
+                );
             }
 
             internal bool IsPlayerActive(UsingDirectiveSyntax directive)
