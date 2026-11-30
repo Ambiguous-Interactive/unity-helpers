@@ -59,7 +59,8 @@ class Declaration(NamedTuple):
     start: int
     end: int
     name: str
-    is_private: bool
+    keyword: str
+    explicit_private: bool | None
 
 
 def _identifier_end(masked: str, index: int) -> tuple[int, str, bool]:
@@ -174,12 +175,13 @@ def _body_end(masked: str, start: int) -> int | None:
     return None
 
 
-def _is_private(masked: str, start: int) -> bool:
-    prefix = masked[max(0, start - 400) : start]
-    boundary = max(prefix.rfind(";"), prefix.rfind("{"), prefix.rfind("}"))
+def _explicit_private(masked: str, start: int) -> bool | None:
+    cursor = start - 1
+    while cursor >= 0 and masked[cursor] not in ";{}":
+        cursor -= 1
     words: list[str] = []
     token: list[str] = []
-    for character in prefix[boundary + 1 :]:
+    for character in masked[cursor + 1 : start]:
         if character.isalnum() or character == "_":
             token.append(character)
         elif token:
@@ -189,8 +191,8 @@ def _is_private(masked: str, start: int) -> bool:
         words.append("".join(token))
     modifiers = [word for word in words if word in ACCESS]
     if not modifiers:
-        return True
-    return modifiers.count("private") == 1 and len(modifiers) == 1
+        return None
+    return modifiers == ["private"]
 
 
 def _declarations(masked: str) -> list[Declaration]:
@@ -225,7 +227,9 @@ def _declarations(masked: str) -> list[Declaration]:
             end = _body_end(masked, name_end)
             if end is None:
                 continue
-            declarations.append(Declaration(index, end, name, _is_private(masked, index)))
+            declarations.append(
+                Declaration(index, end, name, keyword, _explicit_private(masked, index))
+            )
     return sorted(declarations)
 
 
@@ -247,8 +251,12 @@ def analyze(source: str) -> list[Violation]:
         line = source.count("\n", 0, declaration.start) + 1
         if container is None:
             top_level.append(declaration)
-        elif not declaration.is_private:
-            violations.append(Violation(line, declaration.name, "nested"))
+        else:
+            is_private = declaration.explicit_private
+            if is_private is None:
+                is_private = container.keyword != "interface"
+            if not is_private:
+                violations.append(Violation(line, declaration.name, "nested"))
     for declaration in top_level[1:]:
         line = source.count("\n", 0, declaration.start) + 1
         violations.append(Violation(line, declaration.name, "top-level"))

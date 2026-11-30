@@ -79,7 +79,7 @@ def test_non_private_nested_type_fails(
 def test_private_or_default_nested_type_passes(tmp_path: Path, nested: str) -> None:
     write(tmp_path, "Runtime/A.cs", f"internal class A {{ {nested} }}\n")
     baseline = tmp_path / "baseline.json"
-    assert run(tmp_path, baseline, "--update-baseline") == 0
+    empty_baseline(baseline)
     assert run(tmp_path, baseline) == 0
 
 
@@ -98,7 +98,7 @@ public enum RawLiteral { None }
 """
     write(tmp_path, "Runtime/A.cs", source)
     baseline = tmp_path / "baseline.json"
-    assert run(tmp_path, baseline, "--update-baseline") == 0
+    empty_baseline(baseline)
     assert run(tmp_path, baseline) == 0
 
 
@@ -123,7 +123,7 @@ def test_partial_types_in_separate_files_pass(tmp_path: Path) -> None:
     write(tmp_path, "Runtime/A.cs", "internal partial class A { }\n")
     write(tmp_path, "Runtime/A.Extra.cs", "internal partial class A { }\n")
     baseline = tmp_path / "baseline.json"
-    assert run(tmp_path, baseline, "--update-baseline") == 0
+    empty_baseline(baseline)
     assert run(tmp_path, baseline) == 0
 
 
@@ -294,10 +294,11 @@ def test_anonymous_delegates_and_function_pointers_do_not_count(tmp_path: Path) 
     source = """
 internal class First
 {
-    private void M()
+    private unsafe void M()
     {
         System.Action action = delegate { };
         System.Func<int, int> function = delegate (int value) { return value; };
+        delegate*<void> pointer = null;
     }
 }
 """
@@ -338,3 +339,43 @@ def test_a_single_escaped_keyword_type_passes(tmp_path: Path) -> None:
     baseline = tmp_path / "baseline.json"
     empty_baseline(baseline)
     assert run(tmp_path, baseline) == 0
+
+
+def test_interface_nested_type_is_implicitly_public(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write(tmp_path, "Runtime/A.cs", "internal interface I { class Nested { } }\n")
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 1
+    assert "Nested" in capsys.readouterr().out
+
+
+def test_private_nested_type_in_interface_passes(tmp_path: Path) -> None:
+    write(tmp_path, "Runtime/A.cs", "internal interface I { private class Nested { } }\n")
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 0
+
+
+def test_long_comment_does_not_hide_a_public_modifier(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    comment = "/*" + ("x" * 600) + "*/"
+    write(tmp_path, "Runtime/A.cs", f"internal class A {{ public {comment} class Nested {{ }} }}\n")
+    baseline = tmp_path / "baseline.json"
+    empty_baseline(baseline)
+    assert run(tmp_path, baseline) == 1
+    assert "Nested" in capsys.readouterr().out
+
+
+def test_repository_baseline_totals_match_its_counts() -> None:
+    payload = json.loads(gate.BASELINE_PATH.read_text(encoding="utf-8"))
+    violations = payload["violations"]
+    counts = payload["counts"]
+    assert len(violations) == sum(counts.values())
+    by_root = {
+        root: sum(1 for entry in violations if entry["path"].split("/")[0] == root)
+        for root in counts
+    }
+    assert by_root == counts
