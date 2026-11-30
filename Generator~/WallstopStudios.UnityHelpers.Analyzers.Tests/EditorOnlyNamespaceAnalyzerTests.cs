@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
     using System;
     using System.Collections.Generic;
     using System.Collections.Immutable;
+    using System.IO;
     using System.Linq;
     using Microsoft.CodeAnalysis;
     using Microsoft.CodeAnalysis.CSharp;
@@ -41,7 +42,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             string[] symbols = null,
             MetadataReference[] extraReferences = null,
             string configuredSymbols = null,
-            bool editorAssembly = false
+            string filePath = null,
+            LanguageVersion languageVersion = LanguageVersion.CSharp9
         )
         {
             return AnalyzeCompilation(
@@ -50,7 +52,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 symbols,
                 extraReferences,
                 configuredSymbols,
-                editorAssembly
+                filePath,
+                languageVersion
             );
         }
 
@@ -60,7 +63,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             string[] symbols,
             MetadataReference[] extraReferences,
             string configuredSymbols,
-            bool editorAssembly
+            string filePath,
+            LanguageVersion languageVersion
         )
         {
             List<MetadataReference> references = FrameworkReferences();
@@ -69,20 +73,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 references.AddRange(extraReferences);
             }
 
-            if (editorAssembly)
-            {
-                references.Add(
-                    CreateReference(
-                        "UnityEditor",
-                        "namespace UnityEditor { public class EditorWindow { } }",
-                        symbols
-                    )
-                );
-            }
-
             CSharpCompilation compilation = CSharpCompilation.Create(
                 assemblyName,
-                new[] { Parse(source, symbols) },
+                new[] { Parse(source, symbols, filePath, languageVersion) },
                 references,
                 new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             );
@@ -115,14 +108,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 .GetResult();
         }
 
-        private static SyntaxTree Parse(string source, string[] symbols)
+        private static SyntaxTree Parse(
+            string source,
+            string[] symbols,
+            string filePath = null,
+            LanguageVersion languageVersion = LanguageVersion.CSharp9
+        )
         {
             return CSharpSyntaxTree.ParseText(
                 source,
                 new CSharpParseOptions(
-                    LanguageVersion.CSharp9,
+                    languageVersion,
                     preprocessorSymbols: symbols ?? Array.Empty<string>()
-                )
+                ),
+                filePath
             );
         }
 
@@ -238,18 +237,102 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [Test]
         public void AnEditorAssemblyIsNotReported()
         {
-            string source =
-                "using Package.EditorOnly;\n"
-                + "public class Subject { }\n"
-                + "#if UNITY_EDITOR\n"
-                + "namespace Package.EditorOnly { public static class Helper { } }\n"
-                + "#endif";
+            string directory = CreateAsmdefDirectory("\"includePlatforms\": [\"Editor\"]");
+            try
+            {
+                string source =
+                    "using Package.EditorOnly;\n"
+                    + "public class Subject { }\n"
+                    + "#if UNITY_EDITOR\n"
+                    + "namespace Package.EditorOnly { public static class Helper { } }\n"
+                    + "#endif";
 
-            Assert.IsEmpty(
-                Analyze(source, new[] { "UNITY_EDITOR" }, editorAssembly: true)
-                    .Select(diagnostic => diagnostic.ToString())
-                    .ToArray()
+                Assert.IsEmpty(
+                    Analyze(
+                            source,
+                            new[] { "UNITY_EDITOR" },
+                            filePath: Path.Combine(directory, "Consumer.cs")
+                        )
+                        .Select(diagnostic => diagnostic.ToString())
+                        .ToArray()
+                );
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public void APlayerAssemblyWithAnAsmdefIsReported()
+        {
+            string directory = CreateAsmdefDirectory("\"includePlatforms\": []");
+            try
+            {
+                string source =
+                    "using Package.EditorOnly;\n"
+                    + "public class Subject { }\n"
+                    + "#if UNITY_EDITOR\n"
+                    + "namespace Package.EditorOnly { public static class Helper { } }\n"
+                    + "#endif";
+
+                ImmutableArray<Diagnostic> reported = Analyze(
+                    source,
+                    new[] { "UNITY_EDITOR" },
+                    filePath: Path.Combine(directory, "Consumer.cs")
+                );
+                Assert.AreEqual(1, reported.Length);
+                Assert.AreEqual(DiagnosticId, reported[0].Id);
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public void AnEditorDefineConstraintMakesTheAssemblyEditorOnly()
+        {
+            string directory = CreateAsmdefDirectory(
+                "\"includePlatforms\": [], \"defineConstraints\": [\"UNITY_EDITOR\"]"
             );
+            try
+            {
+                string source =
+                    "using Package.EditorOnly;\n"
+                    + "public class Subject { }\n"
+                    + "#if UNITY_EDITOR\n"
+                    + "namespace Package.EditorOnly { public static class Helper { } }\n"
+                    + "#endif";
+
+                Assert.IsEmpty(
+                    Analyze(
+                            source,
+                            new[] { "UNITY_EDITOR" },
+                            filePath: Path.Combine(directory, "Consumer.cs")
+                        )
+                        .Select(diagnostic => diagnostic.ToString())
+                        .ToArray()
+                );
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        private static string CreateAsmdefDirectory(string fields)
+        {
+            string directory = Path.Combine(
+                Path.GetTempPath(),
+                "wuh031-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(
+                Path.Combine(directory, "Consumer.asmdef"),
+                "{ \"name\": \"Consumer\", " + fields + " }"
+            );
+            return directory;
         }
 
         [Test]
@@ -410,11 +493,28 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
-        public void AParentNamespaceWithASubNamespaceIsNotReported()
+        public void AParentNamespaceWithOnlyEditorOnlyChildrenIsReported()
         {
             string source =
                 "using Package;\n"
                 + "public class Subject { }\n"
+                + "#if UNITY_EDITOR\n"
+                + "namespace Package.EditorOnly { public static class Helper { } }\n"
+                + "#endif";
+
+            ImmutableArray<Diagnostic> reported = Analyze(source, new[] { "UNITY_EDITOR" });
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+        }
+
+        [Test]
+        public void AParentNamespaceWithAPlayerChildIsNotReported()
+        {
+            string source =
+                "using Package;\n"
+                + "public class Subject { }\n"
+                + "namespace Package.Runtime { public static class Tool { } }\n"
                 + "#if UNITY_EDITOR\n"
                 + "namespace Package.EditorOnly { public static class Helper { } }\n"
                 + "#endif";
@@ -424,6 +524,123 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                     .Select(diagnostic => diagnostic.ToString())
                     .ToArray()
             );
+        }
+
+        [Test]
+        public void AnImportIsResolvedFromItsEnclosingNamespace()
+        {
+            string source =
+                "namespace App\n{\n"
+                + "    using Tools;\n"
+                + "    public class Subject { }\n"
+                + "}\n"
+                + "#if UNITY_EDITOR\n"
+                + "namespace App.Tools { public static class Helper { } }\n"
+                + "#endif";
+
+            ImmutableArray<Diagnostic> reported = Analyze(source, new[] { "UNITY_EDITOR" });
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+        }
+
+        [Test]
+        public void APlayerOnlyTypeInAFileScopedNamespaceIsNotReported()
+        {
+            string source =
+                "using Package.Mixed;\n"
+                + "namespace Package.Mixed;\n"
+                + "#if UNITY_EDITOR\n"
+                + "public static class EditorHelper { }\n"
+                + "#else\n"
+                + "public static class PlayerHelper { }\n"
+                + "#endif";
+
+            Assert.IsEmpty(
+                Analyze(source, new[] { "UNITY_EDITOR" }, languageVersion: LanguageVersion.CSharp10)
+                    .Select(diagnostic => diagnostic.ToString())
+                    .ToArray()
+            );
+        }
+
+        [Test]
+        public void AFileScopedEditorOnlyNamespaceIsReported()
+        {
+            string source =
+                "using Package.EditorOnly;\n"
+                + "namespace Package.EditorOnly;\n"
+                + "#if UNITY_EDITOR\n"
+                + "public static class Helper { }\n"
+                + "#endif";
+
+            ImmutableArray<Diagnostic> reported = Analyze(
+                source,
+                new[] { "UNITY_EDITOR" },
+                languageVersion: LanguageVersion.CSharp10
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+        }
+
+        [Test]
+        public void AVerbatimNamespaceIdentifierIsIndexedByItsValue()
+        {
+            string source =
+                "using Tools;\n"
+                + "namespace @Tools\n{\n"
+                + "#if UNITY_EDITOR\n"
+                + "    public static class EditorHelper { }\n"
+                + "#else\n"
+                + "    public static class PlayerHelper { }\n"
+                + "#endif\n"
+                + "}";
+
+            Assert.IsEmpty(
+                Analyze(source, new[] { "UNITY_EDITOR" })
+                    .Select(diagnostic => diagnostic.ToString())
+                    .ToArray()
+            );
+        }
+
+        [Test]
+        public void AGenericTypeImportUsesArityInItsIdentity()
+        {
+            string source =
+                "using Alias = Tools.Handler<int>;\n"
+                + "#if UNITY_EDITOR\n"
+                + "namespace Tools { public class Handler<T> { } }\n"
+                + "#else\n"
+                + "namespace Tools { public class Handler { } }\n"
+                + "#endif";
+
+            ImmutableArray<Diagnostic> reported = Analyze(source, new[] { "UNITY_EDITOR" });
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+        }
+
+        [Test]
+        public void ANestedTypeOfAMarkedReferenceTypeIsReported()
+        {
+            MetadataReference reference = CreateReference(
+                "PackageAssembly",
+                MarkerAttributeSource
+                    + "\nnamespace Tools\n{\n"
+                    + "    [WallstopStudios.UnityHelpers.Core.Attributes.EditorOnlyType]\n"
+                    + "    public class EditorTool { public class Options { } }\n"
+                    + "}",
+                null
+            );
+
+            ImmutableArray<Diagnostic> reported = Analyze(
+                "using OptionsAlias = Tools.EditorTool.Options;\npublic class Subject { }",
+                null,
+                new[] { reference }
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
         }
 
         private sealed class TestAnalyzerConfigOptionsProvider : AnalyzerConfigOptionsProvider
@@ -441,7 +658,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
 
             public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
             {
-                return NoOptions;
+                return _global;
             }
 
             public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)

@@ -1513,11 +1513,15 @@ public static class EditorSpriteLookup { }
 ```
 
 The marker is read from the editor build's metadata, so the analyzer does not need the source. A
-namespace is reported only when every direct type in it is editor-only. An unmarked type, a
-sub-namespace, or a declaration that exists only in the player suppresses the report rather than
-risk a false positive.
+namespace is reported only when every type and child namespace in it is editor-only. An unmarked
+type or a declaration that exists only in the player suppresses the report rather than risk a false
+positive. `using static` and `using Alias =` imports are covered too: the imported type must exist
+in a player build, including a type nested inside a marked type.
 
-Assemblies that reference `UnityEditor` are editor assemblies and are not analyzed. `UnityEditor`
+Unity adds editor references to player-capable assemblies while compiling them for the editor, so a
+`UnityEditor` reference does not identify an editor assembly. The analyzer reads the nearest
+`.asmdef` instead: `includePlatforms: ["Editor"]` or a `UNITY_EDITOR` define constraint makes the
+assembly editor-only. Projects without an asmdef use Unity's `Editor` folder rule. `UnityEditor`
 itself is exempt because the engine's player reference assemblies declare it. Imports inside
 `#if UNITY_EDITOR` are not active in the player reparse and are not reported.
 
