@@ -175,6 +175,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 + "}";
         }
 
+        private static string CreateAsmdefDirectory(string fields)
+        {
+            string directory = Path.Combine(
+                Path.GetTempPath(),
+                "wuh031-" + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(
+                Path.Combine(directory, "Consumer.asmdef"),
+                "{ \"name\": \"Consumer\", " + fields + " }"
+            );
+            return directory;
+        }
+
         [Test]
         public void AnEditorOnlyNamespaceInTheSameAssemblyIsReported()
         {
@@ -319,20 +333,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             {
                 Directory.Delete(directory, recursive: true);
             }
-        }
-
-        private static string CreateAsmdefDirectory(string fields)
-        {
-            string directory = Path.Combine(
-                Path.GetTempPath(),
-                "wuh031-" + Guid.NewGuid().ToString("N")
-            );
-            Directory.CreateDirectory(directory);
-            File.WriteAllText(
-                Path.Combine(directory, "Consumer.asmdef"),
-                "{ \"name\": \"Consumer\", " + fields + " }"
-            );
-            return directory;
         }
 
         [Test]

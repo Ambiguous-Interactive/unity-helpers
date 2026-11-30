@@ -89,12 +89,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 string,
                 bool
             >(StringComparer.Ordinal);
-            if (IsEditorOnlyAssembly(context.Compilation, directoryCache))
-            {
-                return;
-            }
-
-            PlayerView view = new PlayerView(context.Compilation, context.Options);
+            PlayerView view = new PlayerView(context.Compilation, context.Options, directoryCache);
             context.RegisterSyntaxNodeAction(
                 syntaxContext => AnalyzeUsing(syntaxContext, view),
                 SyntaxKind.UsingDirective
@@ -104,6 +99,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private static void AnalyzeUsing(SyntaxNodeAnalysisContext context, PlayerView view)
         {
             UsingDirectiveSyntax directive = (UsingDirectiveSyntax)context.Node;
+            if (view.IsEditorOnlyTree(directive.SyntaxTree))
+            {
+                return;
+            }
+
             SymbolInfo symbolInfo = context.SemanticModel.GetSymbolInfo(
                 directive.Name,
                 context.CancellationToken
@@ -143,30 +143,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     importedName
                 )
             );
-        }
-
-        private static bool IsEditorOnlyAssembly(
-            Compilation compilation,
-            ConcurrentDictionary<string, bool> directoryCache
-        )
-        {
-            using (IEnumerator<SyntaxTree> trees = compilation.SyntaxTrees.GetEnumerator())
-            {
-                if (!trees.MoveNext())
-                {
-                    return true;
-                }
-
-                do
-                {
-                    if (!IsEditorOnlyTree(trees.Current, directoryCache))
-                    {
-                        return false;
-                    }
-                } while (trees.MoveNext());
-            }
-
-            return true;
         }
 
         private static bool IsEditorOnlyTree(
@@ -478,174 +454,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         {
             private readonly Compilation _compilation;
             private readonly AnalyzerOptions _options;
+            private readonly ConcurrentDictionary<string, bool> _directoryCache;
             private readonly ConcurrentDictionary<SyntaxTree, PlayerTreeInfo> _playerTrees = new();
             private readonly ConcurrentDictionary<string, bool> _namespaceVerdicts = new();
             private readonly Func<SyntaxTree, PlayerTreeInfo> _parsePlayerTree;
 
-            internal PlayerView(Compilation compilation, AnalyzerOptions options)
+            internal PlayerView(
+                Compilation compilation,
+                AnalyzerOptions options,
+                ConcurrentDictionary<string, bool> directoryCache
+            )
             {
                 _compilation = compilation;
                 _options = options;
+                _directoryCache = directoryCache;
                 _parsePlayerTree = ParsePlayerTree;
-            }
-
-            internal bool IsPlayerActive(UsingDirectiveSyntax directive)
-            {
-                return GetPlayerTree(directive.SyntaxTree)
-                    .UsingStarts.Contains(directive.SpanStart);
-            }
-
-            internal INamespaceSymbol ResolveNamespace(string name)
-            {
-                INamespaceSymbol current = _compilation.GlobalNamespace;
-                foreach (string part in name.Split('.'))
-                {
-                    string identifier = StripVerbatim(part);
-                    INamespaceSymbol next = null;
-                    foreach (INamespaceSymbol candidate in current.GetNamespaceMembers())
-                    {
-                        if (string.Equals(candidate.Name, identifier, StringComparison.Ordinal))
-                        {
-                            next = candidate;
-                            break;
-                        }
-                    }
-
-                    if (next == null)
-                    {
-                        return null;
-                    }
-
-                    current = next;
-                }
-
-                return current;
-            }
-
-            internal bool IsEditorOnlyNamespace(INamespaceSymbol imported)
-            {
-                if (imported == null || imported.IsGlobalNamespace)
-                {
-                    return false;
-                }
-
-                string name = imported.ToDisplayString();
-                if (
-                    string.Equals(name, UnityEditorNamespaceName, StringComparison.Ordinal)
-                    || name.StartsWith(UnityEditorNamespaceName + ".", StringComparison.Ordinal)
-                )
-                {
-                    return false;
-                }
-
-                bool verdict;
-                if (_namespaceVerdicts.TryGetValue(name, out verdict))
-                {
-                    return verdict;
-                }
-
-                verdict = EvaluateNamespace(imported, name);
-                _namespaceVerdicts.TryAdd(name, verdict);
-                return verdict;
-            }
-
-            internal bool IsEditorOnlyType(INamedTypeSymbol type)
-            {
-                for (INamedTypeSymbol owner = type; owner != null; owner = owner.ContainingType)
-                {
-                    if (HasEditorOnlyMarker(owner))
-                    {
-                        return true;
-                    }
-                }
-
-                if (
-                    type.ContainingAssembly == null
-                    || !SymbolEqualityComparer.Default.Equals(
-                        type.ContainingAssembly,
-                        _compilation.Assembly
-                    )
-                )
-                {
-                    return false;
-                }
-
-                ImmutableArray<SyntaxReference> declarations = type.DeclaringSyntaxReferences;
-                if (declarations.Length == 0)
-                {
-                    return false;
-                }
-
-                string fullName = FullTypeName(type);
-                foreach (SyntaxReference declaration in declarations)
-                {
-                    if (GetPlayerTree(declaration.SyntaxTree).TypeFullNames.Contains(fullName))
-                    {
-                        return false;
-                    }
-                }
-
-                return true;
-            }
-
-            private bool EvaluateNamespace(INamespaceSymbol imported, string name)
-            {
-                bool hasAny = false;
-                foreach (INamedTypeSymbol type in imported.GetTypeMembers())
-                {
-                    hasAny = true;
-                    if (!IsEditorOnlyType(type))
-                    {
-                        return false;
-                    }
-                }
-
-                foreach (INamespaceSymbol child in imported.GetNamespaceMembers())
-                {
-                    hasAny = true;
-                    if (!IsEditorOnlyNamespace(child))
-                    {
-                        return false;
-                    }
-                }
-
-                if (!hasAny)
-                {
-                    return false;
-                }
-
-                return !PlayerNamespaceHasPlayerOnlyType(name);
-            }
-
-            private bool PlayerNamespaceHasPlayerOnlyType(string prefix)
-            {
-                foreach (SyntaxTree tree in _compilation.SyntaxTrees)
-                {
-                    PlayerTreeInfo info = GetPlayerTree(tree);
-                    foreach (KeyValuePair<string, HashSet<string>> pair in info.TypesByNamespace)
-                    {
-                        if (
-                            !string.Equals(pair.Key, prefix, StringComparison.Ordinal)
-                            && !pair.Key.StartsWith(prefix + ".", StringComparison.Ordinal)
-                        )
-                        {
-                            continue;
-                        }
-
-                        foreach (string fullName in pair.Value)
-                        {
-                            INamedTypeSymbol editorType = _compilation.GetTypeByMetadataName(
-                                fullName
-                            );
-                            if (editorType == null || !IsEditorOnlyType(editorType))
-                            {
-                                return true;
-                            }
-                        }
-                    }
-                }
-
-                return false;
             }
 
             private static void CollectUsings(
@@ -817,6 +640,170 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
 
                 return builder.ToString();
+            }
+
+            internal bool IsEditorOnlyTree(SyntaxTree tree)
+            {
+                return EditorOnlyNamespaceAnalyzer.IsEditorOnlyTree(tree, _directoryCache);
+            }
+
+            internal bool IsPlayerActive(UsingDirectiveSyntax directive)
+            {
+                return GetPlayerTree(directive.SyntaxTree)
+                    .UsingStarts.Contains(directive.SpanStart);
+            }
+
+            internal INamespaceSymbol ResolveNamespace(string name)
+            {
+                INamespaceSymbol current = _compilation.GlobalNamespace;
+                foreach (string part in name.Split('.'))
+                {
+                    string identifier = StripVerbatim(part);
+                    INamespaceSymbol next = null;
+                    foreach (INamespaceSymbol candidate in current.GetNamespaceMembers())
+                    {
+                        if (string.Equals(candidate.Name, identifier, StringComparison.Ordinal))
+                        {
+                            next = candidate;
+                            break;
+                        }
+                    }
+
+                    if (next == null)
+                    {
+                        return null;
+                    }
+
+                    current = next;
+                }
+
+                return current;
+            }
+
+            internal bool IsEditorOnlyNamespace(INamespaceSymbol imported)
+            {
+                if (imported == null || imported.IsGlobalNamespace)
+                {
+                    return false;
+                }
+
+                string name = imported.ToDisplayString();
+                if (
+                    string.Equals(name, UnityEditorNamespaceName, StringComparison.Ordinal)
+                    || name.StartsWith(UnityEditorNamespaceName + ".", StringComparison.Ordinal)
+                )
+                {
+                    return false;
+                }
+
+                bool verdict;
+                if (_namespaceVerdicts.TryGetValue(name, out verdict))
+                {
+                    return verdict;
+                }
+
+                verdict = EvaluateNamespace(imported, name);
+                _namespaceVerdicts.TryAdd(name, verdict);
+                return verdict;
+            }
+
+            internal bool IsEditorOnlyType(INamedTypeSymbol type)
+            {
+                for (INamedTypeSymbol owner = type; owner != null; owner = owner.ContainingType)
+                {
+                    if (HasEditorOnlyMarker(owner))
+                    {
+                        return true;
+                    }
+                }
+
+                if (
+                    type.ContainingAssembly == null
+                    || !SymbolEqualityComparer.Default.Equals(
+                        type.ContainingAssembly,
+                        _compilation.Assembly
+                    )
+                )
+                {
+                    return false;
+                }
+
+                ImmutableArray<SyntaxReference> declarations = type.DeclaringSyntaxReferences;
+                if (declarations.Length == 0)
+                {
+                    return false;
+                }
+
+                string fullName = FullTypeName(type);
+                foreach (SyntaxReference declaration in declarations)
+                {
+                    if (GetPlayerTree(declaration.SyntaxTree).TypeFullNames.Contains(fullName))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            private bool EvaluateNamespace(INamespaceSymbol imported, string name)
+            {
+                bool hasAny = false;
+                foreach (INamedTypeSymbol type in imported.GetTypeMembers())
+                {
+                    hasAny = true;
+                    if (!IsEditorOnlyType(type))
+                    {
+                        return false;
+                    }
+                }
+
+                foreach (INamespaceSymbol child in imported.GetNamespaceMembers())
+                {
+                    hasAny = true;
+                    if (!IsEditorOnlyNamespace(child))
+                    {
+                        return false;
+                    }
+                }
+
+                if (!hasAny)
+                {
+                    return false;
+                }
+
+                return !PlayerNamespaceHasPlayerOnlyType(name);
+            }
+
+            private bool PlayerNamespaceHasPlayerOnlyType(string prefix)
+            {
+                foreach (SyntaxTree tree in _compilation.SyntaxTrees)
+                {
+                    PlayerTreeInfo info = GetPlayerTree(tree);
+                    foreach (KeyValuePair<string, HashSet<string>> pair in info.TypesByNamespace)
+                    {
+                        if (
+                            !string.Equals(pair.Key, prefix, StringComparison.Ordinal)
+                            && !pair.Key.StartsWith(prefix + ".", StringComparison.Ordinal)
+                        )
+                        {
+                            continue;
+                        }
+
+                        foreach (string fullName in pair.Value)
+                        {
+                            INamedTypeSymbol editorType = _compilation.GetTypeByMetadataName(
+                                fullName
+                            );
+                            if (editorType == null || !IsEditorOnlyType(editorType))
+                            {
+                                return true;
+                            }
+                        }
+                    }
+                }
+
+                return false;
             }
 
             private PlayerTreeInfo GetPlayerTree(SyntaxTree tree)
