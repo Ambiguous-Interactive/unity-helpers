@@ -248,7 +248,8 @@
         "MonoBehaviours",
         "ARGB32",
         "BGRA32",
-        "jslib"
+        "jslib",
+        "OSX"
       ]
     },
     {

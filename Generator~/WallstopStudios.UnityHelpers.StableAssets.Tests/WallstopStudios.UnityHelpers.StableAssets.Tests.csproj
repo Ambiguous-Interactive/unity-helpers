@@ -20,6 +20,10 @@
     />
     <Compile Include="../../Runtime/Utils/SceneCanonicalizer.cs" Link="SceneCanonicalizer.cs" />
     <Compile
+      Include="../../Runtime/Core/Attributes/EditorOnlyTypeAttribute.cs"
+      Link="EditorOnlyTypeAttribute.cs"
+    />
+    <Compile
       Include="../../Runtime/Utils/SceneCanonicalizer.Document.cs"
       Link="SceneCanonicalizer.Document.cs"
     />

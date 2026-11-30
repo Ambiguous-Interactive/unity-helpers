@@ -625,5 +625,16 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: false
             );
+
+        /// <summary>A player-assembly import of a namespace or type that only exists in editor builds.</summary>
+        internal static readonly DiagnosticDescriptor EditorOnlyNamespaceImported =
+            new DiagnosticDescriptor(
+                "WUH031",
+                "Editor-only namespace imported in player code",
+                "'{0}' is imported outside any editor-only conditional, but it exists only in editor builds. The editor compile accepts this and a player build removes it, so the player fails where no editor or test run did. Guard the import with '#if UNITY_EDITOR', or remove it. A referenced assembly marks its editor-only types with 'EditorOnlyTypeAttribute' so this rule can see them.",
+                "Correctness",
+                DiagnosticSeverity.Warning,
+                isEnabledByDefault: true
+            );
     }
 }

@@ -7,12 +7,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     using System.Collections.Generic;
     using UnityEditor;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
 
     /// <summary>Collects assigned and animated sprites without changing serialized assets.</summary>
     /// <remarks>Available in the runtime assembly only while UNITY_EDITOR is defined.</remarks>
+    [EditorOnlyType]
     public static class AnimatedSpriteFrames
     {
         /// <summary>Adds the nonnull sprite frames bound to one SpriteRenderer path in a clip.</summary>
