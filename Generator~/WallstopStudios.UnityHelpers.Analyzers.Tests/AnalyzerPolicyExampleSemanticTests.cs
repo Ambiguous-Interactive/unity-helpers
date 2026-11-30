@@ -87,7 +87,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
 
         private static IEnumerable<TestCaseData> Cases()
         {
-            for (int number = 1; number <= 30; ++number)
+            for (int number = 1; number <= 31; ++number)
             {
                 string id = $"WUH{number:000}";
                 yield return new TestCaseData(id).SetName(id + "ExamplesMatchTheActualDiagnostic");
@@ -150,6 +150,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
                     return new MemberOrderAnalyzer();
                 case "WUH030":
                     return new StringComparisonPolicyAnalyzer();
+                case "WUH031":
+                    return new EditorOnlyNamespaceAnalyzer();
                 case "WUH027":
                     return new RedundantCallerNameAnalyzer();
                 case "WUH025":
@@ -164,6 +166,12 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
 
         private static string SourceFor(string id, string code)
         {
+            if (string.Equals(id, "WUH031", StringComparison.Ordinal))
+            {
+                return code
+                    + "\nnamespace WallstopStudios.UnityHelpers.Core.Attributes { public sealed class EditorOnlyTypeAttribute : System.Attribute { } }"
+                    + " namespace WallstopStudios.UnityHelpers.Editor.Sprites { [WallstopStudios.UnityHelpers.Core.Attributes.EditorOnlyType] public static class AnimatedSpriteFrames { } }";
+            }
             if (string.Equals(id, "WUH029", StringComparison.Ordinal))
             {
                 return code;

@@ -168,6 +168,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 "Explicit string comparison and culture",
                 "Reports string comparisons, searches and casing without an explicit comparison or culture policy. This policy is opt-in; preserve required culture-sensitive behavior."
             ),
+            new(
+                "WUH031",
+                "Editor-only namespace import",
+                "Reports a player-assembly import of a namespace whose types exist only while editor symbols are defined."
+            ),
         };
 
         /// <summary>Enables or disables every Unity Helpers analyzer in the default ruleset.</summary>

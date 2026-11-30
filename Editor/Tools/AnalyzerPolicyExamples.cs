@@ -208,6 +208,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     selectedExplanation =
                         "Choose an explicit StringComparison or CultureInfo policy. Preserve culture-sensitive behavior when required; invariant casing is a separate deliberate choice. This rule is opt-in.";
                     break;
+                case "WUH031":
+                    selectedBadCode =
+                        "using WallstopStudios.UnityHelpers.Editor.Sprites;\n\npublic class Subject { }";
+                    selectedGoodCode =
+                        "#if UNITY_EDITOR\nusing WallstopStudios.UnityHelpers.Editor.Sprites;\n#endif\n\npublic class Subject { }";
+                    selectedExplanation =
+                        "A player build removes editor-only types, so the import only compiles while UNITY_EDITOR is defined. Guard it with the same conditional, or remove it. Referenced assemblies mark their editor-only types with EditorOnlyTypeAttribute so the rule can see them.";
+                    break;
                 case "WUH028":
                     selectedBadCode =
                         "using var lease = Buffers<int>.List.Get(out List<int> items);\nitems.Clear();";

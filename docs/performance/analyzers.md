@@ -141,6 +141,7 @@ hashes. The broader compiler/tooling work in issue #1200 remains open.
 | [`WUH028`](#wuh028-fresh-pooled-collection-clears)                       | Redundant clears immediately after known Buffers rentals              |
 | [`WUH029`](#wuh029-member-declaration-order-opt-in)                      | Member order and nested-type placement (**off by default**)           |
 | [`WUH030`](#wuh030-explicit-string-comparison-and-culture-opt-in)        | Explicit string comparison and culture (**off by default**)           |
+| [`WUH031`](#wuh031-editor-only-namespace-imported-in-player-code)        | An editor-only namespace imported in player code                      |
 
 These are a different family from the `WPROTO###` serialization diagnostics, and they follow a
 different policy on purpose:
@@ -1470,3 +1471,55 @@ fixture, controller, image/source hashes and process receipts.
 | Before                                                                           | After                                                                        |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
 | ![No matching string policy](../images/analyzer-policy-string-policy-before.png) | ![Explicit string policy](../images/analyzer-policy-string-policy-after.png) |
+
+## `WUH031`: editor-only namespace imported in player code
+
+A runtime file can import a namespace whose types exist only while `UNITY_EDITOR` is defined. The
+editor compile accepts the import, every test runs, and only a player build fails because those
+types are gone. The rule reports the import at its own location before that player build runs.
+
+```csharp
+// WUH031: no type in this namespace exists in a player build.
+using WallstopStudios.UnityHelpers.Editor.Sprites;
+
+public class Subject { }
+```
+
+Guard the import with the same condition that declares the types, or remove it:
+
+```csharp
+#if UNITY_EDITOR
+using WallstopStudios.UnityHelpers.Editor.Sprites;
+#endif
+
+public class Subject { }
+```
+
+The current assembly is reparsed with editor-only symbols removed. The default set covers
+`UNITY_EDITOR` and its `_32`, `_64`, `WIN`, `OSX`, `LINUX` and version variants. Name any additional
+editor-only defines in `.editorconfig`:
+
+```ini
+[*.cs]
+unity_helpers_editor_only_symbols = MY_EDITOR_ONLY, OTHER_TOOLS_ONLY
+```
+
+A referenced assembly cannot reparse another project's sources, so mark its editor-only types with
+`EditorOnlyTypeAttribute`:
+
+```csharp
+[EditorOnlyType]
+public static class EditorSpriteLookup { }
+```
+
+The marker is read from the editor build's metadata, so the analyzer does not need the source. A
+namespace is reported only when every direct type in it is editor-only. An unmarked type, a
+sub-namespace, or a declaration that exists only in the player suppresses the report rather than
+risk a false positive.
+
+Assemblies that reference `UnityEditor` are editor assemblies and are not analyzed. `UnityEditor`
+itself is exempt because the engine's player reference assemblies declare it. Imports inside
+`#if UNITY_EDITOR` are not active in the player reparse and are not reported.
+
+This warning is on by default; suppress a deliberate import as described in
+[Turning one off](#turning-one-off).

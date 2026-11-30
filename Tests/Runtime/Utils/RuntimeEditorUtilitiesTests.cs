@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using System.Collections.Generic;
     using NUnit.Framework;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.Sprites;
     using WallstopStudios.UnityHelpers.Editor.Utils;
@@ -24,6 +25,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 Is.EqualTo(typeof(Helpers).Assembly)
             );
             Assert.That(typeof(SceneCanonicalizer).Assembly, Is.EqualTo(typeof(Helpers).Assembly));
+        }
+
+        [Test]
+        public void EditorOnlyRuntimeTypesAreMarkedForThePlayerUsingAnalyzer()
+        {
+            Assert.That(
+                typeof(AnimatedSpriteFrames).IsDefined(typeof(EditorOnlyTypeAttribute), false),
+                Is.True
+            );
+            Assert.That(
+                typeof(SceneCanonicalizer).IsDefined(typeof(EditorOnlyTypeAttribute), false),
+                Is.True
+            );
         }
 
         [Test]
