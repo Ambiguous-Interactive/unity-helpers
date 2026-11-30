@@ -1,6 +1,9 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+// The test deliberately reads Assembly.Location to validate the loaded-path fallback.
+#pragma warning disable UAC0007
+
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Performance
 {
     using System;

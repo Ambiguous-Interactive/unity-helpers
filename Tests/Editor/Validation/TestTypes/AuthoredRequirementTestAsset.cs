@@ -1,6 +1,9 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+// The fixture deliberately declares serialization shapes the Unity analyzer rejects.
+#pragma warning disable UAC1006, UAC1009
+
 namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation.TestTypes
 {
     using System.Collections.Generic;

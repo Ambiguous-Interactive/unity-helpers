@@ -1,6 +1,9 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+// BinaryFormatter is the legacy compatibility surface under test.
+#pragma warning disable UAC0023
+
 namespace WallstopStudios.UnityHelpers.Tests.Serialization
 {
     using System;

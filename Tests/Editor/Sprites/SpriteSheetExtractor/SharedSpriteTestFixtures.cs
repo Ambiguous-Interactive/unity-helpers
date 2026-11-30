@@ -630,7 +630,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         internal static TAsset LoadCachedAsset<TAsset>(string path, ref TAsset cachedAsset)
             where TAsset : Object
         {
-            if (cachedAsset == null)
+            if (Objects.Null(cachedAsset))
             {
                 cachedAsset = AssetDatabase.LoadAssetAtPath<TAsset>(path);
             }

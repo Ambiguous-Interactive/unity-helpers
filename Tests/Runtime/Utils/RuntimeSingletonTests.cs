@@ -1,6 +1,9 @@
 // MIT License - Copyright (c) 2025 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+// Development-build branches are deliberate contract fixtures.
+#pragma warning disable UAC0009
+
 namespace WallstopStudios.UnityHelpers.Tests.Utils
 {
     using System;
