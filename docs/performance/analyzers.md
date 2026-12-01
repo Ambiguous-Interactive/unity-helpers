@@ -1003,9 +1003,12 @@ for (int index = 0; index < rowCount; index++)
 }
 ```
 
-The semantic check covers arrays, strings, spans, memory, concrete standard-library collection getters, Unity `Transform.childCount`, and `SerializedProperty.arraySize`. It checks `for`
-conditions, including arithmetic bounds. A borrowed interface `Count` getter can itself execute
-user code, so it is not diagnosed; cache such a source only after proving its concrete ownership. It leaves virtual, interface, and unknown getters and receiver expressions alone.
+The semantic check covers arrays, strings, spans, memory, concrete standard-library collection
+getters, borrowed interface `Count` getters, Unity `Transform.childCount`, and
+`SerializedProperty.arraySize`. It checks `for` conditions, including arithmetic bounds. An
+interface `Count` getter can execute user code, so the diagnostic offers two repairs: cache the
+bound only when it is stable, or use a live `while`/backwards walk when traversal responds to size
+changes. It leaves unknown getters and receiver expressions alone.
 It does not advise hoisting a conditionally evaluated bound ahead of a null guard, a receiver
 replacement, direct collection mutation, an alias or unknown-code escape, callbacks over mutable
 collections, aliases declared before traversal, concurrent collections, or traversal that yields

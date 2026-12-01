@@ -193,14 +193,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return false;
             }
 
-            if (
-                bound.Property.IsVirtual
-                || bound.Property.IsAbstract
-                || bound.Property.ContainingType.TypeKind == TypeKind.Interface
-            )
-            {
-                return false;
-            }
             if (!IsSystemNamespace(bound.Property.ContainingNamespace))
             {
                 return false;
