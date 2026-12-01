@@ -808,5 +808,33 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             Assert.IsNotEmpty(reported);
             StringAssert.Contains("map", reported[0].GetMessage());
         }
+
+        [Test]
+        public void ASerializedAutoPropertyBackingFieldIsReported()
+        {
+            Diagnostic reported = Single(
+                @"[Serializable] public sealed class Dto
+                  {
+                      [field: SerializeField] public int? Optional { get; set; }
+                  }
+                  [SerializeField] private Dto _dto;"
+            );
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.Contains("Optional", reported.GetMessage());
+        }
+
+        [Test]
+        public void ANestedCollectionInADeepMemberNamesTheInnerMember()
+        {
+            Diagnostic reported = Single(
+                @"[Serializable] public sealed class Inner { public List<List<int>> rows; }
+                  [Serializable] public sealed class Outer { public Inner child; }
+                  [SerializeField] private Outer _outer;"
+            );
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.Contains("rows", reported.GetMessage());
+        }
     }
 }

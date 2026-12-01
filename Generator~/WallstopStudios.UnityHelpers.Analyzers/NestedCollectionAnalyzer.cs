@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
     using Microsoft.CodeAnalysis.CSharp;
+    using Microsoft.CodeAnalysis.CSharp.Syntax;
     using Microsoft.CodeAnalysis.Diagnostics;
 
     /// <summary>
@@ -160,7 +161,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
         private static bool HasSerializeFieldAttribute(IFieldSymbol field)
         {
-            foreach (AttributeData attribute in field.GetAttributes())
+            if (HasSerializeFieldAttribute(field.GetAttributes()))
+            {
+                return true;
+            }
+
+            return field.AssociatedSymbol is IPropertySymbol property
+                && HasSerializeFieldAttribute(property.GetAttributes());
+        }
+
+        private static bool HasSerializeFieldAttribute(
+            System.Collections.Immutable.ImmutableArray<AttributeData> attributes
+        )
+        {
+            foreach (AttributeData attribute in attributes)
             {
                 if (
                     string.Equals(
@@ -171,6 +185,46 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 )
                 {
                     return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool HasFieldTargetedSerializeField(IPropertySymbol property)
+        {
+            foreach (SyntaxReference reference in property.DeclaringSyntaxReferences)
+            {
+                if (!(reference.GetSyntax() is PropertyDeclarationSyntax syntax))
+                {
+                    continue;
+                }
+
+                foreach (AttributeListSyntax list in syntax.AttributeLists)
+                {
+                    if (
+                        list.Target == null
+                        || !string.Equals(
+                            list.Target.Identifier.ValueText,
+                            "field",
+                            System.StringComparison.Ordinal
+                        )
+                    )
+                    {
+                        continue;
+                    }
+
+                    foreach (AttributeSyntax attribute in list.Attributes)
+                    {
+                        if (
+                            attribute
+                                .Name.ToString()
+                                .EndsWith("SerializeField", System.StringComparison.Ordinal)
+                        )
+                        {
+                            return true;
+                        }
+                    }
                 }
             }
 
@@ -313,7 +367,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                                 candidate.Type,
                                 dictionarySupported,
                                 insideCollection: false,
-                                depth: 0,
+                                depth: depth + 1,
                                 out string memberReason,
                                 out string memberFix
                             )
@@ -325,30 +379,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                                 + "' that is "
                                 + memberReason;
                             fix = memberFix;
-                            return true;
-                        }
-
-                        if (
-                            TryFindNesting(
-                                candidate.Type,
-                                new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default),
-                                nestingCompleted,
-                                0,
-                                out ITypeSymbol outerSequence,
-                                out ITypeSymbol innerSequence
-                            )
-                        )
-                        {
-                            reason =
-                                "a serialized member '"
-                                + candidate.Name
-                                + "' that is a nested collection: '"
-                                + outerSequence.ToDisplayString()
-                                + "' elements are themselves '"
-                                + innerSequence.ToDisplayString()
-                                + "'";
-                            fix =
-                                "Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection.";
                             return true;
                         }
 
@@ -372,6 +402,107 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                                 + "' that has "
                                 + nestedReason;
                             fix = nestedFix;
+                            return true;
+                        }
+                        if (
+                            TryFindNesting(
+                                candidate.Type,
+                                new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default),
+                                nestingCompleted,
+                                depth + 1,
+                                out ITypeSymbol outerSequence,
+                                out ITypeSymbol innerSequence
+                            )
+                        )
+                        {
+                            reason =
+                                "a serialized member '"
+                                + candidate.Name
+                                + "' that is a nested collection: '"
+                                + outerSequence.ToDisplayString()
+                                + "' elements are themselves '"
+                                + innerSequence.ToDisplayString()
+                                + "'";
+                            fix =
+                                "Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection.";
+                            return true;
+                        }
+                    }
+
+                    foreach (ISymbol member in current.GetMembers())
+                    {
+                        if (
+                            !(member is IPropertySymbol property)
+                            || !HasFieldTargetedSerializeField(property)
+                        )
+                        {
+                            continue;
+                        }
+
+                        if (
+                            TryDescribeUnsupportedShape(
+                                property.Type,
+                                dictionariesAreSerialized,
+                                insideCollection: false,
+                                depth: depth + 1,
+                                out string propertyReason,
+                                out string propertyFix
+                            )
+                        )
+                        {
+                            reason =
+                                "a serialized member '"
+                                + property.Name
+                                + "' that is "
+                                + propertyReason;
+                            fix = propertyFix;
+                            return true;
+                        }
+
+                        if (
+                            TryFindNesting(
+                                property.Type,
+                                new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default),
+                                nestingCompleted,
+                                depth + 1,
+                                out ITypeSymbol propertyOuter,
+                                out ITypeSymbol propertyInner
+                            )
+                        )
+                        {
+                            reason =
+                                "a serialized member '"
+                                + property.Name
+                                + "' that is a nested collection: '"
+                                + propertyOuter.ToDisplayString()
+                                + "' elements are themselves '"
+                                + propertyInner.ToDisplayString()
+                                + "'";
+                            fix =
+                                "Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection.";
+                            return true;
+                        }
+
+                        if (
+                            TryFindUnsupportedMember(
+                                property.Type,
+                                dictionariesAreSerialized,
+                                insideCollection: false,
+                                visiting,
+                                completed,
+                                nestingCompleted,
+                                depth + 1,
+                                out string propertyNestedReason,
+                                out string propertyNestedFix
+                            )
+                        )
+                        {
+                            reason =
+                                "a serialized member '"
+                                + property.Name
+                                + "' that has "
+                                + propertyNestedReason;
+                            fix = propertyNestedFix;
                             return true;
                         }
                     }
