@@ -235,7 +235,8 @@ and older editors report nothing.
 // WUH002: Unity does not serialize a multi-dimensional array.
 [SerializeField] private int[,] _grid;
 
-// WUH002: a raw dictionary and a raw set have no Unity-serialized backing.
+// WUH002: a raw set has no Unity-serialized backing. A raw dictionary is
+// dropped before Unity 6.6; 6.6 and newer serialize it.
 [SerializeField] private Dictionary<string, Foo> _rawByName;
 [SerializeField] private HashSet<Foo> _rawTags;
 
@@ -257,10 +258,13 @@ Use a shape Unity serializes:
 [SerializeField] private int _gridHeight;
 [SerializeField] private SerializableDictionary<string, Foo> _byName;
 [SerializeField] private SerializableHashSet<Foo> _tags;
-[SerializeField] private string _onChanged;
+[SerializeField] private UnityEvent _onChanged;
 [SerializeField] private int _count;
 [SerializeField] private bool _hasCount;
 ```
+
+Use a `UnityEvent` for a callback configured in the Inspector. A serialized identifier can also
+stand in for a runtime delegate when the identifier is rebound after load.
 
 [`SerializableList<T>`](../features/serialization/serialization-types.md) ships for the nested
 collection case. `SerializableDictionary<TKey, TValue>` and `SerializableHashSet<T>` provide the
@@ -300,8 +304,10 @@ collection, delegate and nullable checks run on the declared field, including a 
 - Anything marked `[NonSerialized]`, `static`, or `const`.
 - A collection of `UnityEngine.Object` references. Those are serialized as references to a separate
   asset, so the nesting never happens.
-- The package's `SerializableDictionary<TKey, TValue>` and `SerializableHashSet<T>` fields: their
-  backing arrays are the shape Unity serializes, so they are not raw collections.
+- The package's `SerializableDictionary<TKey, TValue>` and `SerializableHashSet<T>` fields are not
+  reported by the raw-collection check: their backing arrays are the shape Unity serializes. They
+  are still walked for nested collections, so a `SerializableDictionary<string, List<Foo>>` field
+  is reported by the nested-collection check.
 
 ## `WUH003`: null-propagation on a `UnityEngine.Object`
 

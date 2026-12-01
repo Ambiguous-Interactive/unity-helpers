@@ -51,7 +51,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 "System.Collections.Generic.SortedList`2",
                 "System.Collections.Concurrent.ConcurrentDictionary`2",
                 "System.Collections.IDictionary",
-                "System.Collections.Hashtable"
+                "System.Collections.Hashtable",
+                "System.Collections.SortedList"
             );
 
         private static readonly ImmutableHashSet<string> SetMetadataNames = ImmutableHashSet.Create(
@@ -193,6 +194,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return false;
             }
 
+            bool walkable = IsWalkableSerializableType(named);
             for (INamedTypeSymbol current = named; current != null; current = current.BaseType)
             {
                 string metadataName = FullMetadataName(current.OriginalDefinition);
@@ -227,7 +229,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return true;
                 }
 
-                if (!dictionariesAreSerialized && DictionaryMetadataNames.Contains(metadataName))
+                if (
+                    !walkable
+                    && !dictionariesAreSerialized
+                    && DictionaryMetadataNames.Contains(metadataName)
+                )
                 {
                     reason = "a raw dictionary";
                     fix =
@@ -235,7 +241,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return true;
                 }
 
-                if (SetMetadataNames.Contains(metadataName))
+                if (!walkable && SetMetadataNames.Contains(metadataName))
                 {
                     reason = "a raw set";
                     fix = "Use 'SerializableHashSet<T>' or a serializable backing field instead.";

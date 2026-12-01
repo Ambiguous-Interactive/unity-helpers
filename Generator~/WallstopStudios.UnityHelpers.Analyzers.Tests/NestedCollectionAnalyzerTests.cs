@@ -283,6 +283,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [TestCase("Func<int, int> _callback;", "delegate", TestName = "AGenericDelegate")]
         [TestCase("int? _optional;", "Nullable", TestName = "ANullable")]
         [TestCase("System.Collections.Hashtable _map;", "dictionary", TestName = "AHashtable")]
+        [TestCase(
+            "System.Collections.SortedList _map;",
+            "dictionary",
+            TestName = "ANonGenericSortedList"
+        )]
         public void EveryShapeUnityDoesNotSerializeIsReported(string declaration, string reason)
         {
             Diagnostic reported = Single($"[SerializeField] private {declaration}");
@@ -307,6 +312,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
 
             Assert.AreEqual(DiagnosticId, reported.Id);
             StringAssert.Contains(reason, reported.GetMessage());
+        }
+
+        [Test]
+        public void ASerializableDictionaryWrapperIsNotReportedAsARawDictionary()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[Serializable] public sealed class DictionaryWrapper : Dictionary<string, int>
+                      {
+                          [SerializeField] private List<KeyValuePair<string, int>> _entries =
+                              new List<KeyValuePair<string, int>>();
+                      }
+                      [SerializeField] private DictionaryWrapper _map;"
+                )
+            );
         }
 
         [Test]
