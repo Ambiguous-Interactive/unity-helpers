@@ -512,14 +512,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 || ns.StartsWith("Microsoft.", System.StringComparison.Ordinal);
         }
 
-        /// <inheritdoc />
-        public override void Initialize(AnalysisContext context)
-        {
-            context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-            context.EnableConcurrentExecution();
-            context.RegisterCompilationStartAction(OnCompilationStart);
-        }
-
         private static void OnCompilationStart(CompilationStartAnalysisContext context)
         {
             bool dictionariesAreSerialized = HasPreprocessorSymbol(
@@ -551,6 +543,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             }
 
             return false;
+        }
+
+        /// <inheritdoc />
+        public override void Initialize(AnalysisContext context)
+        {
+            context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+            context.EnableConcurrentExecution();
+            context.RegisterCompilationStartAction(OnCompilationStart);
         }
     }
 }
