@@ -792,5 +792,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             Assert.AreEqual(1, reported.Length);
             StringAssert.Contains("maps", reported[0].GetMessage());
         }
+
+        [Test]
+        public void ANestedDictionaryInsideASupportedDictionaryValueIsReportedOnUnity66()
+        {
+            ImmutableArray<Diagnostic> reported = AnalyzeWithSymbols(
+                @"[Serializable] public sealed class Dto
+                  {
+                      [SerializeField] private Dictionary<string, List<Dictionary<string, int>>> map;
+                  }
+                  [SerializeField] private Dto _dto;",
+                "UNITY_6000_6_OR_NEWER"
+            );
+
+            Assert.IsNotEmpty(reported);
+            StringAssert.Contains("map", reported[0].GetMessage());
+        }
     }
 }

@@ -105,12 +105,17 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             Dictionary<ITypeSymbol, int> memberCompleted = new Dictionary<ITypeSymbol, int>(
                 SymbolEqualityComparer.Default
             );
+            Dictionary<ITypeSymbol, int> nestingCompleted = new Dictionary<ITypeSymbol, int>(
+                SymbolEqualityComparer.Default
+            );
             if (
                 TryFindUnsupportedMember(
                     field.Type,
                     dictionariesAreSerialized,
+                    insideCollection: false,
                     memberVisiting,
                     memberCompleted,
+                    nestingCompleted,
                     0,
                     out string memberReason,
                     out string memberFix
@@ -175,8 +180,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private static bool TryFindUnsupportedMember(
             ITypeSymbol type,
             bool dictionariesAreSerialized,
+            bool insideCollection,
             HashSet<ITypeSymbol> visiting,
             Dictionary<ITypeSymbol, int> completed,
+            Dictionary<ITypeSymbol, int> nestingCompleted,
             int depth,
             out string reason,
             out string fix
@@ -200,12 +207,22 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 )
             )
             {
+                if (insideCollection)
+                {
+                    reason = "a raw dictionary";
+                    fix =
+                        "Use 'SerializableDictionary<TKey, TValue>' or a serializable backing field instead.";
+                    return true;
+                }
+
                 if (
                     TryFindUnsupportedMember(
                         dictionary.TypeArguments[1],
                         dictionariesAreSerialized,
+                        insideCollection: true,
                         visiting,
                         completed,
+                        nestingCompleted,
                         depth + 1,
                         out reason,
                         out fix
@@ -213,8 +230,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     || TryFindUnsupportedMember(
                         dictionary.TypeArguments[0],
                         dictionariesAreSerialized,
+                        insideCollection: true,
                         visiting,
                         completed,
+                        nestingCompleted,
                         depth + 1,
                         out reason,
                         out fix
@@ -233,8 +252,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return TryFindUnsupportedMember(
                     element,
                     dictionariesAreSerialized,
+                    insideCollection: true,
                     visiting,
                     completed,
+                    nestingCompleted,
                     depth + 1,
                     out reason,
                     out fix
@@ -311,7 +332,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             TryFindNesting(
                                 candidate.Type,
                                 new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default),
-                                new Dictionary<ITypeSymbol, int>(SymbolEqualityComparer.Default),
+                                nestingCompleted,
                                 0,
                                 out ITypeSymbol outerSequence,
                                 out ITypeSymbol innerSequence
@@ -335,8 +356,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             TryFindUnsupportedMember(
                                 candidate.Type,
                                 dictionariesAreSerialized,
+                                insideCollection: false,
                                 visiting,
                                 completed,
+                                nestingCompleted,
                                 depth + 1,
                                 out string nestedReason,
                                 out string nestedFix
