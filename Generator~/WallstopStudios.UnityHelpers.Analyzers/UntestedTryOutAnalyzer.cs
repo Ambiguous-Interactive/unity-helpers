@@ -32,6 +32,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class UntestedTryOutAnalyzer : DiagnosticAnalyzer
     {
+        internal const string StricterOptionName = "unity_helpers_wuh008_stricter";
+
         private const string TryPrefix = "Try";
 
         private static readonly ImmutableArray<DiagnosticDescriptor> SupportedRules =
@@ -40,9 +42,31 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
 
-        private static void OnOperationBlockStart(OperationBlockStartAnalysisContext context)
+        private static bool IsStricterEnabled(AnalyzerOptions options)
         {
-            BlockState state = new BlockState();
+            return options != null
+                && options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
+                    StricterOptionName,
+                    out string value
+                )
+                && bool.TryParse(value, out bool enabled)
+                && enabled;
+        }
+
+        private static void OnCompilationStart(CompilationStartAnalysisContext context)
+        {
+            bool stricter = IsStricterEnabled(context.Options);
+            context.RegisterOperationBlockStartAction(blockStart =>
+                OnOperationBlockStart(blockStart, stricter)
+            );
+        }
+
+        private static void OnOperationBlockStart(
+            OperationBlockStartAnalysisContext context,
+            bool stricter
+        )
+        {
+            BlockState state = new BlockState(stricter);
             context.RegisterOperationAction(state.OnInvocation, OperationKind.Invocation);
             context.RegisterOperationAction(
                 state.OnSimpleAssignment,
@@ -198,7 +222,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         {
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-            context.RegisterOperationBlockStartAction(OnOperationBlockStart);
+            context.RegisterCompilationStartAction(OnCompilationStart);
         }
 
         /// <summary>
@@ -224,11 +248,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             /// </summary>
             public bool Reported { get; set; }
 
-            public Binding(ISymbol symbol, int writtenAt, string untestedTryMethodName)
+            /// <summary>The call site, when this binding came from an untested <c>TryXxx</c>.</summary>
+            public Location Location { get; }
+
+            public Binding(
+                ISymbol symbol,
+                int writtenAt,
+                string untestedTryMethodName,
+                Location location = null
+            )
             {
                 Symbol = symbol;
                 WrittenAt = writtenAt;
                 UntestedTryMethodName = untestedTryMethodName;
+                Location = location;
             }
         }
 
@@ -261,8 +294,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private sealed class BlockState
         {
             private readonly object _gate = new object();
+            private readonly bool _stricter;
             private readonly List<Binding> _bindings = new List<Binding>();
             private readonly List<ReadSite> _reads = new List<ReadSite>();
+
+            internal BlockState(bool stricter)
+            {
+                _stricter = stricter;
+            }
 
             public void OnInvocation(OperationAnalysisContext context)
             {
@@ -286,7 +325,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     }
 
                     string methodName = untested && refKind == RefKind.Out ? target.Name : null;
-                    Add(new Binding(symbol, writtenAt, methodName));
+                    Add(
+                        new Binding(
+                            symbol,
+                            writtenAt,
+                            methodName,
+                            methodName == null ? null : invocation.Syntax.GetLocation()
+                        )
+                    );
                 }
             }
 
@@ -362,7 +408,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     }
                 }
 
-                if (!anyUntested || ordered.Count == 0)
+                if (!anyUntested || (!_stricter && ordered.Count == 0))
                 {
                     return;
                 }
@@ -388,6 +434,53 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
 
                 ordered.Sort((left, right) => left.ReadAt.CompareTo(right.ReadAt));
+
+                if (_stricter)
+                {
+                    foreach (Binding binding in written)
+                    {
+                        if (
+                            binding.UntestedTryMethodName == null
+                            || binding.Reported
+                            || binding.Location == null
+                            || !(binding.Symbol is ILocalSymbol)
+                        )
+                        {
+                            continue;
+                        }
+
+                        bool used = false;
+                        foreach (ReadSite read in ordered)
+                        {
+                            if (
+                                binding.WrittenAt <= read.ReadAt
+                                && SymbolEqualityComparer.Default.Equals(
+                                    read.Symbol,
+                                    binding.Symbol
+                                )
+                            )
+                            {
+                                used = true;
+                                break;
+                            }
+                        }
+
+                        if (used)
+                        {
+                            continue;
+                        }
+
+                        binding.Reported = true;
+                        context.ReportDiagnostic(
+                            Diagnostic.Create(
+                                UnityHelpersDiagnostics.UntestedTryOutValueIsRead,
+                                binding.Location,
+                                binding.UntestedTryMethodName,
+                                binding.Symbol.Name
+                            )
+                        );
+                    }
+                }
 
                 foreach (ReadSite read in ordered)
                 {

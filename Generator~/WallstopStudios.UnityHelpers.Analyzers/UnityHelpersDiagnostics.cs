@@ -201,8 +201,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         internal static readonly DiagnosticDescriptor UntestedTryOutValueIsRead =
             new DiagnosticDescriptor(
                 "WUH008",
-                "A TryXxx out value is read without testing the call",
-                "'{0}' returns whether it wrote '{1}', and this code reads '{1}' without testing that result. Definite assignment obliges the callee to write every 'out' before it returns, so the value is unspecified rather than unwritten: on the failing path this reads whatever the callee left there. Many APIs write 'default'; nothing in the contract promises it. Guard the read: 'if (!{0}(..., out var {1})) {{ return; }}'.",
+                "A TryXxx out value is used without testing the call",
+                "'{0}' returns whether it wrote '{1}', and this code uses '{1}' without testing that result. Definite assignment obliges the callee to write every 'out' before it returns, so the value is unspecified rather than unwritten: on the failing path this reads whatever the callee left there. Many APIs write 'default'; nothing in the contract promises it. Guard the use: 'if (!{0}(..., out var {1})) {{ return; }}'. When the value is unused, pass 'out _' instead.",
                 "Correctness",
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: true

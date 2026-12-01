@@ -539,11 +539,11 @@ It is the mirror of the rule the package holds about writing an `out`: assign it
 each `return`, never once at the top, because an up-front assignment disables the compiler's
 definite-assignment check. Reading the `out` after `false` throws that away from the caller's side.
 
-### What it deliberately does not report
+### What it deliberately does not report by default
 
 - `out _`. A discard has nothing to read.
-- A discarded call whose `out` is never read afterwards -- `_ = set.TryAdd(x, out Thing unused);` is
-  a legitimate "add if absent".
+- A discarded call whose named `out` is never read afterwards -- `_ = set.TryAdd(x, out Thing unused);`
+  is a legitimate "add if absent". A stricter opt-in reports these; see below.
 - `if (TryX(out v)) { ... }`, `if (!TryX(out v)) { return; }`, `while (TryX(out v))`, or any other
   shape where the `bool` reached a condition, a local, a field, an argument or a return. That is the
   overwhelming majority and reporting it would make the rule unusable.
@@ -554,6 +554,21 @@ definite-assignment check. Reading the `out` after `false` throws that away from
   a `static` field or one reached through `this` names a single storage slot; the field _symbol_ is
   shared by every instance, so tracking `a.Field` and `b.Field` under it would pair a binding on one
   object with a read of another.
+
+### Stricter opt-in: a named `out` that is never read
+
+A discarded `TryXxx` call still names a local that nobody reads. The value is unused, so `out _`
+states the intent and removes the dead slot. Enable the stricter shape per repository or project:
+
+```ini
+[*.cs]
+unity_helpers_wuh008_stricter = true
+```
+
+The option reports only a named local, only when the call's `bool` was discarded, and only when no
+read of that local follows the call. A field or parameter target, a discard, and a tested call stay
+quiet. The default stays off because `_ = set.TryAdd(x, out Thing unused);` is a legitimate
+"add if absent" whose `out` is incidental.
 
 ## `WUH009`: a teardown's `base` call that is not last
 
