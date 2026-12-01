@@ -739,5 +739,42 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 )
             );
         }
+
+        [Test]
+        public void ANestedCollectionInsideASupportedDictionaryValueIsReportedOnUnity66()
+        {
+            ImmutableArray<Diagnostic> reported = AnalyzeWithSymbols(
+                @"[Serializable] public sealed class Dto { public List<List<int>> rows; }
+                  [SerializeField] private Dictionary<string, Dto> _map;",
+                "UNITY_6000_6_OR_NEWER"
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            StringAssert.Contains("rows", reported[0].GetMessage());
+        }
+
+        [Test]
+        public void SharedDtoSubgraphsAreWalkedOnce()
+        {
+            System.Text.StringBuilder source = new System.Text.StringBuilder();
+            for (int level = 0; level < 6; ++level)
+            {
+                source.Append("[Serializable] public sealed class D").Append(level).Append(" { ");
+                for (int field = 0; field < 20; ++field)
+                {
+                    source
+                        .Append("public D")
+                        .Append(level + 1)
+                        .Append(" field")
+                        .Append(field)
+                        .Append("; ");
+                }
+                source.Append("} ");
+            }
+            source.Append("[Serializable] public sealed class D6 { public int value; } ");
+            source.Append("[SerializeField] private D0 _root;");
+
+            Assert.IsEmpty(Analyze(source.ToString()));
+        }
     }
 }

@@ -102,11 +102,15 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             HashSet<ITypeSymbol> memberVisiting = new HashSet<ITypeSymbol>(
                 SymbolEqualityComparer.Default
             );
+            Dictionary<ITypeSymbol, int> memberCompleted = new Dictionary<ITypeSymbol, int>(
+                SymbolEqualityComparer.Default
+            );
             if (
                 TryFindUnsupportedMember(
                     field.Type,
                     dictionariesAreSerialized,
                     memberVisiting,
+                    memberCompleted,
                     0,
                     out string memberReason,
                     out string memberFix
@@ -120,10 +124,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             HashSet<ITypeSymbol> visiting = new HashSet<ITypeSymbol>(
                 SymbolEqualityComparer.Default
             );
+            Dictionary<ITypeSymbol, int> completed = new Dictionary<ITypeSymbol, int>(
+                SymbolEqualityComparer.Default
+            );
             if (
                 !TryFindNesting(
                     field.Type,
                     visiting,
+                    completed,
                     0,
                     out ITypeSymbol outerSequence,
                     out ITypeSymbol innerSequence
@@ -168,6 +176,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             ITypeSymbol type,
             bool dictionariesAreSerialized,
             HashSet<ITypeSymbol> visiting,
+            Dictionary<ITypeSymbol, int> completed,
             int depth,
             out string reason,
             out string fix
@@ -196,6 +205,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         dictionary.TypeArguments[1],
                         dictionariesAreSerialized,
                         visiting,
+                        completed,
                         depth + 1,
                         out reason,
                         out fix
@@ -204,6 +214,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         dictionary.TypeArguments[0],
                         dictionariesAreSerialized,
                         visiting,
+                        completed,
                         depth + 1,
                         out reason,
                         out fix
@@ -223,17 +234,28 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     element,
                     dictionariesAreSerialized,
                     visiting,
+                    completed,
                     depth + 1,
                     out reason,
                     out fix
                 );
             }
 
+            if (!(type is INamedTypeSymbol named) || !IsWalkableSerializableType(named))
+            {
+                return false;
+            }
+
+            int remainingDepth = MaxSerializationDepth - depth;
             if (
-                !(type is INamedTypeSymbol named)
-                || !IsWalkableSerializableType(named)
-                || !visiting.Add(named)
+                completed.TryGetValue(named, out int exploredDepth)
+                && exploredDepth >= remainingDepth
             )
+            {
+                return false;
+            }
+
+            if (!visiting.Add(named))
             {
                 return false;
             }
@@ -279,10 +301,35 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         }
 
                         if (
+                            TryFindNesting(
+                                candidate.Type,
+                                new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default),
+                                new Dictionary<ITypeSymbol, int>(SymbolEqualityComparer.Default),
+                                0,
+                                out ITypeSymbol outerSequence,
+                                out ITypeSymbol innerSequence
+                            )
+                        )
+                        {
+                            reason =
+                                "a serialized member '"
+                                + candidate.Name
+                                + "' that is a nested collection: '"
+                                + outerSequence.ToDisplayString()
+                                + "' elements are themselves '"
+                                + innerSequence.ToDisplayString()
+                                + "'";
+                            fix =
+                                "Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection.";
+                            return true;
+                        }
+
+                        if (
                             TryFindUnsupportedMember(
                                 candidate.Type,
                                 dictionariesAreSerialized,
                                 visiting,
+                                completed,
                                 depth + 1,
                                 out string nestedReason,
                                 out string nestedFix
@@ -305,6 +352,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 visiting.Remove(named);
             }
 
+            completed[named] = remainingDepth;
             return false;
         }
 
@@ -570,6 +618,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private static bool TryFindNesting(
             ITypeSymbol type,
             HashSet<ITypeSymbol> visiting,
+            Dictionary<ITypeSymbol, int> completed,
             int depth,
             out ITypeSymbol outerSequence,
             out ITypeSymbol innerSequence
@@ -595,6 +644,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return TryFindNesting(
                     element,
                     visiting,
+                    completed,
                     depth + 1,
                     out outerSequence,
                     out innerSequence
@@ -602,6 +652,15 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             }
 
             if (!(type is INamedTypeSymbol named) || !IsWalkableSerializableType(named))
+            {
+                return false;
+            }
+
+            int remainingDepth = MaxSerializationDepth - depth;
+            if (
+                completed.TryGetValue(named, out int exploredDepth)
+                && exploredDepth >= remainingDepth
+            )
             {
                 return false;
             }
@@ -633,6 +692,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             TryFindNesting(
                                 candidate.Type,
                                 visiting,
+                                completed,
                                 depth + 1,
                                 out outerSequence,
                                 out innerSequence
@@ -649,6 +709,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 visiting.Remove(named);
             }
 
+            completed[named] = remainingDepth;
             return false;
         }
 
