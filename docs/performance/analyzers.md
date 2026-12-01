@@ -222,9 +222,9 @@ finds the key. Same defect.
 
 Unity's serializer handles a single-dimension array or a `List<T>` by flattening it into a repeated
 field. It does not handle every shape a field can declare. Unity drops a nested collection, a
-multi-dimensional array, a raw dictionary or set, a delegate and a `Nullable<T>` entirely, with no
-error and no warning: the asset records nothing, and the Inspector goes on accepting edits that
-vanish on the next reload.
+multi-dimensional array, a raw dictionary or set, a delegate and a `Nullable<T>` entirely, without a
+runtime error: the asset records nothing. Unity 6.6 can also report `UAC1009` for some of these
+shapes, but the data loss remains, and older editors report nothing.
 
 ```csharp
 // WUH002: a nested collection; Unity will not flatten twice.
@@ -240,6 +240,10 @@ vanish on the next reload.
 // WUH002: delegates and Nullable<T> are not serialized fields.
 [SerializeField] private Action _onChanged;
 [SerializeField] private int? _optionalCount;
+
+// WUH002: a collection whose elements are unsupported is also unsupported.
+[SerializeField] private int?[] _optionalCounts;
+[SerializeField] private List<Action> _callbacks;
 ```
 
 Use a shape Unity serializes:
@@ -247,6 +251,8 @@ Use a shape Unity serializes:
 ```csharp
 [SerializeField] private SerializableDictionary<string, SerializableList<Foo>> _byTier;
 [SerializeField] private int[] _grid;
+[SerializeField] private int _gridWidth;
+[SerializeField] private int _gridHeight;
 [SerializeField] private SerializableDictionary<string, Foo> _byName;
 [SerializeField] private SerializableHashSet<Foo> _tags;
 [SerializeField] private string _onChanged;
@@ -256,9 +262,11 @@ Use a shape Unity serializes:
 
 [`SerializableList<T>`](../features/serialization/serialization-types.md) ships for the nested
 collection case. `SerializableDictionary<TKey, TValue>` and `SerializableHashSet<T>` provide the
-Unity-serialized backing a raw `Dictionary<TKey, TValue>` or `HashSet<T>` does not. Unity 6.6 can
-serialize a raw dictionary behind `[SerializeField]`; the rule still reports it because the
-package supports editors that drop it, and the package adapters work across the supported range.
+Unity-serialized backing a raw `Dictionary<TKey, TValue>`, `Hashtable` or `HashSet<T>` does not.
+Unity 6.6 can serialize a raw dictionary behind `[SerializeField]`; the rule still reports it
+because the package supports editors that drop it, and the package adapters work across the
+supported range. A flat array plus its width and height preserves a grid; map `(x, y)` to
+`y * _gridWidth + x`.
 
 ### Why the declaration does not look nested
 

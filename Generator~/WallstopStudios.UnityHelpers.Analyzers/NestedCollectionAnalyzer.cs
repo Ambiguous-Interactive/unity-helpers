@@ -49,7 +49,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 "System.Collections.Generic.SortedDictionary`2",
                 "System.Collections.Generic.SortedList`2",
                 "System.Collections.Concurrent.ConcurrentDictionary`2",
-                "System.Collections.IDictionary"
+                "System.Collections.IDictionary",
+                "System.Collections.Hashtable"
             );
 
         private static readonly ImmutableHashSet<string> SetMetadataNames = ImmutableHashSet.Create(
@@ -156,6 +157,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 reason = "a delegate";
                 fix = "Persist an identifier or a serializable target instead.";
+                return true;
+            }
+
+            ITypeSymbol element = SequenceElement(type);
+            if (
+                element != null
+                && TryDescribeUnsupportedShape(
+                    element,
+                    out string elementReason,
+                    out string elementFix
+                )
+            )
+            {
+                reason = "a collection of " + elementReason;
+                fix = elementFix;
                 return true;
             }
 

@@ -57,7 +57,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             new DiagnosticDescriptor(
                 "WUH002",
                 "Unity does not serialize this field shape",
-                "'{0}' is {1}. Unity does not serialize this shape and reports nothing: the asset loses the value while the Inspector keeps accepting edits. {2}",
+                "'{0}' is {1}. Unity does not serialize this shape and reports no error: the asset loses the value. {2}",
                 "Correctness",
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: true

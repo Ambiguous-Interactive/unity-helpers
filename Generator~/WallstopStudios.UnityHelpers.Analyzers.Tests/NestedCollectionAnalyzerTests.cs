@@ -270,12 +270,30 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [TestCase("Action _callback;", "delegate", TestName = "ADelegate")]
         [TestCase("Func<int, int> _callback;", "delegate", TestName = "AGenericDelegate")]
         [TestCase("int? _optional;", "Nullable", TestName = "ANullable")]
+        [TestCase("System.Collections.Hashtable _map;", "dictionary", TestName = "AHashtable")]
         public void EveryShapeUnityDoesNotSerializeIsReported(string declaration, string reason)
         {
             Diagnostic reported = Single($"[SerializeField] private {declaration}");
 
             Assert.AreEqual(DiagnosticId, reported.Id);
             StringAssert.Contains("_", reported.GetMessage());
+            StringAssert.Contains(reason, reported.GetMessage());
+        }
+
+        [TestCase("int?[] _values;", "Nullable", TestName = "AnArrayOfNullable")]
+        [TestCase("List<int?> _values;", "Nullable", TestName = "AListOfNullable")]
+        [TestCase(
+            "Dictionary<string, int>[] _maps;",
+            "dictionary",
+            TestName = "AnArrayOfDictionaries"
+        )]
+        [TestCase("List<Action> _callbacks;", "delegate", TestName = "AListOfDelegates")]
+        [TestCase("List<int[,]> _grids;", "multi-dimensional array", TestName = "AListOfGrids")]
+        public void UnsupportedShapesInsideACollectionAreReported(string declaration, string reason)
+        {
+            Diagnostic reported = Single($"[SerializeField] private {declaration}");
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
             StringAssert.Contains(reason, reported.GetMessage());
         }
 
