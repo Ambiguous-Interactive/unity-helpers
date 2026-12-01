@@ -114,7 +114,7 @@ jobs:
       # visible to the repository; the benchmarks job depends on this job so an
       # impossible label set fails instead of queueing forever.
       - name: Require an online Unity runner
-        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/check-unity-runner-availability@720ef47f9ab352fbc9403363ca63ae8c487a2442 # v1.18.1
+        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/check-unity-runner-availability@c70ccec88d6a204b8c6a51918a7b92125d9e5966 # v1.18.2
         with:
           reader-app-id: ${{ secrets.BUILD_LOCK_READER_APP_ID }}
           reader-app-private-key: ${{ secrets.BUILD_LOCK_READER_APP_PRIVATE_KEY }}
@@ -131,7 +131,7 @@ jobs:
       - name: Require manually installed Unity editor
         id: ensure_unity_editor
         timeout-minutes: 10
-        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/ensure-unity-editor@720ef47f9ab352fbc9403363ca63ae8c487a2442 # v1.18.1
+        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/ensure-unity-editor@c70ccec88d6a204b8c6a51918a7b92125d9e5966 # v1.18.2
         with:
           unity-version: "6000.6.0f1"
           install-root: ${{ runner.tool_cache }}\u6-v3
@@ -176,7 +176,7 @@ jobs:
 
       - name: Acquire organization Unity lock
         id: unity_lock
-        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/acquire-build-lock@720ef47f9ab352fbc9403363ca63ae8c487a2442 # v1.18.1
+        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/acquire-build-lock@c70ccec88d6a204b8c6a51918a7b92125d9e5966 # v1.18.2
         with:
           lock-name: wallstop-organization-builds
           holder-id-suffix: 6000.6.0f1-playmode
@@ -240,7 +240,7 @@ jobs:
         id: return_unity_license
         if: ${{ always() && steps.unity_lock.outputs.acquired == 'true' }}
         timeout-minutes: 5
-        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/return-unity-license@720ef47f9ab352fbc9403363ca63ae8c487a2442 # v1.18.1
+        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/return-unity-license@c70ccec88d6a204b8c6a51918a7b92125d9e5966 # v1.18.2
         with:
           unity-version: "6000.6.0f1"
           tool-cache: ${{ runner.tool_cache }}
@@ -251,7 +251,7 @@ jobs:
       - name: Classify Unity cleanup evidence
         id: cleanup_classification
         if: ${{ always() && steps.unity_lock.outputs.acquired == 'true' }}
-        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/classify-unity-cleanup-evidence@720ef47f9ab352fbc9403363ca63ae8c487a2442 # v1.18.1
+        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/classify-unity-cleanup-evidence@c70ccec88d6a204b8c6a51918a7b92125d9e5966 # v1.18.2
         with:
           return-log-path: ${{ steps.return_unity_license.outputs.return-log-path }}
           return-command-completed: ${{ steps.return_unity_license.outputs.return-command-completed }}
@@ -263,7 +263,7 @@ jobs:
         id: release_unity_lock
         if: always()
         timeout-minutes: 5
-        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/release-build-lock@720ef47f9ab352fbc9403363ca63ae8c487a2442 # v1.18.1
+        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/release-build-lock@c70ccec88d6a204b8c6a51918a7b92125d9e5966 # v1.18.2
         with:
           lock-name: wallstop-organization-builds
           holder-id-suffix: 6000.6.0f1-playmode
@@ -353,7 +353,7 @@ jobs:
 
       - name: Require confirmed Unity cleanup
         if: always()
-        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/require-confirmed-unity-cleanup@720ef47f9ab352fbc9403363ca63ae8c487a2442 # v1.18.1
+        uses: Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/require-confirmed-unity-cleanup@c70ccec88d6a204b8c6a51918a7b92125d9e5966 # v1.18.2
         with:
           acquired: ${{ steps.unity_lock.outputs.acquired }}
           classification-complete: ${{ steps.cleanup_classification.outputs.classification-complete }}
