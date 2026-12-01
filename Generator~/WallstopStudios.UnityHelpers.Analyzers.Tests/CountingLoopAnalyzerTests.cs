@@ -691,5 +691,15 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 )
             );
         }
+
+        [Test]
+        public void AYieldBetweenTheSnapshotAndLoopKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static System.Collections.Generic.IEnumerable<string> Walk(System.Collections.Generic.List<string> rows) { int count = rows.Count; yield return \"x\"; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
     }
 }

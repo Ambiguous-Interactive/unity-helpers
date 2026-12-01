@@ -239,6 +239,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                                 NamesSymbol(operation, cached.Local) && IsWrittenThrough(operation)
                                 || operation is IInvocationOperation
                                 || operation is IAwaitOperation
+                                || operation.Kind == OperationKind.YieldReturn
                                 || operation is IUsingOperation
                                 || operation is IPropertyReferenceOperation
                                 || operation is IObjectCreationOperation
