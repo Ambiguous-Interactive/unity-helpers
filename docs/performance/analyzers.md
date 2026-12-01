@@ -127,7 +127,7 @@ hashes. The broader compiler/tooling work in issue #1200 remains open.
 | [`WUH014`](#wuh014-a-disposable-structs-dispose-that-assigns)            | A disposable `struct` whose `Dispose` assigns                         |
 | [`WUH015`](#wuh015-an-invalid-unity-lifecycle-signature)                 | A Unity callback with an invalid signature                            |
 | [`WUH016`](#wuh016-a-hidden-inherited-unity-callback)                    | A Unity callback hides an ancestor callback                           |
-| [`WUH017`](#wuh017-a-getcomponent-compared-against-null)                 | A `GetComponent` compared against null                                |
+| [`WUH017`](#wuh017-a-getcomponent-compared-against-null)                 | A `GetComponent` null test or opt-in stored use                       |
 | [`WUH018`](#wuh018-implicit-string-comparison-policy-opt-in)             | String comparison without an explicit policy (**off by default**)     |
 | [`WUH019`](#wuh019-repeated-stable-loop-bound-opt-in)                    | A counting loop repeatedly reading a stable size (**off by default**) |
 | [`WUH020`](#wuh020-hard-stack-and-queue-reads)                           | A throwing stack or queue read with an available Try method           |
@@ -977,6 +977,21 @@ package's own `Helpers.GetComponent<T>`, whose null comparison tests the _target
 `default` for a target that is neither a `GameObject` nor a `Component`) rather than asking an
 existence question. `GetComponentInChildren<T>() != null` stays as written; the fix this rule names
 must exist where the diagnostic fires.
+
+### Stricter opt-in: stored or used results
+
+A result that is assigned, returned, passed or otherwise used still pays the Editor allocation on
+the absent path. Enable the stricter shape per repository or project:
+
+```ini
+[*.cs]
+unity_helpers_wuh017_stricter = true
+```
+
+It reports the same same-object searches as the default shape, including the `System.Type` form,
+but only when the result is used. A null comparison keeps its single default report, and a discarded
+call, a hierarchy search, `GetComponent(string)`, and the package's own `Helpers.GetComponent<T>` stay
+quiet. The default stays off because a one-time `Awake` cache is a common, intentional use.
 
 ## `WUH018`: implicit string comparison policy (opt-in)
 

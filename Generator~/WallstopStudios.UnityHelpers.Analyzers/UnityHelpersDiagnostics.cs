@@ -471,8 +471,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         internal static readonly DiagnosticDescriptor GetComponentComparedAgainstNull =
             new DiagnosticDescriptor(
                 "WUH017",
-                "A GetComponent compared against null allocates in the Editor",
-                "'{0}' is compared against null, so the component it found is discarded and this expression asks only whether one is present. Unity documents that 'GetComponent' allocates in the Editor when the component is absent and that 'TryGetComponent' does not -- a cost no profiler run in a player will ever show you, paid on every editor frame that takes the absent branch. Call '{1}' and use what it writes, or '{2}' where only the answer is wanted.",
+                "A GetComponent allocates in the Editor when the component is absent",
+                "'{0}' calls 'GetComponent', which Unity documents as allocating in the Editor when the component is absent. '{1}' avoids that allocation and reports absence; use what it writes, or '{2}' where only the answer is wanted. The default shape reports a null comparison; the opt-in stricter shape also reports a stored or used result.",
                 "Performance",
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: true

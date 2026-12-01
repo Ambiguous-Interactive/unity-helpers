@@ -39,6 +39,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class GetComponentNullComparisonAnalyzer : DiagnosticAnalyzer
     {
+        internal const string StricterOptionName = "unity_helpers_wuh017_stricter";
+
         private const string ComponentMetadataName = "UnityEngine.Component";
         private const string GameObjectMetadataName = "UnityEngine.GameObject";
         private const string UnityObjectMetadataName = "UnityEngine.Object";
@@ -63,14 +65,23 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
+            bool stricter =
+                context.Options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
+                    StricterOptionName,
+                    out string configured
+                )
+                && bool.TryParse(configured, out bool enabled)
+                && enabled;
             SameObjectComponentSearches searches = new SameObjectComponentSearches(
                 component,
                 gameObject,
                 context.Compilation.GetTypeByMetadataName(UnityObjectMetadataName),
-                context.Compilation.GetTypeByMetadataName(TypeMetadataName)
+                context.Compilation.GetTypeByMetadataName(TypeMetadataName),
+                stricter
             );
             context.RegisterOperationAction(searches.OnComparison, OperationKind.BinaryOperator);
             context.RegisterOperationAction(searches.OnNullPattern, OperationKind.IsPattern);
+            context.RegisterOperationAction(searches.OnInvocation, OperationKind.Invocation);
         }
 
         /// <inheritdoc />
@@ -104,18 +115,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             private readonly INamedTypeSymbol _gameObject;
             private readonly INamedTypeSymbol _unityObject;
             private readonly INamedTypeSymbol _systemType;
+            private readonly bool _stricter;
 
             internal SameObjectComponentSearches(
                 INamedTypeSymbol component,
                 INamedTypeSymbol gameObject,
                 INamedTypeSymbol unityObject,
-                INamedTypeSymbol systemType
+                INamedTypeSymbol systemType,
+                bool stricter
             )
             {
                 _component = component;
                 _gameObject = gameObject;
                 _unityObject = unityObject;
                 _systemType = systemType;
+                _stricter = stricter;
             }
 
             private static bool IsNullPattern(IPatternOperation pattern)
@@ -205,6 +219,51 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return null;
             }
 
+            private static bool IsPartOfNullTest(IOperation operation)
+            {
+                IOperation current = operation;
+                IOperation parent = current.Parent;
+                while (parent is IConversionOperation || parent is IParenthesizedOperation)
+                {
+                    current = parent;
+                    parent = current.Parent;
+                }
+
+                if (
+                    parent is IBinaryOperation binary
+                    && (
+                        binary.OperatorKind == BinaryOperatorKind.Equals
+                        || binary.OperatorKind == BinaryOperatorKind.NotEquals
+                    )
+                )
+                {
+                    return IsNull(WithoutConversions(binary.LeftOperand))
+                        || IsNull(WithoutConversions(binary.RightOperand));
+                }
+
+                return parent is IIsPatternOperation pattern && IsNullPattern(pattern.Pattern);
+            }
+
+            private static bool IsDiscarded(IOperation operation)
+            {
+                IOperation current = operation;
+                IOperation parent = current.Parent;
+                while (parent is IConversionOperation || parent is IParenthesizedOperation)
+                {
+                    current = parent;
+                    parent = current.Parent;
+                }
+
+                if (parent is IExpressionStatementOperation)
+                {
+                    return true;
+                }
+
+                return parent is ISimpleAssignmentOperation assignment
+                    && assignment.Target is IDiscardOperation
+                    && assignment.Value == current;
+            }
+
             /// <summary>
             /// Reports <c>GetComponent(...) == null</c> and <c>!= null</c> in either operand order.
             /// </summary>
@@ -255,6 +314,43 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
 
                 Report(context, operation, WithoutConversions(operation.Value));
+            }
+
+            /// <summary>
+            /// Reports a stored or used same-object <c>GetComponent</c> when the stricter option
+            /// is enabled. A call that is already a null test, or whose result is thrown away, is
+            /// left to the default shape.
+            /// </summary>
+            internal void OnInvocation(OperationAnalysisContext context)
+            {
+                if (!_stricter)
+                {
+                    return;
+                }
+
+                IInvocationOperation invocation = (IInvocationOperation)context.Operation;
+                if (
+                    !TryDescribeReplacement(
+                        invocation,
+                        out string outForm,
+                        out string existenceForm
+                    )
+                    || IsPartOfNullTest(invocation)
+                    || IsDiscarded(invocation)
+                )
+                {
+                    return;
+                }
+
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        UnityHelpersDiagnostics.GetComponentComparedAgainstNull,
+                        invocation.Syntax.GetLocation(),
+                        invocation.Syntax.ToString(),
+                        outForm,
+                        existenceForm
+                    )
+                );
             }
 
             private void Report(
