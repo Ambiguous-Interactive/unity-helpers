@@ -280,7 +280,9 @@ has no objection, not that Unity will serialize it. The rule also inspects
 `[field: SerializeField]` auto-properties, because only their backing field is serialized: a
 getter-only, static, abstract or `[field: NonSerialized]` property is not reported, an alias such as
 `[field: SF]` resolves to `UnityEngine.SerializeField` itself, and a similarly named attribute does
-not count. The package adapters remain the portable choice. A flat array plus its width and height preserves a grid; map
+not count. An explicitly attributed field or auto-property is reported once, at its own declaration;
+a public field reached only through a serialized root is reported on that root instead. The package
+adapters remain the portable choice. A flat array plus its width and height preserves a grid; map
 `(x, y)` to `y * _gridWidth + x`.
 
 ### Why the declaration does not look nested

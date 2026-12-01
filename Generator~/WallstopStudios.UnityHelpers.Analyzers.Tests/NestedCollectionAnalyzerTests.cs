@@ -915,12 +915,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [Test]
         public void ATopLevelSerializedAutoPropertyWithANestedCollectionIsReported()
         {
-            Diagnostic reported = Single(
+            ImmutableArray<Diagnostic> reported = AnalyzeInPlainClass(
                 @"[field: SerializeField] public List<List<int>> Rows { get; set; }"
             );
 
-            Assert.AreEqual(DiagnosticId, reported.Id);
-            StringAssert.StartsWith("'Rows' is", reported.GetMessage());
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+            StringAssert.StartsWith("'Rows' is", reported[0].GetMessage());
         }
 
         [Test]
@@ -966,6 +967,38 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                       }"
                 )
             );
+        }
+
+        [Test]
+        public void ANestedExplicitlySerializedFieldIsReportedOnce()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"[Serializable] public sealed class Dto
+                  {
+                      [SerializeField] private int? optional;
+                  }
+                  [SerializeField] private Dto _dto;"
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            StringAssert.StartsWith("'optional' is", reported[0].GetMessage());
+        }
+
+        [Test]
+        public void AnExplicitlySerializedAutoPropertyInAPlainClassIsStillReported()
+        {
+            Diagnostic reported = Single(
+                @"[field: SerializeField] public List<List<int>> Rows { get; set; }"
+            );
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.StartsWith("'Rows' is", reported.GetMessage());
+        }
+
+        [Test]
+        public void APublicAutoPropertyInAPlainClassIsNotReported()
+        {
+            Assert.IsEmpty(AnalyzeInPlainClass(@"public List<List<int>> Rows { get; set; }"));
         }
     }
 }
