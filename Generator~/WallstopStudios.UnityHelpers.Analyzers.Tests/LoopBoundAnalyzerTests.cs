@@ -553,9 +553,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [TestCase("System.Collections.Generic.IList<int>")]
         [TestCase("System.Collections.Generic.ICollection<int>")]
         [TestCase("System.Collections.Generic.IReadOnlyCollection<int>")]
-        public void InterfaceSizeGettersAreUnknownCode(string typeName)
+        public void InterfaceSizeGettersAreReported(string typeName)
         {
-            Assert.IsEmpty(
+            Assert.IsNotEmpty(
                 Analyze(
                     "public static int Walk("
                         + typeName
@@ -565,9 +565,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
-        public void ACountGetterCanShortenItsCollectionDuringTraversal()
+        public void ACountGetterThatCanShortenItsCollectionIsReported()
         {
-            Assert.IsEmpty(
+            Assert.IsNotEmpty(
                 Analyze(
                     "public sealed class View : System.Collections.Generic.IReadOnlyList<int> { public System.Collections.Generic.List<int> values; public int Count { get { if (values.Count > 0) { values.RemoveAt(values.Count - 1); } return values.Count; } } public int this[int index] { get { return values[index]; } } public System.Collections.Generic.IEnumerator<int> GetEnumerator() { return values.GetEnumerator(); } System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() { return GetEnumerator(); } } public static int Walk(System.Collections.Generic.IReadOnlyList<int> rows) { int total = 0; for (int index = 0; index < rows.Count; index++) { total += index; } return total; }"
                 )

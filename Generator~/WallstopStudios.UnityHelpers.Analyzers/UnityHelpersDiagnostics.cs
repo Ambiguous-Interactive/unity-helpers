@@ -499,7 +499,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             new DiagnosticDescriptor(
                 "WUH019",
                 "Counting loop repeatedly reads a stable bound",
-                "Cache '{0}' in a named local before this counting loop. Retain a live bound when traversal intentionally responds to size changes. WUH019 is off by default; enable it in your analyzer ruleset.",
+                "Cache '{0}' in a named local only when the bound is stable and its getter is safe to read fewer times; otherwise keep a live 'while' loop. WUH019 is off by default; enable it in your analyzer ruleset.",
                 "Performance",
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: false
