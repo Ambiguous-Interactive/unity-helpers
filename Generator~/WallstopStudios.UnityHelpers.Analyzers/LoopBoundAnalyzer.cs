@@ -14,11 +14,39 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class LoopBoundAnalyzer : DiagnosticAnalyzer
     {
+        internal const string MutableBoundOptionName = "unity_helpers_wuh019_mutable_bound";
+
         private static readonly ImmutableArray<DiagnosticDescriptor> SupportedRules =
             ImmutableArray.Create(UnityHelpersDiagnostics.RepeatedStableLoopBound);
 
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
+
+        private static bool IsMutableBoundEnabled(AnalyzerOptions options, SyntaxTree tree)
+        {
+            if (options == null)
+            {
+                return false;
+            }
+
+            AnalyzerConfigOptions treeOptions = options.AnalyzerConfigOptionsProvider.GetOptions(
+                tree
+            );
+            if (
+                treeOptions.TryGetValue(MutableBoundOptionName, out string treeValue)
+                && bool.TryParse(treeValue, out bool treeEnabled)
+            )
+            {
+                return treeEnabled;
+            }
+
+            return options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
+                    MutableBoundOptionName,
+                    out string value
+                )
+                && bool.TryParse(value, out bool enabled)
+                && enabled;
+        }
 
         private static void AnalyzeLoop(OperationAnalysisContext context)
         {
@@ -27,14 +55,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
+            bool reportMutable = IsMutableBoundEnabled(context.Options, loop.Syntax.SyntaxTree);
             foreach (IOperation operation in Descendants(loop.Condition))
             {
                 if (
                     !TryGetBound(operation, out IOperation receiver, out bool immutableSize)
                     || IsGuarded(operation, loop.Condition)
                     || !TryGetReceiverSymbols(receiver, out List<ISymbol> symbols)
-                    || !RemainsStable(loop, symbols, immutableSize, operation)
                 )
+                {
+                    continue;
+                }
+
+                bool stable = RemainsStable(loop, symbols, immutableSize, operation);
+                if (!stable && !(reportMutable && !immutableSize && MutatesBound(loop, symbols)))
                 {
                     continue;
                 }
@@ -46,6 +80,108 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         operation.Syntax.ToString()
                     )
                 );
+            }
+        }
+
+        private static bool MutatesBound(IForLoopOperation loop, List<ISymbol> symbols)
+        {
+            foreach (IOperation operation in Descendants(loop.Body))
+            {
+                if (IsDeferred(operation, loop))
+                {
+                    continue;
+                }
+
+                if (
+                    operation is IInvocationOperation invocation
+                    && invocation.Instance != null
+                    && ChangesCount(invocation.TargetMethod.Name)
+                    && TryGetReceiverSymbols(invocation.Instance, out List<ISymbol> receivers)
+                    && SharesSymbol(symbols, receivers)
+                )
+                {
+                    return true;
+                }
+
+                if (
+                    operation is IArgumentOperation argument
+                    && argument.Parameter != null
+                    && (
+                        argument.Parameter.RefKind == RefKind.Ref
+                        || argument.Parameter.RefKind == RefKind.Out
+                    )
+                    && TryGetReceiverSymbols(argument.Value, out List<ISymbol> arguments)
+                    && SharesSymbol(symbols, arguments)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsDeferred(IOperation operation, IForLoopOperation loop)
+        {
+            for (
+                IOperation current = operation;
+                current != null && current != loop;
+                current = current.Parent
+            )
+            {
+                if (current is IAnonymousFunctionOperation || current is ILocalFunctionOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool SharesSymbol(List<ISymbol> first, List<ISymbol> second)
+        {
+            foreach (ISymbol left in first)
+            {
+                foreach (ISymbol right in second)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(left, right))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool ChangesCount(string methodName)
+        {
+            switch (methodName)
+            {
+                case "Add":
+                case "AddRange":
+                case "Insert":
+                case "InsertRange":
+                case "Remove":
+                case "RemoveAt":
+                case "RemoveRange":
+                case "RemoveAll":
+                case "Clear":
+                case "Push":
+                case "Pop":
+                case "Enqueue":
+                case "Dequeue":
+                case "TryDequeue":
+                case "TryPop":
+                case "TryAdd":
+                case "TryRemove":
+                case "UnionWith":
+                case "ExceptWith":
+                case "IntersectWith":
+                case "SymmetricExceptWith":
+                    return true;
+                default:
+                    return false;
             }
         }
 

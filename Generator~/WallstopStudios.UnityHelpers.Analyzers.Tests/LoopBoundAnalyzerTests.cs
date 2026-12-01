@@ -19,6 +19,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
     public sealed class LoopBoundAnalyzerTests
     {
         private const string DiagnosticId = "WUH019";
+        private const string MutableBoundOptionName = "unity_helpers_wuh019_mutable_bound";
 
         private static ImmutableArray<Diagnostic> Analyze(string body)
         {
@@ -28,7 +29,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         private static ImmutableArray<Diagnostic> Analyze(
             string body,
             ReportDiagnostic reportedAs,
-            string additionalSource = ""
+            string additionalSource = "",
+            bool mutableBound = false,
+            bool treeScoped = false
         )
         {
             string source =
@@ -77,8 +80,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 "The fixture must compile"
             );
 
+            AnalyzerOptions analyzerOptions = new AnalyzerOptions(
+                ImmutableArray<AdditionalText>.Empty,
+                new TestAnalyzerConfigOptionsProvider(
+                    MutableBoundOptionName,
+                    mutableBound ? "true" : string.Empty,
+                    treeScoped || mutableBound ? "true" : string.Empty
+                )
+            );
+
             return compilation
-                .WithAnalyzers(ImmutableArray.Create<DiagnosticAnalyzer>(new LoopBoundAnalyzer()))
+                .WithAnalyzers(
+                    ImmutableArray.Create<DiagnosticAnalyzer>(new LoopBoundAnalyzer()),
+                    analyzerOptions
+                )
                 .GetAnalyzerDiagnosticsAsync()
                 .GetAwaiter()
                 .GetResult();
@@ -613,6 +628,92 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             );
         }
 
+        [TestCase("rows.Add(index);")]
+        [TestCase("rows.RemoveAt(index);")]
+        [TestCase("rows.Clear();")]
+        [TestCase("rows.RemoveRange(0, 1);")]
+        public void ADirectMutationIsReportedWithTheMutableBoundOption(string mutation)
+        {
+            string body =
+                "public static void Walk(System.Collections.Generic.List<int> rows) { for (int index = 0; index < rows.Count; index++) { "
+                + mutation
+                + " } }";
+
+            Assert.IsEmpty(Analyze(body), "the default shape keeps live mutations quiet");
+            ImmutableArray<Diagnostic> reported = Analyze(
+                body,
+                ReportDiagnostic.Warn,
+                mutableBound: true
+            );
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+        }
+
+        [TestCase("rows.Contains(index);")]
+        [TestCase("rows.IndexOf(index);")]
+        public void ReadOnlyCallsStayQuietWithTheMutableBoundOption(string call)
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<int> rows) { for (int index = 0; index < rows.Count; index++) { "
+                        + call
+                        + " } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AnotherCollectionsMutationStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<int> rows, System.Collections.Generic.List<int> output) { for (int index = 0; index < rows.Count; index++) { output.Add(rows[index]); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void ACustomMutatorStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "private static void Mutate(System.Collections.Generic.List<int> rows) { rows.Clear(); } public static void Walk(System.Collections.Generic.List<int> rows) { for (int index = 0; index < rows.Count; index++) { Mutate(rows); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AMutationInADeferredLambdaStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<int> rows) { for (int index = 0; index < rows.Count; index++) { System.Action change = () => rows.Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void TheMutableBoundOptionIsReadFromFileScopedSettings()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<int> rows) { for (int index = 0; index < rows.Count; index++) { rows.Clear(); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: false,
+                    treeScoped: true
+                ).Length
+            );
+        }
+
         [Test]
         public void ConsumerMustOptIn()
         {
@@ -632,6 +733,51 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                     "public static void Walk(int[] rows) {\n#pragma warning disable WUH019\nfor (int index = 0; index < rows.Length; index++) { rows[index] = index; }\n#pragma warning restore WUH019\n}"
                 )
             );
+        }
+
+        private sealed class TestAnalyzerConfigOptionsProvider : AnalyzerConfigOptionsProvider
+        {
+            public override AnalyzerConfigOptions GlobalOptions => _global;
+
+            private readonly AnalyzerConfigOptions _global;
+            private readonly AnalyzerConfigOptions _tree;
+
+            internal TestAnalyzerConfigOptionsProvider(
+                string key,
+                string globalValue,
+                string treeValue
+            )
+            {
+                _global = new TestAnalyzerConfigOptions(key, globalValue);
+                _tree = new TestAnalyzerConfigOptions(key, treeValue);
+            }
+
+            public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
+            {
+                return _tree;
+            }
+
+            public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
+            {
+                return _tree;
+            }
+        }
+
+        private sealed class TestAnalyzerConfigOptions : AnalyzerConfigOptions
+        {
+            private readonly Dictionary<string, string> _values = new Dictionary<string, string>(
+                StringComparer.Ordinal
+            );
+
+            internal TestAnalyzerConfigOptions(string key, string value)
+            {
+                _values[key] = value;
+            }
+
+            public override bool TryGetValue(string key, out string value)
+            {
+                return _values.TryGetValue(key, out value);
+            }
         }
     }
 }
