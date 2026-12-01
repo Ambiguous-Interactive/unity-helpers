@@ -298,9 +298,9 @@ Any field Unity will serialize:
   written the ordinary way (`[Serializable]`, public fields, no `[SerializeField]` anywhere) is
   exactly what a dictionary value usually is, and Unity serializes its public fields.
 
-The nested-collection walk reaches those nested public fields. The multi-dimensional array, raw
-collection, delegate and nullable checks run on the declared field, including a public field on a
-`UnityEngine.Object`; a raw shape inside a nested DTO is a follow-up.
+The walk reaches those nested public fields for every shape check, so a raw dictionary, delegate,
+nullable or multi-dimensional array inside a `[Serializable]` DTO is reported on the outer field
+with the member name in the message.
 
 ### What it deliberately does not report
 

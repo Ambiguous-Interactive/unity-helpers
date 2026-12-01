@@ -99,6 +99,24 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
+            HashSet<ITypeSymbol> memberVisiting = new HashSet<ITypeSymbol>(
+                SymbolEqualityComparer.Default
+            );
+            if (
+                TryFindUnsupportedMember(
+                    field.Type,
+                    dictionariesAreSerialized,
+                    memberVisiting,
+                    0,
+                    out string memberReason,
+                    out string memberFix
+                )
+            )
+            {
+                Report(context, field, memberReason, memberFix);
+                return;
+            }
+
             HashSet<ITypeSymbol> visiting = new HashSet<ITypeSymbol>(
                 SymbolEqualityComparer.Default
             );
@@ -141,6 +159,114 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 {
                     return true;
                 }
+            }
+
+            return false;
+        }
+
+        private static bool TryFindUnsupportedMember(
+            ITypeSymbol type,
+            bool dictionariesAreSerialized,
+            HashSet<ITypeSymbol> visiting,
+            int depth,
+            out string reason,
+            out string fix
+        )
+        {
+            reason = null;
+            fix = null;
+            if (type == null || MaxSerializationDepth <= depth)
+            {
+                return false;
+            }
+
+            ITypeSymbol element = SequenceElement(type);
+            if (element != null)
+            {
+                return TryFindUnsupportedMember(
+                    element,
+                    dictionariesAreSerialized,
+                    visiting,
+                    depth + 1,
+                    out reason,
+                    out fix
+                );
+            }
+
+            if (
+                !(type is INamedTypeSymbol named)
+                || !IsWalkableSerializableType(named)
+                || !visiting.Add(named)
+            )
+            {
+                return false;
+            }
+
+            try
+            {
+                for (
+                    INamedTypeSymbol current = named;
+                    current != null && !IsFrameworkType(current);
+                    current = current.BaseType
+                )
+                {
+                    foreach (ISymbol member in current.GetMembers())
+                    {
+                        if (
+                            !(member is IFieldSymbol candidate)
+                            || !IsUnitySerializedField(candidate, containerIsSerialized: true)
+                        )
+                        {
+                            continue;
+                        }
+
+                        bool dictionarySupported =
+                            dictionariesAreSerialized && HasSerializeFieldAttribute(candidate);
+                        if (
+                            TryDescribeUnsupportedShape(
+                                candidate.Type,
+                                dictionarySupported,
+                                insideCollection: false,
+                                depth: 0,
+                                out string memberReason,
+                                out string memberFix
+                            )
+                        )
+                        {
+                            reason =
+                                "a serialized member '"
+                                + candidate.Name
+                                + "' that is "
+                                + memberReason;
+                            fix = memberFix;
+                            return true;
+                        }
+
+                        if (
+                            TryFindUnsupportedMember(
+                                candidate.Type,
+                                dictionariesAreSerialized,
+                                visiting,
+                                depth + 1,
+                                out string nestedReason,
+                                out string nestedFix
+                            )
+                        )
+                        {
+                            reason =
+                                "a serialized member '"
+                                + candidate.Name
+                                + "' that has "
+                                + nestedReason;
+                            fix = nestedFix;
+                            return true;
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                visiting.Remove(named);
             }
 
             return false;

@@ -667,5 +667,48 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 "the wrapper's whole job is to hold the List the outer collection may not"
             );
         }
+
+        [Test]
+        public void AShapeInsideANestedSerializableTypeIsReported()
+        {
+            Diagnostic reported = Single(
+                @"[Serializable] public sealed class Dto { public int? optional; }
+                  [SerializeField] private Dto _dto;"
+            );
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.Contains("_dto", reported.GetMessage());
+            StringAssert.Contains("optional", reported.GetMessage());
+        }
+
+        [Test]
+        public void AnAttributedDictionaryInsideANestedDtoIsQuietOnUnity66()
+        {
+            Assert.IsEmpty(
+                AnalyzeWithSymbols(
+                    @"[Serializable] public sealed class Dto
+                      {
+                          [SerializeField] private Dictionary<string, int> _map;
+                      }
+                      [SerializeField] private Dto _dto;",
+                    "UNITY_6000_6_OR_NEWER"
+                )
+            );
+        }
+
+        [Test]
+        public void AnUnattributedDictionaryInsideANestedDtoIsReportedOnUnity66()
+        {
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    @"[Serializable] public sealed class Dto
+                      {
+                          public Dictionary<string, int> map;
+                      }
+                      [SerializeField] private Dto _dto;",
+                    "UNITY_6000_6_OR_NEWER"
+                )
+            );
+        }
     }
 }
