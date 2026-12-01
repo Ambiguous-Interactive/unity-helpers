@@ -249,7 +249,8 @@
         "ARGB32",
         "BGRA32",
         "jslib",
-        "OSX"
+        "OSX",
+        "UAC"
       ]
     },
     {

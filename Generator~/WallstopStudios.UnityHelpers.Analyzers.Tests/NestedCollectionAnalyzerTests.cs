@@ -131,6 +131,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             return Analyze(body, reportedAs, "UnityEngine.MonoBehaviour");
         }
 
+        private static ImmutableArray<Diagnostic> AnalyzeWithSymbols(
+            string body,
+            params string[] symbols
+        )
+        {
+            return Analyze(body, ReportDiagnostic.Default, "UnityEngine.MonoBehaviour", symbols);
+        }
+
         private static ImmutableArray<Diagnostic> AnalyzeInPlainClass(string body)
         {
             return Analyze(body, ReportDiagnostic.Default, null);
@@ -150,7 +158,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         private static ImmutableArray<Diagnostic> Analyze(
             string body,
             ReportDiagnostic reportedAs,
-            string baseType
+            string baseType,
+            IEnumerable<string> preprocessorSymbols = null
         )
         {
             string declaration =
@@ -184,7 +193,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 {
                     CSharpSyntaxTree.ParseText(
                         source,
-                        new CSharpParseOptions(LanguageVersion.CSharp9)
+                        new CSharpParseOptions(
+                            LanguageVersion.CSharp9,
+                            preprocessorSymbols: preprocessorSymbols
+                        )
                     ),
                 },
                 references,
@@ -252,6 +264,193 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             StringAssert.Contains("_field", reported.GetMessage());
         }
 
+        [TestCase("int[,] _grid;", "multi-dimensional array", TestName = "AMultiDimensionalArray")]
+        [TestCase("Dictionary<string, int> _map;", "dictionary", TestName = "ARawDictionary")]
+        [TestCase(
+            "SortedDictionary<string, int> _map;",
+            "dictionary",
+            TestName = "ASortedDictionary"
+        )]
+        [TestCase(
+            "IDictionary<string, int> _map;",
+            "dictionary",
+            TestName = "ADictionaryInterface"
+        )]
+        [TestCase("HashSet<int> _set;", "set", TestName = "ARawSet")]
+        [TestCase("SortedSet<int> _set;", "set", TestName = "ASortedSet")]
+        [TestCase("ISet<int> _set;", "set", TestName = "ASetInterface")]
+        [TestCase("Action _callback;", "delegate", TestName = "ADelegate")]
+        [TestCase("Func<int, int> _callback;", "delegate", TestName = "AGenericDelegate")]
+        [TestCase("int? _optional;", "Nullable", TestName = "ANullable")]
+        [TestCase("System.Collections.Hashtable _map;", "dictionary", TestName = "AHashtable")]
+        [TestCase(
+            "System.Collections.SortedList _map;",
+            "dictionary",
+            TestName = "ANonGenericSortedList"
+        )]
+        public void EveryShapeUnityDoesNotSerializeIsReported(string declaration, string reason)
+        {
+            Diagnostic reported = Single($"[SerializeField] private {declaration}");
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.Contains("_", reported.GetMessage());
+            StringAssert.Contains(reason, reported.GetMessage());
+        }
+
+        [TestCase("int?[] _values;", "Nullable", TestName = "AnArrayOfNullable")]
+        [TestCase("List<int?> _values;", "Nullable", TestName = "AListOfNullable")]
+        [TestCase(
+            "Dictionary<string, int>[] _maps;",
+            "dictionary",
+            TestName = "AnArrayOfDictionaries"
+        )]
+        [TestCase("List<Action> _callbacks;", "delegate", TestName = "AListOfDelegates")]
+        [TestCase("List<int[,]> _grids;", "multi-dimensional array", TestName = "AListOfGrids")]
+        public void UnsupportedShapesInsideACollectionAreReported(string declaration, string reason)
+        {
+            Diagnostic reported = Single($"[SerializeField] private {declaration}");
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.Contains(reason, reported.GetMessage());
+        }
+
+        [Test]
+        public void ASerializableDictionarySubclassIsReported()
+        {
+            Assert.IsNotEmpty(
+                Analyze(
+                    @"[Serializable] public sealed class DictionaryWrapper : Dictionary<string, int> { }
+                      [SerializeField] private DictionaryWrapper _map;"
+                ),
+                "a subclass is not the exact Dictionary<TKey, TValue> Unity 6.6 serializes"
+            );
+        }
+
+        [Test]
+        public void RawDictionariesAreVersionAware()
+        {
+            const string declaration = "[SerializeField] private Dictionary<string, int> _map;";
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(declaration, "UNITY_6000_5_OR_NEWER"),
+                "Unity 6.5 and older drop a raw dictionary"
+            );
+            Assert.IsEmpty(
+                AnalyzeWithSymbols(declaration, "UNITY_6000_6_OR_NEWER"),
+                "Unity 6.6 serializes a raw dictionary behind [SerializeField]"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(declaration),
+                "an uncompiled or pre-6.6 consumer still gets the warning"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private System.Collections.Generic.IDictionary<string, int> _map;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 serializes the exact Dictionary type, not the interface"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private SortedDictionary<string, int> _map;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 does not serialize SortedDictionary"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private List<Dictionary<string, int>> _maps;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "a dictionary inside a collection is still unsupported"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, int?> _values;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 rejects a Nullable<T> value"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, Action> _callbacks;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 rejects a delegate value"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<List<int>, int> _byList;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 rejects a collection key"
+            );
+            Assert.IsEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, List<int>> _lists;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 supports a List<T> value"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, List<List<int>>> _nested;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "a nested collection inside a supported dictionary value is still unsupported"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols("public Dictionary<string, int> Map;", "UNITY_6000_6_OR_NEWER"),
+                "Unity 6.6 requires [SerializeField] on a dictionary, even a public field"
+            );
+            Assert.IsEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, int> _map;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "an attributed exact dictionary is supported"
+            );
+        }
+
+        [Test]
+        public void RecursiveCollectionShapesTerminate()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[Serializable] public sealed class RecursiveList : List<RecursiveList> { }
+                      [SerializeField] private RecursiveList _items;"
+                )
+            );
+        }
+
+        [Test]
+        public void UnsupportedShapesRespectTheUnitySerializationGate()
+        {
+            Assert.IsEmpty(
+                Analyze("private Dictionary<string, int> _map;"),
+                "a private field with no [SerializeField] never reaches Unity's serializer"
+            );
+            Assert.IsEmpty(
+                Analyze("private int? _optional;"),
+                "a private nullable field with no [SerializeField] is not serialized"
+            );
+            Assert.IsEmpty(
+                Analyze("[SerializeField] private static Dictionary<string, int> Shared;"),
+                "Unity serializes no static field"
+            );
+            Assert.IsEmpty(
+                Analyze("[NonSerialized] public Dictionary<string, int> Map;"),
+                "[NonSerialized] is the author saying so outright"
+            );
+            Assert.IsEmpty(
+                AnalyzeInPlainClass("public Dictionary<string, int> Map;"),
+                "a public field on a plain class may never reach Unity at all"
+            );
+            Assert.IsNotEmpty(
+                Analyze("public Dictionary<string, int> Map;"),
+                "a public field on a MonoBehaviour certainly does"
+            );
+        }
+
         /// <summary>
         /// The wrapper the package ships for exactly this, and the ordinary declarations that
         /// resemble the broken one closely enough to be worth pinning.
@@ -264,7 +463,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [TestCase("SerializableHashSet<string> _set;", TestName = "ASetOfScalars")]
         [TestCase("List<int> _list;", TestName = "APlainList")]
         [TestCase("string[] _names;", TestName = "AnArrayOfStrings")]
-        [TestCase("int[,] _grid;", TestName = "AMultiDimensionalArray")]
         [TestCase("List<Sprite> _sprites;", TestName = "AListOfUnityObjects")]
         [TestCase(
             "SerializableDictionary<string, Sprite> _byName;",

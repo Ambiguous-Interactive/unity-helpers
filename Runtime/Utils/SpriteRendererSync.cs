@@ -32,6 +32,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         public bool matchOrderInLayer = true;
 
+        [NonSerialized]
         public Func<SpriteRenderer> dynamicToMatch;
 
         [SerializeField]

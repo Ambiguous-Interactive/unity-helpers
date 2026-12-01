@@ -6,11 +6,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     using System.Collections.Generic;
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
+    using Microsoft.CodeAnalysis.CSharp;
     using Microsoft.CodeAnalysis.Diagnostics;
 
     /// <summary>
-    /// Reports a Unity-serialized field that resolves onto a collection of collections, which Unity
-    /// drops in full and without a message.
+    /// Reports a Unity-serialized field whose declared shape Unity does not serialize: a
+    /// collection of collections, a multi-dimensional array, a raw dictionary or set, a delegate,
+    /// or a <c>Nullable&lt;T&gt;</c>.
     /// </summary>
     /// <remarks>
     /// The nesting is deliberately not matched syntactically. Almost none of the declarations that
@@ -31,10 +33,37 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private const int MaxSerializationDepth = 8;
 
         private const string ListMetadataName = "System.Collections.Generic.List`1";
+        private const string NullableMetadataName = "System.Nullable`1";
+        private const string SerializedDictionaryMetadataName =
+            "System.Collections.Generic.Dictionary`2";
+        private const string DelegateMetadataName = "System.Delegate";
+        private const string MulticastDelegateMetadataName = "System.MulticastDelegate";
         private const string SerializeFieldAttribute = "UnityEngine.SerializeField";
         private const string NonSerializedAttribute = "System.NonSerializedAttribute";
         private const string SerializableAttribute = "System.SerializableAttribute";
         private const string UnityObject = "UnityEngine.Object";
+
+        private static readonly ImmutableHashSet<string> DictionaryMetadataNames =
+            ImmutableHashSet.Create(
+                System.StringComparer.Ordinal,
+                "System.Collections.Generic.Dictionary`2",
+                "System.Collections.Generic.IDictionary`2",
+                "System.Collections.Generic.IReadOnlyDictionary`2",
+                "System.Collections.Generic.SortedDictionary`2",
+                "System.Collections.Generic.SortedList`2",
+                "System.Collections.Concurrent.ConcurrentDictionary`2",
+                "System.Collections.IDictionary",
+                "System.Collections.Hashtable",
+                "System.Collections.SortedList"
+            );
+
+        private static readonly ImmutableHashSet<string> SetMetadataNames = ImmutableHashSet.Create(
+            System.StringComparer.Ordinal,
+            "System.Collections.Generic.HashSet`1",
+            "System.Collections.Generic.ISet`1",
+            "System.Collections.Generic.IReadOnlySet`1",
+            "System.Collections.Generic.SortedSet`1"
+        );
 
         private static readonly ImmutableArray<DiagnosticDescriptor> SupportedRules =
             ImmutableArray.Create(UnityHelpersDiagnostics.NestedCollectionIsNotSerialized);
@@ -42,11 +71,31 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
 
-        private static void AnalyzeField(SymbolAnalysisContext context)
+        private static void AnalyzeField(
+            SymbolAnalysisContext context,
+            bool dictionariesAreSerialized
+        )
         {
             IFieldSymbol field = (IFieldSymbol)context.Symbol;
             if (!IsUnitySerializedField(field, containerIsSerialized: false))
             {
+                return;
+            }
+
+            bool dictionarySerializationSupported =
+                dictionariesAreSerialized && HasSerializeFieldAttribute(field);
+            if (
+                TryDescribeUnsupportedShape(
+                    field.Type,
+                    dictionarySerializationSupported,
+                    insideCollection: false,
+                    depth: 0,
+                    out string reason,
+                    out string fix
+                )
+            )
+            {
+                Report(context, field, reason, fix);
                 return;
             }
 
@@ -66,6 +115,44 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
+            Report(
+                context,
+                field,
+                "a nested collection: '"
+                    + outerSequence.ToDisplayString()
+                    + "' elements are themselves '"
+                    + innerSequence.ToDisplayString()
+                    + "'",
+                "Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection."
+            );
+        }
+
+        private static bool HasSerializeFieldAttribute(IFieldSymbol field)
+        {
+            foreach (AttributeData attribute in field.GetAttributes())
+            {
+                if (
+                    string.Equals(
+                        attribute.AttributeClass?.ToDisplayString(),
+                        SerializeFieldAttribute,
+                        System.StringComparison.Ordinal
+                    )
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void Report(
+            SymbolAnalysisContext context,
+            IFieldSymbol field,
+            string reason,
+            string fix
+        )
+        {
             foreach (Location location in field.Locations)
             {
                 if (!location.IsInSource)
@@ -78,11 +165,187 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         UnityHelpersDiagnostics.NestedCollectionIsNotSerialized,
                         location,
                         field.Name,
-                        outerSequence.ToDisplayString(),
-                        innerSequence.ToDisplayString()
+                        reason,
+                        fix
                     )
                 );
             }
+        }
+
+        /// <summary>
+        /// Describes a field shape Unity does not serialize, other than a nested collection.
+        /// </summary>
+        private static bool TryDescribeUnsupportedShape(
+            ITypeSymbol type,
+            bool dictionarySerializationSupported,
+            bool insideCollection,
+            int depth,
+            out string reason,
+            out string fix
+        )
+        {
+            reason = null;
+            fix = null;
+            if (MaxSerializationDepth <= depth)
+            {
+                return false;
+            }
+            if (type is IArrayTypeSymbol array && 1 < array.Rank)
+            {
+                reason = "a multi-dimensional array";
+                fix = "Use a single-dimension array or a serializable wrapper instead.";
+                return true;
+            }
+
+            if (type.TypeKind == TypeKind.Delegate)
+            {
+                reason = "a delegate";
+                fix = "Persist an identifier or a serializable target instead.";
+                return true;
+            }
+
+            ITypeSymbol element = SequenceElement(type);
+            if (element != null && insideCollection && SequenceElement(element) != null)
+            {
+                reason = "a nested collection";
+                fix =
+                    "Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection.";
+                return true;
+            }
+
+            if (
+                element != null
+                && TryDescribeUnsupportedShape(
+                    element,
+                    dictionarySerializationSupported,
+                    insideCollection: true,
+                    depth: depth + 1,
+                    out string elementReason,
+                    out string elementFix
+                )
+            )
+            {
+                reason = "a collection of " + elementReason;
+                fix = elementFix;
+                return true;
+            }
+
+            if (!(type is INamedTypeSymbol named))
+            {
+                return false;
+            }
+
+            bool walkable = IsWalkableSerializableType(named);
+            if (
+                !insideCollection
+                && dictionarySerializationSupported
+                && string.Equals(
+                    FullMetadataName(named.OriginalDefinition),
+                    SerializedDictionaryMetadataName,
+                    System.StringComparison.Ordinal
+                )
+            )
+            {
+                if (named.TypeArguments.Length != 2)
+                {
+                    return false;
+                }
+
+                ITypeSymbol key = named.TypeArguments[0];
+                ITypeSymbol value = named.TypeArguments[1];
+                if (SequenceElement(key) != null)
+                {
+                    reason = "a dictionary key that is a collection";
+                    fix = "Use a serializable primitive or Unity value type as the key.";
+                    return true;
+                }
+
+                if (
+                    TryDescribeUnsupportedShape(
+                        key,
+                        dictionarySerializationSupported,
+                        insideCollection: true,
+                        depth: depth + 1,
+                        out string keyReason,
+                        out string keyFix
+                    )
+                )
+                {
+                    reason = "a dictionary key that is " + keyReason;
+                    fix = keyFix;
+                    return true;
+                }
+
+                if (
+                    TryDescribeUnsupportedShape(
+                        value,
+                        dictionarySerializationSupported,
+                        insideCollection: true,
+                        depth: depth + 1,
+                        out string valueReason,
+                        out string valueFix
+                    )
+                )
+                {
+                    reason = "a dictionary value that is " + valueReason;
+                    fix = valueFix;
+                    return true;
+                }
+
+                return false;
+            }
+
+            for (INamedTypeSymbol current = named; current != null; current = current.BaseType)
+            {
+                string metadataName = FullMetadataName(current.OriginalDefinition);
+                if (
+                    string.Equals(
+                        metadataName,
+                        NullableMetadataName,
+                        System.StringComparison.Ordinal
+                    )
+                )
+                {
+                    reason = "a Nullable<T>";
+                    fix = "Use a plain value plus a separate has-value flag instead.";
+                    return true;
+                }
+
+                if (
+                    string.Equals(
+                        metadataName,
+                        DelegateMetadataName,
+                        System.StringComparison.Ordinal
+                    )
+                    || string.Equals(
+                        metadataName,
+                        MulticastDelegateMetadataName,
+                        System.StringComparison.Ordinal
+                    )
+                )
+                {
+                    reason = "a delegate";
+                    fix = "Persist an identifier or a serializable target instead.";
+                    return true;
+                }
+
+                if (DictionaryMetadataNames.Contains(metadataName))
+                {
+                    reason = "a raw dictionary";
+                    fix =
+                        "Use 'SerializableDictionary<TKey, TValue>' or a serializable backing field instead.";
+                    return true;
+                }
+
+                if (SetMetadataNames.Contains(metadataName))
+                {
+                    reason = "a raw set";
+                    fix = "Use 'SerializableHashSet<T>' or a serializable backing field instead.";
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
@@ -345,12 +608,45 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 || ns.StartsWith("Microsoft.", System.StringComparison.Ordinal);
         }
 
+        private static void OnCompilationStart(CompilationStartAnalysisContext context)
+        {
+            bool dictionariesAreSerialized = HasPreprocessorSymbol(
+                context.Compilation,
+                "UNITY_6000_6_OR_NEWER"
+            );
+            context.RegisterSymbolAction(
+                symbolContext => AnalyzeField(symbolContext, dictionariesAreSerialized),
+                SymbolKind.Field
+            );
+        }
+
+        private static bool HasPreprocessorSymbol(Compilation compilation, string symbol)
+        {
+            foreach (SyntaxTree tree in compilation.SyntaxTrees)
+            {
+                if (!(tree.Options is CSharpParseOptions options))
+                {
+                    continue;
+                }
+
+                foreach (string defined in options.PreprocessorSymbolNames)
+                {
+                    if (string.Equals(defined, symbol, System.StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         /// <inheritdoc />
         public override void Initialize(AnalysisContext context)
         {
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
-            context.RegisterSymbolAction(AnalyzeField, SymbolKind.Field);
+            context.RegisterCompilationStartAction(OnCompilationStart);
         }
     }
 }

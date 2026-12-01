@@ -14,6 +14,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     {
         public event Action colliderUpdated;
 
+        [NonSerialized]
         public Func<Sprite> spriteOverrideProducer;
 
         [FormerlySerializedAs("_spriteRenderer")]
