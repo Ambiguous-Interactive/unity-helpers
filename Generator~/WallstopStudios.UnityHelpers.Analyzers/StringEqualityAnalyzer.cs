@@ -123,14 +123,24 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
-            // Equals(object) is reference semantics, not a string-policy comparison.
-            if (
-                string.Equals(method.Name, "Equals", StringComparison.Ordinal)
-                && method.Parameters.Length == 1
-                && method.Parameters[0].Type.SpecialType != SpecialType.System_String
-            )
+            if (string.Equals(method.Name, "Equals", StringComparison.Ordinal))
             {
-                return;
+                // Equals(object) is reference semantics, and Equals(value, null) is a null check.
+                if (
+                    method.Parameters.Length == 1
+                    && method.Parameters[0].Type.SpecialType != SpecialType.System_String
+                )
+                {
+                    return;
+                }
+
+                foreach (IArgumentOperation argument in invocation.Arguments)
+                {
+                    if (IsNull(argument.Value))
+                    {
+                        return;
+                    }
+                }
             }
 
             // char overloads are ordinal by definition.

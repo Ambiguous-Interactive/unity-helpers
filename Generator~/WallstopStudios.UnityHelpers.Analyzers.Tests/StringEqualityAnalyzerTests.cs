@@ -188,6 +188,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [TestCase("left.ToUpperInvariant()")]
         [TestCase("left.ToLower(System.Globalization.CultureInfo.InvariantCulture)")]
         [TestCase("left.Equals((object)right)")]
+        [TestCase("string.Equals(left, null)")]
+        [TestCase("left.Equals((string)null)")]
         public void StringPolicyMethodsWithAnExplicitPolicyOrCharOperandAreNotReported(
             string expression
         )
