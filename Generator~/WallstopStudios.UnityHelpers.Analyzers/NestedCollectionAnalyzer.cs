@@ -145,7 +145,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         {
             reason = null;
             fix = null;
-            if (type is IArrayTypeSymbol array && array.Rank > 1)
+            if (type is IArrayTypeSymbol array && 1 < array.Rank)
             {
                 reason = "a multi-dimensional array";
                 fix = "Use a single-dimension array or a serializable wrapper instead.";
