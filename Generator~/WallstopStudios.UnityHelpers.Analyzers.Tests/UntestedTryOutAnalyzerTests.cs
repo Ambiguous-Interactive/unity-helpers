@@ -530,6 +530,30 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         /// <summary>
+        /// A conditional write does not run on every path, so a later read may still use the
+        /// value the call wrote.
+        /// </summary>
+        [Test]
+        public void AStricterModeKeepsAConditionalWriteFromHidingTheOut()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static void Run(Source source, bool condition)
+                      {
+                          _ = source.TryFill(out Thing value);
+                          if (condition)
+                          {
+                              value = new Thing();
+                          }
+
+                          value.Use();
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
         /// Passing the value through <c>ref</c> can consume it, so the call is not an unused slot.
         /// </summary>
         [Test]

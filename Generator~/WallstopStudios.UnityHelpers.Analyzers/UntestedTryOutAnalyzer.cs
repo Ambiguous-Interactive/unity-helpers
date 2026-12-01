@@ -260,17 +260,22 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             /// <summary>The call site, when this binding came from an untested <c>TryXxx</c>.</summary>
             public Location Location { get; }
 
+            /// <summary>Whether this write runs on every path that reaches it.</summary>
+            public bool Definite { get; }
+
             public Binding(
                 ISymbol symbol,
                 int writtenAt,
                 string untestedTryMethodName,
-                Location location = null
+                Location location = null,
+                bool definite = true
             )
             {
                 Symbol = symbol;
                 WrittenAt = writtenAt;
                 UntestedTryMethodName = untestedTryMethodName;
                 Location = location;
+                Definite = definite;
             }
         }
 
@@ -346,6 +351,32 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return false;
             }
 
+            private static bool IsDefinite(IOperation operation)
+            {
+                for (
+                    IOperation current = operation.Parent;
+                    current != null;
+                    current = current.Parent
+                )
+                {
+                    if (
+                        current is IConditionalOperation
+                        || current is ILoopOperation
+                        || current is ITryOperation
+                        || current is ICoalesceOperation
+                        || current is ISwitchOperation
+                        || current is ICatchClauseOperation
+                        || current is IAnonymousFunctionOperation
+                        || current is ILocalFunctionOperation
+                    )
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
             public void OnInvocation(OperationAnalysisContext context)
             {
                 IInvocationOperation invocation = (IInvocationOperation)context.Operation;
@@ -373,7 +404,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             symbol,
                             writtenAt,
                             methodName,
-                            methodName == null ? null : invocation.Syntax.GetLocation()
+                            methodName == null ? null : invocation.Syntax.GetLocation(),
+                            definite: IsDefinite(invocation)
                         )
                     );
                     if (refKind == RefKind.Ref)
@@ -395,7 +427,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     context.Operation;
                 if (TryGetTrackedSymbol(assignment.Target, out ISymbol symbol))
                 {
-                    Add(new Binding(symbol, assignment.Syntax.Span.End, null));
+                    Add(
+                        new Binding(
+                            symbol,
+                            assignment.Syntax.Span.End,
+                            null,
+                            definite: IsDefinite(assignment)
+                        )
+                    );
                 }
             }
 
@@ -408,7 +447,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return;
                 }
 
-                Add(new Binding(declarator.Symbol, declarator.Syntax.Span.End, null));
+                Add(
+                    new Binding(
+                        declarator.Symbol,
+                        declarator.Syntax.Span.End,
+                        null,
+                        definite: IsDefinite(declarator)
+                    )
+                );
             }
 
             public void OnReference(OperationAnalysisContext context)
@@ -510,10 +556,15 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         }
 
                         int bindingIndex = forSymbol.IndexOf(binding);
-                        int nextWrite =
-                            bindingIndex + 1 < forSymbol.Count
-                                ? forSymbol[bindingIndex + 1].WrittenAt
-                                : int.MaxValue;
+                        int nextWrite = int.MaxValue;
+                        for (int index = bindingIndex + 1; index < forSymbol.Count; index++)
+                        {
+                            if (forSymbol[index].Definite)
+                            {
+                                nextWrite = forSymbol[index].WrittenAt;
+                                break;
+                            }
+                        }
                         bool used = false;
                         foreach (ReadSite read in ordered)
                         {
