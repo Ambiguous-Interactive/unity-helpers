@@ -245,7 +245,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
 
             while (searchStart < singleLine.Length)
             {
-                int ivtIndex = singleLine.IndexOf("InternalsVisibleTo", searchStart);
+                int ivtIndex = singleLine.IndexOf(
+                    "InternalsVisibleTo",
+                    searchStart,
+                    System.StringComparison.Ordinal
+                );
                 if (ivtIndex < 0)
                 {
                     break;
@@ -319,7 +323,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             foreach (string line in lines)
             {
                 string trimmed = line.Trim();
-                if (!trimmed.StartsWith(quotedKey))
+                if (!trimmed.StartsWith(quotedKey, System.StringComparison.Ordinal))
                 {
                     continue;
                 }
@@ -914,7 +918,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 HashSet<string> entries = ParseInternalsVisibleToEntries(content);
                 foreach (string entry in entries)
                 {
-                    if (entry.StartsWith("WallstopStudios.UnityHelpers.Tests"))
+                    if (
+                        entry.StartsWith(
+                            "WallstopStudios.UnityHelpers.Tests",
+                            System.StringComparison.Ordinal
+                        )
+                    )
                     {
                         testInternalsVisibleToEntries.Add(entry);
                     }
@@ -984,7 +993,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
 
             foreach (UnityEditor.Compilation.Assembly assembly in assemblies)
             {
-                if (!assembly.name.StartsWith("WallstopStudios.UnityHelpers.Tests"))
+                if (
+                    !assembly.name.StartsWith(
+                        "WallstopStudios.UnityHelpers.Tests",
+                        System.StringComparison.Ordinal
+                    )
+                )
                 {
                     continue;
                 }
@@ -1255,14 +1269,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                             continue;
                         }
 
-                        if (t.Namespace.StartsWith(rootNamespace))
+                        if (t.Namespace.StartsWith(rootNamespace, System.StringComparison.Ordinal))
                         {
                             hasMatchingNamespace = true;
                         }
                         else if (
-                            !t.Namespace.StartsWith("System")
-                            && !t.Namespace.StartsWith("Unity")
-                            && !t.Namespace.StartsWith("NUnit")
+                            !t.Namespace.StartsWith("System", System.StringComparison.Ordinal)
+                            && !t.Namespace.StartsWith("Unity", System.StringComparison.Ordinal)
+                            && !t.Namespace.StartsWith("NUnit", System.StringComparison.Ordinal)
                             && !t.IsCompilerGenerated()
                         )
                         {
@@ -1351,7 +1365,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         public static bool IsCompilerGenerated(this Type type)
         {
             return type.GetCustomAttribute<CompilerGeneratedAttribute>() != null
-                || (type.Name.StartsWith("<") && type.Name.Contains(">"));
+                || (
+                    type.Name.StartsWith("<", System.StringComparison.Ordinal)
+                    && type.Name.Contains(">")
+                );
         }
     }
 }

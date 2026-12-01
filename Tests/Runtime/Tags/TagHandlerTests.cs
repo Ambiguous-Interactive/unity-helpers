@@ -317,7 +317,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             int reentryCount = 0;
             handler.OnTagRemoved += removedTag =>
             {
-                if (!string.Equals(removedTag, MarkedTag))
+                if (!string.Equals(removedTag, MarkedTag, System.StringComparison.Ordinal))
                 {
                     return;
                 }

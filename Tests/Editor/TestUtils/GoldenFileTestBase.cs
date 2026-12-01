@@ -51,7 +51,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestUtils
             get
             {
                 string className = GetType().Name;
-                if (className.EndsWith("Tests"))
+                if (className.EndsWith("Tests", System.StringComparison.Ordinal))
                 {
                     return className.Substring(0, className.Length - 5);
                 }

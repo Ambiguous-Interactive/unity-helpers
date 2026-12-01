@@ -774,7 +774,8 @@ namespace WallstopStudios.UnityHelpers.Tests
 
             Assert.IsTrue(
                 PersistentDirectorySettings.TargetAssetPath.EndsWith(
-                    "PersistentDirectorySettings.asset"
+                    "PersistentDirectorySettings.asset",
+                    System.StringComparison.Ordinal
                 ),
                 "Target asset path should end with PersistentDirectorySettings.asset"
             );

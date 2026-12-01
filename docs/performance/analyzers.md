@@ -128,7 +128,7 @@ hashes. The broader compiler/tooling work in issue #1200 remains open.
 | [`WUH015`](#wuh015-an-invalid-unity-lifecycle-signature)                 | A Unity callback with an invalid signature                            |
 | [`WUH016`](#wuh016-a-hidden-inherited-unity-callback)                    | A Unity callback hides an ancestor callback                           |
 | [`WUH017`](#wuh017-a-getcomponent-compared-against-null)                 | A `GetComponent` compared against null                                |
-| [`WUH018`](#wuh018-implicit-string-equality-opt-in)                      | String equality without an explicit policy (**off by default**)       |
+| [`WUH018`](#wuh018-implicit-string-comparison-policy-opt-in)             | String comparison without an explicit policy (**off by default**)     |
 | [`WUH019`](#wuh019-repeated-stable-loop-bound-opt-in)                    | A counting loop repeatedly reading a stable size (**off by default**) |
 | [`WUH020`](#wuh020-hard-stack-and-queue-reads)                           | A throwing stack or queue read with an available Try method           |
 | [`WUH021`](#wuh021-repeated-collection-count-opt-in)                     | Repeated size observations (**off by default**)                       |
@@ -963,7 +963,7 @@ package's own `Helpers.GetComponent<T>`, whose null comparison tests the _target
 existence question. `GetComponentInChildren<T>() != null` stays as written; the fix this rule names
 must exist where the diagnostic fires.
 
-## `WUH018`: implicit string equality (opt-in)
+## `WUH018`: implicit string comparison policy (opt-in)
 
 The string `==` and `!=` operators use ordinal, case-sensitive comparison. That behavior is often
 correct, but the source does not show whether the choice is deliberate. Enable `WUH018` when a
@@ -976,15 +976,20 @@ project requires every non-null string comparison to state its policy:
 ```csharp
 // WUH018: the intended policy is not visible.
 if (mode == "Deserialize") { }
+if (mode.StartsWith("Deserialize")) { }
 
 // The protocol token is ordinal and case-sensitive.
 if (string.Equals(mode, "Deserialize", StringComparison.Ordinal)) { }
+if (mode.StartsWith("Deserialize", StringComparison.Ordinal)) { }
 ```
 
-The rule reports the binary operator when both operands resolve to `System.String`. It does not report null
-checks, pattern checks, `string.Equals`, `object.ReferenceEquals`, non-string operands, or
-user-defined equality operators. It is off by default because operator equality is valid and common;
-the diagnostic is an explicit-policy audit, not a claim that ordinal comparison is wrong.
+The rule reports the `==` and `!=` operators when both operands resolve to `System.String`, and the
+`string.Equals`, `string.Compare`, `StartsWith`, `EndsWith`, `IndexOf`, `LastIndexOf`, `ToLower()`
+and `ToUpper()` methods when the selected overload states neither a `StringComparison` nor a
+`CultureInfo`. It does not report null checks, pattern checks, `object.ReferenceEquals`, non-string
+operands, user-defined equality operators, overloads that pass a policy or culture, `char` overloads,
+or the `Invariant` methods. It is off by default because implicit equality is valid and common;
+the diagnostic is an explicit-policy audit, not a claim that one policy is wrong.
 
 The package enables this rule, together with `WUH010` and `WUH013`, in every package-owned .NET
 project. Both analyzer implementations and their tooling self-host the shipped analyzer binaries;

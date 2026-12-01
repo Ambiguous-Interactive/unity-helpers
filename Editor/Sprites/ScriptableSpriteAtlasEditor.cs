@@ -675,7 +675,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         );
                         if (!string.IsNullOrWhiteSpace(folderPath))
                         {
-                            if (folderPath.StartsWith(Application.dataPath))
+                            if (
+                                folderPath.StartsWith(
+                                    Application.dataPath,
+                                    StringComparison.Ordinal
+                                )
+                            )
                             {
                                 string relativePath =
                                     "Assets" + folderPath.Substring(Application.dataPath.Length);

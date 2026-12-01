@@ -214,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         : trimmedPattern.ToLowerInvariant(),
                     extWithDot =
                         string.IsNullOrEmpty(trimmedPattern) ? null
-                        : trimmedPattern.StartsWith(".") ? trimmedPattern
+                        : trimmedPattern.StartsWith(".", StringComparison.Ordinal) ? trimmedPattern
                         : "." + trimmedPattern,
                     priority = s.priority,
                 };

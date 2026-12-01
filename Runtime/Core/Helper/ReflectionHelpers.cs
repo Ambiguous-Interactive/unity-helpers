@@ -3698,7 +3698,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     Type attrType = attr.GetType();
                     string key = attrType.Name;
 
-                    if (key.EndsWith("Attribute"))
+                    if (key.EndsWith("Attribute", StringComparison.Ordinal))
                     {
                         key = key.Substring(0, key.Length - 9);
                     }

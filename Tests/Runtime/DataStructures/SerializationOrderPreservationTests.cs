@@ -1575,11 +1575,11 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 $"JSON should contain '_items' property. Got: {json}"
             );
             Assert.IsTrue(
-                json.StartsWith("{"),
+                json.StartsWith("{", System.StringComparison.Ordinal),
                 $"JSON should start with '{{' (object format). Got: {json}"
             );
             Assert.IsFalse(
-                json.StartsWith("["),
+                json.StartsWith("[", System.StringComparison.Ordinal),
                 $"JSON should NOT start with '[' (array format). Got: {json}"
             );
         }
@@ -1605,7 +1605,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 $"JSON should contain '_values' property. Got: {json}"
             );
             Assert.IsTrue(
-                json.StartsWith("{"),
+                json.StartsWith("{", System.StringComparison.Ordinal),
                 $"JSON should start with '{{' (object format). Got: {json}"
             );
         }
@@ -2493,7 +2493,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 $"JSON should contain '_values' property. Got: {json}"
             );
             Assert.IsTrue(
-                json.StartsWith("{"),
+                json.StartsWith("{", System.StringComparison.Ordinal),
                 $"JSON should start with '{{' (object format). Got: {json}"
             );
         }

@@ -1109,14 +1109,26 @@ namespace WallstopStudios.UnityHelpers.Tests.WGroup
                     continue;
                 }
 
-                if (string.Equals(op.PropertyPath, "_ungroupedHiddenField1"))
+                if (
+                    string.Equals(
+                        op.PropertyPath,
+                        "_ungroupedHiddenField1",
+                        System.StringComparison.Ordinal
+                    )
+                )
                 {
                     foundHiddenField1 = true;
                     Assert.That(op.IsHiddenInInspector, Is.True, () =>
                         $"_ungroupedHiddenField1 operation should have IsHiddenInInspector=true.\n{FormatLayoutDiagnostics(layout)}"
                     );
                 }
-                else if (string.Equals(op.PropertyPath, "_ungroupedHiddenField2"))
+                else if (
+                    string.Equals(
+                        op.PropertyPath,
+                        "_ungroupedHiddenField2",
+                        System.StringComparison.Ordinal
+                    )
+                )
                 {
                     foundHiddenField2 = true;
                     Assert.That(op.IsHiddenInInspector, Is.True, () =>
@@ -1126,7 +1138,8 @@ namespace WallstopStudios.UnityHelpers.Tests.WGroup
                 else if (
                     string.Equals(
                         op.PropertyPath,
-                        nameof(WGroupUngroupedHiddenFieldTestTarget.visibleField1)
+                        nameof(WGroupUngroupedHiddenFieldTestTarget.visibleField1),
+                        System.StringComparison.Ordinal
                     )
                 )
                 {
@@ -1138,7 +1151,8 @@ namespace WallstopStudios.UnityHelpers.Tests.WGroup
                 else if (
                     string.Equals(
                         op.PropertyPath,
-                        nameof(WGroupUngroupedHiddenFieldTestTarget.visibleField2)
+                        nameof(WGroupUngroupedHiddenFieldTestTarget.visibleField2),
+                        System.StringComparison.Ordinal
                     )
                 )
                 {

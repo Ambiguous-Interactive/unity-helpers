@@ -583,7 +583,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             continue;
                         }
 
-                        string ext = extRaw.StartsWith(".") ? extRaw : "." + extRaw;
+                        string ext = extRaw.StartsWith(".", StringComparison.Ordinal)
+                            ? extRaw
+                            : "." + extRaw;
                         _ = allowedExtensions.Add(ext);
                     }
                 }

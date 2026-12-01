@@ -2341,7 +2341,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                     selectedPath = selectedPath.SanitizePath();
                     projectRoot = projectRoot.SanitizePath();
 
-                    if (!projectRoot.EndsWith("/"))
+                    if (!projectRoot.EndsWith("/", StringComparison.Ordinal))
                     {
                         projectRoot += "/";
                     }

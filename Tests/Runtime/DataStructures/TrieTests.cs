@@ -1016,7 +1016,10 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             string[] words = { "apple", "apricot", "banana", "cherry" };
             Trie trie = new(words);
 
-            List<string> filtered = trie.Where(w => w.StartsWith("a")).ToList();
+            List<string> filtered = trie.Where(w =>
+                    w.StartsWith("a", System.StringComparison.Ordinal)
+                )
+                .ToList();
 
             Assert.AreEqual(2, filtered.Count);
             Assert.IsTrue(filtered.Contains("apple"));

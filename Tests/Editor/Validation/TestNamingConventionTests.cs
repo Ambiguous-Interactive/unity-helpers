@@ -79,7 +79,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             );
             foreach (string filePath in testFiles)
             {
-                if (filePath.EndsWith(".meta"))
+                if (filePath.EndsWith(".meta", System.StringComparison.Ordinal))
                 {
                     continue;
                 }
@@ -169,7 +169,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 string assemblyName = assembly.GetName().Name;
                 foreach (string prefix in TestAssemblyPrefixes)
                 {
-                    if (assemblyName.StartsWith(prefix))
+                    if (assemblyName.StartsWith(prefix, System.StringComparison.Ordinal))
                     {
                         testAssemblies.Add(assembly);
                         break;
@@ -244,12 +244,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             string normalizedFull = Path.GetFullPath(fullPath).SanitizePath();
             string normalizedBase = Path.GetFullPath(basePath).SanitizePath();
 
-            if (!normalizedBase.EndsWith("/"))
+            if (!normalizedBase.EndsWith("/", System.StringComparison.Ordinal))
             {
                 normalizedBase += "/";
             }
 
-            if (normalizedFull.StartsWith(normalizedBase))
+            if (normalizedFull.StartsWith(normalizedBase, System.StringComparison.Ordinal))
             {
                 return normalizedFull.Substring(normalizedBase.Length);
             }

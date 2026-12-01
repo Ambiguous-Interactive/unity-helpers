@@ -307,9 +307,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 IReadOnlyList<string> found = AuthoredAssetYaml.EnumerateAuthoredAssets(root);
 
                 Assert.AreEqual(3, found.Count, string.Join(", ", found));
-                Assert.IsTrue(found[0].EndsWith("Level.unity"), found[0]);
-                Assert.IsTrue(found[1].EndsWith("Settings.ASSET"), found[1]);
-                Assert.IsTrue(found[2].EndsWith("Player.prefab"), found[2]);
+                Assert.IsTrue(
+                    found[0].EndsWith("Level.unity", System.StringComparison.Ordinal),
+                    found[0]
+                );
+                Assert.IsTrue(
+                    found[1].EndsWith("Settings.ASSET", System.StringComparison.Ordinal),
+                    found[1]
+                );
+                Assert.IsTrue(
+                    found[2].EndsWith("Player.prefab", System.StringComparison.Ordinal),
+                    found[2]
+                );
 
                 CollectionAssert.AreEqual(
                     new[] { found[0], found[2] },

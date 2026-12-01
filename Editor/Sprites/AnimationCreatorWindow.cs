@@ -1959,7 +1959,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     {
                         if (
                             !string.IsNullOrWhiteSpace(data.animationName)
-                            && !data.animationName.EndsWith($"_{text}")
+                            && !data.animationName.EndsWith($"_{text}", StringComparison.Ordinal)
                         )
                         {
                             data.animationName += $"_{text}";
@@ -1988,7 +1988,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     {
                         if (
                             !string.IsNullOrWhiteSpace(data.animationName)
-                            && data.animationName.EndsWith(suffix)
+                            && data.animationName.EndsWith(suffix, StringComparison.Ordinal)
                         )
                         {
                             data.animationName = data.animationName.Remove(
@@ -1998,7 +1998,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         }
                         else if (
                             !string.IsNullOrWhiteSpace(data.animationName)
-                            && data.animationName.EndsWith(text)
+                            && data.animationName.EndsWith(text, StringComparison.Ordinal)
                         )
                         {
                             data.animationName = data.animationName.Remove(
@@ -2791,7 +2791,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     usedNames.Add(finalName);
 
                     string folderPath = dir;
-                    if (!folderPath.EndsWith("/"))
+                    if (!folderPath.EndsWith("/", StringComparison.Ordinal))
                     {
                         folderPath += "/";
                     }

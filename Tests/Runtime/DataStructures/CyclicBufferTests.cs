@@ -1134,7 +1134,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 "avocado",
             };
 
-            int removed = buffer.RemoveAll(x => x.StartsWith("a"));
+            int removed = buffer.RemoveAll(x => x.StartsWith("a", System.StringComparison.Ordinal));
 
             Assert.AreEqual(3, removed);
             Assert.AreEqual(2, buffer.Count);

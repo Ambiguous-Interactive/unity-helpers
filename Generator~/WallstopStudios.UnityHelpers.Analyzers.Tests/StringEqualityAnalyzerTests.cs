@@ -150,5 +150,53 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 )
             );
         }
+
+        [TestCase("string.Equals(left, right)")]
+        [TestCase("left.Equals(right)")]
+        [TestCase("string.Compare(left, right)")]
+        [TestCase("string.Compare(left, right, ignoreCase: true)")]
+        [TestCase("left.StartsWith(right)")]
+        [TestCase("left.EndsWith(right)")]
+        [TestCase("left.IndexOf(right)")]
+        [TestCase("left.LastIndexOf(right)")]
+        [TestCase("left.ToLower()")]
+        [TestCase("left.ToUpper()")]
+        public void StringPolicyMethodsWithoutAnExplicitPolicyAreReported(string expression)
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                "public static object Run(string left, string right) => " + expression + ";"
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+            Assert.AreEqual(DiagnosticSeverity.Warning, reported[0].Severity);
+        }
+
+        [TestCase("string.Equals(left, right, System.StringComparison.Ordinal)")]
+        [TestCase("left.Equals(right, System.StringComparison.OrdinalIgnoreCase)")]
+        [TestCase("string.Compare(left, right, System.StringComparison.Ordinal)")]
+        [TestCase(
+            "string.Compare(left, right, true, System.Globalization.CultureInfo.InvariantCulture)"
+        )]
+        [TestCase("left.StartsWith(right, System.StringComparison.Ordinal)")]
+        [TestCase("left.StartsWith('x')")]
+        [TestCase("left.EndsWith('x')")]
+        [TestCase("left.IndexOf('x')")]
+        [TestCase("left.IndexOf(right, System.StringComparison.Ordinal)")]
+        [TestCase("left.LastIndexOf(right, System.StringComparison.Ordinal)")]
+        [TestCase("left.ToLowerInvariant()")]
+        [TestCase("left.ToUpperInvariant()")]
+        [TestCase("left.ToLower(System.Globalization.CultureInfo.InvariantCulture)")]
+        [TestCase("left.Equals((object)right)")]
+        public void StringPolicyMethodsWithAnExplicitPolicyOrCharOperandAreNotReported(
+            string expression
+        )
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static object Run(string left, string right) => " + expression + ";"
+                )
+            );
+        }
     }
 }
