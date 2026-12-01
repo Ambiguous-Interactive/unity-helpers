@@ -2,7 +2,7 @@
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
 // The fixture deliberately declares serialization shapes the Unity analyzer rejects.
-#pragma warning disable UAC1009
+#pragma warning disable UAC1009, WUH002
 
 #pragma warning disable WUH025 // Deliberately invalid fields exercise runtime rejection for older assemblies.
 
