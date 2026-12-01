@@ -542,7 +542,7 @@ definite-assignment check. Reading the `out` after `false` throws that away from
 ### What it deliberately does not report by default
 
 - `out _`. A discard has nothing to read.
-- A discarded call whose named `out` is never read afterwards -- `_ = set.TryAdd(x, out Thing unused);`
+- A discarded call whose named `out` is never read afterward -- `_ = set.TryAdd(x, out Thing unused);`
   is a legitimate "add if absent". A stricter opt-in reports these; see below.
 - `if (TryX(out v)) { ... }`, `if (!TryX(out v)) { return; }`, `while (TryX(out v))`, or any other
   shape where the `bool` reached a condition, a local, a field, an argument or a return. That is the

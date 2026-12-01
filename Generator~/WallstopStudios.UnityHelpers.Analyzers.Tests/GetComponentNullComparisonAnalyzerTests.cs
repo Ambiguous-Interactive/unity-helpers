@@ -196,7 +196,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             string stubs,
             ReportDiagnostic reportedAs,
             bool withUnityUsing = true,
-            bool stricter = false
+            bool stricter = false,
+            bool treeScoped = false
         )
         {
             string source =
@@ -249,7 +250,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 ImmutableArray<AdditionalText>.Empty,
                 new TestAnalyzerConfigOptionsProvider(
                     StricterOptionName,
-                    stricter ? "true" : "false"
+                    stricter ? "true" : string.Empty,
+                    treeScoped || stricter ? "true" : string.Empty
                 )
             );
 
@@ -697,6 +699,54 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             );
         }
 
+        [Test]
+        public void AStricterModeReadsFileScopedOptions()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static SpriteRenderer Find(MonoBehaviour subject) =>
+                      subject.GetComponent<SpriteRenderer>();",
+                UnityStubs,
+                ReportDiagnostic.Default,
+                stricter: false,
+                treeScoped: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(GetComponentNullComparisonId, reported[0].Id);
+        }
+
+        [Test]
+        public void AStricterModeIgnoresADiscardedConditionalAccess()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static void Run(MonoBehaviour subject)
+                      {
+                          subject?.GetComponent<SpriteRenderer>();
+                      }",
+                    UnityStubs,
+                    ReportDiagnostic.Default,
+                    stricter: true
+                ),
+                "a conditional-access result that is thrown away is still discarded"
+            );
+        }
+
+        [Test]
+        public void AStricterModeReportsAStoredConditionalAccess()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static SpriteRenderer Find(MonoBehaviour subject) =>
+                      subject?.GetComponent<SpriteRenderer>();",
+                UnityStubs,
+                ReportDiagnostic.Default,
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(GetComponentNullComparisonId, reported[0].Id);
+        }
+
         /// <summary>
         /// The consumer contract: on by default, capped at a warning, and always suppressible.
         /// </summary>
@@ -741,20 +791,26 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             public override AnalyzerConfigOptions GlobalOptions => _global;
 
             private readonly AnalyzerConfigOptions _global;
+            private readonly AnalyzerConfigOptions _tree;
 
-            internal TestAnalyzerConfigOptionsProvider(string key, string value)
+            internal TestAnalyzerConfigOptionsProvider(
+                string key,
+                string globalValue,
+                string treeValue
+            )
             {
-                _global = new TestAnalyzerConfigOptions(key, value);
+                _global = new TestAnalyzerConfigOptions(key, globalValue);
+                _tree = new TestAnalyzerConfigOptions(key, treeValue);
             }
 
             public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
             {
-                return _global;
+                return _tree;
             }
 
             public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
             {
-                return _global;
+                return _tree;
             }
         }
 

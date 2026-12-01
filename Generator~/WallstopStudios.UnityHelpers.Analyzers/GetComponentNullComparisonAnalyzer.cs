@@ -52,6 +52,32 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
 
+        private static bool IsStricterEnabled(AnalyzerOptions options, SyntaxTree tree)
+        {
+            if (options == null)
+            {
+                return false;
+            }
+
+            AnalyzerConfigOptions treeOptions = options.AnalyzerConfigOptionsProvider.GetOptions(
+                tree
+            );
+            if (
+                treeOptions.TryGetValue(StricterOptionName, out string treeValue)
+                && bool.TryParse(treeValue, out bool treeEnabled)
+            )
+            {
+                return treeEnabled;
+            }
+
+            return options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
+                    StricterOptionName,
+                    out string value
+                )
+                && bool.TryParse(value, out bool enabled)
+                && enabled;
+        }
+
         private static void OnCompilationStart(CompilationStartAnalysisContext context)
         {
             INamedTypeSymbol component = context.Compilation.GetTypeByMetadataName(
@@ -65,19 +91,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
-            bool stricter =
-                context.Options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
-                    StricterOptionName,
-                    out string configured
-                )
-                && bool.TryParse(configured, out bool enabled)
-                && enabled;
             SameObjectComponentSearches searches = new SameObjectComponentSearches(
                 component,
                 gameObject,
                 context.Compilation.GetTypeByMetadataName(UnityObjectMetadataName),
-                context.Compilation.GetTypeByMetadataName(TypeMetadataName),
-                stricter
+                context.Compilation.GetTypeByMetadataName(TypeMetadataName)
             );
             context.RegisterOperationAction(searches.OnComparison, OperationKind.BinaryOperator);
             context.RegisterOperationAction(searches.OnNullPattern, OperationKind.IsPattern);
@@ -115,21 +133,18 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             private readonly INamedTypeSymbol _gameObject;
             private readonly INamedTypeSymbol _unityObject;
             private readonly INamedTypeSymbol _systemType;
-            private readonly bool _stricter;
 
             internal SameObjectComponentSearches(
                 INamedTypeSymbol component,
                 INamedTypeSymbol gameObject,
                 INamedTypeSymbol unityObject,
-                INamedTypeSymbol systemType,
-                bool stricter
+                INamedTypeSymbol systemType
             )
             {
                 _component = component;
                 _gameObject = gameObject;
                 _unityObject = unityObject;
                 _systemType = systemType;
-                _stricter = stricter;
             }
 
             private static bool IsNullPattern(IPatternOperation pattern)
@@ -223,7 +238,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 IOperation current = operation;
                 IOperation parent = current.Parent;
-                while (parent is IConversionOperation || parent is IParenthesizedOperation)
+                while (
+                    parent is IConversionOperation
+                    || parent is IParenthesizedOperation
+                    || parent is IConditionalAccessOperation conditional
+                        && conditional.WhenNotNull == current
+                )
                 {
                     current = parent;
                     parent = current.Parent;
@@ -248,7 +268,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 IOperation current = operation;
                 IOperation parent = current.Parent;
-                while (parent is IConversionOperation || parent is IParenthesizedOperation)
+                while (
+                    parent is IConversionOperation
+                    || parent is IParenthesizedOperation
+                    || parent is IConditionalAccessOperation conditional
+                        && conditional.WhenNotNull == current
+                )
                 {
                     current = parent;
                     parent = current.Parent;
@@ -323,14 +348,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             /// </summary>
             internal void OnInvocation(OperationAnalysisContext context)
             {
-                if (!_stricter)
-                {
-                    return;
-                }
-
                 IInvocationOperation invocation = (IInvocationOperation)context.Operation;
                 if (
-                    !TryDescribeReplacement(
+                    !IsStricterEnabled(context.Options, invocation.Syntax.SyntaxTree)
+                    || !TryDescribeReplacement(
                         invocation,
                         out string outForm,
                         out string existenceForm

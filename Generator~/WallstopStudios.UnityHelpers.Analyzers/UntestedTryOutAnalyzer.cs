@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     using System.Collections.Generic;
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
+    using Microsoft.CodeAnalysis.CSharp.Syntax;
     using Microsoft.CodeAnalysis.Diagnostics;
     using Microsoft.CodeAnalysis.Operations;
 
@@ -42,10 +43,25 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
 
-        private static bool IsStricterEnabled(AnalyzerOptions options)
+        private static bool IsStricterEnabled(AnalyzerOptions options, SyntaxTree tree)
         {
-            return options != null
-                && options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
+            if (options == null)
+            {
+                return false;
+            }
+
+            AnalyzerConfigOptions treeOptions = options.AnalyzerConfigOptionsProvider.GetOptions(
+                tree
+            );
+            if (
+                treeOptions.TryGetValue(StricterOptionName, out string treeValue)
+                && bool.TryParse(treeValue, out bool treeEnabled)
+            )
+            {
+                return treeEnabled;
+            }
+
+            return options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
                     StricterOptionName,
                     out string value
                 )
@@ -53,20 +69,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 && enabled;
         }
 
-        private static void OnCompilationStart(CompilationStartAnalysisContext context)
+        private static void OnOperationBlockStart(OperationBlockStartAnalysisContext context)
         {
-            bool stricter = IsStricterEnabled(context.Options);
-            context.RegisterOperationBlockStartAction(blockStart =>
-                OnOperationBlockStart(blockStart, stricter)
-            );
-        }
-
-        private static void OnOperationBlockStart(
-            OperationBlockStartAnalysisContext context,
-            bool stricter
-        )
-        {
-            BlockState state = new BlockState(stricter);
+            SyntaxTree tree =
+                context.OperationBlocks.Length == 0
+                    ? null
+                    : context.OperationBlocks[0].Syntax.SyntaxTree;
+            BlockState state = new BlockState(IsStricterEnabled(context.Options, tree));
             context.RegisterOperationAction(state.OnInvocation, OperationKind.Invocation);
             context.RegisterOperationAction(
                 state.OnSimpleAssignment,
@@ -222,7 +231,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         {
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
-            context.RegisterCompilationStartAction(OnCompilationStart);
+            context.RegisterOperationBlockStartAction(OnOperationBlockStart);
         }
 
         /// <summary>
@@ -297,10 +306,44 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             private readonly bool _stricter;
             private readonly List<Binding> _bindings = new List<Binding>();
             private readonly List<ReadSite> _reads = new List<ReadSite>();
+            private readonly List<ReadSite> _refUses = new List<ReadSite>();
 
             internal BlockState(bool stricter)
             {
                 _stricter = stricter;
+            }
+
+            private static bool CanReachLaterIteration(ReadSite read, Binding binding)
+            {
+                if (
+                    read.Location.SourceTree == null
+                    || binding.Location == null
+                    || binding.Location.SourceTree != read.Location.SourceTree
+                )
+                {
+                    return false;
+                }
+
+                SyntaxNode node = read
+                    .Location.SourceTree.GetRoot()
+                    .FindNode(read.Location.SourceSpan);
+                for (SyntaxNode current = node; current != null; current = current.Parent)
+                {
+                    if (
+                        current is ForStatementSyntax
+                        || current is WhileStatementSyntax
+                        || current is ForEachStatementSyntax
+                        || current is DoStatementSyntax
+                    )
+                    {
+                        if (current.Span.Contains(binding.Location.SourceSpan))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
             }
 
             public void OnInvocation(OperationAnalysisContext context)
@@ -333,6 +376,16 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             methodName == null ? null : invocation.Syntax.GetLocation()
                         )
                     );
+                    if (refKind == RefKind.Ref)
+                    {
+                        AddRefUse(
+                            new ReadSite(
+                                symbol,
+                                argument.Syntax.Span.Start,
+                                argument.Syntax.GetLocation()
+                            )
+                        );
+                    }
                 }
             }
 
@@ -392,10 +445,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 List<Binding> written;
                 List<ReadSite> ordered;
+                List<ReadSite> refUses;
                 lock (_gate)
                 {
                     written = new List<Binding>(_bindings);
                     ordered = new List<ReadSite>(_reads);
+                    refUses = new List<ReadSite>(_refUses);
                 }
 
                 bool anyUntested = false;
@@ -449,19 +504,56 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             continue;
                         }
 
+                        if (!bySymbol.TryGetValue(binding.Symbol, out List<Binding> forSymbol))
+                        {
+                            continue;
+                        }
+
+                        int bindingIndex = forSymbol.IndexOf(binding);
+                        int nextWrite =
+                            bindingIndex + 1 < forSymbol.Count
+                                ? forSymbol[bindingIndex + 1].WrittenAt
+                                : int.MaxValue;
                         bool used = false;
                         foreach (ReadSite read in ordered)
                         {
+                            if (!SymbolEqualityComparer.Default.Equals(read.Symbol, binding.Symbol))
+                            {
+                                continue;
+                            }
+
+                            if (binding.WrittenAt <= read.ReadAt && read.ReadAt < nextWrite)
+                            {
+                                used = true;
+                                break;
+                            }
+
                             if (
-                                binding.WrittenAt <= read.ReadAt
-                                && SymbolEqualityComparer.Default.Equals(
-                                    read.Symbol,
-                                    binding.Symbol
-                                )
+                                read.ReadAt < binding.WrittenAt
+                                && CanReachLaterIteration(read, binding)
                             )
                             {
                                 used = true;
                                 break;
+                            }
+                        }
+
+                        if (!used)
+                        {
+                            foreach (ReadSite use in refUses)
+                            {
+                                if (
+                                    binding.WrittenAt <= use.ReadAt
+                                    && use.ReadAt < nextWrite
+                                    && SymbolEqualityComparer.Default.Equals(
+                                        use.Symbol,
+                                        binding.Symbol
+                                    )
+                                )
+                                {
+                                    used = true;
+                                    break;
+                                }
                             }
                         }
 
@@ -519,6 +611,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             read.Symbol.Name
                         )
                     );
+                }
+            }
+
+            private void AddRefUse(ReadSite use)
+            {
+                lock (_gate)
+                {
+                    _refUses.Add(use);
                 }
             }
 

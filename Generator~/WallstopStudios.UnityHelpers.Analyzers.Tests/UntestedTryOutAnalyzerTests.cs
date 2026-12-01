@@ -95,7 +95,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         private static ImmutableArray<Diagnostic> Analyze(
             string body,
             ReportDiagnostic reportedAs,
-            bool stricter = false
+            bool stricter = false,
+            bool treeScoped = false
         )
         {
             string source =
@@ -149,7 +150,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 ImmutableArray<AdditionalText>.Empty,
                 new TestAnalyzerConfigOptionsProvider(
                     StricterOptionName,
-                    stricter ? "true" : "false"
+                    stricter ? "true" : string.Empty,
+                    treeScoped || stricter ? "true" : string.Empty
                 )
             );
 
@@ -490,6 +492,89 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             );
         }
 
+        [Test]
+        public void AStricterModeReadsFileScopedOptions()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Dictionary<string, Thing> map, string key)
+                  {
+                      _ = map.TryGetValue(key, out Thing unused);
+                  }",
+                ReportDiagnostic.Default,
+                stricter: false,
+                treeScoped: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+        }
+
+        /// <summary>
+        /// A later write replaces the value before the read, so the call's <c>out</c> is unused.
+        /// </summary>
+        [Test]
+        public void AStricterModeReportsAnOutOverwrittenBeforeItsRead()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Source source)
+                  {
+                      _ = source.TryFill(out Thing value);
+                      value = new Thing();
+                      value.Use();
+                  }",
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            StringAssert.Contains("TryFill", reported[0].GetMessage());
+        }
+
+        /// <summary>
+        /// Passing the value through <c>ref</c> can consume it, so the call is not an unused slot.
+        /// </summary>
+        [Test]
+        public void AStricterModeTreatsARefArgumentAsConsumption()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"private static void Consume(ref int value) { value++; }
+
+                      public static void Run(Dictionary<string, int> map, string key)
+                      {
+                          _ = map.TryGetValue(key, out int value);
+                          Consume(ref value);
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
+        /// A read before the call can run again on the next iteration, after the write.
+        /// </summary>
+        [Test]
+        public void AStricterModeTreatsAReadInTheSameLoopAsConsumption()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static void Run(Source source)
+                      {
+                          Thing value = null;
+                          for (int index = 0; index < 3; index++)
+                          {
+                              if (value != null)
+                              {
+                                  value.Use();
+                              }
+
+                              _ = source.TryFill(out value);
+                          }
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
         /// <summary>
         /// A read after the call is the original WUH008 shape, even with the stricter option on.
         /// </summary>
@@ -629,20 +714,26 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             public override AnalyzerConfigOptions GlobalOptions => _global;
 
             private readonly AnalyzerConfigOptions _global;
+            private readonly AnalyzerConfigOptions _tree;
 
-            internal TestAnalyzerConfigOptionsProvider(string key, string value)
+            internal TestAnalyzerConfigOptionsProvider(
+                string key,
+                string globalValue,
+                string treeValue
+            )
             {
-                _global = new TestAnalyzerConfigOptions(key, value);
+                _global = new TestAnalyzerConfigOptions(key, globalValue);
+                _tree = new TestAnalyzerConfigOptions(key, treeValue);
             }
 
             public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
             {
-                return _global;
+                return _tree;
             }
 
             public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
             {
-                return _global;
+                return _tree;
             }
         }
 
