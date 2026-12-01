@@ -641,5 +641,25 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 )
             );
         }
+
+        [Test]
+        public void APropertyReceiverAssignmentKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static System.Collections.Generic.List<string> Rows { get; set; } = new System.Collections.Generic.List<string>(); public static void Walk(System.Collections.Generic.List<string> other) { int count = Rows.Count; Rows = other; for (int index = 0; index < count; ++index) { System.Console.WriteLine(Rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void ACachedScalarDerivedFromTheSnapshotIsAllowed()
+        {
+            Assert.IsNotEmpty(
+                Analyze(
+                    "public static void Walk(string[] rows) { int count = rows.Length; int marker = count; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
     }
 }

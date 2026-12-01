@@ -527,6 +527,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 case IFieldReferenceOperation field:
                     return SymbolEqualityComparer.Default.Equals(field.Field, symbol);
+                case IPropertyReferenceOperation property:
+                    return SymbolEqualityComparer.Default.Equals(property.Property, symbol);
                 case ILocalReferenceOperation local:
                     return SymbolEqualityComparer.Default.Equals(local.Local, symbol);
                 case IParameterReferenceOperation parameter:
@@ -726,6 +728,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     if (
                         operation is IVariableDeclaratorOperation declarator
                         && declarator.Symbol != null
+                        && !declarator.Symbol.Type.IsValueType
                         && declarator.Initializer?.Value is IOperation initializer
                         && ReferencesAny(initializer, aliases)
                     )
@@ -735,6 +738,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     else if (
                         operation is ISimpleAssignmentOperation assignment
                         && assignment.Target is ILocalReferenceOperation target
+                        && !target.Local.Type.IsValueType
                         && ReferencesAny(assignment.Value, aliases)
                     )
                     {
@@ -782,6 +786,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return parameter.Parameter;
                 case IFieldReferenceOperation field:
                     return field.Field;
+                case IPropertyReferenceOperation property:
+                    return property.Property;
                 default:
                     return null;
             }
