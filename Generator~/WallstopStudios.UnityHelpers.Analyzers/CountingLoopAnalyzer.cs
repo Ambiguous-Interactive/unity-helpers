@@ -220,6 +220,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
                 if (declaration?.Initializer?.Value is IPropertyReferenceOperation snapshot)
                 {
+                    HashSet<ISymbol> receiverSymbols = ReceiverAliases(
+                        block,
+                        loop,
+                        ReceiverSymbol(snapshot.Instance)
+                    );
                     for (int index = declarationIndex + 1; index < block.Operations.Length; ++index)
                     {
                         IOperation statement = block.Operations[index];
@@ -234,7 +239,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                                 NamesSymbol(operation, cached.Local) && IsWrittenThrough(operation)
                                 || operation is IInvocationOperation
                                 || operation is IObjectCreationOperation
-                                || operation is IAssignmentOperation
+                                || operation is IVariableDeclaratorOperation declarator
+                                    && declarator.Initializer?.Value is IOperation initializer
+                                    && ReferencesAny(initializer, receiverSymbols)
+                                || operation is IAssignmentOperation assignment
+                                    && (
+                                        ReferencesAny(assignment.Target, receiverSymbols)
+                                        || ReferencesAny(assignment.Value, receiverSymbols)
+                                    )
                             )
                             {
                                 bound = null;
@@ -685,6 +697,72 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 default:
                     return false;
             }
+        }
+
+        private static HashSet<ISymbol> ReceiverAliases(
+            IBlockOperation block,
+            IForLoopOperation loop,
+            ISymbol receiver
+        )
+        {
+            HashSet<ISymbol> aliases = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            if (receiver == null)
+            {
+                return aliases;
+            }
+
+            aliases.Add(receiver);
+            foreach (IOperation statement in block.Operations)
+            {
+                if (statement == loop)
+                {
+                    break;
+                }
+
+                foreach (IOperation operation in Descendants(statement))
+                {
+                    if (
+                        operation is IVariableDeclaratorOperation declarator
+                        && declarator.Symbol != null
+                        && declarator.Initializer?.Value is IOperation initializer
+                        && ReferencesAny(initializer, aliases)
+                    )
+                    {
+                        aliases.Add(declarator.Symbol);
+                    }
+                    else if (
+                        operation is ISimpleAssignmentOperation assignment
+                        && assignment.Target is ILocalReferenceOperation target
+                        && ReferencesAny(assignment.Value, aliases)
+                    )
+                    {
+                        aliases.Add(target.Local);
+                    }
+                }
+            }
+
+            return aliases;
+        }
+
+        private static bool ReferencesAny(IOperation operation, HashSet<ISymbol> symbols)
+        {
+            if (symbols.Count == 0)
+            {
+                return false;
+            }
+
+            foreach (IOperation descendant in Descendants(operation))
+            {
+                foreach (ISymbol symbol in symbols)
+                {
+                    if (NamesSymbol(descendant, symbol))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         private static ISymbol ReceiverSymbol(IOperation instance)

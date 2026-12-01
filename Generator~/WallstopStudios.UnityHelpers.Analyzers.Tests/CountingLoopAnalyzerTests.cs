@@ -199,6 +199,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [TestCase("int count = rows.Length;", "", "rows = new string[0];", 0)]
         [TestCase("int count = rows.Length;", "rows = new string[0];", "", 0)]
         [TestCase("int count = rows.Length;", "int unused = 1;", "", 1)]
+        [TestCase("int count = rows.Length;", "int marker = 0; marker = 1;", "", 1)]
         [TestCase("int count = rows.Length;", "count = rows.Length;", "", 0)]
         [TestCase("int count = rows.Length;", "System.Console.WriteLine(rows.Length);", "", 0)]
         [TestCase("int count = rows.Length - 1;", "", "", 0)]
@@ -231,6 +232,16 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             Assert.IsEmpty(
                 Analyze(
                     "public static void Walk(System.Collections.Generic.List<string> rows) { System.Collections.Generic.List<string> alias = rows; int count = rows.Count; alias.Clear(); for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void AnAliasCreatedAfterTheSnapshotKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<string> rows) { int count = rows.Count; System.Collections.Generic.List<string> alias = rows; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); alias.Add(\"B\"); } }"
                 )
             );
         }
