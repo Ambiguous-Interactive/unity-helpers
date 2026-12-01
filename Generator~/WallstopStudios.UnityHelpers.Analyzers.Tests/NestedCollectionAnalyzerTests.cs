@@ -168,6 +168,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 "using System;\n"
                 + "using System.Collections.Generic;\n"
                 + "using UnityEngine;\n"
+                + "using SF = UnityEngine.SerializeField;\n"
                 + "using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;\n"
                 + "namespace Consumer { "
                 + declaration
@@ -821,7 +822,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             );
 
             Assert.AreEqual(DiagnosticId, reported.Id);
-            StringAssert.Contains("Optional", reported.GetMessage());
+            StringAssert.StartsWith("'Optional' is", reported.GetMessage());
         }
 
         [Test]
@@ -835,6 +836,136 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
 
             Assert.AreEqual(DiagnosticId, reported.Id);
             StringAssert.Contains("rows", reported.GetMessage());
+        }
+
+        [Test]
+        public void ASerializedAutoPropertyAliasIsReported()
+        {
+            Diagnostic reported = Single(
+                @"[Serializable] public sealed class Dto
+                  {
+                      [field: SF] public int? Optional { get; set; }
+                  }
+                  [SerializeField] private Dto _dto;"
+            );
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.Contains("Optional", reported.GetMessage());
+        }
+
+        [Test]
+        public void AGetterOnlySerializedAutoPropertyIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[Serializable] public sealed class Dto
+                      {
+                          [field: SerializeField] public int? Cache { get; }
+                      }
+                      [SerializeField] private Dto _dto;"
+                )
+            );
+        }
+
+        [Test]
+        public void AStaticSerializedAutoPropertyIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[Serializable] public sealed class Dto
+                      {
+                          [field: SerializeField] public static int? Cache { get; set; }
+                      }
+                      [SerializeField] private Dto _dto;"
+                )
+            );
+        }
+
+        [Test]
+        public void ANonSerializedAutoPropertyIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[Serializable] public sealed class Dto
+                      {
+                          [field: SerializeField]
+                          [field: NonSerialized]
+                          public int? Cache { get; set; }
+                      }
+                      [SerializeField] private Dto _dto;"
+                )
+            );
+        }
+
+        [Test]
+        public void AnUnrelatedSerializeFieldLikeAttributeIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[AttributeUsage(AttributeTargets.Field)] public sealed class MySerializeField : Attribute { }
+                      [Serializable] public sealed class Dto
+                      {
+                          [field: MySerializeField] public int? Optional { get; set; }
+                      }
+                      [SerializeField] private Dto _dto;"
+                )
+            );
+        }
+
+        [Test]
+        public void ATopLevelSerializedAutoPropertyWithANestedCollectionIsReported()
+        {
+            Diagnostic reported = Single(
+                @"[field: SerializeField] public List<List<int>> Rows { get; set; }"
+            );
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.StartsWith("'Rows' is", reported.GetMessage());
+        }
+
+        [Test]
+        public void ATopLevelSerializedDictionaryAutoPropertyIsNotReportedOnUnity66()
+        {
+            Assert.IsEmpty(
+                AnalyzeWithSymbols(
+                    @"[field: SerializeField] public Dictionary<string, int> Map { get; set; }",
+                    "UNITY_6000_6_OR_NEWER"
+                )
+            );
+        }
+
+        [Test]
+        public void ATopLevelGetterOnlySerializedAutoPropertyIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(@"[field: SerializeField] public List<List<int>> Rows { get; }")
+            );
+        }
+
+        [Test]
+        public void ATopLevelNonSerializedAutoPropertyIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[field: SerializeField]
+                      [field: NonSerialized]
+                      public List<List<int>> Rows { get; set; }"
+                )
+            );
+        }
+
+        [Test]
+        public void AnAbstractSerializedAutoPropertyIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public abstract class BaseDto
+                      {
+                          [field: SerializeField]
+                          public abstract List<List<int>> Rows { get; set; }
+                      }"
+                )
+            );
         }
     }
 }

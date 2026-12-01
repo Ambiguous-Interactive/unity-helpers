@@ -7,7 +7,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
     using Microsoft.CodeAnalysis.CSharp;
-    using Microsoft.CodeAnalysis.CSharp.Syntax;
     using Microsoft.CodeAnalysis.Diagnostics;
 
     /// <summary>
@@ -83,11 +82,55 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
-            bool dictionarySerializationSupported =
-                dictionariesAreSerialized && HasSerializeFieldAttribute(field);
+            AnalyzeSerializedMember(
+                context,
+                field,
+                field.Type,
+                dictionariesAreSerialized && HasSerializeFieldAttribute(field),
+                dictionariesAreSerialized
+            );
+        }
+
+        private static void AnalyzeProperty(
+            SymbolAnalysisContext context,
+            bool dictionariesAreSerialized,
+            AttributeSymbols attributes
+        )
+        {
+            IPropertySymbol property = (IPropertySymbol)context.Symbol;
+            if (
+                property.IsStatic
+                || property.IsIndexer
+                || property.SetMethod == null
+                || !HasBackingField(property)
+                || HasFieldTargetedAttribute(property, attributes.NonSerialized)
+                || !HasFieldTargetedAttribute(property, attributes.SerializeField)
+            )
+            {
+                return;
+            }
+
+            AnalyzeSerializedMember(
+                context,
+                property,
+                property.Type,
+                dictionariesAreSerialized
+                    && HasFieldTargetedAttribute(property, attributes.SerializeField),
+                dictionariesAreSerialized
+            );
+        }
+
+        private static void AnalyzeSerializedMember(
+            SymbolAnalysisContext context,
+            ISymbol symbol,
+            ITypeSymbol type,
+            bool dictionarySerializationSupported,
+            bool dictionariesAreSerialized
+        )
+        {
             if (
                 TryDescribeUnsupportedShape(
-                    field.Type,
+                    type,
                     dictionarySerializationSupported,
                     insideCollection: false,
                     depth: 0,
@@ -96,7 +139,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 )
             )
             {
-                Report(context, field, reason, fix);
+                Report(context, symbol, reason, fix);
                 return;
             }
 
@@ -111,7 +154,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             );
             if (
                 TryFindUnsupportedMember(
-                    field.Type,
+                    type,
                     dictionariesAreSerialized,
                     insideCollection: false,
                     memberVisiting,
@@ -123,7 +166,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 )
             )
             {
-                Report(context, field, memberReason, memberFix);
+                Report(context, symbol, memberReason, memberFix);
                 return;
             }
 
@@ -135,7 +178,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             );
             if (
                 !TryFindNesting(
-                    field.Type,
+                    type,
                     visiting,
                     completed,
                     0,
@@ -149,7 +192,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
             Report(
                 context,
-                field,
+                symbol,
                 "a nested collection: '"
                     + outerSequence.ToDisplayString()
                     + "' elements are themselves '"
@@ -161,20 +204,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
         private static bool HasSerializeFieldAttribute(IFieldSymbol field)
         {
-            if (HasSerializeFieldAttribute(field.GetAttributes()))
-            {
-                return true;
-            }
-
-            return field.AssociatedSymbol is IPropertySymbol property
-                && HasSerializeFieldAttribute(property.GetAttributes());
-        }
-
-        private static bool HasSerializeFieldAttribute(
-            System.Collections.Immutable.ImmutableArray<AttributeData> attributes
-        )
-        {
-            foreach (AttributeData attribute in attributes)
+            foreach (AttributeData attribute in field.GetAttributes())
             {
                 if (
                     string.Equals(
@@ -191,40 +221,65 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             return false;
         }
 
-        private static bool HasFieldTargetedSerializeField(IPropertySymbol property)
+        private static bool HasBackingField(IPropertySymbol property)
         {
-            foreach (SyntaxReference reference in property.DeclaringSyntaxReferences)
+            foreach (ISymbol member in property.ContainingType.GetMembers())
             {
-                if (!(reference.GetSyntax() is PropertyDeclarationSyntax syntax))
+                if (
+                    member is IFieldSymbol field
+                    && SymbolEqualityComparer.Default.Equals(field.AssociatedSymbol, property)
+                )
                 {
-                    continue;
+                    return true;
                 }
+            }
 
-                foreach (AttributeListSyntax list in syntax.AttributeLists)
-                {
-                    if (
-                        list.Target == null
-                        || !string.Equals(
-                            list.Target.Identifier.ValueText,
-                            "field",
-                            System.StringComparison.Ordinal
-                        )
+            return false;
+        }
+
+        private static bool HasFieldTargetedAttribute(
+            IPropertySymbol property,
+            INamedTypeSymbol attributeType
+        )
+        {
+            if (attributeType == null)
+            {
+                return false;
+            }
+
+            if (HasAttribute(property.GetAttributes(), attributeType))
+            {
+                return true;
+            }
+
+            foreach (ISymbol member in property.ContainingType.GetMembers())
+            {
+                if (
+                    member is IFieldSymbol backingField
+                    && SymbolEqualityComparer.Default.Equals(
+                        backingField.AssociatedSymbol,
+                        property
                     )
-                    {
-                        continue;
-                    }
+                    && HasAttribute(backingField.GetAttributes(), attributeType)
+                )
+                {
+                    return true;
+                }
+            }
 
-                    foreach (AttributeSyntax attribute in list.Attributes)
-                    {
-                        if (
-                            attribute
-                                .Name.ToString()
-                                .EndsWith("SerializeField", System.StringComparison.Ordinal)
-                        )
-                        {
-                            return true;
-                        }
-                    }
+            return false;
+        }
+
+        private static bool HasAttribute(
+            System.Collections.Immutable.ImmutableArray<AttributeData> attributes,
+            INamedTypeSymbol attributeType
+        )
+        {
+            foreach (AttributeData attribute in attributes)
+            {
+                if (SymbolEqualityComparer.Default.Equals(attribute.AttributeClass, attributeType))
+                {
+                    return true;
                 }
             }
 
@@ -428,84 +483,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             return true;
                         }
                     }
-
-                    foreach (ISymbol member in current.GetMembers())
-                    {
-                        if (
-                            !(member is IPropertySymbol property)
-                            || !HasFieldTargetedSerializeField(property)
-                        )
-                        {
-                            continue;
-                        }
-
-                        if (
-                            TryDescribeUnsupportedShape(
-                                property.Type,
-                                dictionariesAreSerialized,
-                                insideCollection: false,
-                                depth: depth + 1,
-                                out string propertyReason,
-                                out string propertyFix
-                            )
-                        )
-                        {
-                            reason =
-                                "a serialized member '"
-                                + property.Name
-                                + "' that is "
-                                + propertyReason;
-                            fix = propertyFix;
-                            return true;
-                        }
-
-                        if (
-                            TryFindNesting(
-                                property.Type,
-                                new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default),
-                                nestingCompleted,
-                                depth + 1,
-                                out ITypeSymbol propertyOuter,
-                                out ITypeSymbol propertyInner
-                            )
-                        )
-                        {
-                            reason =
-                                "a serialized member '"
-                                + property.Name
-                                + "' that is a nested collection: '"
-                                + propertyOuter.ToDisplayString()
-                                + "' elements are themselves '"
-                                + propertyInner.ToDisplayString()
-                                + "'";
-                            fix =
-                                "Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection.";
-                            return true;
-                        }
-
-                        if (
-                            TryFindUnsupportedMember(
-                                property.Type,
-                                dictionariesAreSerialized,
-                                insideCollection: false,
-                                visiting,
-                                completed,
-                                nestingCompleted,
-                                depth + 1,
-                                out string propertyNestedReason,
-                                out string propertyNestedFix
-                            )
-                        )
-                        {
-                            reason =
-                                "a serialized member '"
-                                + property.Name
-                                + "' that has "
-                                + propertyNestedReason;
-                            fix = propertyNestedFix;
-                            return true;
-                        }
-                    }
                 }
             }
             finally
@@ -519,12 +496,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
         private static void Report(
             SymbolAnalysisContext context,
-            IFieldSymbol field,
+            ISymbol symbol,
             string reason,
             string fix
         )
         {
-            foreach (Location location in field.Locations)
+            foreach (Location location in symbol.Locations)
             {
                 if (!location.IsInSource)
                 {
@@ -535,7 +512,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     Diagnostic.Create(
                         UnityHelpersDiagnostics.NestedCollectionIsNotSerialized,
                         location,
-                        field.Name,
+                        symbol.Name,
                         reason,
                         fix
                     )
@@ -998,9 +975,18 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 context.Compilation,
                 "UNITY_6000_6_OR_NEWER"
             );
+            AttributeSymbols attributes = new AttributeSymbols(
+                context.Compilation.GetTypeByMetadataName(SerializeFieldAttribute),
+                context.Compilation.GetTypeByMetadataName(NonSerializedAttribute)
+            );
             context.RegisterSymbolAction(
                 symbolContext => AnalyzeField(symbolContext, dictionariesAreSerialized),
                 SymbolKind.Field
+            );
+            context.RegisterSymbolAction(
+                symbolContext =>
+                    AnalyzeProperty(symbolContext, dictionariesAreSerialized, attributes),
+                SymbolKind.Property
             );
         }
 
@@ -1031,6 +1017,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
             context.RegisterCompilationStartAction(OnCompilationStart);
+        }
+
+        private sealed class AttributeSymbols
+        {
+            internal readonly INamedTypeSymbol SerializeField;
+            internal readonly INamedTypeSymbol NonSerialized;
+
+            internal AttributeSymbols(
+                INamedTypeSymbol serializeField,
+                INamedTypeSymbol nonSerialized
+            )
+            {
+                SerializeField = serializeField;
+                NonSerialized = nonSerialized;
+            }
         }
     }
 }

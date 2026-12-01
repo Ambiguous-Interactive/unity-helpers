@@ -276,8 +276,11 @@ an array or `List` are not that declaration and are still reported on every vers
 requires `[SerializeField]` and supported key and value types: an unattributed public dictionary, a
 `Nullable<T>` or delegate value, a collection key, and a nested collection inside a supported
 dictionary value are reported. Silence for an attributed exact dictionary means only that this rule
-has no objection, not that Unity will serialize it. The package
-adapters remain the portable choice. A flat array plus its width and height preserves a grid; map
+has no objection, not that Unity will serialize it. The rule also inspects
+`[field: SerializeField]` auto-properties, because only their backing field is serialized: a
+getter-only, static, abstract or `[field: NonSerialized]` property is not reported, an alias such as
+`[field: SF]` resolves to `UnityEngine.SerializeField` itself, and a similarly named attribute does
+not count. The package adapters remain the portable choice. A flat array plus its width and height preserves a grid; map
 `(x, y)` to `y * _gridWidth + x`.
 
 ### Why the declaration does not look nested
