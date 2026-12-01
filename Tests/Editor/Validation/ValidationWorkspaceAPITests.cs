@@ -293,6 +293,57 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             StringAssert.Contains("frameBudget: 8", File.ReadAllText(SettingsPath));
         }
 
+        [TestCase(0, TestName = "Workspace.ProfileTrigger.FailedPersistRollsBackNestedState")]
+        [TestCase(1, TestName = "Workspace.DeleteRule.FailedPersistRollsBackNestedState")]
+        public void FailedPersistenceRestoresNestedCollections(int operation)
+        {
+            Assert.IsTrue(
+                _settings.TryCreateAuthoredRule(
+                    new ValidationWorkspaceSettings.RuleDefinition(),
+                    out string id,
+                    out string error
+                ),
+                error
+            );
+            Assert.IsTrue(
+                _settings.TrySetRulePreference(
+                    id,
+                    false,
+                    true,
+                    ValidationSeverity.Error,
+                    out error
+                ),
+                error
+            );
+            Assert.IsTrue(_settings.TrySetProfileTrigger("API B", "Prefabs", 1, out error), error);
+            Undo.FlushUndoRecordObjects();
+            string before = EditorJsonUtility.ToJson(_settings);
+            byte[] persisted = File.ReadAllBytes(SettingsPath);
+            File.Delete(SettingsPath);
+            Directory.CreateDirectory(SettingsPath);
+            try
+            {
+                bool success;
+                switch (operation)
+                {
+                    case 0:
+                        success = _settings.TrySetProfileTrigger("API B", "Prefabs", 0, out error);
+                        break;
+                    default:
+                        success = _settings.TryDeleteAuthoredRule(id, out error);
+                        break;
+                }
+                Assert.IsFalse(success);
+                Assert.IsFalse(string.IsNullOrWhiteSpace(error));
+                Assert.AreEqual(before, EditorJsonUtility.ToJson(_settings));
+            }
+            finally
+            {
+                Directory.Delete(SettingsPath);
+                File.WriteAllBytes(SettingsPath, persisted);
+            }
+        }
+
         [TestCase(0, TestName = "Workspace.NullRule.Rejected")]
         [TestCase(1, TestName = "Workspace.InvalidRuleSeverity.Rejected")]
         [TestCase(2, TestName = "Workspace.InvalidRulePath.Rejected")]
