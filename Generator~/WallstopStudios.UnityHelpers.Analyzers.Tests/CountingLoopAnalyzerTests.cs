@@ -198,6 +198,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         [TestCase("int count = rows.Length;", "", "Change(ref count);", 0)]
         [TestCase("int count = rows.Length;", "", "rows = new string[0];", 0)]
         [TestCase("int count = rows.Length;", "rows = new string[0];", "", 0)]
+        [TestCase("int count = rows.Length;", "int unused = 1;", "", 1)]
+        [TestCase("int count = rows.Length;", "int marker = 0; marker = 1;", "", 1)]
+        [TestCase("int count = rows.Length;", "count = rows.Length;", "", 0)]
+        [TestCase("int count = rows.Length;", "System.Console.WriteLine(rows.Length);", "", 0)]
         [TestCase("int count = rows.Length - 1;", "", "", 0)]
         [TestCase("int count = 2;", "", "", 0)]
         [TestCase("int count = rows.Length, other = 1;", "", "", 0)]
@@ -219,6 +223,26 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                         + mutation
                         + " System.Console.WriteLine(rows[index]); } }"
                 ).Length
+            );
+        }
+
+        [Test]
+        public void InterveningAliasMutationKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<string> rows) { System.Collections.Generic.List<string> alias = rows; int count = rows.Count; alias.Clear(); for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void AnAliasCreatedAfterTheSnapshotKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<string> rows) { int count = rows.Count; System.Collections.Generic.List<string> alias = rows; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); alias.Add(\"B\"); } }"
+                )
             );
         }
 
@@ -595,6 +619,86 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                     ReportDiagnostic.Default
                 ),
                 "Consumer opt-in remains independent of package gate enforcement."
+            );
+        }
+
+        [Test]
+        public void AnAwaitBetweenTheSnapshotAndLoopKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static async System.Threading.Tasks.Task Walk(System.Collections.Generic.List<string> rows, System.Threading.Tasks.Task ready) { int count = rows.Count; await ready; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void APropertyReadBetweenTheSnapshotAndLoopKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static System.Collections.Generic.List<string> rows = new System.Collections.Generic.List<string>(); public static int Grow { get { rows.Add(\"B\"); return 0; } } public static void Walk() { int count = rows.Count; int unused = Grow; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void AFieldReceiverOnAReassignedContainingInstanceKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Holder { public System.Collections.Generic.List<string> Rows = new System.Collections.Generic.List<string>(); } public static void Walk(Holder holder, Holder other) { int count = holder.Rows.Count; holder = other; for (int index = 0; index < count; ++index) { System.Console.WriteLine(holder.Rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void AFieldReceiverOnAnUnchangedContainingInstanceIsReported()
+        {
+            Assert.IsNotEmpty(
+                Analyze(
+                    "public sealed class Holder { public System.Collections.Generic.List<string> Rows = new System.Collections.Generic.List<string>(); } public static void Walk(Holder holder) { int count = holder.Rows.Count; for (int index = 0; index < count; ++index) { System.Console.WriteLine(holder.Rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void ACachedScalarDerivedFromTheSnapshotIsAllowed()
+        {
+            Assert.IsNotEmpty(
+                Analyze(
+                    "public static void Walk(string[] rows) { int count = rows.Length; int marker = count; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void AUsingStatementBetweenTheSnapshotAndLoopKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Cleanup : System.IDisposable { public void Dispose() { } } public static void Walk(System.Collections.Generic.List<string> rows, Cleanup cleanup) { int count = rows.Count; using (cleanup) { } for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void ARefAliasToAStructHolderKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public struct Holder { public string[] Rows; } public static void Walk(ref Holder holder, Holder replacement) { ref Holder alias = ref holder; int count = holder.Rows.Length; alias = replacement; for (int index = 0; index < count; ++index) { System.Console.WriteLine(holder.Rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void AYieldBetweenTheSnapshotAndLoopKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static System.Collections.Generic.IEnumerable<string> Walk(System.Collections.Generic.List<string> rows) { int count = rows.Count; yield return \"x\"; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
             );
         }
     }

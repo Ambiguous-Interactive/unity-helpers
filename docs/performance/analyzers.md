@@ -788,9 +788,11 @@ It is not reported when:
 - the body calls an unknown instance method on a custom collection, or exposes the sequence through
   a local, tuple, array, assignment, or argument that may permit mutation through an alias.
 
-A bound cached in a single local declaration immediately before the loop also qualifies, such
-as `int count = rows.Count;`. The rule keeps indexed traversal when the body changes that local,
-when other statements intervene, or when the cached expression covers only part of the sequence.
+A bound cached in a single local declaration before the loop also qualifies, such as
+`int count = rows.Count;`, even when unrelated statements sit between the declaration and the loop.
+The rule keeps indexed traversal when the body changes that local, when an intervening statement
+calls, awaits, reads a property, creates an alias, or writes the sequence or cache, or when the
+cached expression covers only part of the sequence.
 
 The discriminator is the sequence's **type**, which is why this cannot be a source linter: the loop
 over `List<T>` and the identical loop over `IReadOnlyList<T>` are the same tokens and opposite

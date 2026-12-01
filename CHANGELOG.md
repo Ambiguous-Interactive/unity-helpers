@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Report multi-dimensional arrays, raw dictionaries and sets, delegates and `Nullable<T>` fields in `WUH002`, with version-aware dictionary reporting and shape-specific fixes ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
 - Report borrowed interface `Count` getters in the opt-in `WUH019` rule, with a live `while`/backwards-walk alternative ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
+- Report a counting loop whose cached bound is separated from the loop by unrelated statements in `WUH013` ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
 - Use deterministic `Objects.HashCode` composition for runtime and editor value hashes instead of `System.HashCode` ([#1364](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1364)).
 - Sort spans in place without a full-length pooled copy. A comparer exception now propagates and leaves the contents unspecified, so the hot path carries no recovery work ([#1157](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1157)).
 - Use hardware bit counts and floor log2 in `BitOps` on supported .NET targets ([#1285](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1285), [#1303](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1303)).
