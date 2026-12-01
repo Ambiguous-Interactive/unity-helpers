@@ -621,5 +621,25 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 "Consumer opt-in remains independent of package gate enforcement."
             );
         }
+
+        [Test]
+        public void AnAwaitBetweenTheSnapshotAndLoopKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static async System.Threading.Tasks.Task Walk(System.Collections.Generic.List<string> rows) { int count = rows.Count; await System.Threading.Tasks.Task.Yield(); for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void APropertyReadBetweenTheSnapshotAndLoopKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static System.Collections.Generic.List<string> rows = new System.Collections.Generic.List<string>(); public static int Grow { get { rows.Add(\"B\"); return 0; } } public static void Walk() { int count = rows.Count; int unused = Grow; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
     }
 }

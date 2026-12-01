@@ -238,6 +238,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             if (
                                 NamesSymbol(operation, cached.Local) && IsWrittenThrough(operation)
                                 || operation is IInvocationOperation
+                                || operation is IAwaitOperation
+                                || operation is IPropertyReferenceOperation
                                 || operation is IObjectCreationOperation
                                 || operation is IVariableDeclaratorOperation declarator
                                     && declarator.Initializer?.Value is IOperation initializer

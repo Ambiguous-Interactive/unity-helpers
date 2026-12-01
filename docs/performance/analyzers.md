@@ -791,7 +791,8 @@ It is not reported when:
 A bound cached in a single local declaration before the loop also qualifies, such as
 `int count = rows.Count;`, even when unrelated statements sit between the declaration and the loop.
 The rule keeps indexed traversal when the body changes that local, when an intervening statement
-reads or writes the sequence, or when the cached expression covers only part of the sequence.
+calls, awaits, reads a property, creates an alias, or writes the sequence or cache, or when the
+cached expression covers only part of the sequence.
 
 The discriminator is the sequence's **type**, which is why this cannot be a source linter: the loop
 over `List<T>` and the identical loop over `IReadOnlyList<T>` are the same tokens and opposite
