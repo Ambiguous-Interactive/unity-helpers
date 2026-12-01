@@ -1179,7 +1179,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             }
 
             if (
-                normalized.EndsWith("/")
+                normalized.EndsWith("/", StringComparison.Ordinal)
                 && !string.Equals(normalized, "Assets", StringComparison.Ordinal)
             )
             {

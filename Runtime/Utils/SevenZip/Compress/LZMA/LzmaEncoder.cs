@@ -1809,7 +1809,7 @@ namespace SevenZip.Compression.LZMA
                         }
 
                         EMatchFinderType matchFinderIndexPrev = _matchFinderType;
-                        int m = FindMatchFinder(((string)prop).ToUpper());
+                        int m = FindMatchFinder(((string)prop).ToUpperInvariant());
                         if (m < 0)
                         {
                             throw new InvalidParamException();

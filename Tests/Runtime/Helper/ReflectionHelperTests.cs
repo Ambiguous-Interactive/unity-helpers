@@ -2658,10 +2658,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Dictionary<string, PropertyInfo> props =
                 ReflectionHelpers.LoadStaticPropertiesForType<SelfReferentialType>();
             Assert.IsTrue(fields.ContainsKey(nameof(SelfReferentialType.InstanceField)));
-            Assert.IsTrue(fields.ContainsKey(nameof(SelfReferentialType.InstanceField).ToLower()));
+            Assert.IsTrue(
+                fields.ContainsKey(nameof(SelfReferentialType.InstanceField).ToLowerInvariant())
+            );
             Assert.IsTrue(props.ContainsKey(nameof(SelfReferentialType.InstanceProperty)));
             Assert.IsTrue(
-                props.ContainsKey(nameof(SelfReferentialType.InstanceProperty).ToLower())
+                props.ContainsKey(nameof(SelfReferentialType.InstanceProperty).ToLowerInvariant())
             );
         }
 

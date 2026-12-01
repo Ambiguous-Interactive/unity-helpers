@@ -353,7 +353,7 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
             if (
                 string.Equals(DefaultRootPath, "Assets", StringComparison.Ordinal)
                 && !fullPath.StartsWith(_assetsFullPath, StringComparison.OrdinalIgnoreCase)
-                && fullPath.StartsWith(_projectRootPath)
+                && fullPath.StartsWith(_projectRootPath, StringComparison.Ordinal)
             )
             {
                 fullPath = _assetsFullPath;

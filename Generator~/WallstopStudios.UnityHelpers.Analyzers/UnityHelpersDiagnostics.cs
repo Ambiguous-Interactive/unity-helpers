@@ -489,8 +489,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         internal static readonly DiagnosticDescriptor StringEqualityHasImplicitComparison =
             new DiagnosticDescriptor(
                 "WUH018",
-                "String equality has implicit comparison rules",
-                "'{0}' compares strings with implicit ordinal rules. Use 'string.Equals(left, right, StringComparison.Ordinal)' or another explicit StringComparison that matches this data. WUH018 is off by default; turn it on with '<Rule Id=\"WUH018\" Action=\"Warning\" />' in 'Assets/Default.ruleset'.",
+                "String comparison has implicit policy",
+                "'{0}' uses an implicit string comparison policy. Pass an explicit StringComparison or CultureInfo that matches this data. WUH018 is off by default; turn it on with '<Rule Id=\"WUH018\" Action=\"Warning\" />' in 'Assets/Default.ruleset'.",
                 "Correctness",
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: false

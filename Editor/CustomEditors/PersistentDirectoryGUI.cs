@@ -625,7 +625,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomEditors
                         try
                         {
                             string fullPotentialPath = Path.GetFullPath(
-                                pathInTextField.StartsWith("Assets")
+                                pathInTextField.StartsWith("Assets", StringComparison.Ordinal)
                                     ? pathInTextField
                                     : Path.Combine(Application.dataPath, "..", pathInTextField)
                             );
@@ -658,7 +658,12 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomEditors
                     if (!string.IsNullOrWhiteSpace(selectedPathSys))
                     {
                         string processedPath = selectedPathSys.SanitizePath();
-                        if (processedPath.StartsWith(Application.dataPath.SanitizePath()))
+                        if (
+                            processedPath.StartsWith(
+                                Application.dataPath.SanitizePath(),
+                                StringComparison.Ordinal
+                            )
+                        )
                         {
                             processedPath =
                                 "Assets"

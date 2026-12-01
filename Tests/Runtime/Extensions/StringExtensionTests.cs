@@ -800,7 +800,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Assert.IsFalse(result.Contains("_"));
             Assert.IsTrue(0 < result.Length);
 
-            Assert.IsTrue(result.StartsWith("word0"));
+            Assert.IsTrue(result.StartsWith("word0", System.StringComparison.Ordinal));
         }
 
         [Test]
@@ -1500,7 +1500,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Assert.IsTrue(result.Contains("-"));
             Assert.IsTrue(0 < result.Length);
 
-            Assert.IsTrue(result.StartsWith("word0"));
+            Assert.IsTrue(result.StartsWith("word0", System.StringComparison.Ordinal));
         }
 
         [Test]

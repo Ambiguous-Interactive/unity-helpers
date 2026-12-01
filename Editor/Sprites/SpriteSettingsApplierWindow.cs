@@ -459,7 +459,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             string projectRelative = path;
-            if (path.StartsWith(Application.dataPath))
+            if (path.StartsWith(Application.dataPath, StringComparison.Ordinal))
             {
                 projectRelative = "Assets" + path.Substring(Application.dataPath.Length);
             }
@@ -520,7 +520,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     continue;
                 }
 
-                if (!ext.StartsWith("."))
+                if (!ext.StartsWith(".", StringComparison.Ordinal))
                 {
                     ext = "." + ext;
                 }

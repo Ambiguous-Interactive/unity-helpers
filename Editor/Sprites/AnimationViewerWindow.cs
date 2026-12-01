@@ -493,7 +493,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (!string.IsNullOrWhiteSpace(path))
             {
-                if (path.StartsWith(Application.dataPath))
+                if (path.StartsWith(Application.dataPath, StringComparison.Ordinal))
                 {
                     path = "Assets" + path.Substring(Application.dataPath.Length);
                 }

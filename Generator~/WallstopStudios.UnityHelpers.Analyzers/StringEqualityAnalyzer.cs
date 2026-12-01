@@ -3,19 +3,32 @@
 
 namespace WallstopStudios.UnityHelpers.Analyzers
 {
+    using System;
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
     using Microsoft.CodeAnalysis.Diagnostics;
     using Microsoft.CodeAnalysis.Operations;
 
     /// <summary>
-    /// Reports string equality operators that do not state their comparison policy.
+    /// Reports string equality operators and comparison methods that do not state their policy.
     /// </summary>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class StringEqualityAnalyzer : DiagnosticAnalyzer
     {
         private static readonly ImmutableArray<DiagnosticDescriptor> SupportedRules =
             ImmutableArray.Create(UnityHelpersDiagnostics.StringEqualityHasImplicitComparison);
+
+        private static readonly ImmutableHashSet<string> PolicyMethods = ImmutableHashSet.Create(
+            StringComparer.Ordinal,
+            "Equals",
+            "Compare",
+            "StartsWith",
+            "EndsWith",
+            "IndexOf",
+            "LastIndexOf",
+            "ToLower",
+            "ToUpper"
+        );
 
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
@@ -24,6 +37,27 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         {
             Optional<object> constant = operation.ConstantValue;
             return constant.HasValue && constant.Value == null;
+        }
+
+        private static bool IsComparisonOrCulture(ITypeSymbol type)
+        {
+            if (!(type is INamedTypeSymbol named))
+            {
+                return false;
+            }
+
+            string containingNamespace = named.ContainingNamespace?.ToDisplayString();
+            if (string.Equals(named.Name, "StringComparison", StringComparison.Ordinal))
+            {
+                return string.Equals(containingNamespace, "System", StringComparison.Ordinal);
+            }
+
+            return string.Equals(named.Name, "CultureInfo", StringComparison.Ordinal)
+                && string.Equals(
+                    containingNamespace,
+                    "System.Globalization",
+                    StringComparison.Ordinal
+                );
         }
 
         private static void OnBinaryOperator(OperationAnalysisContext context)
@@ -61,12 +95,95 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             );
         }
 
+        private static void OnInvocation(OperationAnalysisContext context)
+        {
+            IInvocationOperation invocation = (IInvocationOperation)context.Operation;
+            IMethodSymbol method = invocation.TargetMethod;
+            if (
+                method == null
+                || method.ContainingType == null
+                || method.ContainingType.SpecialType != SpecialType.System_String
+                || !PolicyMethods.Contains(method.Name)
+            )
+            {
+                return;
+            }
+
+            if (
+                string.Equals(method.Name, "ToLower", StringComparison.Ordinal)
+                || string.Equals(method.Name, "ToUpper", StringComparison.Ordinal)
+            )
+            {
+                if (method.Parameters.Length != 0)
+                {
+                    return;
+                }
+
+                ReportInvocation(context, invocation);
+                return;
+            }
+
+            if (string.Equals(method.Name, "Equals", StringComparison.Ordinal))
+            {
+                // Equals(object) is reference semantics, and Equals(value, null) is a null check.
+                if (
+                    method.Parameters.Length == 1
+                    && method.Parameters[0].Type.SpecialType != SpecialType.System_String
+                )
+                {
+                    return;
+                }
+
+                foreach (IArgumentOperation argument in invocation.Arguments)
+                {
+                    if (IsNull(argument.Value))
+                    {
+                        return;
+                    }
+                }
+            }
+
+            // char overloads are ordinal by definition.
+            if (
+                method.Parameters.Length != 0
+                && method.Parameters[0].Type.SpecialType == SpecialType.System_Char
+            )
+            {
+                return;
+            }
+
+            foreach (IParameterSymbol parameter in method.Parameters)
+            {
+                if (IsComparisonOrCulture(parameter.Type))
+                {
+                    return;
+                }
+            }
+
+            ReportInvocation(context, invocation);
+        }
+
+        private static void ReportInvocation(
+            OperationAnalysisContext context,
+            IInvocationOperation invocation
+        )
+        {
+            context.ReportDiagnostic(
+                Diagnostic.Create(
+                    UnityHelpersDiagnostics.StringEqualityHasImplicitComparison,
+                    invocation.Syntax.GetLocation(),
+                    invocation.Syntax.ToString()
+                )
+            );
+        }
+
         /// <inheritdoc />
         public override void Initialize(AnalysisContext context)
         {
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.RegisterOperationAction(OnBinaryOperator, OperationKind.BinaryOperator);
+            context.RegisterOperationAction(OnInvocation, OperationKind.Invocation);
         }
     }
 }

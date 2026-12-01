@@ -783,7 +783,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Windows
             );
 
             Assert.IsFalse(
-                checker._assetPaths.Exists(p => p.EndsWith("/") || p.EndsWith("\\")),
+                checker._assetPaths.Exists(p =>
+                    p.EndsWith("/", System.StringComparison.Ordinal)
+                    || p.EndsWith("\\", System.StringComparison.Ordinal)
+                ),
                 $"No path in _assetPaths should have trailing slashes. "
                     + $"Actual list: [{string.Join(", ", checker._assetPaths)}]"
             );
@@ -892,7 +895,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Windows
             );
 
             Assert.IsFalse(
-                checker._assetPaths.Exists(p => p.EndsWith("/") || p.EndsWith("\\")),
+                checker._assetPaths.Exists(p =>
+                    p.EndsWith("/", System.StringComparison.Ordinal)
+                    || p.EndsWith("\\", System.StringComparison.Ordinal)
+                ),
                 "No path should have trailing slashes"
             );
         }

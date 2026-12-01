@@ -35,7 +35,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags.Helpers
             int count = 0;
             foreach (string recorded in Entries)
             {
-                if (string.Equals(recorded, entry))
+                if (string.Equals(recorded, entry, System.StringComparison.Ordinal))
                 {
                     ++count;
                 }
