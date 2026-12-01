@@ -392,6 +392,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 "Unity 6.6 supports a List<T> value"
             );
             Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, List<List<int>>> _nested;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "a nested collection inside a supported dictionary value is still unsupported"
+            );
+            Assert.IsNotEmpty(
                 AnalyzeWithSymbols("public Dictionary<string, int> Map;", "UNITY_6000_6_OR_NEWER"),
                 "Unity 6.6 requires [SerializeField] on a dictionary, even a public field"
             );

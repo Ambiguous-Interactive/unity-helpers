@@ -205,6 +205,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             }
 
             ITypeSymbol element = SequenceElement(type);
+            if (element != null && insideCollection && SequenceElement(element) != null)
+            {
+                reason = "a nested collection";
+                fix =
+                    "Wrap the inner collection in a serializable class -- 'SerializableList<T>' ships for exactly this -- so the outer collection holds a class rather than another collection.";
+                return true;
+            }
+
             if (
                 element != null
                 && TryDescribeUnsupportedShape(

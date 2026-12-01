@@ -274,8 +274,9 @@ stays quiet only for a field declared as exactly `Dictionary<TKey, TValue>`. An 
 interface, `SortedDictionary`, `Hashtable`, a subclass of `Dictionary`, and a dictionary inside
 an array or `List` are not that declaration and are still reported on every version. Unity 6.6 also
 requires `[SerializeField]` and supported key and value types: an unattributed public dictionary, a
-`Nullable<T>` or delegate value, and a collection key are reported. Silence for an attributed exact
-dictionary means only that this rule has no objection, not that Unity will serialize it. The package
+`Nullable<T>` or delegate value, a collection key, and a nested collection inside a supported
+dictionary value are reported. Silence for an attributed exact dictionary means only that this rule
+has no objection, not that Unity will serialize it. The package
 adapters remain the portable choice. A flat array plus its width and height preserves a grid; map
 `(x, y)` to `y * _gridWidth + x`.
 
