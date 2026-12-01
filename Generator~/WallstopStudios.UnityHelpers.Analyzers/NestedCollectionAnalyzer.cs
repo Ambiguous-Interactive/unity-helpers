@@ -82,10 +82,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
+            bool dictionarySerializationSupported =
+                dictionariesAreSerialized && HasSerializeFieldAttribute(field);
             if (
                 TryDescribeUnsupportedShape(
                     field.Type,
-                    dictionariesAreSerialized,
+                    dictionarySerializationSupported,
                     insideCollection: false,
                     depth: 0,
                     out string reason,
@@ -125,6 +127,25 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             );
         }
 
+        private static bool HasSerializeFieldAttribute(IFieldSymbol field)
+        {
+            foreach (AttributeData attribute in field.GetAttributes())
+            {
+                if (
+                    string.Equals(
+                        attribute.AttributeClass?.ToDisplayString(),
+                        SerializeFieldAttribute,
+                        System.StringComparison.Ordinal
+                    )
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static void Report(
             SymbolAnalysisContext context,
             IFieldSymbol field,
@@ -156,7 +177,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// </summary>
         private static bool TryDescribeUnsupportedShape(
             ITypeSymbol type,
-            bool dictionariesAreSerialized,
+            bool dictionarySerializationSupported,
             bool insideCollection,
             int depth,
             out string reason,
@@ -188,7 +209,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 element != null
                 && TryDescribeUnsupportedShape(
                     element,
-                    dictionariesAreSerialized,
+                    dictionarySerializationSupported,
                     insideCollection: true,
                     depth: depth + 1,
                     out string elementReason,
@@ -209,7 +230,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             bool walkable = IsWalkableSerializableType(named);
             if (
                 !insideCollection
-                && dictionariesAreSerialized
+                && dictionarySerializationSupported
                 && string.Equals(
                     FullMetadataName(named.OriginalDefinition),
                     SerializedDictionaryMetadataName,
@@ -217,6 +238,52 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 )
             )
             {
+                if (named.TypeArguments.Length != 2)
+                {
+                    return false;
+                }
+
+                ITypeSymbol key = named.TypeArguments[0];
+                ITypeSymbol value = named.TypeArguments[1];
+                if (SequenceElement(key) != null)
+                {
+                    reason = "a dictionary key that is a collection";
+                    fix = "Use a serializable primitive or Unity value type as the key.";
+                    return true;
+                }
+
+                if (
+                    TryDescribeUnsupportedShape(
+                        key,
+                        dictionarySerializationSupported,
+                        insideCollection: true,
+                        depth: depth + 1,
+                        out string keyReason,
+                        out string keyFix
+                    )
+                )
+                {
+                    reason = "a dictionary key that is " + keyReason;
+                    fix = keyFix;
+                    return true;
+                }
+
+                if (
+                    TryDescribeUnsupportedShape(
+                        value,
+                        dictionarySerializationSupported,
+                        insideCollection: true,
+                        depth: depth + 1,
+                        out string valueReason,
+                        out string valueFix
+                    )
+                )
+                {
+                    reason = "a dictionary value that is " + valueReason;
+                    fix = valueFix;
+                    return true;
+                }
+
                 return false;
             }
 

@@ -363,6 +363,45 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 ),
                 "a dictionary inside a collection is still unsupported"
             );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, int?> _values;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 rejects a Nullable<T> value"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, Action> _callbacks;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 rejects a delegate value"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<List<int>, int> _byList;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 rejects a collection key"
+            );
+            Assert.IsEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, List<int>> _lists;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 supports a List<T> value"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols("public Dictionary<string, int> Map;", "UNITY_6000_6_OR_NEWER"),
+                "Unity 6.6 requires [SerializeField] on a dictionary, even a public field"
+            );
+            Assert.IsEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private Dictionary<string, int> _map;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "an attributed exact dictionary is supported"
+            );
         }
 
         [Test]

@@ -272,7 +272,10 @@ Unity-serialized backing a raw `Dictionary<TKey, TValue>`, `Hashtable` or `HashS
 on editors that predate Unity 6.6. WUH002 checks the `UNITY_6000_6_OR_NEWER` symbol: on 6.6+ it
 stays quiet only for a field declared as exactly `Dictionary<TKey, TValue>`. An `IDictionary`
 interface, `SortedDictionary`, `Hashtable`, a subclass of `Dictionary`, and a dictionary inside
-an array or `List` are not that declaration and are still reported on every version. The package
+an array or `List` are not that declaration and are still reported on every version. Unity 6.6 also
+requires `[SerializeField]` and supported key and value types: an unattributed public dictionary, a
+`Nullable<T>` or delegate value, and a collection key are reported. Silence for an attributed exact
+dictionary means only that this rule has no objection, not that Unity will serialize it. The package
 adapters remain the portable choice. A flat array plus its width and height preserves a grid; map
 `(x, y)` to `y * _gridWidth + x`.
 
