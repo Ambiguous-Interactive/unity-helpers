@@ -710,5 +710,34 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 )
             );
         }
+
+        [Test]
+        public void AShapeInsideASupportedDictionaryValueIsReportedOnUnity66()
+        {
+            ImmutableArray<Diagnostic> reported = AnalyzeWithSymbols(
+                @"[Serializable] public sealed class Dto { public int? optional; }
+                  [SerializeField] private Dictionary<string, Dto> _map;",
+                "UNITY_6000_6_OR_NEWER"
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+            StringAssert.Contains("optional", reported[0].GetMessage());
+        }
+
+        [Test]
+        public void AReadonlyMemberInsideANestedSerializableTypeIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[Serializable] public sealed class Dto
+                      {
+                          public readonly int? cache;
+                          public int count;
+                      }
+                      [SerializeField] private Dto _dto;"
+                )
+            );
+        }
     }
 }

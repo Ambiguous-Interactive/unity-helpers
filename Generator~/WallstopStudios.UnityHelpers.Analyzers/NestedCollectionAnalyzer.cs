@@ -180,6 +180,42 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return false;
             }
 
+            if (
+                dictionariesAreSerialized
+                && type is INamedTypeSymbol dictionary
+                && dictionary.TypeArguments.Length == 2
+                && string.Equals(
+                    FullMetadataName(dictionary.OriginalDefinition),
+                    SerializedDictionaryMetadataName,
+                    System.StringComparison.Ordinal
+                )
+            )
+            {
+                if (
+                    TryFindUnsupportedMember(
+                        dictionary.TypeArguments[1],
+                        dictionariesAreSerialized,
+                        visiting,
+                        depth + 1,
+                        out reason,
+                        out fix
+                    )
+                    || TryFindUnsupportedMember(
+                        dictionary.TypeArguments[0],
+                        dictionariesAreSerialized,
+                        visiting,
+                        depth + 1,
+                        out reason,
+                        out fix
+                    )
+                )
+                {
+                    return true;
+                }
+
+                return false;
+            }
+
             ITypeSymbol element = SequenceElement(type);
             if (element != null)
             {
@@ -494,7 +530,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// </remarks>
         private static bool IsUnitySerializedField(IFieldSymbol field, bool containerIsSerialized)
         {
-            if (field.IsStatic || field.IsConst || field.IsImplicitlyDeclared)
+            if (field.IsStatic || field.IsConst || field.IsReadOnly || field.IsImplicitlyDeclared)
             {
                 return false;
             }
