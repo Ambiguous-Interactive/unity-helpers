@@ -18,7 +18,7 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
-    "types-pyyaml>=6.0.12.20261030",
+    "types-pyyaml>=6.0.12.20261122",
 ]
 documentation = [
     "json5>=0.17.3",
