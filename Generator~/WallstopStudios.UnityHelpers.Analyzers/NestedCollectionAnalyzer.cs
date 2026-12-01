@@ -279,7 +279,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         }
 
                         bool dictionarySupported =
-                            dictionariesAreSerialized && HasSerializeFieldAttribute(candidate);
+                            dictionariesAreSerialized
+                            && HasSerializeFieldAttribute(candidate)
+                            && candidate.Type is INamedTypeSymbol memberType
+                            && string.Equals(
+                                FullMetadataName(memberType.OriginalDefinition),
+                                SerializedDictionaryMetadataName,
+                                System.StringComparison.Ordinal
+                            );
                         if (
                             TryDescribeUnsupportedShape(
                                 candidate.Type,
