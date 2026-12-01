@@ -238,12 +238,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 IOperation current = operation;
                 IOperation parent = current.Parent;
-                while (
-                    parent is IConversionOperation
-                    || parent is IParenthesizedOperation
-                    || parent is IConditionalAccessOperation conditional
-                        && conditional.WhenNotNull == current
-                )
+                while (parent is IConversionOperation || parent is IParenthesizedOperation)
                 {
                     current = parent;
                     parent = current.Parent;

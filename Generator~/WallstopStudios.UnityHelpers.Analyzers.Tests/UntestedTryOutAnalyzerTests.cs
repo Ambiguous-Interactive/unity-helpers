@@ -554,6 +554,80 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         /// <summary>
+        /// A captured local's read is the default report; the stricter mode must not add a second
+        /// unused-value report at the call.
+        /// </summary>
+        [Test]
+        public void AStricterModeDoesNotDoubleReportACapturedRead()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Source source)
+                  {
+                      _ = source.TryFill(out Thing value);
+                      Action consume = () => value.Use();
+                      consume();
+                  }",
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(
+                "value",
+                reported[0].Location.SourceTree.GetText().ToString(reported[0].Location.SourceSpan),
+                "the read in the lambda is the one place that needs the guard"
+            );
+        }
+
+        /// <summary>
+        /// A short-circuit write does not run on every path, so a later read may still use the
+        /// value the first call wrote.
+        /// </summary>
+        [Test]
+        public void AStricterModeKeepsAShortCircuitWriteFromHidingTheOut()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static void Run(Source source, bool condition)
+                      {
+                          _ = source.TryFill(out Thing value);
+                          bool ok = condition && source.TryFill(out value);
+                          if (!ok)
+                          {
+                              return;
+                          }
+
+                          value.Use();
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
+        /// A <c>ref</c> use before the call can consume the value on the next loop iteration.
+        /// </summary>
+        [Test]
+        public void AStricterModeCountsARefUseOnAnEarlierIteration()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"private static void Consume(ref Thing value) { }
+
+                      public static void Run(Source source)
+                      {
+                          Thing value = null;
+                          for (int index = 0; index < 2; index++)
+                          {
+                              Consume(ref value);
+                              _ = source.TryFill(out value);
+                          }
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
         /// Passing the value through <c>ref</c> can consume it, so the call is not an unused slot.
         /// </summary>
         [Test]

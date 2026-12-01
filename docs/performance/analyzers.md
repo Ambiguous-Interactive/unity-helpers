@@ -566,9 +566,10 @@ unity_helpers_wuh008_stricter = true
 ```
 
 The option reports only a named local, only when the call's `bool` was discarded, and only when no
-read of that local follows the call. A field or parameter target, a discard, and a tested call stay
-quiet. The default stays off because `_ = set.TryAdd(x, out Thing unused);` is a legitimate
-"add if absent" whose `out` is incidental.
+read of the value the call wrote follows before a definite write ends the slot. A conditional or
+short-circuit write does not end the slot, and a read captured by a lambda or local function counts.
+A field or parameter target, a discard, and a tested call stay quiet. The default stays off because
+`_ = set.TryAdd(x, out Thing unused);` is a legitimate "add if absent" whose `out` is incidental.
 
 ## `WUH009`: a teardown's `base` call that is not last
 

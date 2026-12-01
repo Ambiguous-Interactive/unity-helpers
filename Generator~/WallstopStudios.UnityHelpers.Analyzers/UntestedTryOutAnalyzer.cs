@@ -318,6 +318,26 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 _stricter = stricter;
             }
 
+            private static IEnumerable<IOperation> Descendants(IOperation operation)
+            {
+                if (operation == null)
+                {
+                    yield break;
+                }
+
+                Stack<IOperation> pending = new Stack<IOperation>();
+                pending.Push(operation);
+                while (pending.Count != 0)
+                {
+                    IOperation current = pending.Pop();
+                    yield return current;
+                    foreach (IOperation child in current.Children)
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
+
             private static bool CanReachLaterIteration(ReadSite read, Binding binding)
             {
                 if (
@@ -364,10 +384,16 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         || current is ILoopOperation
                         || current is ITryOperation
                         || current is ICoalesceOperation
+                        || current is IConditionalAccessOperation
                         || current is ISwitchOperation
                         || current is ICatchClauseOperation
                         || current is IAnonymousFunctionOperation
                         || current is ILocalFunctionOperation
+                        || current is IBinaryOperation binary
+                            && (
+                                binary.OperatorKind == BinaryOperatorKind.ConditionalAnd
+                                || binary.OperatorKind == BinaryOperatorKind.ConditionalOr
+                            )
                     )
                     {
                         return false;
@@ -538,6 +564,31 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
                 if (_stricter)
                 {
+                    HashSet<ISymbol> captured = new HashSet<ISymbol>(
+                        SymbolEqualityComparer.Default
+                    );
+                    foreach (IOperation block in context.OperationBlocks)
+                    {
+                        foreach (IOperation operation in Descendants(block))
+                        {
+                            if (
+                                !(operation is IAnonymousFunctionOperation)
+                                && !(operation is ILocalFunctionOperation)
+                            )
+                            {
+                                continue;
+                            }
+
+                            foreach (IOperation nested in Descendants(operation))
+                            {
+                                if (nested is ILocalReferenceOperation local)
+                                {
+                                    captured.Add(local.Local);
+                                }
+                            }
+                        }
+                    }
+
                     foreach (Binding binding in written)
                     {
                         if (
@@ -545,6 +596,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             || binding.Reported
                             || binding.Location == null
                             || !(binding.Symbol is ILocalSymbol)
+                            || captured.Contains(binding.Symbol)
                         )
                         {
                             continue;
@@ -557,7 +609,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
                         int bindingIndex = forSymbol.IndexOf(binding);
                         int nextWrite = int.MaxValue;
-                        for (int index = bindingIndex + 1; index < forSymbol.Count; index++)
+                        for (int index = bindingIndex + 1; index < forSymbol.Count; ++index)
                         {
                             if (forSymbol[index].Definite)
                             {
@@ -594,12 +646,24 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             foreach (ReadSite use in refUses)
                             {
                                 if (
-                                    binding.WrittenAt <= use.ReadAt
-                                    && use.ReadAt < nextWrite
-                                    && SymbolEqualityComparer.Default.Equals(
+                                    !SymbolEqualityComparer.Default.Equals(
                                         use.Symbol,
                                         binding.Symbol
                                     )
+                                )
+                                {
+                                    continue;
+                                }
+
+                                if (binding.WrittenAt <= use.ReadAt && use.ReadAt < nextWrite)
+                                {
+                                    used = true;
+                                    break;
+                                }
+
+                                if (
+                                    use.ReadAt < binding.WrittenAt
+                                    && CanReachLaterIteration(use, binding)
                                 )
                                 {
                                     used = true;

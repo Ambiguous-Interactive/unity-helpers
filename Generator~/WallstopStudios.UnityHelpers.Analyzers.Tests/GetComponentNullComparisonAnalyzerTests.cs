@@ -733,6 +733,24 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void AStricterModeReportsAConditionalNullTest()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static bool Missing(MonoBehaviour subject) =>
+                      subject?.GetComponent<SpriteRenderer>() == null;",
+                UnityStubs,
+                ReportDiagnostic.Default,
+                stricter: true
+            );
+
+            Assert.AreEqual(
+                1,
+                reported.Length,
+                "the default reporter does not see a conditional-access candidate, so the stricter shape must report it"
+            );
+        }
+
+        [Test]
         public void AStricterModeReportsAStoredConditionalAccess()
         {
             ImmutableArray<Diagnostic> reported = Analyze(
