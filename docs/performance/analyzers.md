@@ -1007,8 +1007,9 @@ The semantic check covers arrays, strings, spans, memory, concrete standard-libr
 getters, borrowed interface `Count` getters, Unity `Transform.childCount`, and
 `SerializedProperty.arraySize`. It checks `for` conditions, including arithmetic bounds. An
 interface `Count` getter can execute user code, so the diagnostic offers two repairs: cache the
-bound only when it is stable, or use a live `while`/backwards walk when traversal responds to size
-changes. It leaves unknown getters and receiver expressions alone.
+bound only when it is stable, or keep a live `while (index < rows.Count)` loop when traversal
+responds to size changes. A backwards walk is not live unless it re-reads the current bound and the
+removal contract permits it. It leaves unknown getters and receiver expressions alone.
 It does not advise hoisting a conditionally evaluated bound ahead of a null guard, a receiver
 replacement, direct collection mutation, an alias or unknown-code escape, callbacks over mutable
 collections, aliases declared before traversal, concurrent collections, or traversal that yields
