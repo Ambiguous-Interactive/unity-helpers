@@ -236,7 +236,7 @@ and older editors report nothing.
 [SerializeField] private int[,] _grid;
 
 // WUH002: a raw set has no Unity-serialized backing. A raw dictionary is
-// dropped before Unity 6.6; 6.6 and newer serialize it.
+// dropped before Unity 6.6; 6.6 serializes exactly Dictionary<TKey, TValue>.
 [SerializeField] private Dictionary<string, Foo> _rawByName;
 [SerializeField] private HashSet<Foo> _rawTags;
 
@@ -269,10 +269,12 @@ stand in for a runtime delegate when the identifier is rebound after load.
 [`SerializableList<T>`](../features/serialization/serialization-types.md) ships for the nested
 collection case. `SerializableDictionary<TKey, TValue>` and `SerializableHashSet<T>` provide the
 Unity-serialized backing a raw `Dictionary<TKey, TValue>`, `Hashtable` or `HashSet<T>` does not
-on editors that predate Unity 6.6. WUH002 checks the `UNITY_6000_6_OR_NEWER` symbol: it reports
-raw dictionaries on older editors and stays quiet on 6.6+, where the serializer keeps them. The
-package adapters remain the portable choice. A flat array plus its width and height preserves a
-grid; map `(x, y)` to `y * _gridWidth + x`.
+on editors that predate Unity 6.6. WUH002 checks the `UNITY_6000_6_OR_NEWER` symbol: on 6.6+ it
+stays quiet only for a field declared as exactly `Dictionary<TKey, TValue>`. An `IDictionary`
+interface, `SortedDictionary`, `Hashtable`, a subclass of `Dictionary`, and a dictionary inside
+an array or `List` are not that declaration and are still reported on every version. The package
+adapters remain the portable choice. A flat array plus its width and height preserves a grid; map
+`(x, y)` to `y * _gridWidth + x`.
 
 ### Why the declaration does not look nested
 

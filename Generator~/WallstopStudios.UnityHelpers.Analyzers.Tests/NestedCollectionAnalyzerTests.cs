@@ -315,17 +315,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
-        public void ASerializableDictionaryWrapperIsNotReportedAsARawDictionary()
+        public void ASerializableDictionarySubclassIsReported()
         {
-            Assert.IsEmpty(
+            Assert.IsNotEmpty(
                 Analyze(
-                    @"[Serializable] public sealed class DictionaryWrapper : Dictionary<string, int>
-                      {
-                          [SerializeField] private List<KeyValuePair<string, int>> _entries =
-                              new List<KeyValuePair<string, int>>();
-                      }
+                    @"[Serializable] public sealed class DictionaryWrapper : Dictionary<string, int> { }
                       [SerializeField] private DictionaryWrapper _map;"
-                )
+                ),
+                "a subclass is not the exact Dictionary<TKey, TValue> Unity 6.6 serializes"
             );
         }
 
@@ -344,6 +341,38 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             Assert.IsNotEmpty(
                 AnalyzeWithSymbols(declaration),
                 "an uncompiled or pre-6.6 consumer still gets the warning"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private System.Collections.Generic.IDictionary<string, int> _map;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 serializes the exact Dictionary type, not the interface"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private SortedDictionary<string, int> _map;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "Unity 6.6 does not serialize SortedDictionary"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(
+                    "[SerializeField] private List<Dictionary<string, int>> _maps;",
+                    "UNITY_6000_6_OR_NEWER"
+                ),
+                "a dictionary inside a collection is still unsupported"
+            );
+        }
+
+        [Test]
+        public void RecursiveCollectionShapesTerminate()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"[Serializable] public sealed class RecursiveList : List<RecursiveList> { }
+                      [SerializeField] private RecursiveList _items;"
+                )
             );
         }
 

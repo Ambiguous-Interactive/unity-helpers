@@ -34,6 +34,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
         private const string ListMetadataName = "System.Collections.Generic.List`1";
         private const string NullableMetadataName = "System.Nullable`1";
+        private const string SerializedDictionaryMetadataName =
+            "System.Collections.Generic.Dictionary`2";
         private const string DelegateMetadataName = "System.Delegate";
         private const string MulticastDelegateMetadataName = "System.MulticastDelegate";
         private const string SerializeFieldAttribute = "UnityEngine.SerializeField";
@@ -84,6 +86,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 TryDescribeUnsupportedShape(
                     field.Type,
                     dictionariesAreSerialized,
+                    insideCollection: false,
+                    depth: 0,
                     out string reason,
                     out string fix
                 )
@@ -153,12 +157,18 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private static bool TryDescribeUnsupportedShape(
             ITypeSymbol type,
             bool dictionariesAreSerialized,
+            bool insideCollection,
+            int depth,
             out string reason,
             out string fix
         )
         {
             reason = null;
             fix = null;
+            if (MaxSerializationDepth <= depth)
+            {
+                return false;
+            }
             if (type is IArrayTypeSymbol array && 1 < array.Rank)
             {
                 reason = "a multi-dimensional array";
@@ -179,6 +189,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 && TryDescribeUnsupportedShape(
                     element,
                     dictionariesAreSerialized,
+                    insideCollection: true,
+                    depth: depth + 1,
                     out string elementReason,
                     out string elementFix
                 )
@@ -195,6 +207,19 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             }
 
             bool walkable = IsWalkableSerializableType(named);
+            if (
+                !insideCollection
+                && dictionariesAreSerialized
+                && string.Equals(
+                    FullMetadataName(named.OriginalDefinition),
+                    SerializedDictionaryMetadataName,
+                    System.StringComparison.Ordinal
+                )
+            )
+            {
+                return false;
+            }
+
             for (INamedTypeSymbol current = named; current != null; current = current.BaseType)
             {
                 string metadataName = FullMetadataName(current.OriginalDefinition);
@@ -229,11 +254,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return true;
                 }
 
-                if (
-                    !walkable
-                    && !dictionariesAreSerialized
-                    && DictionaryMetadataNames.Contains(metadataName)
-                )
+                if (DictionaryMetadataNames.Contains(metadataName))
                 {
                     reason = "a raw dictionary";
                     fix =
@@ -241,7 +262,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return true;
                 }
 
-                if (!walkable && SetMetadataNames.Contains(metadataName))
+                if (SetMetadataNames.Contains(metadataName))
                 {
                     reason = "a raw set";
                     fix = "Use 'SerializableHashSet<T>' or a serializable backing field instead.";
