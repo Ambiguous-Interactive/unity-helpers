@@ -627,7 +627,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         {
             Assert.IsEmpty(
                 Analyze(
-                    "public static async System.Threading.Tasks.Task Walk(System.Collections.Generic.List<string> rows) { int count = rows.Count; await System.Threading.Tasks.Task.Yield(); for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                    "public static async System.Threading.Tasks.Task Walk(System.Collections.Generic.List<string> rows, System.Threading.Tasks.Task ready) { int count = rows.Count; await ready; for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
                 )
             );
         }
@@ -643,11 +643,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
-        public void APropertyReceiverAssignmentKeepsTheLiveBound()
+        public void AFieldReceiverOnAReassignedContainingInstanceKeepsTheLiveBound()
         {
             Assert.IsEmpty(
                 Analyze(
-                    "public static System.Collections.Generic.List<string> Rows { get; set; } = new System.Collections.Generic.List<string>(); public static void Walk(System.Collections.Generic.List<string> other) { int count = Rows.Count; Rows = other; for (int index = 0; index < count; ++index) { System.Console.WriteLine(Rows[index]); } }"
+                    "public sealed class Holder { public System.Collections.Generic.List<string> Rows = new System.Collections.Generic.List<string>(); } public static void Walk(Holder holder, Holder other) { int count = holder.Rows.Count; holder = other; for (int index = 0; index < count; ++index) { System.Console.WriteLine(holder.Rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void AFieldReceiverOnAnUnchangedContainingInstanceIsReported()
+        {
+            Assert.IsNotEmpty(
+                Analyze(
+                    "public sealed class Holder { public System.Collections.Generic.List<string> Rows = new System.Collections.Generic.List<string>(); } public static void Walk(Holder holder) { int count = holder.Rows.Count; for (int index = 0; index < count; ++index) { System.Console.WriteLine(holder.Rows[index]); } }"
                 )
             );
         }
@@ -663,11 +673,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
-        public void APropertyReceiverContainingInstanceAssignmentKeepsTheLiveBound()
+        public void AUsingStatementBetweenTheSnapshotAndLoopKeepsTheLiveBound()
         {
             Assert.IsEmpty(
                 Analyze(
-                    "public sealed class Holder { public System.Collections.Generic.List<string> Rows { get; set; } = new System.Collections.Generic.List<string>(); } public static void Walk(Holder holder, Holder other) { int count = holder.Rows.Count; holder = other; for (int index = 0; index < count; ++index) { System.Console.WriteLine(holder.Rows[index]); } }"
+                    "public sealed class Cleanup : System.IDisposable { public void Dispose() { } } public static void Walk(System.Collections.Generic.List<string> rows, Cleanup cleanup) { int count = rows.Count; using (cleanup) { } for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
+        public void ARefAliasToAStructHolderKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public struct Holder { public string[] Rows; } public static void Walk(ref Holder holder, Holder replacement) { ref Holder alias = ref holder; int count = holder.Rows.Length; alias = replacement; for (int index = 0; index < count; ++index) { System.Console.WriteLine(holder.Rows[index]); } }"
                 )
             );
         }

@@ -239,6 +239,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                                 NamesSymbol(operation, cached.Local) && IsWrittenThrough(operation)
                                 || operation is IInvocationOperation
                                 || operation is IAwaitOperation
+                                || operation is IUsingOperation
                                 || operation is IPropertyReferenceOperation
                                 || operation is IObjectCreationOperation
                                 || operation is IVariableDeclaratorOperation declarator
@@ -729,7 +730,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     if (
                         operation is IVariableDeclaratorOperation declarator
                         && declarator.Symbol != null
-                        && !declarator.Symbol.Type.IsValueType
+                        && (
+                            !declarator.Symbol.Type.IsValueType
+                            || declarator.Symbol.RefKind != RefKind.None
+                        )
                         && declarator.Initializer?.Value is IOperation initializer
                         && ReferencesAny(initializer, aliases)
                     )
@@ -739,7 +743,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     else if (
                         operation is ISimpleAssignmentOperation assignment
                         && assignment.Target is ILocalReferenceOperation target
-                        && !target.Local.Type.IsValueType
+                        && (!target.Local.Type.IsValueType || target.Local.RefKind != RefKind.None)
                         && ReferencesAny(assignment.Value, aliases)
                     )
                     {
