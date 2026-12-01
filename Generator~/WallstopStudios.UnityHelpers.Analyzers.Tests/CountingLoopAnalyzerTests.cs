@@ -661,5 +661,15 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 )
             );
         }
+
+        [Test]
+        public void APropertyReceiverContainingInstanceAssignmentKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Holder { public System.Collections.Generic.List<string> Rows { get; set; } = new System.Collections.Generic.List<string>(); } public static void Walk(Holder holder, Holder other) { int count = holder.Rows.Count; holder = other; for (int index = 0; index < count; ++index) { System.Console.WriteLine(holder.Rows[index]); } }"
+                )
+            );
+        }
     }
 }

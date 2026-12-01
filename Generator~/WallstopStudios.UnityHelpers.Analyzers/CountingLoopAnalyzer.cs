@@ -223,7 +223,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     HashSet<ISymbol> receiverSymbols = ReceiverAliases(
                         block,
                         loop,
-                        ReceiverSymbol(snapshot.Instance)
+                        ReceiverSymbols(snapshot.Instance)
                     );
                     for (int index = declarationIndex + 1; index < block.Operations.Length; ++index)
                     {
@@ -706,16 +706,17 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private static HashSet<ISymbol> ReceiverAliases(
             IBlockOperation block,
             IForLoopOperation loop,
-            ISymbol receiver
+            HashSet<ISymbol> receivers
         )
         {
-            HashSet<ISymbol> aliases = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            if (receiver == null)
+            HashSet<ISymbol> aliases = new HashSet<ISymbol>(
+                receivers,
+                SymbolEqualityComparer.Default
+            );
+            if (aliases.Count == 0)
             {
                 return aliases;
             }
-
-            aliases.Add(receiver);
             foreach (IOperation statement in block.Operations)
             {
                 if (statement == loop)
@@ -771,26 +772,38 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             return false;
         }
 
-        private static ISymbol ReceiverSymbol(IOperation instance)
+        private static HashSet<ISymbol> ReceiverSymbols(IOperation instance)
         {
-            while (instance is IConversionOperation conversion)
+            HashSet<ISymbol> symbols = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            while (instance != null)
             {
-                instance = conversion.Operand;
+                while (instance is IConversionOperation conversion)
+                {
+                    instance = conversion.Operand;
+                }
+
+                switch (instance)
+                {
+                    case ILocalReferenceOperation local:
+                        symbols.Add(local.Local);
+                        return symbols;
+                    case IParameterReferenceOperation parameter:
+                        symbols.Add(parameter.Parameter);
+                        return symbols;
+                    case IFieldReferenceOperation field:
+                        symbols.Add(field.Field);
+                        instance = field.Instance;
+                        break;
+                    case IPropertyReferenceOperation property:
+                        symbols.Add(property.Property);
+                        instance = property.Instance;
+                        break;
+                    default:
+                        return symbols;
+                }
             }
 
-            switch (instance)
-            {
-                case ILocalReferenceOperation local:
-                    return local.Local;
-                case IParameterReferenceOperation parameter:
-                    return parameter.Parameter;
-                case IFieldReferenceOperation field:
-                    return field.Field;
-                case IPropertyReferenceOperation property:
-                    return property.Property;
-                default:
-                    return null;
-            }
+            return symbols;
         }
 
         private static bool IsLocal(IOperation operation, ILocalSymbol index)
