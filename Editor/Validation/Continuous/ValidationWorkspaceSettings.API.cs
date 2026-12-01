@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections.Generic;
     using System.IO;
     using UnityEditor;
     using UnityEditorInternal;
@@ -459,14 +460,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
         private bool TryChange(string operation, Action mutation, out string error)
         {
-            string before = EditorJsonUtility.ToJson(this);
+            SettingsSnapshot before = CaptureSnapshot();
             try
             {
                 Undo.RecordObject(this, operation);
                 mutation();
                 if (!TryPersist(out string persistError))
                 {
-                    EditorJsonUtility.FromJsonOverwrite(before, this);
+                    RestoreSnapshot(before);
                     error = persistError;
                     return false;
                 }
@@ -475,13 +476,75 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
             }
             catch (Exception exception)
             {
-                EditorJsonUtility.FromJsonOverwrite(before, this);
+                RestoreSnapshot(before);
                 error = exception.Message;
                 return false;
             }
             NotifyChanged();
             error = null;
             return true;
+        }
+
+        private SettingsSnapshot CaptureSnapshot()
+        {
+            return new SettingsSnapshot
+            {
+                selectedProfile = selectedProfile,
+                frameBudget = frameBudget,
+                profiles = Clone(profiles, Clone),
+                rulePreferences = Clone(rulePreferences, Clone),
+                projectRules = Clone(projectRules, Clone),
+            };
+        }
+
+        private void RestoreSnapshot(SettingsSnapshot snapshot)
+        {
+            selectedProfile = snapshot.selectedProfile;
+            frameBudget = snapshot.frameBudget;
+            profiles = Restore(profiles, snapshot.profiles);
+            rulePreferences = Restore(rulePreferences, snapshot.rulePreferences);
+            projectRules = Restore(projectRules, snapshot.projectRules);
+        }
+
+        private List<T> Clone<T>(List<T> source, Func<T, T> clone)
+        {
+            if (source == null)
+            {
+                return null;
+            }
+            List<T> copy = new List<T>(source.Count);
+            foreach (T item in source)
+            {
+                copy.Add(clone(item));
+            }
+            return copy;
+        }
+
+        private List<T> Restore<T>(List<T> target, List<T> source)
+        {
+            if (source == null)
+            {
+                return null;
+            }
+            if (target == null)
+            {
+                return new List<T>(source);
+            }
+            if (target != source)
+            {
+                target.Clear();
+                target.AddRange(source);
+            }
+            return target;
+        }
+
+        private struct SettingsSnapshot
+        {
+            internal string selectedProfile;
+            internal int frameBudget;
+            internal List<Profile> profiles;
+            internal List<RulePreference> rulePreferences;
+            internal List<RuleDefinition> projectRules;
         }
     }
 #endif
