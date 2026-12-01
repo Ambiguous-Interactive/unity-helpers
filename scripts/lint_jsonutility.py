@@ -26,7 +26,6 @@ IDENTIFIER_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
 BASELINE = {
     "Runtime/Core/Random/UnityRandom.cs": 4,
     "Editor/Sprites/SpriteSheetAnimationCreator.cs": 2,
-    "Editor/Tools/OdinMigration/OdinMigrationApplyRecord.cs": 2,
     "Editor/Utils/ScriptableObjectSingletonCreator.cs": 2,
     "Editor/Validation/Continuous/ValidationWorkspaceSettings.API.cs": 3,
     "Editor/Validation/Continuous/ValidationProjectRule.cs": 1,
