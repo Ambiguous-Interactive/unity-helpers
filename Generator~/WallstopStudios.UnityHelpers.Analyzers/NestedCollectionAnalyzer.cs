@@ -249,7 +249,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             int remainingDepth = MaxSerializationDepth - depth;
             if (
                 completed.TryGetValue(named, out int exploredDepth)
-                && exploredDepth >= remainingDepth
+                && remainingDepth <= exploredDepth
             )
             {
                 return false;
@@ -659,7 +659,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             int remainingDepth = MaxSerializationDepth - depth;
             if (
                 completed.TryGetValue(named, out int exploredDepth)
-                && exploredDepth >= remainingDepth
+                && remainingDepth <= exploredDepth
             )
             {
                 return false;
