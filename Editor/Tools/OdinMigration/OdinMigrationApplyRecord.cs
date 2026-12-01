@@ -8,8 +8,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
     using System.Globalization;
     using System.IO;
     using System.Text;
+    using System.Text.Json;
+    using System.Text.Json.Serialization;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Core.Serialization;
 
     [Serializable]
     internal sealed class OdinMigrationApplyRecord
@@ -23,56 +26,67 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
 
         private static readonly UTF8Encoding Encoding = new UTF8Encoding(false, true);
 
-        [SerializeField]
-        internal int version = 2;
+        private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
+        {
+            IncludeFields = true,
+            PropertyNameCaseInsensitive = true,
+            NumberHandling =
+                JsonNumberHandling.AllowNamedFloatingPointLiterals
+                | JsonNumberHandling.AllowReadingFromString,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        };
 
         [SerializeField]
-        internal string backupName;
+        public int version = 2;
 
         [SerializeField]
-        internal string projectHash;
+        public string backupName;
 
         [SerializeField]
-        internal string importEpoch;
+        public string projectHash;
 
         [SerializeField]
-        internal bool requiresReload;
+        public string importEpoch;
 
         [SerializeField]
-        internal FileSnapshot[] files;
+        public bool requiresReload;
 
         [SerializeField]
-        internal string[] affectedPaths;
+        public FileSnapshot[] files;
 
         [SerializeField]
-        internal OdinMigrationApplyState state;
+        public string[] affectedPaths;
 
         [SerializeField]
-        internal long deadlineUtcTicks;
+        public OdinMigrationApplyState state;
 
         [SerializeField]
-        internal bool compilationFailed;
+        public long deadlineUtcTicks;
 
         [SerializeField]
-        internal string failure;
+        public bool compilationFailed;
 
         [SerializeField]
-        internal Document[] documents;
+        public string failure;
 
         [SerializeField]
-        internal AssemblySnapshot[] assemblies;
+        public Document[] documents;
 
         [SerializeField]
-        internal string[] originallyLoadedScenes;
+        public AssemblySnapshot[] assemblies;
 
         [SerializeField]
-        internal string[] openedScenes;
+        public string[] originallyLoadedScenes;
 
         [SerializeField]
-        internal string originalActiveScene;
+        public string[] openedScenes;
 
         [SerializeField]
-        internal string temporaryScene;
+        public string originalActiveScene;
+
+        [SerializeField]
+        public string temporaryScene;
 
         private string _persistedHash;
 
@@ -127,9 +141,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
                     );
                 }
                 ValidateDepth(json);
-                OdinMigrationApplyRecord result = JsonUtility.FromJson<OdinMigrationApplyRecord>(
-                    json
-                );
+                if (
+                    !Serializer.TryJsonDeserialize(
+                        json,
+                        out OdinMigrationApplyRecord result,
+                        options: JsonOptions
+                    )
+                    || result == null
+                )
+                {
+                    throw new IOException(
+                        "The dictionary apply recovery record changed or is incomplete."
+                    );
+                }
                 Validate(result, Path.GetFileName(root));
                 if (
                     !string.Equals(
@@ -405,11 +429,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
             UnityMainThreadGuard.EnsureMainThread();
             string root = OdinMigrationTool.GetValidatedBackupRoot(backupRoot);
             Validate(this, Path.GetFileName(root));
-            string json = JsonUtility.ToJson(this);
+            byte[] jsonBytes;
+            try
+            {
+                jsonBytes = Serializer.JsonSerialize(this, JsonOptions);
+            }
+            catch (Exception exception)
+            {
+                throw new IOException(
+                    "Could not serialize the dictionary apply recovery record.",
+                    exception
+                );
+            }
+            string json = Encoding.GetString(jsonBytes);
             string text =
                 (version == 1 ? LegacyHeader : Header)
                 + "\n"
-                + OdinMigrationBackupReceipt.Hash(Encoding.GetBytes(json))
+                + OdinMigrationBackupReceipt.Hash(jsonBytes)
                 + "\n"
                 + json;
             byte[] bytes = Encoding.GetBytes(text);
@@ -470,81 +506,81 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
         internal struct Document
         {
             [SerializeField]
-            internal string assetPath;
+            public string assetPath;
 
             [SerializeField]
-            internal long fileId;
+            public long fileId;
 
             [SerializeField]
-            internal string owningGuid;
+            public string owningGuid;
 
             [SerializeField]
-            internal string scriptGuid;
+            public string scriptGuid;
 
             [SerializeField]
-            internal string ownerTypeIdentity;
+            public string ownerTypeIdentity;
 
             [SerializeField]
-            internal bool liveCaptured;
+            public bool liveCaptured;
 
             [SerializeField]
-            internal Field[] fields;
+            public Field[] fields;
         }
 
         [Serializable]
         internal struct Field
         {
             [SerializeField]
-            internal string name;
+            public string name;
 
             [SerializeField]
-            internal Entry[] entries;
+            public Entry[] entries;
         }
 
         [Serializable]
         internal struct Entry
         {
             [SerializeField]
-            internal int key;
+            public int key;
 
             [SerializeField]
-            internal Reference[] references;
+            public Reference[] references;
         }
 
         [Serializable]
         internal struct Reference
         {
             [SerializeField]
-            internal string address;
+            public string address;
 
             [SerializeField]
-            internal string typeIdentity;
+            public string typeIdentity;
         }
 
         [Serializable]
         internal struct AssemblySnapshot
         {
             [SerializeField]
-            internal string name;
+            public string name;
 
             [SerializeField]
-            internal string moduleVersion;
+            public string moduleVersion;
         }
 
         [Serializable]
         internal struct FileSnapshot
         {
             [SerializeField]
-            internal string assetPath;
+            public string assetPath;
 
             [SerializeField]
-            internal string originalHash;
+            public string originalHash;
 
             [SerializeField]
-            internal string proposedHash;
+            public string proposedHash;
 
             [SerializeField]
-            internal string metadataHash;
+            public string metadataHash;
         }
     }
 }

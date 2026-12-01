@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
     using NUnit.Framework;
     using UnityEditor;
     using UnityEditor.SceneManagement;
+    using UnityEngine;
     using UnityEngine.SceneManagement;
     using WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration;
 
@@ -110,6 +111,62 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
         public void RemoveRecoveryDirectory()
         {
             Directory.Delete(_root, true);
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        public void LegacyJsonUtilityPayloadsRemainReadable(int version)
+        {
+            OdinMigrationApplyRecord legacy = Create(_root);
+            legacy.version = version;
+            string json = JsonUtility.ToJson(legacy);
+            string text =
+                "WallstopOdinDictionaryApply:"
+                + version
+                + "\n"
+                + OdinMigrationBackupReceipt.Hash(Encoding.UTF8.GetBytes(json))
+                + "\n"
+                + json;
+            File.WriteAllText(
+                System.IO.Path.Combine(_root, OdinMigrationApplyRecord.FileName),
+                text
+            );
+
+            Assert.IsTrue(
+                OdinMigrationApplyRecord.TryRead(
+                    _root,
+                    out OdinMigrationApplyRecord loaded,
+                    out string failure
+                ),
+                failure
+            );
+            Assert.AreEqual(version, loaded.version);
+            Assert.AreEqual(legacy.state, loaded.state);
+            Assert.AreEqual(legacy.documents[0].owningGuid, loaded.documents[0].owningGuid);
+            Assert.AreEqual(
+                legacy.documents[0].fields[0].entries[0].references[0].address,
+                loaded.documents[0].fields[0].entries[0].references[0].address
+            );
+        }
+
+        [Test]
+        public void WrittenRecordKeepsLegacyFieldNamesAndNumericEnums()
+        {
+            Create(_root).Write(_root);
+            string text = File.ReadAllText(
+                System.IO.Path.Combine(_root, OdinMigrationApplyRecord.FileName)
+            );
+            string[] lines = text.Split(new[] { '\n' }, 3);
+            string json = lines[2];
+
+            StringAssert.Contains("\"version\":2", json);
+            StringAssert.Contains("\"backupName\":", json);
+            StringAssert.Contains("\"state\":2", json);
+            StringAssert.Contains("\"files\":[", json);
+            StringAssert.Contains("\"documents\":[", json);
+            StringAssert.Contains("\"assemblies\":[", json);
+            StringAssert.Contains("\"owningGuid\":", json);
+            Assert.IsFalse(json.Contains("\"state\":\""), json);
         }
 
         [Test]

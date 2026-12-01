@@ -53,6 +53,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Move dictionary apply recovery records onto the package JSON serializer, preserving numeric enums, field names, recovery hashes and legacy v1/v2 payload reads ([#870](https://github.com/Ambiguous-Interactive/unity-helpers/issues/870)).
 - Report multi-dimensional arrays, raw dictionaries and sets, delegates and `Nullable<T>` fields in `WUH002`, including inside nested `[Serializable]` types, `[field: SerializeField]` auto-properties, and supported dictionary values, with version-aware dictionary reporting and shape-specific fixes ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
 - Extend `WUH018` to `string.Equals`, `string.Compare`, `StartsWith`, `EndsWith`, `IndexOf`, `LastIndexOf`, `ToLower()` and `ToUpper()` when no `StringComparison` or `CultureInfo` is stated ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
 - Report borrowed interface `Count` getters in the opt-in `WUH019` rule, with a live `while`/backwards-walk alternative ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
