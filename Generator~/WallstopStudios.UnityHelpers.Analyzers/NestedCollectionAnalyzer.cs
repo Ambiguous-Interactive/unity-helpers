@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     using System.Collections.Generic;
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
+    using Microsoft.CodeAnalysis.CSharp;
     using Microsoft.CodeAnalysis.Diagnostics;
 
     /// <summary>
@@ -67,7 +68,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
 
-        private static void AnalyzeField(SymbolAnalysisContext context)
+        private static void AnalyzeField(
+            SymbolAnalysisContext context,
+            bool dictionariesAreSerialized
+        )
         {
             IFieldSymbol field = (IFieldSymbol)context.Symbol;
             if (!IsUnitySerializedField(field, containerIsSerialized: false))
@@ -75,7 +79,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
-            if (TryDescribeUnsupportedShape(field.Type, out string reason, out string fix))
+            if (
+                TryDescribeUnsupportedShape(
+                    field.Type,
+                    dictionariesAreSerialized,
+                    out string reason,
+                    out string fix
+                )
+            )
             {
                 Report(context, field, reason, fix);
                 return;
@@ -140,6 +151,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// </summary>
         private static bool TryDescribeUnsupportedShape(
             ITypeSymbol type,
+            bool dictionariesAreSerialized,
             out string reason,
             out string fix
         )
@@ -165,6 +177,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 element != null
                 && TryDescribeUnsupportedShape(
                     element,
+                    dictionariesAreSerialized,
                     out string elementReason,
                     out string elementFix
                 )
@@ -214,7 +227,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return true;
                 }
 
-                if (DictionaryMetadataNames.Contains(metadataName))
+                if (!dictionariesAreSerialized && DictionaryMetadataNames.Contains(metadataName))
                 {
                     reason = "a raw dictionary";
                     fix =
@@ -498,7 +511,40 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         {
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.EnableConcurrentExecution();
-            context.RegisterSymbolAction(AnalyzeField, SymbolKind.Field);
+            context.RegisterCompilationStartAction(OnCompilationStart);
+        }
+
+        private static void OnCompilationStart(CompilationStartAnalysisContext context)
+        {
+            bool dictionariesAreSerialized = HasPreprocessorSymbol(
+                context.Compilation,
+                "UNITY_6000_6_OR_NEWER"
+            );
+            context.RegisterSymbolAction(
+                symbolContext => AnalyzeField(symbolContext, dictionariesAreSerialized),
+                SymbolKind.Field
+            );
+        }
+
+        private static bool HasPreprocessorSymbol(Compilation compilation, string symbol)
+        {
+            foreach (SyntaxTree tree in compilation.SyntaxTrees)
+            {
+                if (!(tree.Options is CSharpParseOptions options))
+                {
+                    continue;
+                }
+
+                foreach (string defined in options.PreprocessorSymbolNames)
+                {
+                    if (string.Equals(defined, symbol, System.StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
     }
 }

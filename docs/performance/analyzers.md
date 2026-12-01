@@ -222,9 +222,11 @@ finds the key. Same defect.
 
 Unity's serializer handles a single-dimension array or a `List<T>` by flattening it into a repeated
 field. It does not handle every shape a field can declare. Unity drops a nested collection, a
-multi-dimensional array, a raw dictionary or set, a delegate and a `Nullable<T>` entirely, without a
-runtime error: the asset records nothing. Unity 6.6 can also report `UAC1009` for some of these
-shapes, but the data loss remains, and older editors report nothing.
+multi-dimensional array, a raw set, a delegate and a `Nullable<T>` entirely, without a runtime
+error: the asset records nothing. A raw dictionary is dropped by Unity 6.5 and older; Unity 6.6
+added `[SerializeField]` dictionary support, so the rule reports dictionaries only below that
+version. Unity 6.6 can also report `UAC1009` for some of these shapes, but the data loss remains,
+and older editors report nothing.
 
 ```csharp
 // WUH002: a nested collection; Unity will not flatten twice.
@@ -262,11 +264,11 @@ Use a shape Unity serializes:
 
 [`SerializableList<T>`](../features/serialization/serialization-types.md) ships for the nested
 collection case. `SerializableDictionary<TKey, TValue>` and `SerializableHashSet<T>` provide the
-Unity-serialized backing a raw `Dictionary<TKey, TValue>`, `Hashtable` or `HashSet<T>` does not.
-Unity 6.6 can serialize a raw dictionary behind `[SerializeField]`; the rule still reports it
-because the package supports editors that drop it, and the package adapters work across the
-supported range. A flat array plus its width and height preserves a grid; map `(x, y)` to
-`y * _gridWidth + x`.
+Unity-serialized backing a raw `Dictionary<TKey, TValue>`, `Hashtable` or `HashSet<T>` does not
+on editors that predate Unity 6.6. WUH002 checks the `UNITY_6000_6_OR_NEWER` symbol: it reports
+raw dictionaries on older editors and stays quiet on 6.6+, where the serializer keeps them. The
+package adapters remain the portable choice. A flat array plus its width and height preserves a
+grid; map `(x, y)` to `y * _gridWidth + x`.
 
 ### Why the declaration does not look nested
 

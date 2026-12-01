@@ -131,6 +131,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             return Analyze(body, reportedAs, "UnityEngine.MonoBehaviour");
         }
 
+        private static ImmutableArray<Diagnostic> AnalyzeWithSymbols(
+            string body,
+            params string[] symbols
+        )
+        {
+            return Analyze(body, ReportDiagnostic.Default, "UnityEngine.MonoBehaviour", symbols);
+        }
+
         private static ImmutableArray<Diagnostic> AnalyzeInPlainClass(string body)
         {
             return Analyze(body, ReportDiagnostic.Default, null);
@@ -150,7 +158,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         private static ImmutableArray<Diagnostic> Analyze(
             string body,
             ReportDiagnostic reportedAs,
-            string baseType
+            string baseType,
+            IEnumerable<string> preprocessorSymbols = null
         )
         {
             string declaration =
@@ -184,7 +193,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 {
                     CSharpSyntaxTree.ParseText(
                         source,
-                        new CSharpParseOptions(LanguageVersion.CSharp9)
+                        new CSharpParseOptions(
+                            LanguageVersion.CSharp9,
+                            preprocessorSymbols: preprocessorSymbols
+                        )
                     ),
                 },
                 references,
@@ -295,6 +307,24 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
 
             Assert.AreEqual(DiagnosticId, reported.Id);
             StringAssert.Contains(reason, reported.GetMessage());
+        }
+
+        [Test]
+        public void RawDictionariesAreVersionAware()
+        {
+            const string declaration = "[SerializeField] private Dictionary<string, int> _map;";
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(declaration, "UNITY_6000_5_OR_NEWER"),
+                "Unity 6.5 and older drop a raw dictionary"
+            );
+            Assert.IsEmpty(
+                AnalyzeWithSymbols(declaration, "UNITY_6000_6_OR_NEWER"),
+                "Unity 6.6 serializes a raw dictionary behind [SerializeField]"
+            );
+            Assert.IsNotEmpty(
+                AnalyzeWithSymbols(declaration),
+                "an uncompiled or pre-6.6 consumer still gets the warning"
+            );
         }
 
         [Test]
