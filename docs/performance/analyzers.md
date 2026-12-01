@@ -276,7 +276,12 @@ an array or `List` are not that declaration and are still reported on every vers
 requires `[SerializeField]` and supported key and value types: an unattributed public dictionary, a
 `Nullable<T>` or delegate value, a collection key, and a nested collection inside a supported
 dictionary value are reported. Silence for an attributed exact dictionary means only that this rule
-has no objection, not that Unity will serialize it. The package
+has no objection, not that Unity will serialize it. The rule also inspects
+`[field: SerializeField]` auto-properties, because only their backing field is serialized: a
+getter-only, static, abstract or `[field: NonSerialized]` property is not reported, an alias such as
+`[field: SF]` resolves to `UnityEngine.SerializeField` itself, and a similarly named attribute does
+not count. An explicitly attributed field or auto-property is reported once, at its own declaration;
+a public field reached only through a serialized root is reported on that root instead. The package
 adapters remain the portable choice. A flat array plus its width and height preserves a grid; map
 `(x, y)` to `y * _gridWidth + x`.
 
@@ -298,9 +303,9 @@ Any field Unity will serialize:
   written the ordinary way (`[Serializable]`, public fields, no `[SerializeField]` anywhere) is
   exactly what a dictionary value usually is, and Unity serializes its public fields.
 
-The nested-collection walk reaches those nested public fields. The multi-dimensional array, raw
-collection, delegate and nullable checks run on the declared field, including a public field on a
-`UnityEngine.Object`; a raw shape inside a nested DTO is a follow-up.
+The walk reaches those nested public fields for every shape check, so a raw dictionary, delegate,
+nullable or multi-dimensional array inside a `[Serializable]` DTO is reported on the outer field
+with the member name in the message.
 
 ### What it deliberately does not report
 
