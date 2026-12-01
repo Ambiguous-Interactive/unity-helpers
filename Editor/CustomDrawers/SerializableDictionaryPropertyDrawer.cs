@@ -2698,9 +2698,9 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 count,
                 out List<int> positions
             );
-            for (int index = 0; index < count; ++index)
+            foreach (int entryIndex in indices)
             {
-                positions.Add(indices[index] + 1);
+                positions.Add(entryIndex + 1);
             }
 
             positions.Sort();

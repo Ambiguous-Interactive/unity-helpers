@@ -191,39 +191,67 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
             if (operand is ILocalReferenceOperation cached && loop.Parent is IBlockOperation block)
             {
-                IOperation previous = null;
-                foreach (IOperation statement in block.Operations)
+                IVariableDeclaratorOperation declaration = null;
+                int declarationIndex = -1;
+                for (int index = 0; index < block.Operations.Length; index++)
                 {
+                    IOperation statement = block.Operations[index];
                     if (statement == loop)
                     {
                         break;
                     }
-                    previous = statement;
-                }
 
-                if (
-                    previous is IVariableDeclarationGroupOperation group
-                    && group.Declarations.Length == 1
-                    && group.Declarations[0].Declarators.Length == 1
-                )
-                {
-                    IVariableDeclaratorOperation declarator = group.Declarations[0].Declarators[0];
                     if (
-                        SymbolEqualityComparer.Default.Equals(declarator.Symbol, cached.Local)
-                        && declarator.Initializer?.Value is IPropertyReferenceOperation snapshot
+                        statement is IVariableDeclarationGroupOperation group
+                        && group.Declarations.Length == 1
+                        && group.Declarations[0].Declarators.Length == 1
                     )
                     {
-                        foreach (IOperation operation in Descendants(loop.Body))
+                        IVariableDeclaratorOperation candidate = group.Declarations[0].Declarators[
+                            0
+                        ];
+                        if (SymbolEqualityComparer.Default.Equals(candidate.Symbol, cached.Local))
                         {
-                            if (IsLocal(operation, cached.Local) && IsWrittenThrough(operation))
+                            declaration = candidate;
+                            declarationIndex = index;
+                        }
+                    }
+                }
+
+                if (declaration?.Initializer?.Value is IPropertyReferenceOperation snapshot)
+                {
+                    ISymbol receiverSymbol = ReceiverSymbol(snapshot.Instance);
+                    for (int index = declarationIndex + 1; index < block.Operations.Length; index++)
+                    {
+                        IOperation statement = block.Operations[index];
+                        if (statement == loop)
+                        {
+                            break;
+                        }
+
+                        foreach (IOperation operation in Descendants(statement))
+                        {
+                            if (
+                                NamesSymbol(operation, cached.Local) && IsWrittenThrough(operation)
+                                || receiverSymbol != null && NamesSymbol(operation, receiverSymbol)
+                            )
                             {
                                 bound = null;
                                 return false;
                             }
                         }
-                        bound = snapshot;
-                        return true;
                     }
+
+                    foreach (IOperation operation in Descendants(loop.Body))
+                    {
+                        if (IsLocal(operation, cached.Local) && IsWrittenThrough(operation))
+                        {
+                            bound = null;
+                            return false;
+                        }
+                    }
+                    bound = snapshot;
+                    return true;
                 }
             }
 
@@ -655,6 +683,26 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return SymbolEqualityComparer.Default.Equals(parameter.Parameter, sequence);
                 default:
                     return false;
+            }
+        }
+
+        private static ISymbol ReceiverSymbol(IOperation instance)
+        {
+            while (instance is IConversionOperation conversion)
+            {
+                instance = conversion.Operand;
+            }
+
+            switch (instance)
+            {
+                case ILocalReferenceOperation local:
+                    return local.Local;
+                case IParameterReferenceOperation parameter:
+                    return parameter.Parameter;
+                case IFieldReferenceOperation field:
+                    return field.Field;
+                default:
+                    return null;
             }
         }
 
