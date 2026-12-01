@@ -225,8 +225,8 @@ field. It does not handle every shape a field can declare. Unity drops a nested 
 multi-dimensional array, a raw set, a delegate and a `Nullable<T>` entirely, without a runtime
 error: the asset records nothing. A raw dictionary is dropped by Unity 6.5 and older; Unity 6.6
 added `[SerializeField]` dictionary support, so the rule reports dictionaries only below that
-version. Unity 6.6 can also report `UAC1009` for some of these shapes, but the data loss remains,
-and older editors report nothing.
+version. Unity's own serialization analyzer can also report `UAC1009` for some of these shapes;
+that warning does not restore the lost data.
 
 ```csharp
 // WUH002: a nested collection; Unity will not flatten twice.
