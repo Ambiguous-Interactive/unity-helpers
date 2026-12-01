@@ -408,8 +408,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             continue;
                         }
 
-                        // An explicit attribute is analyzed at its own declaration by the field
-                        // action; reporting it here as well would double every nested finding.
+                        /* An explicit attribute is analyzed at its own declaration by the field
+                           action; reporting it here as well would double every nested finding. */
                         if (HasSerializeFieldAttribute(candidate))
                         {
                             continue;
