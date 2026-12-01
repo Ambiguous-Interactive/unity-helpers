@@ -62,9 +62,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             Span<int> counts = stackalloc int[ByteValueCount];
             counts.Clear();
-            for (int index = 0; index < count; ++index)
+            foreach (byte value in values)
             {
-                ++counts[values[index]];
+                ++counts[value];
             }
             median = ByteMedianFromCounts(counts, count);
             return true;
@@ -80,9 +80,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             int count = values.Count;
             Span<int> counts = stackalloc int[ByteValueCount];
             counts.Clear();
-            for (int index = 0; index < count; ++index)
+            foreach (byte value in values)
             {
-                ++counts[values[index]];
+                ++counts[value];
             }
             median = ByteMedianFromCounts(counts, count);
             return true;

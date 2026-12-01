@@ -193,7 +193,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 IVariableDeclaratorOperation declaration = null;
                 int declarationIndex = -1;
-                for (int index = 0; index < block.Operations.Length; index++)
+                for (int index = 0; index < block.Operations.Length; ++index)
                 {
                     IOperation statement = block.Operations[index];
                     if (statement == loop)
@@ -220,8 +220,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
                 if (declaration?.Initializer?.Value is IPropertyReferenceOperation snapshot)
                 {
-                    ISymbol receiverSymbol = ReceiverSymbol(snapshot.Instance);
-                    for (int index = declarationIndex + 1; index < block.Operations.Length; index++)
+                    for (int index = declarationIndex + 1; index < block.Operations.Length; ++index)
                     {
                         IOperation statement = block.Operations[index];
                         if (statement == loop)
@@ -233,7 +232,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         {
                             if (
                                 NamesSymbol(operation, cached.Local) && IsWrittenThrough(operation)
-                                || receiverSymbol != null && NamesSymbol(operation, receiverSymbol)
+                                || operation is IInvocationOperation
+                                || operation is IObjectCreationOperation
+                                || operation is IAssignmentOperation
                             )
                             {
                                 bound = null;

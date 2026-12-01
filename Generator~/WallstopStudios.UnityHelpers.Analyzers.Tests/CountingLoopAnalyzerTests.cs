@@ -226,6 +226,16 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void InterveningAliasMutationKeepsTheLiveBound()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<string> rows) { System.Collections.Generic.List<string> alias = rows; int count = rows.Count; alias.Clear(); for (int index = 0; index < count; ++index) { System.Console.WriteLine(rows[index]); } }"
+                )
+            );
+        }
+
+        [Test]
         public void DictionaryIntegerKeysAreNotSequentialElements()
         {
             Assert.IsEmpty(
