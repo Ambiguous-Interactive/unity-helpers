@@ -220,6 +220,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void DistinctManagedReferencesChangeFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            subject.managed = new ValidationFingerprintAsset.ManagedNode { instanceID = 1 };
+            subject.shared = subject.managed;
+            string path = _folder + "/Transient.asset";
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.shared = new ValidationFingerprintAsset.ManagedNode { instanceID = 1 };
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
         public void SerializationCallbackReferenceChangesInvalidateFingerprint()
         {
             ValidationFingerprintAsset subject =

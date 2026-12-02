@@ -337,10 +337,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
             {
                 case SerializedPropertyType.Integer:
                 case SerializedPropertyType.Enum:
+                    writer.WriteNumberValue(property.longValue);
+                    break;
                 case SerializedPropertyType.ArraySize:
                 case SerializedPropertyType.LayerMask:
                 case SerializedPropertyType.FixedBufferSize:
-                    writer.WriteNumberValue(property.longValue);
+                    writer.WriteNumberValue(property.intValue);
                     break;
                 case SerializedPropertyType.Boolean:
                     writer.WriteBooleanValue(property.boolValue);
@@ -444,6 +446,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     WriteObjectIdentity(writer, property.exposedReferenceValue);
                     break;
                 case SerializedPropertyType.ManagedReference:
+                    writer.WriteNumberValue(ValidationManagedReferences.GetId(property));
                     if (string.IsNullOrEmpty(property.managedReferenceFullTypename))
                     {
                         writer.WriteNullValue();
