@@ -689,6 +689,61 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void APropertyCollectionReceiverIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public sealed class Holder { public System.Collections.Generic.List<int> Rows { get; set; } } public static void Walk(Holder holder) { for (int index = 0; index < holder.Rows.Count; index++) { holder.Rows.Clear(); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [TestCase("TryPop")]
+        [TestCase("TryDequeue")]
+        [TestCase("TryAdd")]
+        public void ACountChangingTryMethodIsReported(string method)
+        {
+            string type =
+                string.Equals(method, "TryPop", StringComparison.Ordinal)
+                    ? "System.Collections.Generic.Stack<int>"
+                : string.Equals(method, "TryDequeue", StringComparison.Ordinal)
+                    ? "System.Collections.Generic.Queue<int>"
+                : "System.Collections.Generic.Dictionary<int, int>";
+            string argument = string.Equals(method, "TryAdd", StringComparison.Ordinal)
+                ? "index, index"
+                : "out int item";
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk("
+                        + type
+                        + " rows) { for (int index = 0; index < rows.Count; index++) { rows."
+                        + method
+                        + "("
+                        + argument
+                        + "); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void AStaticFieldOfAnotherTypeStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static class Left { public static class Holder { public static System.Collections.Generic.List<int> rows; } } public static class Right { public static class Holder { public static System.Collections.Generic.List<int> rows; } } public static void Walk() { for (int index = 0; index < Left.Holder.rows.Count; index++) { Right.Holder.rows.Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
         public void AnotherFieldOnTheSameHolderStaysQuiet()
         {
             Assert.IsEmpty(

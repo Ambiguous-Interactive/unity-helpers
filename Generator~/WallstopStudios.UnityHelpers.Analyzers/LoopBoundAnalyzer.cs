@@ -61,20 +61,22 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 if (
                     !TryGetBound(operation, out IOperation receiver, out bool immutableSize)
                     || IsGuarded(operation, loop.Condition)
-                    || !TryGetReceiverSymbols(receiver, out List<ISymbol> symbols)
                 )
                 {
                     continue;
                 }
 
-                bool stable = RemainsStable(loop, symbols, immutableSize, operation);
+                bool hasSymbols = TryGetReceiverSymbols(receiver, out List<ISymbol> symbols);
+                bool hasPath = TryGetReceiverPath(receiver, out string boundPath);
+                if (!hasSymbols && !(reportMutable && hasPath))
+                {
+                    continue;
+                }
+
+                bool stable = hasSymbols && RemainsStable(loop, symbols, immutableSize, operation);
                 if (
                     !stable
-                    && !(
-                        reportMutable
-                        && TryGetReceiverPath(receiver, out string boundPath)
-                        && MutatesBound(loop, boundPath, immutableSize)
-                    )
+                    && !(reportMutable && hasPath && MutatesBound(loop, boundPath, immutableSize))
                 )
                 {
                     continue;
@@ -179,7 +181,22 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     current = field.Instance;
                     if (current == null)
                     {
-                        parts.Add(field.Field.ContainingType?.Name ?? string.Empty);
+                        parts.Add(field.Field.ContainingType?.ToDisplayString() ?? string.Empty);
+                        break;
+                    }
+
+                    continue;
+                }
+
+                if (current is IPropertyReferenceOperation property)
+                {
+                    parts.Add(property.Property.Name);
+                    current = property.Instance;
+                    if (current == null)
+                    {
+                        parts.Add(
+                            property.Property.ContainingType?.ToDisplayString() ?? string.Empty
+                        );
                         break;
                     }
 
@@ -256,6 +273,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 return string.Equals(method.Name, "Push", StringComparison.Ordinal)
                     || string.Equals(method.Name, "Pop", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "TryPop", StringComparison.Ordinal)
                     || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
             }
 
@@ -263,6 +281,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 return string.Equals(method.Name, "Enqueue", StringComparison.Ordinal)
                     || string.Equals(method.Name, "Dequeue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "TryDequeue", StringComparison.Ordinal)
                     || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
             }
 
@@ -309,7 +328,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private static bool IsDictionaryMutator(string methodName)
         {
             return string.Equals(methodName, "Add", StringComparison.Ordinal)
+                || string.Equals(methodName, "TryAdd", StringComparison.Ordinal)
                 || string.Equals(methodName, "Remove", StringComparison.Ordinal)
+                || string.Equals(methodName, "TryRemove", StringComparison.Ordinal)
                 || string.Equals(methodName, "Clear", StringComparison.Ordinal);
         }
 
