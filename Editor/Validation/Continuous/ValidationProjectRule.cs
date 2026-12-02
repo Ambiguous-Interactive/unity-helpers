@@ -23,12 +23,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
     internal sealed class ValidationProjectRule : IValidationRule
     {
-        /// <inheritdoc />
-        public string RuleId => _definition.id;
-
-        /// <inheritdoc />
-        public string DisplayName => _definition.name;
-
         private static readonly PropertyInfo GradientValueProperty =
             typeof(SerializedProperty).GetProperty(
                 "gradientValue",
@@ -38,6 +32,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 types: Type.EmptyTypes,
                 modifiers: null
             );
+
+        /// <inheritdoc />
+        public string RuleId => _definition.id;
+
+        /// <inheritdoc />
+        public string DisplayName => _definition.name;
 
         private readonly ValidationWorkspaceSettings.RuleDefinition _definition;
 
