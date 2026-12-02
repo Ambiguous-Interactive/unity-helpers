@@ -795,6 +795,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             AssetDatabaseBatchHelper.SaveAndRefreshIfNotBatching();
 
+            CleanupWithDataSingleton loadedCanonical =
+                AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(canonicalPath);
+            CleanupWithDataSingleton loadedDuplicate =
+                AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(duplicatePath);
+            Assert.That(loadedCanonical.TestReference, Is.Not.Null);
+            Assert.That(loadedDuplicate.TestReference, Is.Not.Null);
+            Assert.That(
+                loadedCanonical.TestReference,
+                Is.Not.SameAs(loadedDuplicate.TestReference),
+                "The two assets must reference different objects for this control"
+            );
+
             LogAssert.Expect(
                 LogType.Warning,
                 new Regex(
@@ -920,6 +932,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(duplicatePath),
                 Is.Not.Null,
                 "Duplicate with a different array length should be preserved"
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator CleanupPreservesDuplicateWithDifferentName()
+        {
+            EnsureFolder(TestRoot);
+            EnsureFolder(NestedFolder);
+
+            string canonicalPath = TestRoot + "/CleanupWithDataSingleton.asset";
+            string duplicatePath = NestedFolder + "/CleanupWithDataSingleton Backup.asset";
+
+            CleanupWithDataSingleton canonical =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            canonical.TestValue = 42;
+            AssetDatabase.CreateAsset(canonical, canonicalPath);
+
+            CleanupWithDataSingleton duplicate =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            duplicate.TestValue = 42;
+            AssetDatabase.CreateAsset(duplicate, duplicatePath);
+
+            AssetDatabaseBatchHelper.SaveAndRefreshIfNotBatching();
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(
+                    "Found duplicate singleton asset.*CleanupWithDataSingleton.*different content",
+                    RegexOptions.IgnoreCase
+                )
+            );
+            ScriptableObjectSingletonCreatorTestAccess.EnsureSingletonAssets();
+            yield return null;
+            AssetDatabaseBatchHelper.RefreshIfNotBatching();
+
+            Assert.That(
+                AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(duplicatePath),
+                Is.Not.Null,
+                "Duplicate with a different asset name should be preserved"
             );
         }
 

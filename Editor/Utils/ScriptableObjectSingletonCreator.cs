@@ -750,6 +750,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 return false;
             }
 
+            if (!string.Equals(first.name, second.name, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
             try
             {
                 using SerializedObject firstSerialized = new SerializedObject(first);
@@ -773,9 +778,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
                     if (firstProperty.propertyType == SerializedPropertyType.ManagedReference)
                     {
-                        /* Managed reference graphs live in a per-asset registry, so neither
-                        the reference id nor the property text is content equality across
-                        assets. Keep the duplicate and the existing manual-resolution warning. */
+                        /* A managed reference graph lives in a per-asset registry, and the
+                        supported floor exposes no cross-asset content comparison here.
+                        Preserve the duplicate and keep the manual-resolution warning. */
                         return false;
                     }
                     else if (
@@ -787,10 +792,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     }
                 }
 
-                return !secondProperty.Next(false);
+                return !secondProperty.Next(true);
             }
-            catch
+            catch (Exception exception)
             {
+                LogVerbose(
+                    "ScriptableObjectSingletonCreator: Serialized content comparison failed; keeping the duplicate. "
+                        + exception.Message
+                );
                 return false;
             }
         }
