@@ -747,6 +747,18 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void AnInitializerReceiverInsideTheContainingInstanceStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Bag : System.Collections.Generic.List<int> { public void Walk() { for (int index = 0; index < Count; index++) { Bag other = new Bag { index }; } } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
         public void AConstructorArgumentMutationIsReported()
         {
             Assert.AreEqual(
