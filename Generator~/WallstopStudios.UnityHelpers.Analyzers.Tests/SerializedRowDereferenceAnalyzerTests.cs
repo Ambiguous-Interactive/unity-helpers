@@ -108,6 +108,220 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void AOneHopWalkOfASerializedListIsReported()
+        {
+            Diagnostic reported = Single(
+                @"public sealed class Owner : UnityEngine.MonoBehaviour
+                  {
+                      [UnityEngine.SerializeField]
+                      private System.Collections.Generic.List<UnityEngine.ScriptableObject> _rows;
+
+                      private void OnEnable()
+                      {
+                          Walk(_rows);
+                      }
+
+                      private void Walk(
+                          System.Collections.Generic.List<UnityEngine.ScriptableObject> rows
+                      )
+                      {
+                          foreach (UnityEngine.ScriptableObject row in rows)
+                          {
+                              row.Load();
+                          }
+                      }
+                  }"
+            );
+
+            Assert.AreEqual(DiagnosticId, reported.Id);
+            StringAssert.Contains("rows", reported.GetMessage());
+            StringAssert.Contains("row", reported.GetMessage());
+            StringAssert.Contains(
+                "row.Load",
+                reported.Location.SourceTree.GetText().ToString(reported.Location.SourceSpan)
+            );
+        }
+
+        [Test]
+        public void AOneHopWalkOfASerializedArrayIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    @"public sealed class Owner : UnityEngine.MonoBehaviour
+                      {
+                          [UnityEngine.SerializeField]
+                          private UnityEngine.ScriptableObject[] _rows;
+
+                          private void OnEnable()
+                          {
+                              Walk(_rows);
+                          }
+
+                          private void Walk(UnityEngine.ScriptableObject[] rows)
+                          {
+                              foreach (UnityEngine.ScriptableObject row in rows)
+                              {
+                                  row.Load();
+                              }
+                          }
+                      }"
+                ).Length
+            );
+        }
+
+        [Test]
+        public void AOneHopWalkOfALocalListIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public sealed class Owner : UnityEngine.MonoBehaviour
+                      {
+                          private void OnEnable()
+                          {
+                              System.Collections.Generic.List<UnityEngine.ScriptableObject> rows =
+                                  new System.Collections.Generic.List<UnityEngine.ScriptableObject>();
+                              Walk(rows);
+                          }
+
+                          private void Walk(
+                              System.Collections.Generic.List<UnityEngine.ScriptableObject> rows
+                          )
+                          {
+                              foreach (UnityEngine.ScriptableObject row in rows)
+                              {
+                                  row.Load();
+                              }
+                          }
+                      }"
+                )
+            );
+        }
+
+        [Test]
+        public void AOneHopWalkWithARowTestIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public sealed class Owner : UnityEngine.MonoBehaviour
+                      {
+                          [UnityEngine.SerializeField]
+                          private System.Collections.Generic.List<UnityEngine.ScriptableObject> _rows;
+
+                          private void OnEnable()
+                          {
+                              Walk(_rows);
+                          }
+
+                          private void Walk(
+                              System.Collections.Generic.List<UnityEngine.ScriptableObject> rows
+                          )
+                          {
+                              foreach (UnityEngine.ScriptableObject row in rows)
+                              {
+                                  if (row == null)
+                                  {
+                                      continue;
+                                  }
+
+                                  row.Load();
+                              }
+                          }
+                      }"
+                )
+            );
+        }
+
+        [Test]
+        public void AOneHopWalkWithCalleeCompactionIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public sealed class Owner : UnityEngine.MonoBehaviour
+                      {
+                          [UnityEngine.SerializeField]
+                          private System.Collections.Generic.List<UnityEngine.ScriptableObject> _rows;
+
+                          private void OnEnable()
+                          {
+                              Walk(_rows);
+                          }
+
+                          private void Walk(
+                              System.Collections.Generic.List<UnityEngine.ScriptableObject> rows
+                          )
+                          {
+                              rows.RemoveAll(row => row == null);
+                              foreach (UnityEngine.ScriptableObject row in rows)
+                              {
+                                  row.Load();
+                              }
+                          }
+                      }"
+                )
+            );
+        }
+
+        [Test]
+        public void AOneHopWalkWithCallerCompactionIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public sealed class Owner : UnityEngine.MonoBehaviour
+                      {
+                          [UnityEngine.SerializeField]
+                          private System.Collections.Generic.List<UnityEngine.ScriptableObject> _rows;
+
+                          private void OnEnable()
+                          {
+                              _rows.RemoveAll(row => row == null);
+                              Walk(_rows);
+                          }
+
+                          private void Walk(
+                              System.Collections.Generic.List<UnityEngine.ScriptableObject> rows
+                          )
+                          {
+                              foreach (UnityEngine.ScriptableObject row in rows)
+                              {
+                                  row.Load();
+                              }
+                          }
+                      }"
+                )
+            );
+        }
+
+        [Test]
+        public void AOneHopWalkFromANonSerializedFieldIsNotReported()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public sealed class Owner : UnityEngine.MonoBehaviour
+                      {
+                          [System.NonSerialized]
+                          private System.Collections.Generic.List<UnityEngine.ScriptableObject> _rows;
+
+                          private void OnEnable()
+                          {
+                              Walk(_rows);
+                          }
+
+                          private void Walk(
+                              System.Collections.Generic.List<UnityEngine.ScriptableObject> rows
+                          )
+                          {
+                              foreach (UnityEngine.ScriptableObject row in rows)
+                              {
+                                  row.Load();
+                              }
+                          }
+                      }"
+                )
+            );
+        }
+
+        [Test]
         public void AnUnguardedWalkOfASerializedListIsReported()
         {
             Diagnostic reported = Single(

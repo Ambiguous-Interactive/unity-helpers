@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Analyzers
 {
+    using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
@@ -73,6 +74,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 NonSerializedMetadataName
             );
 
+            ConcurrentDictionary<IParameterSymbol, byte> untrustedParameters =
+                new ConcurrentDictionary<IParameterSymbol, byte>(SymbolEqualityComparer.Default);
+            ConcurrentBag<PendingRowWalk> pending = new ConcurrentBag<PendingRowWalk>();
+
             context.RegisterOperationAction(
                 (OperationAnalysisContext operationContext) =>
                     AnalyzeLoop(
@@ -81,10 +86,87 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         list,
                         serializeField,
                         serializeReference,
-                        nonSerialized
+                        nonSerialized,
+                        pending
                     ),
                 OperationKind.Loop
             );
+            context.RegisterOperationAction(
+                (OperationAnalysisContext operationContext) =>
+                    AnalyzeCall(
+                        operationContext,
+                        unityObject,
+                        list,
+                        serializeField,
+                        serializeReference,
+                        nonSerialized,
+                        untrustedParameters
+                    ),
+                OperationKind.Invocation
+            );
+            context.RegisterCompilationEndAction(
+                (CompilationAnalysisContext endContext) =>
+                {
+                    foreach (PendingRowWalk walk in pending)
+                    {
+                        if (untrustedParameters.ContainsKey(walk.Parameter))
+                        {
+                            endContext.ReportDiagnostic(
+                                Diagnostic.Create(
+                                    UnityHelpersDiagnostics.SerializedRowDereferencedWithoutTest,
+                                    walk.Location,
+                                    walk.SourceName,
+                                    walk.RowName
+                                )
+                            );
+                        }
+                    }
+                }
+            );
+        }
+
+        private static void AnalyzeCall(
+            OperationAnalysisContext context,
+            INamedTypeSymbol unityObject,
+            INamedTypeSymbol list,
+            INamedTypeSymbol serializeField,
+            INamedTypeSymbol serializeReference,
+            INamedTypeSymbol nonSerialized,
+            ConcurrentDictionary<IParameterSymbol, byte> untrustedParameters
+        )
+        {
+            IInvocationOperation invocation = (IInvocationOperation)context.Operation;
+            foreach (IArgumentOperation argument in invocation.Arguments)
+            {
+                if (argument.Parameter == null || argument.Parameter.RefKind != RefKind.None)
+                {
+                    continue;
+                }
+
+                ITypeSymbol parameterElement = ElementTypeOf(argument.Parameter.Type, list);
+                if (!IsUnityObject(parameterElement, unityObject))
+                {
+                    continue;
+                }
+
+                IFieldSymbol field = SerializedRowSourceOf(
+                    argument.Value,
+                    unityObject,
+                    list,
+                    serializeField,
+                    serializeReference,
+                    nonSerialized
+                );
+                if (
+                    field == null
+                    || IsCompacted(invocation.Syntax, invocation.SemanticModel, field)
+                )
+                {
+                    continue;
+                }
+
+                untrustedParameters.TryAdd(argument.Parameter.OriginalDefinition, 1);
+            }
         }
 
         private static void AnalyzeLoop(
@@ -93,7 +175,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             INamedTypeSymbol list,
             INamedTypeSymbol serializeField,
             INamedTypeSymbol serializeReference,
-            INamedTypeSymbol nonSerialized
+            INamedTypeSymbol nonSerialized,
+            ConcurrentBag<PendingRowWalk> pending
         )
         {
             if (!(context.Operation is IForEachLoopOperation loop))
@@ -101,16 +184,33 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
-            IFieldSymbol field = SerializedRowSourceOf(
-                loop.Collection,
-                unityObject,
-                list,
-                serializeField,
-                serializeReference,
-                nonSerialized
-            );
-
-            if (field == null)
+            IOperation source = WithoutConversions(loop.Collection);
+            IFieldSymbol field = null;
+            IParameterSymbol parameter = null;
+            if (source is IFieldReferenceOperation)
+            {
+                field = SerializedRowSourceOf(
+                    source,
+                    unityObject,
+                    list,
+                    serializeField,
+                    serializeReference,
+                    nonSerialized
+                );
+                if (field == null)
+                {
+                    return;
+                }
+            }
+            else if (source is IParameterReferenceOperation parameterReference)
+            {
+                parameter = parameterReference.Parameter;
+                if (!IsUnityObject(ElementTypeOf(parameter.Type, list), unityObject))
+                {
+                    return;
+                }
+            }
+            else
             {
                 return;
             }
@@ -138,17 +238,39 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
             }
 
-            // The compaction check walks the declaring type, so defer it until a row dereference exists.
-            if (tested || dereference == null || IsCompacted(context, field))
+            if (tested || dereference == null)
             {
                 return;
             }
 
-            context.ReportDiagnostic(
-                Diagnostic.Create(
-                    UnityHelpersDiagnostics.SerializedRowDereferencedWithoutTest,
+            if (field != null)
+            {
+                if (IsCompacted(loop.Syntax, loop.SemanticModel, field))
+                {
+                    return;
+                }
+
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        UnityHelpersDiagnostics.SerializedRowDereferencedWithoutTest,
+                        dereference.Syntax.GetLocation(),
+                        field.Name,
+                        row.Name
+                    )
+                );
+                return;
+            }
+
+            if (IsCompacted(loop.Syntax, loop.SemanticModel, parameter))
+            {
+                return;
+            }
+
+            pending.Add(
+                new PendingRowWalk(
+                    parameter.OriginalDefinition,
                     dereference.Syntax.GetLocation(),
-                    field.Name,
+                    parameter.Name,
                     row.Name
                 )
             );
@@ -404,11 +526,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// <c>Awake</c> and the walk that would be reported is in <c>Update</c>. An assignment whose
         /// value mentions null counts as well, which is how an array is compacted.
         /// </remarks>
-        private static bool IsCompacted(OperationAnalysisContext context, IFieldSymbol field)
+        private static bool IsCompacted(SyntaxNode syntax, SemanticModel model, ISymbol symbol)
         {
-            SyntaxNode declaration =
-                context.Operation.Syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>();
-            SemanticModel model = context.Operation.SemanticModel;
+            SyntaxNode declaration = syntax.FirstAncestorOrSelf<TypeDeclarationSyntax>();
             if (declaration == null || model == null)
             {
                 return false;
@@ -424,7 +544,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         CompactionMethodName,
                         System.StringComparison.Ordinal
                     )
-                    && NamesField(model, access.Expression, field)
+                    && NamesSymbol(model, access.Expression, symbol)
                 )
                 {
                     return true;
@@ -432,7 +552,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
                 if (
                     node is AssignmentExpressionSyntax assignment
-                    && NamesField(model, assignment.Left, field)
+                    && NamesSymbol(model, assignment.Left, symbol)
                     && MentionsNull(assignment.Right)
                 )
                 {
@@ -443,15 +563,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             return false;
         }
 
-        private static bool NamesField(
-            SemanticModel model,
-            SyntaxNode expression,
-            IFieldSymbol field
-        )
+        private static bool NamesSymbol(SemanticModel model, SyntaxNode expression, ISymbol symbol)
         {
             return SymbolEqualityComparer.Default.Equals(
                 model.GetSymbolInfo(expression).Symbol,
-                field
+                symbol
             );
         }
 
@@ -544,6 +660,27 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             context.EnableConcurrentExecution();
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
             context.RegisterCompilationStartAction(OnCompilationStart);
+        }
+
+        private sealed class PendingRowWalk
+        {
+            public IParameterSymbol Parameter { get; }
+            public Location Location { get; }
+            public string SourceName { get; }
+            public string RowName { get; }
+
+            internal PendingRowWalk(
+                IParameterSymbol parameter,
+                Location location,
+                string sourceName,
+                string rowName
+            )
+            {
+                Parameter = parameter;
+                Location = location;
+                SourceName = sourceName;
+                RowName = rowName;
+            }
         }
     }
 }
