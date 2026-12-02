@@ -71,7 +71,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             {
                 foreach (Rigidbody body in root.GetComponentsInChildren<Rigidbody>(true))
                 {
-                    if (body.mass > 10f)
+                    if (10f < body.mass)
                     {
                         return body;
                     }
