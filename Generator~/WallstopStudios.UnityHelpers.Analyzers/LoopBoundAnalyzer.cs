@@ -68,7 +68,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
 
                 bool stable = RemainsStable(loop, symbols, immutableSize, operation);
-                if (!stable && !(reportMutable && !immutableSize && MutatesBound(loop, symbols)))
+                if (
+                    !stable
+                    && !(
+                        reportMutable
+                        && TryGetReceiverPath(receiver, out string boundPath)
+                        && MutatesBound(loop, boundPath, immutableSize)
+                    )
+                )
                 {
                     continue;
                 }
@@ -83,7 +90,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             }
         }
 
-        private static bool MutatesBound(IForLoopOperation loop, List<ISymbol> symbols)
+        private static bool MutatesBound(
+            IForLoopOperation loop,
+            string boundPath,
+            bool immutableSize
+        )
         {
             foreach (IOperation operation in Descendants(loop.Body))
             {
@@ -93,11 +104,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
 
                 if (
-                    operation is IInvocationOperation invocation
+                    !immutableSize
+                    && operation is IInvocationOperation invocation
                     && invocation.Instance != null
-                    && ChangesCount(invocation.TargetMethod.Name)
-                    && TryGetReceiverSymbols(invocation.Instance, out List<ISymbol> receivers)
-                    && SharesSymbol(symbols, receivers)
+                    && IsCountChanging(invocation.TargetMethod)
+                    && TryGetReceiverPath(invocation.Instance, out string mutatedPath)
+                    && string.Equals(boundPath, mutatedPath, StringComparison.Ordinal)
                 )
                 {
                     return true;
@@ -110,8 +122,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                         argument.Parameter.RefKind == RefKind.Ref
                         || argument.Parameter.RefKind == RefKind.Out
                     )
-                    && TryGetReceiverSymbols(argument.Value, out List<ISymbol> arguments)
-                    && SharesSymbol(symbols, arguments)
+                    && TryGetReceiverPath(argument.Value, out string escapedPath)
+                    && string.Equals(boundPath, escapedPath, StringComparison.Ordinal)
                 )
                 {
                     return true;
@@ -138,51 +150,167 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             return false;
         }
 
-        private static bool SharesSymbol(List<ISymbol> first, List<ISymbol> second)
+        private static bool TryGetReceiverPath(IOperation receiver, out string path)
         {
-            foreach (ISymbol left in first)
+            List<string> parts = new List<string>();
+            IOperation current = receiver;
+            while (current != null)
             {
-                foreach (ISymbol right in second)
+                while (current is IConversionOperation conversion)
                 {
-                    if (SymbolEqualityComparer.Default.Equals(left, right))
-                    {
-                        return true;
-                    }
+                    current = conversion.Operand;
                 }
+
+                if (current is ILocalReferenceOperation local)
+                {
+                    parts.Add(local.Local.Name);
+                    break;
+                }
+
+                if (current is IParameterReferenceOperation parameter)
+                {
+                    parts.Add(parameter.Parameter.Name);
+                    break;
+                }
+
+                if (current is IFieldReferenceOperation field)
+                {
+                    parts.Add(field.Field.Name);
+                    current = field.Instance;
+                    if (current == null)
+                    {
+                        parts.Add(field.Field.ContainingType?.Name ?? string.Empty);
+                        break;
+                    }
+
+                    continue;
+                }
+
+                if (current is IInstanceReferenceOperation)
+                {
+                    parts.Add("this");
+                    break;
+                }
+
+                path = null;
+                return false;
             }
 
-            return false;
+            parts.Reverse();
+            path = string.Join(".", parts);
+            return parts.Count != 0;
         }
 
-        private static bool ChangesCount(string methodName)
+        private static bool IsCountChanging(IMethodSymbol method)
         {
-            switch (methodName)
+            if (method?.ContainingType == null)
             {
-                case "Add":
-                case "AddRange":
-                case "Insert":
-                case "InsertRange":
-                case "Remove":
-                case "RemoveAt":
-                case "RemoveRange":
-                case "RemoveAll":
-                case "Clear":
-                case "Push":
-                case "Pop":
-                case "Enqueue":
-                case "Dequeue":
-                case "TryDequeue":
-                case "TryPop":
-                case "TryAdd":
-                case "TryRemove":
-                case "UnionWith":
-                case "ExceptWith":
-                case "IntersectWith":
-                case "SymmetricExceptWith":
-                    return true;
-                default:
-                    return false;
+                return false;
             }
+
+            string type = method.ContainingType.OriginalDefinition.ToDisplayString();
+            if (
+                type.StartsWith("System.Collections.Generic.List<", StringComparison.Ordinal)
+                || type.StartsWith(
+                    "System.Collections.Generic.ICollection<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith("System.Collections.Generic.IList<", StringComparison.Ordinal)
+            )
+            {
+                return IsListMutator(method.Name);
+            }
+
+            if (
+                type.StartsWith("System.Collections.Generic.HashSet<", StringComparison.Ordinal)
+                || type.StartsWith(
+                    "System.Collections.Generic.SortedSet<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith("System.Collections.Generic.ISet<", StringComparison.Ordinal)
+            )
+            {
+                return IsSetMutator(method.Name);
+            }
+
+            if (
+                type.StartsWith("System.Collections.Generic.Dictionary<", StringComparison.Ordinal)
+                || type.StartsWith(
+                    "System.Collections.Generic.IDictionary<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith(
+                    "System.Collections.Generic.SortedDictionary<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith(
+                    "System.Collections.Generic.SortedList<",
+                    StringComparison.Ordinal
+                )
+            )
+            {
+                return IsDictionaryMutator(method.Name);
+            }
+
+            if (type.StartsWith("System.Collections.Generic.Stack<", StringComparison.Ordinal))
+            {
+                return string.Equals(method.Name, "Push", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Pop", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
+            }
+
+            if (type.StartsWith("System.Collections.Generic.Queue<", StringComparison.Ordinal))
+            {
+                return string.Equals(method.Name, "Enqueue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Dequeue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
+            }
+
+            if (type.StartsWith("System.Collections.Generic.LinkedList<", StringComparison.Ordinal))
+            {
+                return string.Equals(method.Name, "AddFirst", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "AddLast", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "AddBefore", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "AddAfter", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Remove", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "RemoveFirst", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "RemoveLast", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
+            }
+
+            return string.Equals(type, "System.Collections.IList", StringComparison.Ordinal)
+                && IsListMutator(method.Name);
+        }
+
+        private static bool IsListMutator(string methodName)
+        {
+            return string.Equals(methodName, "Add", StringComparison.Ordinal)
+                || string.Equals(methodName, "AddRange", StringComparison.Ordinal)
+                || string.Equals(methodName, "Insert", StringComparison.Ordinal)
+                || string.Equals(methodName, "InsertRange", StringComparison.Ordinal)
+                || string.Equals(methodName, "Remove", StringComparison.Ordinal)
+                || string.Equals(methodName, "RemoveAt", StringComparison.Ordinal)
+                || string.Equals(methodName, "RemoveRange", StringComparison.Ordinal)
+                || string.Equals(methodName, "RemoveAll", StringComparison.Ordinal)
+                || string.Equals(methodName, "Clear", StringComparison.Ordinal);
+        }
+
+        private static bool IsSetMutator(string methodName)
+        {
+            return string.Equals(methodName, "Add", StringComparison.Ordinal)
+                || string.Equals(methodName, "Remove", StringComparison.Ordinal)
+                || string.Equals(methodName, "Clear", StringComparison.Ordinal)
+                || string.Equals(methodName, "UnionWith", StringComparison.Ordinal)
+                || string.Equals(methodName, "ExceptWith", StringComparison.Ordinal)
+                || string.Equals(methodName, "IntersectWith", StringComparison.Ordinal)
+                || string.Equals(methodName, "SymmetricExceptWith", StringComparison.Ordinal);
+        }
+
+        private static bool IsDictionaryMutator(string methodName)
+        {
+            return string.Equals(methodName, "Add", StringComparison.Ordinal)
+                || string.Equals(methodName, "Remove", StringComparison.Ordinal)
+                || string.Equals(methodName, "Clear", StringComparison.Ordinal);
         }
 
         private static bool TryGetBound(

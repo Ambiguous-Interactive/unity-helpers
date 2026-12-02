@@ -665,6 +665,67 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void ACustomCountWithANoopAddStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Bag { public int Count { get { return 0; } } public void Add(int value) { } } public static void Walk(Bag rows) { for (int index = 0; index < rows.Count; index++) { rows.Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AnImmutableListAddStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Immutable.ImmutableList<int> rows, System.Collections.Generic.List<System.Collections.Immutable.ImmutableList<int>> versions) { for (int index = 0; index < rows.Count; index++) { versions.Add(rows.Add(index)); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AnotherFieldOnTheSameHolderStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Holder { public System.Collections.Generic.List<int> rows; public System.Collections.Generic.List<int> output; } public static void Walk(Holder holder) { for (int index = 0; index < holder.rows.Count; index++) { holder.output.Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AnotherObjectsFieldStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Holder { public System.Collections.Generic.List<int> rows; } public static void Walk(Holder first, Holder second) { for (int index = 0; index < first.rows.Count; index++) { second.rows.Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AReceiverEscapeOfAnArrayIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "private static void Replace(ref int[] rows) { rows = new int[1]; } public static void Walk(int[] rows) { for (int index = 0; index < rows.Length; index++) { Replace(ref rows); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
         public void AnotherCollectionsMutationStaysQuiet()
         {
             Assert.IsEmpty(
