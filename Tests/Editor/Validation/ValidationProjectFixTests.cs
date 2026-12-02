@@ -65,6 +65,74 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             return findings;
         }
 
+        private static Rigidbody FindHeavyBody(Scene scene)
+        {
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                foreach (Rigidbody body in root.GetComponentsInChildren<Rigidbody>(true))
+                {
+                    if (body.mass > 10f)
+                    {
+                        return body;
+                    }
+                }
+            }
+            return null;
+        }
+
+        private static string DumpSerializedProperties(UnityEngine.Object subject)
+        {
+            System.Text.StringBuilder builder = new System.Text.StringBuilder();
+            using SerializedObject serialized = new SerializedObject(subject);
+            serialized.Update();
+            SerializedProperty property = serialized.GetIterator();
+            bool enterChildren = true;
+            while (property.Next(enterChildren))
+            {
+                enterChildren = true;
+                builder.Append(property.propertyPath).Append('=');
+                switch (property.propertyType)
+                {
+                    case SerializedPropertyType.Integer:
+                    case SerializedPropertyType.Enum:
+                    case SerializedPropertyType.ArraySize:
+                    case SerializedPropertyType.LayerMask:
+                    case SerializedPropertyType.FixedBufferSize:
+                        builder.Append(property.longValue);
+                        break;
+                    case SerializedPropertyType.Boolean:
+                        builder.Append(property.boolValue);
+                        break;
+                    case SerializedPropertyType.Float:
+                        builder.Append(property.doubleValue.ToString("R"));
+                        break;
+                    case SerializedPropertyType.String:
+                        builder.Append(property.stringValue);
+                        break;
+                    case SerializedPropertyType.Vector3:
+                        builder.Append(property.vector3Value.ToString("R"));
+                        break;
+                    case SerializedPropertyType.Quaternion:
+                        builder.Append(property.quaternionValue.ToString("R"));
+                        break;
+                    case SerializedPropertyType.ObjectReference:
+                        builder.Append(
+                            property.objectReferenceValue == null
+                                ? "null"
+                                : GlobalObjectId
+                                    .GetGlobalObjectIdSlow(property.objectReferenceValue)
+                                    .ToString()
+                        );
+                        break;
+                    default:
+                        builder.Append(property.propertyType);
+                        break;
+                }
+                builder.AppendLine();
+            }
+            return builder.ToString();
+        }
+
         [SetUp]
         public void SetUp()
         {
@@ -366,74 +434,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             Rigidbody after = FindHeavyBody(_scene);
             string second = DumpSerializedProperties(after);
             Assert.AreEqual(first, second, $"BEFORE\n{first}\nAFTER\n{second}");
-        }
-
-        private static Rigidbody FindHeavyBody(Scene scene)
-        {
-            foreach (GameObject root in scene.GetRootGameObjects())
-            {
-                foreach (Rigidbody body in root.GetComponentsInChildren<Rigidbody>(true))
-                {
-                    if (body.mass > 10f)
-                    {
-                        return body;
-                    }
-                }
-            }
-            return null;
-        }
-
-        private static string DumpSerializedProperties(UnityEngine.Object subject)
-        {
-            System.Text.StringBuilder builder = new System.Text.StringBuilder();
-            using SerializedObject serialized = new SerializedObject(subject);
-            serialized.Update();
-            SerializedProperty property = serialized.GetIterator();
-            bool enterChildren = true;
-            while (property.Next(enterChildren))
-            {
-                enterChildren = true;
-                builder.Append(property.propertyPath).Append('=');
-                switch (property.propertyType)
-                {
-                    case SerializedPropertyType.Integer:
-                    case SerializedPropertyType.Enum:
-                    case SerializedPropertyType.ArraySize:
-                    case SerializedPropertyType.LayerMask:
-                    case SerializedPropertyType.FixedBufferSize:
-                        builder.Append(property.longValue);
-                        break;
-                    case SerializedPropertyType.Boolean:
-                        builder.Append(property.boolValue);
-                        break;
-                    case SerializedPropertyType.Float:
-                        builder.Append(property.doubleValue.ToString("R"));
-                        break;
-                    case SerializedPropertyType.String:
-                        builder.Append(property.stringValue);
-                        break;
-                    case SerializedPropertyType.Vector3:
-                        builder.Append(property.vector3Value.ToString("R"));
-                        break;
-                    case SerializedPropertyType.Quaternion:
-                        builder.Append(property.quaternionValue.ToString("R"));
-                        break;
-                    case SerializedPropertyType.ObjectReference:
-                        builder.Append(
-                            property.objectReferenceValue == null
-                                ? "null"
-                                : GlobalObjectId
-                                    .GetGlobalObjectIdSlow(property.objectReferenceValue)
-                                    .ToString()
-                        );
-                        break;
-                    default:
-                        builder.Append(property.propertyType);
-                        break;
-                }
-                builder.AppendLine();
-            }
-            return builder.ToString();
         }
 
         [Test]
