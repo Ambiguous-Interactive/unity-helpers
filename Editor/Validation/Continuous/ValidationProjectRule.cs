@@ -29,6 +29,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
         /// <inheritdoc />
         public string DisplayName => _definition.name;
 
+        private static readonly PropertyInfo GradientValueProperty =
+            typeof(SerializedProperty).GetProperty(
+                "gradientValue",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                binder: null,
+                returnType: typeof(Gradient),
+                types: Type.EmptyTypes,
+                modifiers: null
+            );
+
         private readonly ValidationWorkspaceSettings.RuleDefinition _definition;
 
         internal ValidationProjectRule(ValidationWorkspaceSettings.RuleDefinition definition)
@@ -460,11 +470,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     WriteAnimationCurve(writer, property.animationCurveValue);
                     break;
                 case SerializedPropertyType.Gradient:
-#if UNITY_2022_1_OR_NEWER
-                    WriteGradient(writer, property.gradientValue);
-#else
-                    writer.WriteStringValue(property.type);
-#endif
+                    WriteGradient(writer, ReadGradient(property));
                     break;
                 case SerializedPropertyType.Hash128:
                     writer.WriteStringValue(property.hash128Value.ToString());
@@ -526,6 +532,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 writer.WriteEndArray();
             }
             writer.WriteEndArray();
+        }
+
+        private static Gradient ReadGradient(SerializedProperty property)
+        {
+            if (GradientValueProperty == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return GradientValueProperty.GetValue(property, null) as Gradient;
+            }
+            catch
+            {
+                return null;
+            }
         }
 
         private static void WriteGradient(Utf8JsonWriter writer, Gradient gradient)

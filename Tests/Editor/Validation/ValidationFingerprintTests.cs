@@ -84,6 +84,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void GradientChangesInvalidateFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            subject.gradient.SetKeys(
+                new[] { new GradientColorKey(Color.red, 0f) },
+                new[] { new GradientAlphaKey(1f, 0f) }
+            );
+            string path = _folder + "/Transient.asset";
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.gradient.SetKeys(
+                new[] { new GradientColorKey(Color.blue, 0f) },
+                new[] { new GradientAlphaKey(1f, 0f) }
+            );
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
         public void NonFiniteFloatKeepsFingerprintUsable()
         {
             ValidationFingerprintAsset subject =

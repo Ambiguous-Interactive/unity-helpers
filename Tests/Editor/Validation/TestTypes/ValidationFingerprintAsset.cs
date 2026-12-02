@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation.TestTypes
         public Vector3 direction;
         public float ratio;
         public AnimationCurve curve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
+        public Gradient gradient = new Gradient();
 
         [NonSerialized]
         public UnityEngine.Object pendingReference;
