@@ -747,6 +747,31 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void AnExplicitCallInsideAnInitializerIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public sealed class Holder { public int Value; } public static void Walk(System.Collections.Generic.Stack<int> rows) { for (int index = 0; index < rows.Count; index++) { Holder holder = new Holder { Value = rows.Pop() }; } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void AnExplicitConversionStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(object source) { for (int index = 0; index < ((System.Collections.Generic.List<int>)source).Count; index++) { ((System.Collections.Generic.List<int>)source).Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
         public void AnInitializerReceiverInsideTheContainingInstanceStaysQuiet()
         {
             Assert.IsEmpty(
