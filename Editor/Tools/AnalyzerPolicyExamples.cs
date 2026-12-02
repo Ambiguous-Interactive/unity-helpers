@@ -147,7 +147,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                         "if (GetComponent<SpriteRenderer>() != null)\n{\n    Render();\n}";
                     selectedGoodCode = "if (HasComponent<SpriteRenderer>())\n{\n    Render();\n}";
                     selectedExplanation =
-                        "HasComponent asks the presence question without the Editor allocation. Use TryGetComponent(out SpriteRenderer value) when the component is used.";
+                        "The package's HasComponent extension asks the presence question without the Editor allocation. Use TryGetComponent(out SpriteRenderer value) when the component is used.";
                     break;
                 case "WUH018":
                     selectedBadCode = "if (mode == \"Deserialize\")\n{\n    Read();\n}";
