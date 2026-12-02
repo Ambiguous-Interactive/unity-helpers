@@ -127,7 +127,7 @@ hashes. The broader compiler/tooling work in issue #1200 remains open.
 | [`WUH014`](#wuh014-a-disposable-structs-dispose-that-assigns)            | A disposable `struct` whose `Dispose` assigns                         |
 | [`WUH015`](#wuh015-an-invalid-unity-lifecycle-signature)                 | A Unity callback with an invalid signature                            |
 | [`WUH016`](#wuh016-a-hidden-inherited-unity-callback)                    | A Unity callback hides an ancestor callback                           |
-| [`WUH017`](#wuh017-a-getcomponent-compared-against-null)                 | A `GetComponent` compared against null                                |
+| [`WUH017`](#wuh017-a-getcomponent-compared-against-null)                 | A `GetComponent` null test or opt-in stored use                       |
 | [`WUH018`](#wuh018-implicit-string-comparison-policy-opt-in)             | String comparison without an explicit policy (**off by default**)     |
 | [`WUH019`](#wuh019-repeated-stable-loop-bound-opt-in)                    | A counting loop repeatedly reading a stable size (**off by default**) |
 | [`WUH020`](#wuh020-hard-stack-and-queue-reads)                           | A throwing stack or queue read with an available Try method           |
@@ -539,11 +539,11 @@ It is the mirror of the rule the package holds about writing an `out`: assign it
 each `return`, never once at the top, because an up-front assignment disables the compiler's
 definite-assignment check. Reading the `out` after `false` throws that away from the caller's side.
 
-### What it deliberately does not report
+### What it deliberately does not report by default
 
 - `out _`. A discard has nothing to read.
-- A discarded call whose `out` is never read afterwards -- `_ = set.TryAdd(x, out Thing unused);` is
-  a legitimate "add if absent".
+- A discarded call whose named `out` is never read afterward -- `_ = set.TryAdd(x, out Thing unused);`
+  is a legitimate "add if absent". A stricter opt-in reports these; see below.
 - `if (TryX(out v)) { ... }`, `if (!TryX(out v)) { return; }`, `while (TryX(out v))`, or any other
   shape where the `bool` reached a condition, a local, a field, an argument or a return. That is the
   overwhelming majority and reporting it would make the rule unusable.
@@ -554,6 +554,22 @@ definite-assignment check. Reading the `out` after `false` throws that away from
   a `static` field or one reached through `this` names a single storage slot; the field _symbol_ is
   shared by every instance, so tracking `a.Field` and `b.Field` under it would pair a binding on one
   object with a read of another.
+
+### Stricter opt-in: a named `out` that is never read
+
+A discarded `TryXxx` call still names a local that nobody reads. The value is unused, so `out _`
+states the intent and removes the dead slot. Enable the stricter shape per repository or project:
+
+```ini
+[*.cs]
+unity_helpers_wuh008_stricter = true
+```
+
+The option reports only a named local, only when the call's `bool` was discarded, and only when no
+read of the value the call wrote follows before a definite write ends the slot. A conditional or
+short-circuit write does not end the slot, and a read captured by a lambda or local function counts.
+A field or parameter target, a discard, and a tested call stay quiet. The default stays off because
+`_ = set.TryAdd(x, out Thing unused);` is a legitimate "add if absent" whose `out` is incidental.
 
 ## `WUH009`: a teardown's `base` call that is not last
 
@@ -962,6 +978,21 @@ package's own `Helpers.GetComponent<T>`, whose null comparison tests the _target
 `default` for a target that is neither a `GameObject` nor a `Component`) rather than asking an
 existence question. `GetComponentInChildren<T>() != null` stays as written; the fix this rule names
 must exist where the diagnostic fires.
+
+### Stricter opt-in: stored or used results
+
+A result that is assigned, returned, passed or otherwise used still pays the Editor allocation on
+the absent path. Enable the stricter shape per repository or project:
+
+```ini
+[*.cs]
+unity_helpers_wuh017_stricter = true
+```
+
+It reports the same same-object searches as the default shape, including the `System.Type` form,
+but only when the result is used. A null comparison keeps its single default report, and a discarded
+call, a hierarchy search, `GetComponent(string)`, and the package's own `Helpers.GetComponent<T>` stay
+quiet. The default stays off because a one-time `Awake` cache is a common, intentional use.
 
 ## `WUH018`: implicit string comparison policy (opt-in)
 

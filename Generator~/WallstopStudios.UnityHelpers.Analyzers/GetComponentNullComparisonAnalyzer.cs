@@ -39,6 +39,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class GetComponentNullComparisonAnalyzer : DiagnosticAnalyzer
     {
+        internal const string StricterOptionName = "unity_helpers_wuh017_stricter";
+
         private const string ComponentMetadataName = "UnityEngine.Component";
         private const string GameObjectMetadataName = "UnityEngine.GameObject";
         private const string UnityObjectMetadataName = "UnityEngine.Object";
@@ -49,6 +51,32 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
+
+        private static bool IsStricterEnabled(AnalyzerOptions options, SyntaxTree tree)
+        {
+            if (options == null)
+            {
+                return false;
+            }
+
+            AnalyzerConfigOptions treeOptions = options.AnalyzerConfigOptionsProvider.GetOptions(
+                tree
+            );
+            if (
+                treeOptions.TryGetValue(StricterOptionName, out string treeValue)
+                && bool.TryParse(treeValue, out bool treeEnabled)
+            )
+            {
+                return treeEnabled;
+            }
+
+            return options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
+                    StricterOptionName,
+                    out string value
+                )
+                && bool.TryParse(value, out bool enabled)
+                && enabled;
+        }
 
         private static void OnCompilationStart(CompilationStartAnalysisContext context)
         {
@@ -71,6 +99,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             );
             context.RegisterOperationAction(searches.OnComparison, OperationKind.BinaryOperator);
             context.RegisterOperationAction(searches.OnNullPattern, OperationKind.IsPattern);
+            context.RegisterOperationAction(searches.OnInvocation, OperationKind.Invocation);
         }
 
         /// <inheritdoc />
@@ -205,6 +234,56 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return null;
             }
 
+            private static bool IsPartOfNullTest(IOperation operation)
+            {
+                IOperation current = operation;
+                IOperation parent = current.Parent;
+                while (parent is IConversionOperation || parent is IParenthesizedOperation)
+                {
+                    current = parent;
+                    parent = current.Parent;
+                }
+
+                if (
+                    parent is IBinaryOperation binary
+                    && (
+                        binary.OperatorKind == BinaryOperatorKind.Equals
+                        || binary.OperatorKind == BinaryOperatorKind.NotEquals
+                    )
+                )
+                {
+                    return IsNull(WithoutConversions(binary.LeftOperand))
+                        || IsNull(WithoutConversions(binary.RightOperand));
+                }
+
+                return parent is IIsPatternOperation pattern && IsNullPattern(pattern.Pattern);
+            }
+
+            private static bool IsDiscarded(IOperation operation)
+            {
+                IOperation current = operation;
+                IOperation parent = current.Parent;
+                while (
+                    parent is IConversionOperation
+                    || parent is IParenthesizedOperation
+                    || parent is IConditionalAccessOperation conditional
+                        && conditional.WhenNotNull == current
+                )
+                {
+                    current = parent;
+                    parent = current.Parent;
+                }
+
+                if (parent is IExpressionStatementOperation)
+                {
+                    return true;
+                }
+
+                return parent is ISimpleAssignmentOperation assignment
+                    && assignment.Target is IDiscardOperation
+                    && assignment.Value == current;
+            }
+
             /// <summary>
             /// Reports <c>GetComponent(...) == null</c> and <c>!= null</c> in either operand order.
             /// </summary>
@@ -255,6 +334,39 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
 
                 Report(context, operation, WithoutConversions(operation.Value));
+            }
+
+            /// <summary>
+            /// Reports a stored or used same-object <c>GetComponent</c> when the stricter option
+            /// is enabled. A call that is already a null test, or whose result is thrown away, is
+            /// left to the default shape.
+            /// </summary>
+            internal void OnInvocation(OperationAnalysisContext context)
+            {
+                IInvocationOperation invocation = (IInvocationOperation)context.Operation;
+                if (
+                    !IsStricterEnabled(context.Options, invocation.Syntax.SyntaxTree)
+                    || !TryDescribeReplacement(
+                        invocation,
+                        out string outForm,
+                        out string existenceForm
+                    )
+                    || IsPartOfNullTest(invocation)
+                    || IsDiscarded(invocation)
+                )
+                {
+                    return;
+                }
+
+                context.ReportDiagnostic(
+                    Diagnostic.Create(
+                        UnityHelpersDiagnostics.GetComponentComparedAgainstNull,
+                        invocation.Syntax.GetLocation(),
+                        invocation.Syntax.ToString(),
+                        outForm,
+                        existenceForm
+                    )
+                );
             }
 
             private void Report(

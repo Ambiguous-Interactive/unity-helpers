@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     using System.Collections.Generic;
     using System.Collections.Immutable;
     using Microsoft.CodeAnalysis;
+    using Microsoft.CodeAnalysis.CSharp.Syntax;
     using Microsoft.CodeAnalysis.Diagnostics;
     using Microsoft.CodeAnalysis.Operations;
 
@@ -32,6 +33,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class UntestedTryOutAnalyzer : DiagnosticAnalyzer
     {
+        internal const string StricterOptionName = "unity_helpers_wuh008_stricter";
+
         private const string TryPrefix = "Try";
 
         private static readonly ImmutableArray<DiagnosticDescriptor> SupportedRules =
@@ -40,9 +43,39 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
 
+        private static bool IsStricterEnabled(AnalyzerOptions options, SyntaxTree tree)
+        {
+            if (options == null)
+            {
+                return false;
+            }
+
+            AnalyzerConfigOptions treeOptions = options.AnalyzerConfigOptionsProvider.GetOptions(
+                tree
+            );
+            if (
+                treeOptions.TryGetValue(StricterOptionName, out string treeValue)
+                && bool.TryParse(treeValue, out bool treeEnabled)
+            )
+            {
+                return treeEnabled;
+            }
+
+            return options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
+                    StricterOptionName,
+                    out string value
+                )
+                && bool.TryParse(value, out bool enabled)
+                && enabled;
+        }
+
         private static void OnOperationBlockStart(OperationBlockStartAnalysisContext context)
         {
-            BlockState state = new BlockState();
+            SyntaxTree tree =
+                context.OperationBlocks.Length == 0
+                    ? null
+                    : context.OperationBlocks[0].Syntax.SyntaxTree;
+            BlockState state = new BlockState(IsStricterEnabled(context.Options, tree));
             context.RegisterOperationAction(state.OnInvocation, OperationKind.Invocation);
             context.RegisterOperationAction(
                 state.OnSimpleAssignment,
@@ -224,11 +257,25 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             /// </summary>
             public bool Reported { get; set; }
 
-            public Binding(ISymbol symbol, int writtenAt, string untestedTryMethodName)
+            /// <summary>The call site, when this binding came from an untested <c>TryXxx</c>.</summary>
+            public Location Location { get; }
+
+            /// <summary>Whether this write runs on every path that reaches it.</summary>
+            public bool Definite { get; }
+
+            public Binding(
+                ISymbol symbol,
+                int writtenAt,
+                string untestedTryMethodName,
+                Location location = null,
+                bool definite = true
+            )
             {
                 Symbol = symbol;
                 WrittenAt = writtenAt;
                 UntestedTryMethodName = untestedTryMethodName;
+                Location = location;
+                Definite = definite;
             }
         }
 
@@ -261,8 +308,113 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private sealed class BlockState
         {
             private readonly object _gate = new object();
+            private readonly bool _stricter;
             private readonly List<Binding> _bindings = new List<Binding>();
             private readonly List<ReadSite> _reads = new List<ReadSite>();
+            private readonly List<ReadSite> _refUses = new List<ReadSite>();
+
+            internal BlockState(bool stricter)
+            {
+                _stricter = stricter;
+            }
+
+            private static IEnumerable<IOperation> Descendants(IOperation operation)
+            {
+                if (operation == null)
+                {
+                    yield break;
+                }
+
+                Stack<IOperation> pending = new Stack<IOperation>();
+                pending.Push(operation);
+                while (pending.Count != 0)
+                {
+                    IOperation current = pending.Pop();
+                    yield return current;
+                    foreach (IOperation child in current.Children)
+                    {
+                        pending.Push(child);
+                    }
+                }
+            }
+
+            private static bool IsDeclaredInside(ISymbol symbol, IOperation nestedFunction)
+            {
+                foreach (SyntaxReference reference in symbol.DeclaringSyntaxReferences)
+                {
+                    if (nestedFunction.Syntax.Span.Contains(reference.Span))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            private static bool CanReachLaterIteration(ReadSite read, Binding binding)
+            {
+                if (
+                    read.Location.SourceTree == null
+                    || binding.Location == null
+                    || binding.Location.SourceTree != read.Location.SourceTree
+                )
+                {
+                    return false;
+                }
+
+                SyntaxNode node = read
+                    .Location.SourceTree.GetRoot()
+                    .FindNode(read.Location.SourceSpan);
+                for (SyntaxNode current = node; current != null; current = current.Parent)
+                {
+                    if (
+                        current is ForStatementSyntax
+                        || current is WhileStatementSyntax
+                        || current is CommonForEachStatementSyntax
+                        || current is DoStatementSyntax
+                    )
+                    {
+                        if (current.Span.Contains(binding.Location.SourceSpan))
+                        {
+                            return true;
+                        }
+                    }
+                }
+
+                return false;
+            }
+
+            private static bool IsDefinite(IOperation operation)
+            {
+                for (
+                    IOperation current = operation.Parent;
+                    current != null;
+                    current = current.Parent
+                )
+                {
+                    if (
+                        current is IConditionalOperation
+                        || current is ILoopOperation
+                        || current is ITryOperation
+                        || current is ICoalesceOperation
+                        || current is IConditionalAccessOperation
+                        || current is ISwitchOperation
+                        || current is ICatchClauseOperation
+                        || current is IAnonymousFunctionOperation
+                        || current is ILocalFunctionOperation
+                        || current is IBinaryOperation binary
+                            && (
+                                binary.OperatorKind == BinaryOperatorKind.ConditionalAnd
+                                || binary.OperatorKind == BinaryOperatorKind.ConditionalOr
+                            )
+                    )
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
 
             public void OnInvocation(OperationAnalysisContext context)
             {
@@ -286,7 +438,25 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     }
 
                     string methodName = untested && refKind == RefKind.Out ? target.Name : null;
-                    Add(new Binding(symbol, writtenAt, methodName));
+                    Add(
+                        new Binding(
+                            symbol,
+                            writtenAt,
+                            methodName,
+                            methodName == null ? null : invocation.Syntax.GetLocation(),
+                            definite: IsDefinite(invocation)
+                        )
+                    );
+                    if (refKind == RefKind.Ref)
+                    {
+                        AddRefUse(
+                            new ReadSite(
+                                symbol,
+                                argument.Syntax.Span.Start,
+                                argument.Syntax.GetLocation()
+                            )
+                        );
+                    }
                 }
             }
 
@@ -296,7 +466,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     context.Operation;
                 if (TryGetTrackedSymbol(assignment.Target, out ISymbol symbol))
                 {
-                    Add(new Binding(symbol, assignment.Syntax.Span.End, null));
+                    Add(
+                        new Binding(
+                            symbol,
+                            assignment.Syntax.Span.End,
+                            null,
+                            definite: IsDefinite(assignment)
+                        )
+                    );
                 }
             }
 
@@ -309,7 +486,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     return;
                 }
 
-                Add(new Binding(declarator.Symbol, declarator.Syntax.Span.End, null));
+                Add(
+                    new Binding(
+                        declarator.Symbol,
+                        declarator.Syntax.Span.End,
+                        null,
+                        definite: IsDefinite(declarator)
+                    )
+                );
             }
 
             public void OnReference(OperationAnalysisContext context)
@@ -346,10 +530,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 List<Binding> written;
                 List<ReadSite> ordered;
+                List<ReadSite> refUses;
                 lock (_gate)
                 {
                     written = new List<Binding>(_bindings);
                     ordered = new List<ReadSite>(_reads);
+                    refUses = new List<ReadSite>(_refUses);
                 }
 
                 bool anyUntested = false;
@@ -362,7 +548,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     }
                 }
 
-                if (!anyUntested || ordered.Count == 0)
+                if (!anyUntested || (!_stricter && ordered.Count == 0))
                 {
                     return;
                 }
@@ -388,6 +574,136 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
 
                 ordered.Sort((left, right) => left.ReadAt.CompareTo(right.ReadAt));
+
+                if (_stricter)
+                {
+                    HashSet<ISymbol> captured = new HashSet<ISymbol>(
+                        SymbolEqualityComparer.Default
+                    );
+                    foreach (IOperation block in context.OperationBlocks)
+                    {
+                        foreach (IOperation operation in Descendants(block))
+                        {
+                            if (
+                                !(operation is IAnonymousFunctionOperation)
+                                && !(operation is ILocalFunctionOperation)
+                            )
+                            {
+                                continue;
+                            }
+
+                            foreach (IOperation nested in Descendants(operation))
+                            {
+                                if (
+                                    nested is ILocalReferenceOperation local
+                                    && !IsDeclaredInside(local.Local, operation)
+                                )
+                                {
+                                    captured.Add(local.Local);
+                                }
+                            }
+                        }
+                    }
+
+                    foreach (Binding binding in written)
+                    {
+                        if (
+                            binding.UntestedTryMethodName == null
+                            || binding.Reported
+                            || binding.Location == null
+                            || !(binding.Symbol is ILocalSymbol)
+                            || captured.Contains(binding.Symbol)
+                        )
+                        {
+                            continue;
+                        }
+
+                        if (!bySymbol.TryGetValue(binding.Symbol, out List<Binding> forSymbol))
+                        {
+                            continue;
+                        }
+
+                        int bindingIndex = forSymbol.IndexOf(binding);
+                        int nextWrite = int.MaxValue;
+                        for (int index = bindingIndex + 1; index < forSymbol.Count; ++index)
+                        {
+                            if (forSymbol[index].Definite)
+                            {
+                                nextWrite = forSymbol[index].WrittenAt;
+                                break;
+                            }
+                        }
+                        bool used = false;
+                        foreach (ReadSite read in ordered)
+                        {
+                            if (!SymbolEqualityComparer.Default.Equals(read.Symbol, binding.Symbol))
+                            {
+                                continue;
+                            }
+
+                            if (binding.WrittenAt <= read.ReadAt && read.ReadAt < nextWrite)
+                            {
+                                used = true;
+                                break;
+                            }
+
+                            if (
+                                read.ReadAt < binding.WrittenAt
+                                && CanReachLaterIteration(read, binding)
+                            )
+                            {
+                                used = true;
+                                break;
+                            }
+                        }
+
+                        if (!used)
+                        {
+                            foreach (ReadSite use in refUses)
+                            {
+                                if (
+                                    !SymbolEqualityComparer.Default.Equals(
+                                        use.Symbol,
+                                        binding.Symbol
+                                    )
+                                )
+                                {
+                                    continue;
+                                }
+
+                                if (binding.WrittenAt <= use.ReadAt && use.ReadAt < nextWrite)
+                                {
+                                    used = true;
+                                    break;
+                                }
+
+                                if (
+                                    use.ReadAt < binding.WrittenAt
+                                    && CanReachLaterIteration(use, binding)
+                                )
+                                {
+                                    used = true;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (used)
+                        {
+                            continue;
+                        }
+
+                        binding.Reported = true;
+                        context.ReportDiagnostic(
+                            Diagnostic.Create(
+                                UnityHelpersDiagnostics.UntestedTryOutValueIsRead,
+                                binding.Location,
+                                binding.UntestedTryMethodName,
+                                binding.Symbol.Name
+                            )
+                        );
+                    }
+                }
 
                 foreach (ReadSite read in ordered)
                 {
@@ -426,6 +742,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                             read.Symbol.Name
                         )
                     );
+                }
+            }
+
+            private void AddRefUse(ReadSite use)
+            {
+                lock (_gate)
+                {
+                    _refUses.Add(use);
                 }
             }
 

@@ -27,6 +27,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
     public sealed class UntestedTryOutAnalyzerTests
     {
         private const string DiagnosticId = "WUH008";
+        private const string StricterOptionName = "unity_helpers_wuh008_stricter";
 
         /// <summary>
         /// A consumer's own surface, so the fixtures prove the rule is about the <c>TryXxx</c>
@@ -75,9 +76,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             return reported[0];
         }
 
-        private static ImmutableArray<Diagnostic> Analyze(string body)
+        private static ImmutableArray<Diagnostic> Analyze(string body, bool stricter = false)
         {
-            return Analyze(body, ReportDiagnostic.Default);
+            return Analyze(body, ReportDiagnostic.Default, stricter);
         }
 
         /// <summary>
@@ -91,7 +92,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         /// of them to.
         /// </param>
         /// <returns>Everything the analyzer reported.</returns>
-        private static ImmutableArray<Diagnostic> Analyze(string body, ReportDiagnostic reportedAs)
+        private static ImmutableArray<Diagnostic> Analyze(
+            string body,
+            ReportDiagnostic reportedAs,
+            bool stricter = false,
+            bool treeScoped = false
+        )
         {
             string source =
                 "using System;\n"
@@ -140,9 +146,19 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 "The fixture must compile"
             );
 
+            AnalyzerOptions analyzerOptions = new AnalyzerOptions(
+                ImmutableArray<AdditionalText>.Empty,
+                new TestAnalyzerConfigOptionsProvider(
+                    StricterOptionName,
+                    stricter ? "true" : string.Empty,
+                    treeScoped || stricter ? "true" : string.Empty
+                )
+            );
+
             return compilation
                 .WithAnalyzers(
-                    ImmutableArray.Create<DiagnosticAnalyzer>(new UntestedTryOutAnalyzer())
+                    ImmutableArray.Create<DiagnosticAnalyzer>(new UntestedTryOutAnalyzer()),
+                    analyzerOptions
                 )
                 .GetAnalyzerDiagnosticsAsync()
                 .GetAwaiter()
@@ -449,6 +465,351 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         /// <summary>
+        /// The opt-in stricter shape: a named local <c>out</c> the block never reads again is
+        /// reported at the call, where <c>out _</c> is the repair.
+        /// </summary>
+        [Test]
+        public void AStricterModeReportsANamedOutThatIsNeverRead()
+        {
+            const string body =
+                @"public static void Run(Dictionary<string, Thing> map, string key)
+                  {
+                      _ = map.TryGetValue(key, out Thing unused);
+                  }";
+
+            Assert.IsEmpty(Analyze(body), "the default mode must keep the fire-and-forget quiet");
+
+            ImmutableArray<Diagnostic> reported = Analyze(body, stricter: true);
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+            string message = reported[0].GetMessage();
+            StringAssert.Contains("TryGetValue", message);
+            StringAssert.Contains("unused", message);
+            StringAssert.Contains(
+                "TryGetValue",
+                reported[0].Location.SourceTree.GetText().ToString(reported[0].Location.SourceSpan),
+                "the diagnostic must land on the call, where 'out _' belongs"
+            );
+        }
+
+        [Test]
+        public void AStricterModeReadsFileScopedOptions()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Dictionary<string, Thing> map, string key)
+                  {
+                      _ = map.TryGetValue(key, out Thing unused);
+                  }",
+                ReportDiagnostic.Default,
+                stricter: false,
+                treeScoped: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(DiagnosticId, reported[0].Id);
+        }
+
+        /// <summary>
+        /// A later write replaces the value before the read, so the call's <c>out</c> is unused.
+        /// </summary>
+        [Test]
+        public void AStricterModeReportsAnOutOverwrittenBeforeItsRead()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Source source)
+                  {
+                      _ = source.TryFill(out Thing value);
+                      value = new Thing();
+                      value.Use();
+                  }",
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            StringAssert.Contains("TryFill", reported[0].GetMessage());
+        }
+
+        /// <summary>
+        /// A conditional write does not run on every path, so a later read may still use the
+        /// value the call wrote.
+        /// </summary>
+        [Test]
+        public void AStricterModeKeepsAConditionalWriteFromHidingTheOut()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static void Run(Source source, bool condition)
+                      {
+                          _ = source.TryFill(out Thing value);
+                          if (condition)
+                          {
+                              value = new Thing();
+                          }
+
+                          value.Use();
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
+        /// A captured local's read is the default report; the stricter mode must not add a second
+        /// unused-value report at the call.
+        /// </summary>
+        [Test]
+        public void AStricterModeDoesNotDoubleReportACapturedRead()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Source source)
+                  {
+                      _ = source.TryFill(out Thing value);
+                      Action consume = () => value.Use();
+                      consume();
+                  }",
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(
+                "value",
+                reported[0].Location.SourceTree.GetText().ToString(reported[0].Location.SourceSpan),
+                "the read in the lambda is the one place that needs the guard"
+            );
+        }
+
+        /// <summary>
+        /// A short-circuit write does not run on every path, so a later read may still use the
+        /// value the first call wrote.
+        /// </summary>
+        [Test]
+        public void AStricterModeKeepsAShortCircuitWriteFromHidingTheOut()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static void Run(Source source, bool condition)
+                      {
+                          _ = source.TryFill(out Thing value);
+                          bool ok = condition && source.TryFill(out value);
+                          if (!ok)
+                          {
+                              return;
+                          }
+
+                          value.Use();
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
+        /// A <c>ref</c> use before the call can consume the value on the next loop iteration.
+        /// </summary>
+        [Test]
+        public void AStricterModeCountsARefUseOnAnEarlierIteration()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"private static void Consume(ref Thing value) { }
+
+                      public static void Run(Source source)
+                      {
+                          Thing value = null;
+                          for (int index = 0; index < 2; index++)
+                          {
+                              Consume(ref value);
+                              _ = source.TryFill(out value);
+                          }
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        [Test]
+        public void AStricterModeCountsARefUseInADeconstructingForeach()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"private static void Consume(ref Thing value) { }
+
+                      public static void Run(Source source)
+                      {
+                          Thing value = null;
+                          (int, int)[] pairs = new (int, int)[1];
+                          foreach ((int x, int y) in pairs)
+                          {
+                              Consume(ref value);
+                              _ = source.TryFill(out value);
+                          }
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
+        /// A local declared inside the nested function is not a capture of an outer local.
+        /// </summary>
+        [Test]
+        public void AStricterModeReportsAnUnusedOutInsideALambda()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Source source)
+                  {
+                      Action run = () => { source.TryFill(out Thing unused); };
+                      run();
+                  }",
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            StringAssert.Contains("unused", reported[0].GetMessage());
+        }
+
+        /// <summary>
+        /// Passing the value through <c>ref</c> can consume it, so the call is not an unused slot.
+        /// </summary>
+        [Test]
+        public void AStricterModeTreatsARefArgumentAsConsumption()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"private static void Consume(ref int value) { value++; }
+
+                      public static void Run(Dictionary<string, int> map, string key)
+                      {
+                          _ = map.TryGetValue(key, out int value);
+                          Consume(ref value);
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
+        /// A read before the call can run again on the next iteration, after the write.
+        /// </summary>
+        [Test]
+        public void AStricterModeTreatsAReadInTheSameLoopAsConsumption()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static void Run(Source source)
+                      {
+                          Thing value = null;
+                          for (int index = 0; index < 3; index++)
+                          {
+                              if (value != null)
+                              {
+                                  value.Use();
+                              }
+
+                              _ = source.TryFill(out value);
+                          }
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
+        /// A read after the call is the original WUH008 shape, even with the stricter option on.
+        /// </summary>
+        [Test]
+        public void AStricterModeKeepsReportingTheReadRatherThanTheCall()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Dictionary<string, Thing> map, string key)
+                  {
+                      _ = map.TryGetValue(key, out Thing thing);
+                      thing.Use();
+                  }",
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(
+                "thing",
+                reported[0].Location.SourceTree.GetText().ToString(reported[0].Location.SourceSpan),
+                "the read, not the call, is where the missing guard belongs"
+            );
+        }
+
+        [TestCase(
+            "a discard",
+            @"public static void Run(Dictionary<string, Thing> map, string key)
+              {
+                  _ = map.TryGetValue(key, out _);
+              }"
+        )]
+        [TestCase(
+            "a tested call",
+            @"public static void Run(Dictionary<string, Thing> map, string key)
+              {
+                  if (map.TryGetValue(key, out Thing thing))
+                  {
+                      thing.Use();
+                  }
+              }"
+        )]
+        [TestCase(
+            "an out bound to a static field",
+            @"private static Thing Shared;
+              public static void Run(Source source)
+              {
+                  _ = source.TryFill(out Shared);
+              }"
+        )]
+        [TestCase(
+            "an out bound to a parameter",
+            @"public static void Run(Source source, Thing value)
+              {
+                  _ = source.TryFill(out value);
+              }"
+        )]
+        public void AStricterModeIgnoresShapesThatDoNotNeedOutDiscard(string shape, string body)
+        {
+            Assert.IsEmpty(Analyze(body, stricter: true), shape + " must not be reported");
+        }
+
+        /// <summary>
+        /// Each named local is its own slot: one read <c>out</c> must not hide an unused sibling.
+        /// </summary>
+        [Test]
+        public void AStricterModeReportsTheUnusedSiblingAlongsideTheRead()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Source source, int key)
+                  {
+                      _ = source.TryGetPair(key, out Thing first, out Thing second);
+                      second.Use();
+                  }",
+                stricter: true
+            );
+
+            Assert.AreEqual(2, reported.Length);
+            bool unusedSibling = false;
+            bool untestedRead = false;
+            foreach (Diagnostic diagnostic in reported)
+            {
+                string message = diagnostic.GetMessage();
+                if (message.Contains("first"))
+                {
+                    unusedSibling = true;
+                }
+                if (message.Contains("second"))
+                {
+                    untestedRead = true;
+                }
+            }
+
+            Assert.IsTrue(unusedSibling, "the unused 'first' slot must be reported");
+            Assert.IsTrue(untestedRead, "the read of 'second' must keep its original report");
+        }
+
+        /// <summary>
         /// The consumer contract: on by default, so a project that has taken on this package gets
         /// the safety without discovering it, but never able to fail their build.
         /// </summary>
@@ -485,6 +846,51 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 Analyze(offending, ReportDiagnostic.Suppress),
                 "and one who does not want it must be able to turn it off"
             );
+        }
+
+        private sealed class TestAnalyzerConfigOptionsProvider : AnalyzerConfigOptionsProvider
+        {
+            public override AnalyzerConfigOptions GlobalOptions => _global;
+
+            private readonly AnalyzerConfigOptions _global;
+            private readonly AnalyzerConfigOptions _tree;
+
+            internal TestAnalyzerConfigOptionsProvider(
+                string key,
+                string globalValue,
+                string treeValue
+            )
+            {
+                _global = new TestAnalyzerConfigOptions(key, globalValue);
+                _tree = new TestAnalyzerConfigOptions(key, treeValue);
+            }
+
+            public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
+            {
+                return _tree;
+            }
+
+            public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
+            {
+                return _tree;
+            }
+        }
+
+        private sealed class TestAnalyzerConfigOptions : AnalyzerConfigOptions
+        {
+            private readonly Dictionary<string, string> _values = new Dictionary<string, string>(
+                StringComparer.Ordinal
+            );
+
+            internal TestAnalyzerConfigOptions(string key, string value)
+            {
+                _values[key] = value;
+            }
+
+            public override bool TryGetValue(string key, out string value)
+            {
+                return _values.TryGetValue(key, out value);
+            }
         }
     }
 }

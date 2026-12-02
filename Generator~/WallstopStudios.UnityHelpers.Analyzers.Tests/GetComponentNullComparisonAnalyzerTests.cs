@@ -27,6 +27,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
     public sealed class GetComponentNullComparisonAnalyzerTests
     {
         private const string GetComponentNullComparisonId = "WUH017";
+        private const string StricterOptionName = "unity_helpers_wuh017_stricter";
 
         /// <summary>
         /// Enough of <c>UnityEngine</c> for the search family to be real.
@@ -194,7 +195,9 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             string body,
             string stubs,
             ReportDiagnostic reportedAs,
-            bool withUnityUsing = true
+            bool withUnityUsing = true,
+            bool stricter = false,
+            bool treeScoped = false
         )
         {
             string source =
@@ -243,11 +246,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 "The fixture must compile"
             );
 
+            AnalyzerOptions analyzerOptions = new AnalyzerOptions(
+                ImmutableArray<AdditionalText>.Empty,
+                new TestAnalyzerConfigOptionsProvider(
+                    StricterOptionName,
+                    stricter ? "true" : string.Empty,
+                    treeScoped || stricter ? "true" : string.Empty
+                )
+            );
+
             return compilation
                 .WithAnalyzers(
                     ImmutableArray.Create<DiagnosticAnalyzer>(
                         new GetComponentNullComparisonAnalyzer()
-                    )
+                    ),
+                    analyzerOptions
                 )
                 .GetAnalyzerDiagnosticsAsync()
                 .GetAwaiter()
@@ -568,6 +581,191 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         /// <summary>
+        /// The opt-in stricter shape: a result that is stored or used still pays the Editor
+        /// allocation, so the same <c>TryGetComponent</c> repair applies.
+        /// </summary>
+        [TestCase(
+            "a stored generic result",
+            @"public static void Run(MonoBehaviour subject)
+              {
+                  SpriteRenderer renderer = subject.GetComponent<SpriteRenderer>();
+                  renderer.name = string.Empty;
+              }"
+        )]
+        [TestCase(
+            "a returned generic result",
+            @"public static SpriteRenderer Find(MonoBehaviour subject) =>
+                  subject.GetComponent<SpriteRenderer>();"
+        )]
+        [TestCase(
+            "a result passed as an argument",
+            @"public static void Consume(SpriteRenderer renderer) { }
+              public static void Run(MonoBehaviour subject) =>
+                  Consume(subject.GetComponent<SpriteRenderer>());"
+        )]
+        [TestCase(
+            "a stored Type result",
+            @"public static Component Find(MonoBehaviour subject, System.Type type) =>
+                  subject.GetComponent(type);"
+        )]
+        [TestCase(
+            "a stored result off a GameObject",
+            @"public static SpriteRenderer Find(GameObject subject) =>
+                  subject.GetComponent<SpriteRenderer>();"
+        )]
+        public void AStricterModeReportsStoredOrUsedResults(string shape, string body)
+        {
+            Assert.IsEmpty(
+                Analyze(body, UnityStubs, ReportDiagnostic.Default),
+                shape + " must stay quiet unless the stricter option is set"
+            );
+
+            ImmutableArray<Diagnostic> reported = Analyze(
+                body,
+                UnityStubs,
+                ReportDiagnostic.Default,
+                stricter: true
+            );
+            Assert.AreEqual(1, reported.Length, shape + " must report once");
+            Assert.AreEqual(GetComponentNullComparisonId, reported[0].Id);
+            StringAssert.Contains("TryGetComponent", reported[0].GetMessage());
+        }
+
+        [TestCase(
+            "a null comparison",
+            @"public static bool Missing(MonoBehaviour subject) =>
+                  subject.GetComponent<SpriteRenderer>() == null;"
+        )]
+        [TestCase(
+            "a negated null comparison",
+            @"public static bool Has(MonoBehaviour subject) =>
+                  subject.GetComponent<SpriteRenderer>() != null;"
+        )]
+        [TestCase(
+            "a null pattern",
+            @"public static bool Missing(MonoBehaviour subject) =>
+                  subject.GetComponent<SpriteRenderer>() is null;"
+        )]
+        public void AStricterModeDoesNotDoubleReportNullTests(string shape, string body)
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                body,
+                UnityStubs,
+                ReportDiagnostic.Default,
+                stricter: true
+            );
+            Assert.AreEqual(1, reported.Length, shape + " must keep exactly one report");
+        }
+
+        [TestCase(
+            "a discarded call",
+            @"public static void Run(MonoBehaviour subject)
+              {
+                  subject.GetComponent<SpriteRenderer>();
+              }"
+        )]
+        [TestCase(
+            "a hierarchy search",
+            @"public static SpriteRenderer Find(MonoBehaviour subject) =>
+                  subject.GetComponentInChildren<SpriteRenderer>();"
+        )]
+        [TestCase(
+            "the package helper",
+            @"public static SpriteRenderer Find(UnityEngine.Object target) =>
+                  WallstopStudios.UnityHelpers.Core.Helper.Helpers.GetComponent<SpriteRenderer>(
+                      target
+                  );"
+        )]
+        public void AStricterModeIgnoresShapesWithoutASameObjectTryFix(string shape, string body)
+        {
+            Assert.IsEmpty(
+                Analyze(body, UnityStubs, ReportDiagnostic.Default, stricter: true),
+                shape + " must not be reported"
+            );
+        }
+
+        [Test]
+        public void AStricterModeIgnoresALookalikeGetComponent()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static int Find(Fake.Widget widget) => widget.GetComponent<int>();",
+                    LookalikeStubs,
+                    ReportDiagnostic.Default,
+                    withUnityUsing: false,
+                    stricter: true
+                ),
+                "a method that merely spells GetComponent is not Unity's search"
+            );
+        }
+
+        [Test]
+        public void AStricterModeReadsFileScopedOptions()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static SpriteRenderer Find(MonoBehaviour subject) =>
+                      subject.GetComponent<SpriteRenderer>();",
+                UnityStubs,
+                ReportDiagnostic.Default,
+                stricter: false,
+                treeScoped: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(GetComponentNullComparisonId, reported[0].Id);
+        }
+
+        [Test]
+        public void AStricterModeIgnoresADiscardedConditionalAccess()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"public static void Run(MonoBehaviour subject)
+                      {
+                          subject?.GetComponent<SpriteRenderer>();
+                      }",
+                    UnityStubs,
+                    ReportDiagnostic.Default,
+                    stricter: true
+                ),
+                "a conditional-access result that is thrown away is still discarded"
+            );
+        }
+
+        [Test]
+        public void AStricterModeReportsAConditionalNullTest()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static bool Missing(MonoBehaviour subject) =>
+                      subject?.GetComponent<SpriteRenderer>() == null;",
+                UnityStubs,
+                ReportDiagnostic.Default,
+                stricter: true
+            );
+
+            Assert.AreEqual(
+                1,
+                reported.Length,
+                "the default reporter does not see a conditional-access candidate, so the stricter shape must report it"
+            );
+        }
+
+        [Test]
+        public void AStricterModeReportsAStoredConditionalAccess()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static SpriteRenderer Find(MonoBehaviour subject) =>
+                      subject?.GetComponent<SpriteRenderer>();",
+                UnityStubs,
+                ReportDiagnostic.Default,
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            Assert.AreEqual(GetComponentNullComparisonId, reported[0].Id);
+        }
+
+        /// <summary>
         /// The consumer contract: on by default, capped at a warning, and always suppressible.
         /// </summary>
         /// <remarks>
@@ -604,6 +802,51 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 Messages(Analyze(offending, UnityStubs, ReportDiagnostic.Suppress)),
                 "and one who does not want it must be able to turn it off"
             );
+        }
+
+        private sealed class TestAnalyzerConfigOptionsProvider : AnalyzerConfigOptionsProvider
+        {
+            public override AnalyzerConfigOptions GlobalOptions => _global;
+
+            private readonly AnalyzerConfigOptions _global;
+            private readonly AnalyzerConfigOptions _tree;
+
+            internal TestAnalyzerConfigOptionsProvider(
+                string key,
+                string globalValue,
+                string treeValue
+            )
+            {
+                _global = new TestAnalyzerConfigOptions(key, globalValue);
+                _tree = new TestAnalyzerConfigOptions(key, treeValue);
+            }
+
+            public override AnalyzerConfigOptions GetOptions(SyntaxTree tree)
+            {
+                return _tree;
+            }
+
+            public override AnalyzerConfigOptions GetOptions(AdditionalText textFile)
+            {
+                return _tree;
+            }
+        }
+
+        private sealed class TestAnalyzerConfigOptions : AnalyzerConfigOptions
+        {
+            private readonly Dictionary<string, string> _values = new Dictionary<string, string>(
+                StringComparer.Ordinal
+            );
+
+            internal TestAnalyzerConfigOptions(string key, string value)
+            {
+                _values[key] = value;
+            }
+
+            public override bool TryGetValue(string key, out string value)
+            {
+                return _values.TryGetValue(key, out value);
+            }
         }
     }
 }
