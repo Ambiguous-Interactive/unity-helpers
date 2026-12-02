@@ -709,6 +709,106 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void ANonGenericQueueEnqueueIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk(System.Collections.Queue rows) { for (int index = 0; index < rows.Count; index++) { rows.Enqueue(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void ANonGenericStackPushIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk(System.Collections.Stack rows) { for (int index = 0; index < rows.Count; index++) { rows.Push(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void AUserDefinedConversionStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Source { public static implicit operator System.Collections.Generic.List<int>(Source source) { return new System.Collections.Generic.List<int>(); } } public static void Walk(Source source) { for (int index = 0; index < ((System.Collections.Generic.List<int>)source).Count; index++) { ((System.Collections.Generic.List<int>)source).Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AnExplicitCallInsideAnInitializerIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public sealed class Holder { public int Value; } public static void Walk(System.Collections.Generic.Stack<int> rows) { for (int index = 0; index < rows.Count; index++) { Holder holder = new Holder { Value = rows.Pop() }; } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void AnExplicitConversionStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(object source) { for (int index = 0; index < ((System.Collections.Generic.List<int>)source).Count; index++) { ((System.Collections.Generic.List<int>)source).Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AnInitializerReceiverInsideTheContainingInstanceStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Bag : System.Collections.Generic.List<int> { public void Walk() { for (int index = 0; index < Count; index++) { Bag other = new Bag { index }; } } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AConstructorArgumentMutationIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public sealed class Wrapper { public Wrapper(int value) { } } public static void Walk(System.Collections.Generic.Stack<int> rows) { for (int index = 0; index < rows.Count; index++) { Wrapper wrapper = new Wrapper(rows.Pop()); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void AnObjectInitializerStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Bag : System.Collections.Generic.List<int> { } public static void Walk(Bag rows) { for (int index = 0; index < rows.Count; index++) { Bag other = new Bag { index }; } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
         public void ACollectionAddIsReported()
         {
             Assert.AreEqual(
