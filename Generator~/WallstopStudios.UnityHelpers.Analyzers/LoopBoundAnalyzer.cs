@@ -178,10 +178,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 if (current is IFieldReferenceOperation field)
                 {
                     parts.Add(field.Field.Name);
+                    parts.Add(field.Field.ContainingType?.ToDisplayString() ?? string.Empty);
                     current = field.Instance;
                     if (current == null)
                     {
-                        parts.Add(field.Field.ContainingType?.ToDisplayString() ?? string.Empty);
                         break;
                     }
 
@@ -190,13 +190,17 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
                 if (current is IPropertyReferenceOperation property)
                 {
+                    if (property.Arguments.Length != 0)
+                    {
+                        path = null;
+                        return false;
+                    }
+
                     parts.Add(property.Property.Name);
+                    parts.Add(property.Property.ContainingType?.ToDisplayString() ?? string.Empty);
                     current = property.Instance;
                     if (current == null)
                     {
-                        parts.Add(
-                            property.Property.ContainingType?.ToDisplayString() ?? string.Empty
-                        );
                         break;
                     }
 

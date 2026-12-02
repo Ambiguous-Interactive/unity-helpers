@@ -31,7 +31,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             ReportDiagnostic reportedAs,
             string additionalSource = "",
             bool mutableBound = false,
-            bool treeScoped = false
+            bool treeScoped = false,
+            bool? treeOption = null
         )
         {
             string source =
@@ -85,7 +86,13 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                 new TestAnalyzerConfigOptionsProvider(
                     MutableBoundOptionName,
                     mutableBound ? "true" : string.Empty,
-                    treeScoped || mutableBound ? "true" : string.Empty
+                    treeOption.HasValue
+                        ? treeOption.Value
+                            ? "true"
+                            : "false"
+                        : treeScoped || mutableBound
+                            ? "true"
+                            : string.Empty
                 )
             );
 
@@ -754,6 +761,43 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
                     ReportDiagnostic.Warn,
                     mutableBound: true
                 ).Length
+            );
+        }
+
+        [Test]
+        public void AHiddenFieldOfAnotherTypeStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public class Base { public System.Collections.Generic.List<int> rows; } public sealed class Derived : Base { public new System.Collections.Generic.List<int> rows; public void Walk() { for (int index = 0; index < rows.Count; index++) { base.rows.Add(index); } } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AnIndexerOfAnotherElementStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Holder { public System.Collections.Generic.List<System.Collections.Generic.List<int>> lists; } public static void Walk(Holder holder) { for (int index = 0; index < holder.lists[0].Count; index++) { holder.lists[1].Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AFileScopedFalseOverridesAGlobalTrue()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.List<int> rows) { for (int index = 0; index < rows.Count; index++) { rows.Clear(); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true,
+                    treeOption: false
+                )
             );
         }
 
