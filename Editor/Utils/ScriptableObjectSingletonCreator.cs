@@ -658,8 +658,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 return 0;
             }
 
-            string canonicalJson = EditorJsonUtility.ToJson(canonicalAsset, prettyPrint: false);
-
             int removed = 0;
 
             foreach (string guid in guids)
@@ -688,8 +686,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     continue;
                 }
 
-                string duplicateJson = EditorJsonUtility.ToJson(duplicateAsset, prettyPrint: false);
-                if (!string.Equals(canonicalJson, duplicateJson, StringComparison.Ordinal))
+                if (!HaveSameSerializedContent(canonicalAsset, duplicateAsset))
                 {
                     Debug.LogWarning(
                         $"ScriptableObjectSingletonCreator: Found duplicate singleton asset for {type.FullName} at '{assetPath}' with different content than canonical asset at '{canonicalAssetPath}'. Manual resolution required."
@@ -744,6 +741,46 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             // The caller cleans folders after batching ends so AssetDatabase reflects completed writes.
             return removed;
+        }
+
+        private static bool HaveSameSerializedContent(Object first, Object second)
+        {
+            if (first == null || second == null)
+            {
+                return false;
+            }
+
+            try
+            {
+                using SerializedObject firstSerialized = new SerializedObject(first);
+                using SerializedObject secondSerialized = new SerializedObject(second);
+                SerializedProperty firstProperty = firstSerialized.GetIterator();
+                SerializedProperty secondProperty = secondSerialized.GetIterator();
+                bool enterChildren = true;
+                while (firstProperty.Next(enterChildren))
+                {
+                    enterChildren = true;
+                    if (
+                        !secondProperty.Next(true)
+                        || firstProperty.propertyType != secondProperty.propertyType
+                        || !string.Equals(
+                            firstProperty.propertyPath,
+                            secondProperty.propertyPath,
+                            StringComparison.Ordinal
+                        )
+                        || !SerializedProperty.DataEquals(firstProperty, secondProperty)
+                    )
+                    {
+                        return false;
+                    }
+                }
+
+                return !secondProperty.Next(false);
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static bool CleanupEmptyFolders(List<string> folderPaths)

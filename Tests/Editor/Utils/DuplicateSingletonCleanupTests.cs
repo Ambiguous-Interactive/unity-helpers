@@ -735,6 +735,85 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [UnityTest]
+        public IEnumerator CleanupRemovesIdenticalDuplicateWithSharedReferences()
+        {
+            EnsureFolder(TestRoot);
+            EnsureFolder(NestedFolder);
+
+            ScriptableObject shared = ScriptableObject.CreateInstance<ScriptableObject>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            AssetDatabase.CreateAsset(shared, TestRoot + "/SharedReference.asset");
+
+            string canonicalPath = TestRoot + "/CleanupWithDataSingleton.asset";
+            string duplicatePath = NestedFolder + "/CleanupWithDataSingleton.asset";
+
+            CleanupWithDataSingleton canonical =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            canonical.TestReference = shared;
+            AssetDatabase.CreateAsset(canonical, canonicalPath);
+
+            CleanupWithDataSingleton duplicate =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            duplicate.TestReference = shared;
+            AssetDatabase.CreateAsset(duplicate, duplicatePath);
+
+            AssetDatabaseBatchHelper.SaveAndRefreshIfNotBatching();
+
+            ScriptableObjectSingletonCreatorTestAccess.EnsureSingletonAssets();
+            yield return null;
+            AssetDatabaseBatchHelper.RefreshIfNotBatching();
+
+            Assert.That(
+                AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(duplicatePath),
+                Is.Null,
+                "Duplicate with the same object reference should be removed"
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator CleanupPreservesDuplicateWithDifferentReferences()
+        {
+            EnsureFolder(TestRoot);
+            EnsureFolder(NestedFolder);
+
+            ScriptableObject first = ScriptableObject.CreateInstance<ScriptableObject>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            AssetDatabase.CreateAsset(first, TestRoot + "/FirstReference.asset");
+            ScriptableObject second = ScriptableObject.CreateInstance<ScriptableObject>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            AssetDatabase.CreateAsset(second, TestRoot + "/SecondReference.asset");
+
+            string canonicalPath = TestRoot + "/CleanupWithDataSingleton.asset";
+            string duplicatePath = NestedFolder + "/CleanupWithDataSingleton.asset";
+
+            CleanupWithDataSingleton canonical =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            canonical.TestReference = first;
+            AssetDatabase.CreateAsset(canonical, canonicalPath);
+
+            CleanupWithDataSingleton duplicate =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            duplicate.TestReference = second;
+            AssetDatabase.CreateAsset(duplicate, duplicatePath);
+
+            AssetDatabaseBatchHelper.SaveAndRefreshIfNotBatching();
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(
+                    "Found duplicate singleton asset.*CleanupWithDataSingleton.*different content",
+                    RegexOptions.IgnoreCase
+                )
+            );
+            ScriptableObjectSingletonCreatorTestAccess.EnsureSingletonAssets();
+            yield return null;
+            AssetDatabaseBatchHelper.RefreshIfNotBatching();
+
+            Assert.That(
+                AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(duplicatePath),
+                Is.Not.Null,
+                "Duplicate with a different object reference should be preserved"
+            );
+        }
+
+        [UnityTest]
         public IEnumerator AllowDuplicateCleanupAttributeIsDetectedCorrectly()
         {
             Assert.That(
