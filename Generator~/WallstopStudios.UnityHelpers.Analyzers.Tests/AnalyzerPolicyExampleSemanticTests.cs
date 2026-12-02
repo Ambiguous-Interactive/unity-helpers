@@ -53,6 +53,7 @@ namespace UnityEngine {
         public GameObject gameObject;
         public T GetComponent<T>() where T : Component { return null; }
         public bool TryGetComponent<T>(out T value) where T : Component { value = null; return false; }
+        public bool HasComponent<T>() where T : Component { return false; }
     }
     public class MonoBehaviour : Component {
         protected virtual void OnDestroy() { }
