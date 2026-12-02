@@ -627,6 +627,47 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             );
         }
 
+        [Test]
+        public void AStricterModeCountsARefUseInADeconstructingForeach()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    @"private static void Consume(ref Thing value) { }
+
+                      public static void Run(Source source)
+                      {
+                          Thing value = null;
+                          (int, int)[] pairs = new (int, int)[1];
+                          foreach ((int x, int y) in pairs)
+                          {
+                              Consume(ref value);
+                              _ = source.TryFill(out value);
+                          }
+                      }",
+                    stricter: true
+                )
+            );
+        }
+
+        /// <summary>
+        /// A local declared inside the nested function is not a capture of an outer local.
+        /// </summary>
+        [Test]
+        public void AStricterModeReportsAnUnusedOutInsideALambda()
+        {
+            ImmutableArray<Diagnostic> reported = Analyze(
+                @"public static void Run(Source source)
+                  {
+                      Action run = () => { source.TryFill(out Thing unused); };
+                      run();
+                  }",
+                stricter: true
+            );
+
+            Assert.AreEqual(1, reported.Length);
+            StringAssert.Contains("unused", reported[0].GetMessage());
+        }
+
         /// <summary>
         /// Passing the value through <c>ref</c> can consume it, so the call is not an unused slot.
         /// </summary>

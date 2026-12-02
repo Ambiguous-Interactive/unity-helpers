@@ -338,6 +338,19 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 }
             }
 
+            private static bool IsDeclaredInside(ISymbol symbol, IOperation nestedFunction)
+            {
+                foreach (SyntaxReference reference in symbol.DeclaringSyntaxReferences)
+                {
+                    if (nestedFunction.Syntax.Span.Contains(reference.Span))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
             private static bool CanReachLaterIteration(ReadSite read, Binding binding)
             {
                 if (
@@ -357,7 +370,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     if (
                         current is ForStatementSyntax
                         || current is WhileStatementSyntax
-                        || current is ForEachStatementSyntax
+                        || current is CommonForEachStatementSyntax
                         || current is DoStatementSyntax
                     )
                     {
@@ -581,7 +594,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
 
                             foreach (IOperation nested in Descendants(operation))
                             {
-                                if (nested is ILocalReferenceOperation local)
+                                if (
+                                    nested is ILocalReferenceOperation local
+                                    && !IsDeclaredInside(local.Local, operation)
+                                )
                                 {
                                     captured.Add(local.Local);
                                 }
