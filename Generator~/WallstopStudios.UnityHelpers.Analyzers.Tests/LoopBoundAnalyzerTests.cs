@@ -709,6 +709,56 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void ANonGenericQueueEnqueueIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk(System.Collections.Queue rows) { for (int index = 0; index < rows.Count; index++) { rows.Enqueue(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void ANonGenericStackPushIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk(System.Collections.Stack rows) { for (int index = 0; index < rows.Count; index++) { rows.Push(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void AUserDefinedConversionStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Source { public static implicit operator System.Collections.Generic.List<int>(Source source) { return new System.Collections.Generic.List<int>(); } } public static void Walk(Source source) { for (int index = 0; index < ((System.Collections.Generic.List<int>)source).Count; index++) { ((System.Collections.Generic.List<int>)source).Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
+        public void AnObjectInitializerStaysQuiet()
+        {
+            Assert.IsEmpty(
+                Analyze(
+                    "public sealed class Bag : System.Collections.Generic.List<int> { } public static void Walk(Bag rows) { for (int index = 0; index < rows.Count; index++) { Bag other = new Bag { index }; } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                )
+            );
+        }
+
+        [Test]
         public void ACollectionAddIsReported()
         {
             Assert.AreEqual(

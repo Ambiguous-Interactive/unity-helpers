@@ -109,6 +109,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     !immutableSize
                     && operation is IInvocationOperation invocation
                     && invocation.Instance != null
+                    && !IsInsideInitializer(invocation, loop)
                     && IsCountChanging(invocation.TargetMethod)
                     && TryGetReceiverPath(invocation.Instance, out string mutatedPath)
                     && string.Equals(boundPath, mutatedPath, StringComparison.Ordinal)
@@ -126,6 +127,26 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     )
                     && TryGetReceiverPath(argument.Value, out string escapedPath)
                     && string.Equals(boundPath, escapedPath, StringComparison.Ordinal)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsInsideInitializer(IOperation operation, IForLoopOperation loop)
+        {
+            for (
+                IOperation current = operation;
+                current != null && current != loop;
+                current = current.Parent
+            )
+            {
+                if (
+                    current is IObjectCreationOperation
+                    || current is IObjectOrCollectionInitializerOperation
                 )
                 {
                     return true;
@@ -160,6 +181,12 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             {
                 while (current is IConversionOperation conversion)
                 {
+                    if (conversion.OperatorMethod != null)
+                    {
+                        path = null;
+                        return false;
+                    }
+
                     current = conversion.Operand;
                 }
 
@@ -207,7 +234,10 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     continue;
                 }
 
-                if (current is IInstanceReferenceOperation)
+                if (
+                    current is IInstanceReferenceOperation instance
+                    && instance.ReferenceKind == InstanceReferenceKind.ContainingTypeInstance
+                )
                 {
                     parts.Add("this");
                     break;
@@ -294,6 +324,20 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return string.Equals(method.Name, "Enqueue", StringComparison.Ordinal)
                     || string.Equals(method.Name, "Dequeue", StringComparison.Ordinal)
                     || string.Equals(method.Name, "TryDequeue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
+            }
+
+            if (string.Equals(type, "System.Collections.Queue", StringComparison.Ordinal))
+            {
+                return string.Equals(method.Name, "Enqueue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Dequeue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
+            }
+
+            if (string.Equals(type, "System.Collections.Stack", StringComparison.Ordinal))
+            {
+                return string.Equals(method.Name, "Push", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Pop", StringComparison.Ordinal)
                     || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
             }
 
