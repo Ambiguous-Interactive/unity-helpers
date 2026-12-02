@@ -107,9 +107,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             ValidationFingerprintAsset subject =
                 CreateScriptableObject<ValidationFingerprintAsset>();
             string path = _folder + "/Transient.asset";
-            subject.choice = ValidationFingerprintAsset.TestChoice.First;
+            subject.anchor = TextAnchor.UpperLeft;
             string before = ValidationProjectRule.Fingerprint(subject, path);
-            subject.choice = ValidationFingerprintAsset.TestChoice.Second;
+            subject.anchor = TextAnchor.LowerRight;
             Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
         }
 
