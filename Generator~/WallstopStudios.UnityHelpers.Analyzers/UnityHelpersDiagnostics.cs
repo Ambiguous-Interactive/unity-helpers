@@ -319,10 +319,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             new DiagnosticDescriptor(
                 "WUH012",
                 "A serialized collection of references is untrusted data",
-                "'{0}' is serialized, so a row goes empty whenever the asset or component it names is deleted -- with nobody editing and nothing else changing. This walk dereferences '{1}' without testing it, and in OnEnable, Awake or Start the throw lands before everything after it in the same method. Test the row, or drop the null rows once with RemoveAll before the walk.",
+                "'{0}' carries serialized references, so a row goes empty whenever the asset or component it names is deleted -- with nobody editing and nothing else changing. This walk dereferences '{1}' without testing it, and in OnEnable, Awake or Start the throw lands before everything after it in the same method. Test the row, or drop the null rows once with RemoveAll before the walk.",
                 "Correctness",
                 DiagnosticSeverity.Warning,
-                isEnabledByDefault: true
+                isEnabledByDefault: true,
+                customTags: new[] { "CompilationEnd" }
             );
 
         /// <summary>

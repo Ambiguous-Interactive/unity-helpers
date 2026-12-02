@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add an opt-in stricter `WUH008` mode that reports a named `out` a discarded call never reads, so the repair is `out _` ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
 - Add an opt-in stricter `WUH017` mode that reports a stored or used same-object `GetComponent`, not only a null comparison ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
 - Add an opt-in `WUH019` mutable-bound mode that reports a forward loop whose body directly changes the collection it walks ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
+- Extend `WUH012` to a method that walks a serialized collection passed as a parameter, while caller and callee compaction stay accepted ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
 - Add `SpriteMaskReadSource.ImportedTexture` to read the imported sprite texture in mask, bounds and ink-region queries ([#1124](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1124)).
 - Add runtime-`Type` enum parsing and integer conversion, plus invariant `ValueCoercion.TryCoerce` for configuration values ([#1290](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1290)).
 - Add `GoldenImage` tolerant golden-image comparison with optional edge-peak forgiveness ([#1292](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1292)).

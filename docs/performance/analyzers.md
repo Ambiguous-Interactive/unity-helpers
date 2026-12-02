@@ -766,9 +766,33 @@ counts, because `UnityEngine.Object`'s implicit `bool` conversion is the same na
 `==` performs.
 
 The rule asks the symbol whether the element type derives from `UnityEngine.Object`, so an alias, a
-constrained type parameter, or a base class of your own reaches it. It looks only at `foreach` over
-a field the Unity serializer accepts: a `[NonSerialized]` field, a private field with no
-`[SerializeField]`, and a local copy are all outside it.
+constrained type parameter, or a base class of your own reaches it. It looks at `foreach` over a
+field the Unity serializer accepts: a `[NonSerialized]` field, a private field with no
+`[SerializeField]`, and a local copy are outside it.
+
+### One hop through a method parameter
+
+The same walk is reported when a serialized field is handed to a method that walks the parameter:
+
+```csharp
+private void OnEnable()
+{
+    Walk(_keycaps);
+}
+
+private void Walk(List<KeycapDefinition> keycaps)
+{
+    foreach (KeycapDefinition keycap in keycaps)
+    {
+        keycap.Load(); // WUH012: the caller passed a serialized field.
+    }
+}
+```
+
+The analyzer records a parameter as untrusted when a call passes a serialized field of the right
+element type, then reports the unguarded walk in that method. A local list, a non-serialized field,
+a caller or callee `RemoveAll`, and a row test all stay quiet. Propagation stops after one hop; a
+method that forwards its parameter again is not followed.
 
 ## `WUH013`: a counting loop that could be a `foreach`
 
