@@ -102,6 +102,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void EnumChangesInvalidateFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            string path = _folder + "/Transient.asset";
+            subject.choice = ValidationFingerprintAsset.TestChoice.First;
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.choice = ValidationFingerprintAsset.TestChoice.Second;
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
         public void NonFiniteFloatKeepsFingerprintUsable()
         {
             ValidationFingerprintAsset subject =

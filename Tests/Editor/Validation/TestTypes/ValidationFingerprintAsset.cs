@@ -13,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation.TestTypes
         public int instanceID;
         public bool copyReferenceBeforeSerialization;
         public bool throwBeforeSerialization;
+        public TestChoice choice;
         public Vector3 direction;
         public float ratio;
         public AnimationCurve curve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
@@ -41,6 +42,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation.TestTypes
 
         /// <summary>Leaves deserialized fixture fields unchanged.</summary>
         public void OnAfterDeserialize() { }
+
+        internal enum TestChoice
+        {
+            None = 0,
+            First = 1,
+            Second = 2,
+        }
 
         [Serializable]
         internal sealed class ReferenceSlot

@@ -355,8 +355,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
             switch (property.propertyType)
             {
                 case SerializedPropertyType.Integer:
-                case SerializedPropertyType.Enum:
                     writer.WriteNumberValue(property.longValue);
+                    break;
+                case SerializedPropertyType.Enum:
+                    writer.WriteNumberValue(property.intValue);
                     break;
                 case SerializedPropertyType.ArraySize:
                 case SerializedPropertyType.LayerMask:
