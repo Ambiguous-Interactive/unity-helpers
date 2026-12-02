@@ -709,6 +709,19 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void ACollectionAddIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk(System.Collections.ObjectModel.Collection<int> rows) { for (int index = 0; index < rows.Count; index++) { rows.Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
         public void ASetRemoveWhereIsReported()
         {
             Assert.AreEqual(

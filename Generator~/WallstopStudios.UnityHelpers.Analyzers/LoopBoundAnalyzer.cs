@@ -237,6 +237,14 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     StringComparison.Ordinal
                 )
                 || type.StartsWith("System.Collections.Generic.IList<", StringComparison.Ordinal)
+                || type.StartsWith(
+                    "System.Collections.ObjectModel.Collection<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith(
+                    "System.Collections.ObjectModel.ObservableCollection<",
+                    StringComparison.Ordinal
+                )
             )
             {
                 return IsListMutator(method.Name);
