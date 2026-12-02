@@ -90,6 +90,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             while (property.Next(enterChildren))
             {
                 enterChildren = true;
+                if (
+                    property.propertyType == SerializedPropertyType.ObjectReference
+                    || property.propertyType == SerializedPropertyType.ExposedReference
+                )
+                {
+                    enterChildren = false;
+                }
                 builder.Append(property.propertyPath).Append('=');
                 switch (property.propertyType)
                 {

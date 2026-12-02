@@ -265,6 +265,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                                 long referenceId = ValidationManagedReferences.GetId(property);
                                 enterChildren = 0 <= referenceId && visited.Add(referenceId);
                             }
+                            else if (
+                                property.propertyType == SerializedPropertyType.ObjectReference
+                                || property.propertyType == SerializedPropertyType.ExposedReference
+                            )
+                            {
+                                enterChildren = false;
+                            }
                             writer.WriteStartArray(property.propertyPath);
                             writer.WriteNumberValue((int)property.propertyType);
                             WriteFingerprintValue(writer, property);
