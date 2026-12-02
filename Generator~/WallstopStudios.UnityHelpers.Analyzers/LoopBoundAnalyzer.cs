@@ -14,11 +14,39 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class LoopBoundAnalyzer : DiagnosticAnalyzer
     {
+        internal const string MutableBoundOptionName = "unity_helpers_wuh019_mutable_bound";
+
         private static readonly ImmutableArray<DiagnosticDescriptor> SupportedRules =
             ImmutableArray.Create(UnityHelpersDiagnostics.RepeatedStableLoopBound);
 
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
+
+        private static bool IsMutableBoundEnabled(AnalyzerOptions options, SyntaxTree tree)
+        {
+            if (options == null)
+            {
+                return false;
+            }
+
+            AnalyzerConfigOptions treeOptions = options.AnalyzerConfigOptionsProvider.GetOptions(
+                tree
+            );
+            if (
+                treeOptions.TryGetValue(MutableBoundOptionName, out string treeValue)
+                && bool.TryParse(treeValue, out bool treeEnabled)
+            )
+            {
+                return treeEnabled;
+            }
+
+            return options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue(
+                    MutableBoundOptionName,
+                    out string value
+                )
+                && bool.TryParse(value, out bool enabled)
+                && enabled;
+        }
 
         private static void AnalyzeLoop(OperationAnalysisContext context)
         {
@@ -27,13 +55,28 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 return;
             }
 
+            bool reportMutable = IsMutableBoundEnabled(context.Options, loop.Syntax.SyntaxTree);
             foreach (IOperation operation in Descendants(loop.Condition))
             {
                 if (
                     !TryGetBound(operation, out IOperation receiver, out bool immutableSize)
                     || IsGuarded(operation, loop.Condition)
-                    || !TryGetReceiverSymbols(receiver, out List<ISymbol> symbols)
-                    || !RemainsStable(loop, symbols, immutableSize, operation)
+                )
+                {
+                    continue;
+                }
+
+                bool hasSymbols = TryGetReceiverSymbols(receiver, out List<ISymbol> symbols);
+                bool hasPath = TryGetReceiverPath(receiver, out string boundPath);
+                if (!hasSymbols && !(reportMutable && hasPath))
+                {
+                    continue;
+                }
+
+                bool stable = hasSymbols && RemainsStable(loop, symbols, immutableSize, operation);
+                if (
+                    !stable
+                    && !(reportMutable && hasPath && MutatesBound(loop, boundPath, immutableSize))
                 )
                 {
                     continue;
@@ -47,6 +90,269 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     )
                 );
             }
+        }
+
+        private static bool MutatesBound(
+            IForLoopOperation loop,
+            string boundPath,
+            bool immutableSize
+        )
+        {
+            foreach (IOperation operation in Descendants(loop.Body))
+            {
+                if (IsDeferred(operation, loop))
+                {
+                    continue;
+                }
+
+                if (
+                    !immutableSize
+                    && operation is IInvocationOperation invocation
+                    && invocation.Instance != null
+                    && IsCountChanging(invocation.TargetMethod)
+                    && TryGetReceiverPath(invocation.Instance, out string mutatedPath)
+                    && string.Equals(boundPath, mutatedPath, StringComparison.Ordinal)
+                )
+                {
+                    return true;
+                }
+
+                if (
+                    operation is IArgumentOperation argument
+                    && argument.Parameter != null
+                    && (
+                        argument.Parameter.RefKind == RefKind.Ref
+                        || argument.Parameter.RefKind == RefKind.Out
+                    )
+                    && TryGetReceiverPath(argument.Value, out string escapedPath)
+                    && string.Equals(boundPath, escapedPath, StringComparison.Ordinal)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsDeferred(IOperation operation, IForLoopOperation loop)
+        {
+            for (
+                IOperation current = operation;
+                current != null && current != loop;
+                current = current.Parent
+            )
+            {
+                if (current is IAnonymousFunctionOperation || current is ILocalFunctionOperation)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool TryGetReceiverPath(IOperation receiver, out string path)
+        {
+            List<string> parts = new List<string>();
+            IOperation current = receiver;
+            while (current != null)
+            {
+                while (current is IConversionOperation conversion)
+                {
+                    current = conversion.Operand;
+                }
+
+                if (current is ILocalReferenceOperation local)
+                {
+                    parts.Add(local.Local.Name);
+                    break;
+                }
+
+                if (current is IParameterReferenceOperation parameter)
+                {
+                    parts.Add(parameter.Parameter.Name);
+                    break;
+                }
+
+                if (current is IFieldReferenceOperation field)
+                {
+                    parts.Add(field.Field.Name);
+                    parts.Add(field.Field.ContainingType?.ToDisplayString() ?? string.Empty);
+                    current = field.Instance;
+                    if (current == null)
+                    {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                if (current is IPropertyReferenceOperation property)
+                {
+                    if (property.Arguments.Length != 0)
+                    {
+                        path = null;
+                        return false;
+                    }
+
+                    parts.Add(property.Property.Name);
+                    parts.Add(property.Property.ContainingType?.ToDisplayString() ?? string.Empty);
+                    current = property.Instance;
+                    if (current == null)
+                    {
+                        break;
+                    }
+
+                    continue;
+                }
+
+                if (current is IInstanceReferenceOperation)
+                {
+                    parts.Add("this");
+                    break;
+                }
+
+                path = null;
+                return false;
+            }
+
+            parts.Reverse();
+            path = string.Join(".", parts);
+            return parts.Count != 0;
+        }
+
+        private static bool IsCountChanging(IMethodSymbol method)
+        {
+            if (method?.ContainingType == null)
+            {
+                return false;
+            }
+
+            string type = method.ContainingType.OriginalDefinition.ToDisplayString();
+            if (
+                type.StartsWith("System.Collections.Generic.List<", StringComparison.Ordinal)
+                || type.StartsWith(
+                    "System.Collections.Generic.ICollection<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith("System.Collections.Generic.IList<", StringComparison.Ordinal)
+                || type.StartsWith(
+                    "System.Collections.ObjectModel.Collection<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith(
+                    "System.Collections.ObjectModel.ObservableCollection<",
+                    StringComparison.Ordinal
+                )
+            )
+            {
+                return IsListMutator(method.Name);
+            }
+
+            if (
+                type.StartsWith("System.Collections.Generic.HashSet<", StringComparison.Ordinal)
+                || type.StartsWith(
+                    "System.Collections.Generic.SortedSet<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith("System.Collections.Generic.ISet<", StringComparison.Ordinal)
+            )
+            {
+                return IsSetMutator(method.Name);
+            }
+
+            if (
+                type.StartsWith("System.Collections.Generic.Dictionary<", StringComparison.Ordinal)
+                || type.StartsWith(
+                    "System.Collections.Generic.IDictionary<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith(
+                    "System.Collections.Generic.SortedDictionary<",
+                    StringComparison.Ordinal
+                )
+                || type.StartsWith(
+                    "System.Collections.Generic.SortedList<",
+                    StringComparison.Ordinal
+                )
+            )
+            {
+                return IsDictionaryMutator(method.Name);
+            }
+
+            if (type.StartsWith("System.Collections.Generic.Stack<", StringComparison.Ordinal))
+            {
+                return string.Equals(method.Name, "Push", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Pop", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "TryPop", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
+            }
+
+            if (type.StartsWith("System.Collections.Generic.Queue<", StringComparison.Ordinal))
+            {
+                return string.Equals(method.Name, "Enqueue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Dequeue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "TryDequeue", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
+            }
+
+            if (type.StartsWith("System.Collections.Generic.LinkedList<", StringComparison.Ordinal))
+            {
+                return string.Equals(method.Name, "AddFirst", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "AddLast", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "AddBefore", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "AddAfter", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Remove", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "RemoveFirst", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "RemoveLast", StringComparison.Ordinal)
+                    || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
+            }
+
+            return (
+                    string.Equals(type, "System.Collections.IList", StringComparison.Ordinal)
+                    || string.Equals(type, "System.Collections.ArrayList", StringComparison.Ordinal)
+                    || string.Equals(
+                        type,
+                        "System.Collections.SortedList",
+                        StringComparison.Ordinal
+                    )
+                    || string.Equals(type, "System.Collections.Hashtable", StringComparison.Ordinal)
+                ) && IsListMutator(method.Name);
+        }
+
+        private static bool IsListMutator(string methodName)
+        {
+            return string.Equals(methodName, "Add", StringComparison.Ordinal)
+                || string.Equals(methodName, "AddRange", StringComparison.Ordinal)
+                || string.Equals(methodName, "Insert", StringComparison.Ordinal)
+                || string.Equals(methodName, "InsertRange", StringComparison.Ordinal)
+                || string.Equals(methodName, "Remove", StringComparison.Ordinal)
+                || string.Equals(methodName, "RemoveAt", StringComparison.Ordinal)
+                || string.Equals(methodName, "RemoveRange", StringComparison.Ordinal)
+                || string.Equals(methodName, "RemoveAll", StringComparison.Ordinal)
+                || string.Equals(methodName, "Clear", StringComparison.Ordinal);
+        }
+
+        private static bool IsSetMutator(string methodName)
+        {
+            return string.Equals(methodName, "Add", StringComparison.Ordinal)
+                || string.Equals(methodName, "Remove", StringComparison.Ordinal)
+                || string.Equals(methodName, "Clear", StringComparison.Ordinal)
+                || string.Equals(methodName, "UnionWith", StringComparison.Ordinal)
+                || string.Equals(methodName, "ExceptWith", StringComparison.Ordinal)
+                || string.Equals(methodName, "IntersectWith", StringComparison.Ordinal)
+                || string.Equals(methodName, "SymmetricExceptWith", StringComparison.Ordinal)
+                || string.Equals(methodName, "RemoveWhere", StringComparison.Ordinal);
+        }
+
+        private static bool IsDictionaryMutator(string methodName)
+        {
+            return string.Equals(methodName, "Add", StringComparison.Ordinal)
+                || string.Equals(methodName, "TryAdd", StringComparison.Ordinal)
+                || string.Equals(methodName, "Remove", StringComparison.Ordinal)
+                || string.Equals(methodName, "TryRemove", StringComparison.Ordinal)
+                || string.Equals(methodName, "Clear", StringComparison.Ordinal);
         }
 
         private static bool TryGetBound(

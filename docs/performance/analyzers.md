@@ -1073,6 +1073,23 @@ rows removed while traversal continues, iterators, and activation traversals who
 can change the hierarchy. Do not cache these sizes without changing the traversal contract.
 A suppression should name the changing state when a callback or alias is outside the analyzer's view.
 
+### Mutable-bound opt-in
+
+A forward loop whose body directly changes the collection it walks is the live-bound shape the
+default rule leaves alone. Enable the review per repository or project:
+
+```ini
+[*.cs]
+unity_helpers_wuh019_mutable_bound = true
+```
+
+It reports a direct count-changing call on the bound's receiver, such as `Add`, `AddRange`,
+`Insert`, `InsertRange`, `Remove`, `RemoveAt`, `RemoveRange`, `RemoveAll`, `Clear`, `Push`, `Pop`,
+`Enqueue`, `Dequeue`, or a set operation. A live `while` loop or a backwards walk is the usual
+repair when the traversal contract permits it. A custom mutator, an alias, and a mutation inside a
+lambda or local function stay quiet because the analyzer cannot prove the alias is the same slot.
+A `ref` or `out` escape of the receiver is reported.
+
 The policy is off by default. Production TypeCheck, EditorCheck, and IntegrationCheck enable it
 through `Generator~/ProductionCheckProjects.ruleset`, which imports the shared policies. Test and
 tooling projects keep the shared ruleset. WUH019 promotion is limited to those production projects: explicitly listing a diagnostic in
