@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation.TestTypes
     {
         public int instanceID;
         public bool copyReferenceBeforeSerialization;
+        public Vector3 direction;
 
         [NonSerialized]
         public UnityEngine.Object pendingReference;

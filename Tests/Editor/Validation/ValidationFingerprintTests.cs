@@ -72,6 +72,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void VectorChangesInvalidateFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            string path = _folder + "/Transient.asset";
+            subject.direction = new Vector3(1f, 2f, 3f);
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.direction = new Vector3(1f, 2f, 4f);
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
         public void NativeNestedAndArrayPropertyPathsIdentifyTheirJsonReferenceNodes()
         {
             ValidationFingerprintAsset subject =
