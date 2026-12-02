@@ -240,7 +240,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     {
                         receiver.OnBeforeSerialize();
                     }
-                    catch { }
+                    catch
+                    {
+                        return string.Empty;
+                    }
                 }
 
                 using PooledResource<PooledArrayBufferWriter> lease = PooledArrayBufferWriter.Rent(
@@ -267,7 +270,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                             }
                             else if (
                                 property.propertyType == SerializedPropertyType.ObjectReference
-                                || property.propertyType == SerializedPropertyType.ExposedReference
                             )
                             {
                                 enterChildren = false;
@@ -484,7 +486,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     break;
                 default:
                     writer.WriteStringValue(property.type);
+                    WriteUnknownNumericValue(writer, property);
                     break;
+            }
+        }
+
+        private static void WriteUnknownNumericValue(
+            Utf8JsonWriter writer,
+            SerializedProperty property
+        )
+        {
+            try
+            {
+                writer.WriteNumberValue(property.longValue);
+            }
+            catch
+            {
+                writer.WriteNullValue();
             }
         }
 
@@ -523,11 +541,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 return;
             }
 
+            Keyframe[] keys = curve.keys;
+            int keyCount = keys.Length;
             writer.WriteStartArray();
             WriteFingerprintNumber(writer, (int)curve.preWrapMode);
             WriteFingerprintNumber(writer, (int)curve.postWrapMode);
-            foreach (Keyframe key in curve.keys)
+            for (int index = 0; index < keyCount; ++index)
             {
+                Keyframe key = keys[index];
                 writer.WriteStartArray();
                 WriteFingerprintNumber(writer, key.time);
                 WriteFingerprintNumber(writer, key.value);
@@ -536,6 +557,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 WriteFingerprintNumber(writer, key.inWeight);
                 WriteFingerprintNumber(writer, key.outWeight);
                 WriteFingerprintNumber(writer, (int)key.weightedMode);
+                WriteFingerprintNumber(
+                    writer,
+                    (int)AnimationUtility.GetKeyLeftTangentMode(curve, index)
+                );
+                WriteFingerprintNumber(
+                    writer,
+                    (int)AnimationUtility.GetKeyRightTangentMode(curve, index)
+                );
                 writer.WriteEndArray();
             }
             writer.WriteEndArray();

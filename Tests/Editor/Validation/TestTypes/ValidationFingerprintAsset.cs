@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation.TestTypes
     {
         public int instanceID;
         public bool copyReferenceBeforeSerialization;
+        public bool throwBeforeSerialization;
         public Vector3 direction;
         public float ratio;
         public AnimationCurve curve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
@@ -32,6 +33,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation.TestTypes
         /// <summary>Publishes the requested reference before Unity serializes the asset.</summary>
         public void OnBeforeSerialize()
         {
+            if (throwBeforeSerialization)
+                throw new InvalidOperationException("The fixture refuses to serialize.");
             if (copyReferenceBeforeSerialization)
                 nested.reference = pendingReference;
         }

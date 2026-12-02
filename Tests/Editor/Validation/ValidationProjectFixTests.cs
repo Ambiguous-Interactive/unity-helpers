@@ -80,66 +80,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             return null;
         }
 
-        private static string DumpSerializedProperties(UnityEngine.Object subject)
-        {
-            System.Text.StringBuilder builder = new System.Text.StringBuilder();
-            using SerializedObject serialized = new SerializedObject(subject);
-            serialized.Update();
-            SerializedProperty property = serialized.GetIterator();
-            bool enterChildren = true;
-            while (property.Next(enterChildren))
-            {
-                enterChildren = true;
-                if (
-                    property.propertyType == SerializedPropertyType.ObjectReference
-                    || property.propertyType == SerializedPropertyType.ExposedReference
-                )
-                {
-                    enterChildren = false;
-                }
-                builder.Append(property.propertyPath).Append('=');
-                switch (property.propertyType)
-                {
-                    case SerializedPropertyType.Integer:
-                    case SerializedPropertyType.Enum:
-                    case SerializedPropertyType.ArraySize:
-                    case SerializedPropertyType.LayerMask:
-                    case SerializedPropertyType.FixedBufferSize:
-                        builder.Append(property.longValue);
-                        break;
-                    case SerializedPropertyType.Boolean:
-                        builder.Append(property.boolValue);
-                        break;
-                    case SerializedPropertyType.Float:
-                        builder.Append(property.doubleValue.ToString("R"));
-                        break;
-                    case SerializedPropertyType.String:
-                        builder.Append(property.stringValue);
-                        break;
-                    case SerializedPropertyType.Vector3:
-                        builder.Append(property.vector3Value.ToString("R"));
-                        break;
-                    case SerializedPropertyType.Quaternion:
-                        builder.Append(property.quaternionValue.ToString("R"));
-                        break;
-                    case SerializedPropertyType.ObjectReference:
-                        builder.Append(
-                            property.objectReferenceValue == null
-                                ? "null"
-                                : GlobalObjectId
-                                    .GetGlobalObjectIdSlow(property.objectReferenceValue)
-                                    .ToString()
-                        );
-                        break;
-                    default:
-                        builder.Append(property.propertyType);
-                        break;
-                }
-                builder.AppendLine();
-            }
-            return builder.ToString();
-        }
-
         [SetUp]
         public void SetUp()
         {
@@ -430,17 +370,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
-        public void SceneRigidbodyPropertiesAreStableAcrossReopen()
+        public void SceneRigidbodyFingerprintIsStableAcrossReopen()
         {
             string path = SavedScene();
             Rigidbody before = FindHeavyBody(_scene);
-            string first = DumpSerializedProperties(before);
+            string first = ValidationProjectRule.Fingerprint(before, path);
             EditorSceneManager.CloseScene(_scene, true);
             _scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
             _trackedScenes.Add(_scene);
             Rigidbody after = FindHeavyBody(_scene);
-            string second = DumpSerializedProperties(after);
-            Assert.AreEqual(first, second, $"BEFORE\n{first}\nAFTER\n{second}");
+            string second = ValidationProjectRule.Fingerprint(after, path);
+            Assert.AreEqual(
+                first,
+                second,
+                "The scene fingerprint must survive a close and reopen."
+            );
         }
 
         [Test]

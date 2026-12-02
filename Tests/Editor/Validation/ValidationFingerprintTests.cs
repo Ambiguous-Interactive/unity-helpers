@@ -251,6 +251,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void SerializationCallbackFailureReturnsEmptyFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            subject.throwBeforeSerialization = true;
+            Assert.IsEmpty(
+                ValidationProjectRule.Fingerprint(subject, _folder + "/Transient.asset")
+            );
+        }
+
+        [Test]
+        public void AnimationCurveTangentModesChangeFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            string path = _folder + "/Transient.asset";
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            AnimationUtility.SetKeyLeftTangentMode(
+                subject.curve,
+                0,
+                AnimationUtility.TangentMode.Constant
+            );
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
         public void SerializationCallbackReferenceChangesInvalidateFingerprint()
         {
             ValidationFingerprintAsset subject =
