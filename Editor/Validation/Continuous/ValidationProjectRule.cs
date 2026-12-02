@@ -346,7 +346,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     writer.WriteBooleanValue(property.boolValue);
                     break;
                 case SerializedPropertyType.Float:
-                    writer.WriteNumberValue(property.doubleValue);
+                    WriteFingerprintNumber(writer, property.doubleValue);
                     break;
                 case SerializedPropertyType.String:
                     if (property.stringValue == null)
@@ -508,13 +508,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
             }
 
             writer.WriteStartArray();
+            WriteFingerprintNumber(writer, (int)curve.preWrapMode);
+            WriteFingerprintNumber(writer, (int)curve.postWrapMode);
             foreach (Keyframe key in curve.keys)
             {
                 writer.WriteStartArray();
-                writer.WriteNumberValue(key.time);
-                writer.WriteNumberValue(key.value);
-                writer.WriteNumberValue(key.inTangent);
-                writer.WriteNumberValue(key.outTangent);
+                WriteFingerprintNumber(writer, key.time);
+                WriteFingerprintNumber(writer, key.value);
+                WriteFingerprintNumber(writer, key.inTangent);
+                WriteFingerprintNumber(writer, key.outTangent);
+                WriteFingerprintNumber(writer, key.inWeight);
+                WriteFingerprintNumber(writer, key.outWeight);
+                WriteFingerprintNumber(writer, (int)key.weightedMode);
                 writer.WriteEndArray();
             }
             writer.WriteEndArray();
@@ -549,17 +554,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
         private static void WriteVector(Utf8JsonWriter writer, double x, double y)
         {
             writer.WriteStartArray();
-            writer.WriteNumberValue(x);
-            writer.WriteNumberValue(y);
+            WriteFingerprintNumber(writer, x);
+            WriteFingerprintNumber(writer, y);
             writer.WriteEndArray();
         }
 
         private static void WriteVector(Utf8JsonWriter writer, double x, double y, double z)
         {
             writer.WriteStartArray();
-            writer.WriteNumberValue(x);
-            writer.WriteNumberValue(y);
-            writer.WriteNumberValue(z);
+            WriteFingerprintNumber(writer, x);
+            WriteFingerprintNumber(writer, y);
+            WriteFingerprintNumber(writer, z);
             writer.WriteEndArray();
         }
 
@@ -572,10 +577,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
         )
         {
             writer.WriteStartArray();
-            writer.WriteNumberValue(x);
-            writer.WriteNumberValue(y);
-            writer.WriteNumberValue(z);
-            writer.WriteNumberValue(w);
+            WriteFingerprintNumber(writer, x);
+            WriteFingerprintNumber(writer, y);
+            WriteFingerprintNumber(writer, z);
+            WriteFingerprintNumber(writer, w);
             writer.WriteEndArray();
         }
 
@@ -589,12 +594,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
         )
         {
             writer.WriteStartArray();
-            writer.WriteNumberValue(x);
-            writer.WriteNumberValue(y);
-            writer.WriteNumberValue(z);
-            writer.WriteNumberValue(w);
-            writer.WriteNumberValue(v);
+            WriteFingerprintNumber(writer, x);
+            WriteFingerprintNumber(writer, y);
+            WriteFingerprintNumber(writer, z);
+            WriteFingerprintNumber(writer, w);
+            WriteFingerprintNumber(writer, v);
             writer.WriteEndArray();
+        }
+
+        private static void WriteFingerprintNumber(Utf8JsonWriter writer, double value)
+        {
+            if (double.IsNaN(value))
+            {
+                writer.WriteStringValue("NaN");
+            }
+            else if (double.IsPositiveInfinity(value))
+            {
+                writer.WriteStringValue("Infinity");
+            }
+            else if (double.IsNegativeInfinity(value))
+            {
+                writer.WriteStringValue("-Infinity");
+            }
+            else
+            {
+                writer.WriteNumberValue(value);
+            }
         }
 
         private static string Identity(Object subject, Transform transform)

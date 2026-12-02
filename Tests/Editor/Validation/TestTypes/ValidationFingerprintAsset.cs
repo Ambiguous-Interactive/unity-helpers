@@ -13,6 +13,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation.TestTypes
         public int instanceID;
         public bool copyReferenceBeforeSerialization;
         public Vector3 direction;
+        public float ratio;
+        public AnimationCurve curve = AnimationCurve.Linear(0f, 0f, 1f, 1f);
 
         [NonSerialized]
         public UnityEngine.Object pendingReference;
