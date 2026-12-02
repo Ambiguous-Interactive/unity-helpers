@@ -297,8 +297,16 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                     || string.Equals(method.Name, "Clear", StringComparison.Ordinal);
             }
 
-            return string.Equals(type, "System.Collections.IList", StringComparison.Ordinal)
-                && IsListMutator(method.Name);
+            return (
+                    string.Equals(type, "System.Collections.IList", StringComparison.Ordinal)
+                    || string.Equals(type, "System.Collections.ArrayList", StringComparison.Ordinal)
+                    || string.Equals(
+                        type,
+                        "System.Collections.SortedList",
+                        StringComparison.Ordinal
+                    )
+                    || string.Equals(type, "System.Collections.Hashtable", StringComparison.Ordinal)
+                ) && IsListMutator(method.Name);
         }
 
         private static bool IsListMutator(string methodName)
@@ -322,7 +330,8 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 || string.Equals(methodName, "UnionWith", StringComparison.Ordinal)
                 || string.Equals(methodName, "ExceptWith", StringComparison.Ordinal)
                 || string.Equals(methodName, "IntersectWith", StringComparison.Ordinal)
-                || string.Equals(methodName, "SymmetricExceptWith", StringComparison.Ordinal);
+                || string.Equals(methodName, "SymmetricExceptWith", StringComparison.Ordinal)
+                || string.Equals(methodName, "RemoveWhere", StringComparison.Ordinal);
         }
 
         private static bool IsDictionaryMutator(string methodName)

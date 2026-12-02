@@ -701,6 +701,32 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             );
         }
 
+        [Test]
+        public void ASetRemoveWhereIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk(System.Collections.Generic.HashSet<int> rows) { for (int index = 0; index < rows.Count; index++) { rows.RemoveWhere(value => value == index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
+        public void AnArrayListAddIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public static void Walk(System.Collections.ArrayList rows) { for (int index = 0; index < rows.Count; index++) { rows.Add(index); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
         [TestCase("TryPop")]
         [TestCase("TryDequeue")]
         [TestCase("TryAdd")]
