@@ -747,6 +747,19 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void AConstructorArgumentMutationIsReported()
+        {
+            Assert.AreEqual(
+                1,
+                Analyze(
+                    "public sealed class Wrapper { public Wrapper(int value) { } } public static void Walk(System.Collections.Generic.Stack<int> rows) { for (int index = 0; index < rows.Count; index++) { Wrapper wrapper = new Wrapper(rows.Pop()); } }",
+                    ReportDiagnostic.Warn,
+                    mutableBound: true
+                ).Length
+            );
+        }
+
+        [Test]
         public void AnObjectInitializerStaysQuiet()
         {
             Assert.IsEmpty(

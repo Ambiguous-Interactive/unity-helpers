@@ -144,10 +144,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 current = current.Parent
             )
             {
-                if (
-                    current is IObjectCreationOperation
-                    || current is IObjectOrCollectionInitializerOperation
-                )
+                if (current is IObjectOrCollectionInitializerOperation)
                 {
                     return true;
                 }
