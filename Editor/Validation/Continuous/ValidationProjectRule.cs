@@ -484,6 +484,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 case SerializedPropertyType.Hash128:
                     writer.WriteStringValue(property.hash128Value.ToString());
                     break;
+                case SerializedPropertyType.Generic:
+                    writer.WriteStringValue(property.type);
+                    break;
                 default:
                     writer.WriteStringValue(property.type);
                     WriteUnknownNumericValue(writer, property);
