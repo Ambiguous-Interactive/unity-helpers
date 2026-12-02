@@ -778,10 +778,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
                     if (firstProperty.propertyType == SerializedPropertyType.ManagedReference)
                     {
-                        /* A managed reference graph lives in a per-asset registry, and the
-                        supported floor exposes no cross-asset content comparison here.
-                        Preserve the duplicate and keep the manual-resolution warning. */
-                        return false;
+                        bool firstHasGraph = !string.IsNullOrEmpty(
+                            firstProperty.managedReferenceFullTypename
+                        );
+                        bool secondHasGraph = !string.IsNullOrEmpty(
+                            secondProperty.managedReferenceFullTypename
+                        );
+                        if (firstHasGraph || secondHasGraph)
+                        {
+                            /* A managed reference graph lives in a per-asset registry and the
+                            iterator can follow cycles. Preserve it for manual resolution. */
+                            return false;
+                        }
                     }
                     else if (
                         firstProperty.propertyType != SerializedPropertyType.Generic
