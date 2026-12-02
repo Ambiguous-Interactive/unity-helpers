@@ -21,6 +21,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
         [SerializeField]
         public Object TestReference;
+
+        [SerializeField]
+        public int[] TestValues;
     }
 }
 #endif

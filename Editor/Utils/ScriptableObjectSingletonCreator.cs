@@ -756,10 +756,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 using SerializedObject secondSerialized = new SerializedObject(second);
                 SerializedProperty firstProperty = firstSerialized.GetIterator();
                 SerializedProperty secondProperty = secondSerialized.GetIterator();
-                bool enterChildren = true;
-                while (firstProperty.Next(enterChildren))
+                while (firstProperty.Next(true))
                 {
-                    enterChildren = true;
                     if (
                         !secondProperty.Next(true)
                         || firstProperty.propertyType != secondProperty.propertyType
@@ -768,7 +766,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             secondProperty.propertyPath,
                             StringComparison.Ordinal
                         )
-                        || !SerializedProperty.DataEquals(firstProperty, secondProperty)
+                    )
+                    {
+                        return false;
+                    }
+
+                    if (firstProperty.propertyType == SerializedPropertyType.ManagedReference)
+                    {
+                        /* Managed reference graphs live in a per-asset registry, so neither
+                        the reference id nor the property text is content equality across
+                        assets. Keep the duplicate and the existing manual-resolution warning. */
+                        return false;
+                    }
+                    else if (
+                        firstProperty.propertyType != SerializedPropertyType.Generic
+                        && !SerializedProperty.DataEquals(firstProperty, secondProperty)
                     )
                     {
                         return false;

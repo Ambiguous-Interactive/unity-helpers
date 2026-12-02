@@ -814,6 +814,116 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [UnityTest]
+        public IEnumerator CleanupRemovesIdenticalDuplicateWithArrays()
+        {
+            EnsureFolder(TestRoot);
+            EnsureFolder(NestedFolder);
+
+            string canonicalPath = TestRoot + "/CleanupWithDataSingleton.asset";
+            string duplicatePath = NestedFolder + "/CleanupWithDataSingleton.asset";
+
+            CleanupWithDataSingleton canonical =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            canonical.TestValues = new[] { 1, 2, 3 };
+            AssetDatabase.CreateAsset(canonical, canonicalPath);
+
+            CleanupWithDataSingleton duplicate =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            duplicate.TestValues = new[] { 1, 2, 3 };
+            AssetDatabase.CreateAsset(duplicate, duplicatePath);
+
+            AssetDatabaseBatchHelper.SaveAndRefreshIfNotBatching();
+
+            ScriptableObjectSingletonCreatorTestAccess.EnsureSingletonAssets();
+            yield return null;
+            AssetDatabaseBatchHelper.RefreshIfNotBatching();
+
+            Assert.That(
+                AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(duplicatePath),
+                Is.Null,
+                "Duplicate with identical array content should be removed"
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator CleanupPreservesDuplicateWithDifferentArrayContent()
+        {
+            EnsureFolder(TestRoot);
+            EnsureFolder(NestedFolder);
+
+            string canonicalPath = TestRoot + "/CleanupWithDataSingleton.asset";
+            string duplicatePath = NestedFolder + "/CleanupWithDataSingleton.asset";
+
+            CleanupWithDataSingleton canonical =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            canonical.TestValues = new[] { 1, 2, 3 };
+            AssetDatabase.CreateAsset(canonical, canonicalPath);
+
+            CleanupWithDataSingleton duplicate =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            duplicate.TestValues = new[] { 1, 2, 4 };
+            AssetDatabase.CreateAsset(duplicate, duplicatePath);
+
+            AssetDatabaseBatchHelper.SaveAndRefreshIfNotBatching();
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(
+                    "Found duplicate singleton asset.*CleanupWithDataSingleton.*different content",
+                    RegexOptions.IgnoreCase
+                )
+            );
+            ScriptableObjectSingletonCreatorTestAccess.EnsureSingletonAssets();
+            yield return null;
+            AssetDatabaseBatchHelper.RefreshIfNotBatching();
+
+            Assert.That(
+                AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(duplicatePath),
+                Is.Not.Null,
+                "Duplicate with different array content should be preserved"
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator CleanupPreservesDuplicateWithDifferentArrayLengths()
+        {
+            EnsureFolder(TestRoot);
+            EnsureFolder(NestedFolder);
+
+            string canonicalPath = TestRoot + "/CleanupWithDataSingleton.asset";
+            string duplicatePath = NestedFolder + "/CleanupWithDataSingleton.asset";
+
+            CleanupWithDataSingleton canonical =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            canonical.TestValues = new[] { 1, 2 };
+            AssetDatabase.CreateAsset(canonical, canonicalPath);
+
+            CleanupWithDataSingleton duplicate =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            duplicate.TestValues = new[] { 1, 2, 3 };
+            AssetDatabase.CreateAsset(duplicate, duplicatePath);
+
+            AssetDatabaseBatchHelper.SaveAndRefreshIfNotBatching();
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex(
+                    "Found duplicate singleton asset.*CleanupWithDataSingleton.*different content",
+                    RegexOptions.IgnoreCase
+                )
+            );
+            ScriptableObjectSingletonCreatorTestAccess.EnsureSingletonAssets();
+            yield return null;
+            AssetDatabaseBatchHelper.RefreshIfNotBatching();
+
+            Assert.That(
+                AssetDatabase.LoadAssetAtPath<CleanupWithDataSingleton>(duplicatePath),
+                Is.Not.Null,
+                "Duplicate with a different array length should be preserved"
+            );
+        }
+
+        [UnityTest]
         public IEnumerator AllowDuplicateCleanupAttributeIsDetectedCorrectly()
         {
             Assert.That(
