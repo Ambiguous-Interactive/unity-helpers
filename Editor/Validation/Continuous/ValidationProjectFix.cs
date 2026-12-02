@@ -263,18 +263,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     EditorSceneManager.OpenScene(finding.AssetPath, OpenSceneMode.Additive);
             }
             Object source = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id);
+            string currentFingerprint =
+                source == null
+                    ? string.Empty
+                    : ValidationProjectRule.Fingerprint(source, finding.AssetPath);
             if (
                 source == null
                 || string.IsNullOrWhiteSpace(finding.SourceFingerprint)
                 || !SameFingerprint(
-                    ValidationProjectRule.Fingerprint(source, finding.AssetPath),
+                    currentFingerprint,
                     finding.SourceFingerprint,
                     allowDependencyChanges
                 )
             )
+            {
+                Debug.LogWarning(
+                    $"ValidationProjectFix: source fingerprint mismatch for '{finding.AssetPath}'. Original: '{finding.SourceFingerprint}'. Current: '{currentFingerprint}'."
+                );
                 throw new InvalidOperationException(
                     "The scanned object or its dependencies changed. Validate again before fixing."
                 );
+            }
             if (!new ValidationProjectRule(rule).MatchesSubject(source, finding.AssetPath))
                 throw new InvalidOperationException(
                     "The object no longer matches this rule. Validate again."
