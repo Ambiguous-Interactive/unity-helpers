@@ -113,6 +113,25 @@ See the [Installation section](../readme.md#installation) in the main README for
 
 After installation, verify the package appears in **Window → Package Manager** under "My Registries" or "In Project".
 
+### Compatibility source import
+
+External C# 9 `netstandard2.1` projects that already supply Unity compatibility shims can
+import the package's source list in their `.csproj`. Adjust the path to your package's
+`Runtime` directory.
+
+```xml
+<Import Project="../Packages/com.wallstop-studios.unity-helpers/Runtime/UnityHelpers.Compatibility.props" />
+```
+
+The import supplies the random generators, WallstopProto runtime, and supporting helper sources
+used by this compatibility profile. It resolves the source paths from the installed package.
+Replace the corresponding package `Compile` entries and keep your project's references, the
+WallstopProto analyzer, and compatibility source files. The selected helpers still require
+compatibility types for Unity APIs and for the consumer's buffer and serializer implementations.
+The installed package version controls which files the import selects. Call
+`WProtoBuiltInFormatters.RegisterAll()` during .NET startup when you use the built-in
+WallstopProto formatters.
+
 ---
 
 ## Three Quick Examples
