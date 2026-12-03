@@ -72,6 +72,93 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void VectorChangesInvalidateFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            string path = _folder + "/Transient.asset";
+            subject.direction = new Vector3(1f, 2f, 3f);
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.direction = new Vector3(1f, 2f, 4f);
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
+        public void GradientChangesInvalidateFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            subject.gradient.SetKeys(
+                new[] { new GradientColorKey(Color.red, 0f) },
+                new[] { new GradientAlphaKey(1f, 0f) }
+            );
+            string path = _folder + "/Transient.asset";
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.gradient.SetKeys(
+                new[] { new GradientColorKey(Color.blue, 0f) },
+                new[] { new GradientAlphaKey(1f, 0f) }
+            );
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
+        public void EnumChangesInvalidateFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            string path = _folder + "/Transient.asset";
+            subject.anchor = TextAnchor.UpperLeft;
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.anchor = TextAnchor.LowerRight;
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
+        public void NonFiniteFloatKeepsFingerprintUsable()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            string path = _folder + "/Transient.asset";
+            subject.ratio = float.NaN;
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            Assert.IsNotEmpty(before);
+            subject.instanceID = 7;
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
+        public void AnimationCurveSettingsChangeFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            string path = _folder + "/Transient.asset";
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.curve.postWrapMode = WrapMode.PingPong;
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
+        public void AnimationCurveWeightsChangeFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            subject.curve = new AnimationCurve(
+                new Keyframe(0f, 0f)
+                {
+                    weightedMode = WeightedMode.Both,
+                    inWeight = 0.2f,
+                    outWeight = 0.3f,
+                }
+            );
+            string path = _folder + "/Transient.asset";
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            Keyframe[] keys = subject.curve.keys;
+            keys[0].inWeight = 0.5f;
+            subject.curve.keys = keys;
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
         public void NativeNestedAndArrayPropertyPathsIdentifyTheirJsonReferenceNodes()
         {
             ValidationFingerprintAsset subject =
@@ -160,6 +247,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
             subject.nested.reference = original;
             Assert.AreEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
+        public void DistinctManagedReferencesChangeFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            subject.managed = new ValidationFingerprintAsset.ManagedNode { instanceID = 1 };
+            subject.shared = subject.managed;
+            string path = _folder + "/Transient.asset";
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            subject.shared = new ValidationFingerprintAsset.ManagedNode { instanceID = 1 };
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
+        }
+
+        [Test]
+        public void SerializationCallbackFailureReturnsEmptyFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            subject.throwBeforeSerialization = true;
+            Assert.IsEmpty(
+                ValidationProjectRule.Fingerprint(subject, _folder + "/Transient.asset")
+            );
+        }
+
+        [Test]
+        public void AnimationCurveTangentModesChangeFingerprint()
+        {
+            ValidationFingerprintAsset subject =
+                CreateScriptableObject<ValidationFingerprintAsset>();
+            string path = _folder + "/Transient.asset";
+            string before = ValidationProjectRule.Fingerprint(subject, path);
+            AnimationUtility.SetKeyLeftTangentMode(
+                subject.curve,
+                0,
+                AnimationUtility.TangentMode.Constant
+            );
+            Assert.AreNotEqual(before, ValidationProjectRule.Fingerprint(subject, path));
         }
 
         [Test]

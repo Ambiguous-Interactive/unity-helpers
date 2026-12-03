@@ -23,6 +23,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
     internal sealed class ValidationProjectRule : IValidationRule
     {
+        private static readonly PropertyInfo GradientValueProperty =
+            typeof(SerializedProperty).GetProperty(
+                "gradientValue",
+                BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+                binder: null,
+                returnType: typeof(Gradient),
+                types: Type.EmptyTypes,
+                modifiers: null
+            );
+
         /// <inheritdoc />
         public string RuleId => _definition.id;
 
@@ -217,48 +227,71 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
         /// <summary>Captures scalar values and persistent or editor-local reference identities.</summary>
         internal static string Fingerprint(Object subject, string path)
         {
-            string json = EditorJsonUtility.ToJson(subject);
-            Dictionary<string, string> references = new Dictionary<string, string>(
-                StringComparer.Ordinal
-            );
-            using (SerializedObject serialized = new SerializedObject(subject))
+            if (subject == null)
             {
-                SerializedProperty property = serialized.GetIterator();
-                HashSet<long> visited = new HashSet<long>();
-                bool enterChildren = true;
-                while (property.Next(enterChildren))
-                {
-                    enterChildren = true;
-                    if (property.propertyType == SerializedPropertyType.ManagedReference)
-                    {
-                        long referenceId = ValidationManagedReferences.GetId(property);
-                        enterChildren = 0 <= referenceId && visited.Add(referenceId);
-                    }
-                    if (property.propertyType != SerializedPropertyType.ObjectReference)
-                        continue;
-                    Object reference = property.objectReferenceValue;
-                    if (reference == null)
-                        continue;
-                    GlobalObjectId id = GlobalObjectId.GetGlobalObjectIdSlow(reference);
-                    if (
-                        id.targetObjectId != 0
-                        && !string.Equals(
-                            id.assetGUID.ToString(),
-                            "00000000000000000000000000000000",
-                            System.StringComparison.Ordinal
-                        )
-                    )
-                        references[property.propertyPath] = id.ToString();
-                    else
-                        references[property.propertyPath] =
-                            "transient:"
-                            + reference.GetUnityObjectId().ToString(CultureInfo.InvariantCulture);
-                }
+                return string.Empty;
             }
-            string content = FingerprintContent(json, references);
-            return Hash128.Compute(content).ToString()
-                + ":"
-                + AssetDatabase.GetAssetDependencyHash(path);
+
+            try
+            {
+                if (subject is ISerializationCallbackReceiver receiver)
+                {
+                    try
+                    {
+                        receiver.OnBeforeSerialize();
+                    }
+                    catch
+                    {
+                        return string.Empty;
+                    }
+                }
+
+                using PooledResource<PooledArrayBufferWriter> lease = PooledArrayBufferWriter.Rent(
+                    out PooledArrayBufferWriter buffer
+                );
+                using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer))
+                {
+                    writer.WriteStartObject();
+                    writer.WriteString("$name", subject.name);
+                    writer.WriteString("$type", subject.GetType().FullName);
+                    using (SerializedObject serialized = new SerializedObject(subject))
+                    {
+                        serialized.Update();
+                        SerializedProperty property = serialized.GetIterator();
+                        HashSet<long> visited = new HashSet<long>();
+                        bool enterChildren = true;
+                        while (property.Next(enterChildren))
+                        {
+                            enterChildren = true;
+                            if (property.propertyType == SerializedPropertyType.ManagedReference)
+                            {
+                                long referenceId = ValidationManagedReferences.GetId(property);
+                                enterChildren = 0 <= referenceId && visited.Add(referenceId);
+                            }
+                            else if (
+                                property.propertyType == SerializedPropertyType.ObjectReference
+                            )
+                            {
+                                enterChildren = false;
+                            }
+                            writer.WriteStartArray(property.propertyPath);
+                            writer.WriteNumberValue((int)property.propertyType);
+                            WriteFingerprintValue(writer, property);
+                            writer.WriteEndArray();
+                        }
+                    }
+                    writer.WriteEndObject();
+                    writer.Flush();
+                }
+                string content = Encoding.UTF8.GetString(buffer.WrittenSpan);
+                return Hash128.Compute(content).ToString()
+                    + ":"
+                    + AssetDatabase.GetAssetDependencyHash(path);
+            }
+            catch
+            {
+                return string.Empty;
+            }
         }
 
         internal static bool Matches(object actual, string comparison, string expected)
@@ -312,6 +345,348 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
             if (string.Equals(comparison, "!=", System.StringComparison.Ordinal))
                 return !string.Equals(text, expected, StringComparison.OrdinalIgnoreCase);
             return false;
+        }
+
+        private static void WriteFingerprintValue(
+            Utf8JsonWriter writer,
+            SerializedProperty property
+        )
+        {
+            switch (property.propertyType)
+            {
+                case SerializedPropertyType.Integer:
+                    writer.WriteNumberValue(property.longValue);
+                    break;
+                case SerializedPropertyType.Enum:
+                    writer.WriteNumberValue(property.intValue);
+                    break;
+                case SerializedPropertyType.ArraySize:
+                case SerializedPropertyType.LayerMask:
+                case SerializedPropertyType.FixedBufferSize:
+                    writer.WriteNumberValue(property.intValue);
+                    break;
+                case SerializedPropertyType.Boolean:
+                    writer.WriteBooleanValue(property.boolValue);
+                    break;
+                case SerializedPropertyType.Float:
+                    WriteFingerprintNumber(writer, property.doubleValue);
+                    break;
+                case SerializedPropertyType.String:
+                    if (property.stringValue == null)
+                    {
+                        writer.WriteNullValue();
+                    }
+                    else
+                    {
+                        writer.WriteStringValue(property.stringValue);
+                    }
+                    break;
+                case SerializedPropertyType.Character:
+                    writer.WriteNumberValue(property.intValue);
+                    break;
+                case SerializedPropertyType.Color:
+                    WriteColor(writer, property.colorValue);
+                    break;
+                case SerializedPropertyType.Vector2:
+                    WriteVector(writer, property.vector2Value.x, property.vector2Value.y);
+                    break;
+                case SerializedPropertyType.Vector3:
+                    WriteVector(
+                        writer,
+                        property.vector3Value.x,
+                        property.vector3Value.y,
+                        property.vector3Value.z
+                    );
+                    break;
+                case SerializedPropertyType.Vector4:
+                    WriteVector(
+                        writer,
+                        property.vector4Value.x,
+                        property.vector4Value.y,
+                        property.vector4Value.z,
+                        property.vector4Value.w
+                    );
+                    break;
+                case SerializedPropertyType.Vector2Int:
+                    WriteVector(writer, property.vector2IntValue.x, property.vector2IntValue.y);
+                    break;
+                case SerializedPropertyType.Vector3Int:
+                    WriteVector(
+                        writer,
+                        property.vector3IntValue.x,
+                        property.vector3IntValue.y,
+                        property.vector3IntValue.z
+                    );
+                    break;
+                case SerializedPropertyType.Quaternion:
+                    WriteVector(
+                        writer,
+                        property.quaternionValue.x,
+                        property.quaternionValue.y,
+                        property.quaternionValue.z,
+                        property.quaternionValue.w
+                    );
+                    break;
+                case SerializedPropertyType.Rect:
+                    WriteVector(
+                        writer,
+                        property.rectValue.x,
+                        property.rectValue.y,
+                        property.rectValue.width,
+                        property.rectValue.height
+                    );
+                    break;
+                case SerializedPropertyType.RectInt:
+                    WriteVector(
+                        writer,
+                        property.rectIntValue.x,
+                        property.rectIntValue.y,
+                        property.rectIntValue.width,
+                        property.rectIntValue.height
+                    );
+                    break;
+                case SerializedPropertyType.Bounds:
+                    Bounds bounds = property.boundsValue;
+                    WriteVector(writer, bounds.center.x, bounds.center.y, bounds.center.z);
+                    WriteVector(writer, bounds.size.x, bounds.size.y, bounds.size.z);
+                    break;
+                case SerializedPropertyType.BoundsInt:
+                    BoundsInt boundsInt = property.boundsIntValue;
+                    WriteVector(
+                        writer,
+                        boundsInt.position.x,
+                        boundsInt.position.y,
+                        boundsInt.position.z
+                    );
+                    WriteVector(writer, boundsInt.size.x, boundsInt.size.y, boundsInt.size.z);
+                    break;
+                case SerializedPropertyType.ObjectReference:
+                    WriteObjectIdentity(writer, property.objectReferenceValue);
+                    break;
+                case SerializedPropertyType.ExposedReference:
+                    WriteObjectIdentity(writer, property.exposedReferenceValue);
+                    break;
+                case SerializedPropertyType.ManagedReference:
+                    writer.WriteNumberValue(ValidationManagedReferences.GetId(property));
+                    if (string.IsNullOrEmpty(property.managedReferenceFullTypename))
+                    {
+                        writer.WriteNullValue();
+                    }
+                    else
+                    {
+                        writer.WriteStringValue(property.managedReferenceFullTypename);
+                    }
+                    break;
+                case SerializedPropertyType.AnimationCurve:
+                    WriteAnimationCurve(writer, property.animationCurveValue);
+                    break;
+                case SerializedPropertyType.Gradient:
+                    WriteGradient(writer, ReadGradient(property));
+                    break;
+                case SerializedPropertyType.Hash128:
+                    writer.WriteStringValue(property.hash128Value.ToString());
+                    break;
+                case SerializedPropertyType.Generic:
+                    writer.WriteStringValue(property.type);
+                    break;
+                default:
+                    writer.WriteStringValue(property.type);
+                    WriteUnknownNumericValue(writer, property);
+                    break;
+            }
+        }
+
+        private static void WriteUnknownNumericValue(
+            Utf8JsonWriter writer,
+            SerializedProperty property
+        )
+        {
+            try
+            {
+                writer.WriteNumberValue(property.longValue);
+            }
+            catch
+            {
+                writer.WriteNullValue();
+            }
+        }
+
+        private static void WriteObjectIdentity(Utf8JsonWriter writer, Object reference)
+        {
+            if (reference == null)
+            {
+                writer.WriteNullValue();
+                return;
+            }
+
+            GlobalObjectId id = GlobalObjectId.GetGlobalObjectIdSlow(reference);
+            if (
+                id.targetObjectId != 0
+                && !string.Equals(
+                    id.assetGUID.ToString(),
+                    "00000000000000000000000000000000",
+                    StringComparison.Ordinal
+                )
+            )
+            {
+                writer.WriteStringValue(id.ToString());
+                return;
+            }
+
+            writer.WriteStringValue(
+                "transient:" + reference.GetUnityObjectId().ToString(CultureInfo.InvariantCulture)
+            );
+        }
+
+        private static void WriteAnimationCurve(Utf8JsonWriter writer, AnimationCurve curve)
+        {
+            if (curve == null)
+            {
+                writer.WriteNullValue();
+                return;
+            }
+
+            Keyframe[] keys = curve.keys;
+            int keyCount = keys.Length;
+            writer.WriteStartArray();
+            WriteFingerprintNumber(writer, (int)curve.preWrapMode);
+            WriteFingerprintNumber(writer, (int)curve.postWrapMode);
+            for (int index = 0; index < keyCount; ++index)
+            {
+                Keyframe key = keys[index];
+                writer.WriteStartArray();
+                WriteFingerprintNumber(writer, key.time);
+                WriteFingerprintNumber(writer, key.value);
+                WriteFingerprintNumber(writer, key.inTangent);
+                WriteFingerprintNumber(writer, key.outTangent);
+                WriteFingerprintNumber(writer, key.inWeight);
+                WriteFingerprintNumber(writer, key.outWeight);
+                WriteFingerprintNumber(writer, (int)key.weightedMode);
+                WriteFingerprintNumber(
+                    writer,
+                    (int)AnimationUtility.GetKeyLeftTangentMode(curve, index)
+                );
+                WriteFingerprintNumber(
+                    writer,
+                    (int)AnimationUtility.GetKeyRightTangentMode(curve, index)
+                );
+                writer.WriteEndArray();
+            }
+            writer.WriteEndArray();
+        }
+
+        private static Gradient ReadGradient(SerializedProperty property)
+        {
+            if (GradientValueProperty == null)
+            {
+                return null;
+            }
+
+            try
+            {
+                return GradientValueProperty.GetValue(property, null) as Gradient;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static void WriteGradient(Utf8JsonWriter writer, Gradient gradient)
+        {
+            if (gradient == null)
+            {
+                writer.WriteNullValue();
+                return;
+            }
+
+            writer.WriteStartArray();
+            foreach (GradientColorKey key in gradient.colorKeys)
+            {
+                WriteVector(writer, key.time, key.color.r, key.color.g, key.color.b, key.color.a);
+            }
+            foreach (GradientAlphaKey key in gradient.alphaKeys)
+            {
+                WriteVector(writer, key.time, key.alpha);
+            }
+            writer.WriteNumberValue((int)gradient.mode);
+            writer.WriteEndArray();
+        }
+
+        private static void WriteColor(Utf8JsonWriter writer, Color color)
+        {
+            WriteVector(writer, color.r, color.g, color.b, color.a);
+        }
+
+        private static void WriteVector(Utf8JsonWriter writer, double x, double y)
+        {
+            writer.WriteStartArray();
+            WriteFingerprintNumber(writer, x);
+            WriteFingerprintNumber(writer, y);
+            writer.WriteEndArray();
+        }
+
+        private static void WriteVector(Utf8JsonWriter writer, double x, double y, double z)
+        {
+            writer.WriteStartArray();
+            WriteFingerprintNumber(writer, x);
+            WriteFingerprintNumber(writer, y);
+            WriteFingerprintNumber(writer, z);
+            writer.WriteEndArray();
+        }
+
+        private static void WriteVector(
+            Utf8JsonWriter writer,
+            double x,
+            double y,
+            double z,
+            double w
+        )
+        {
+            writer.WriteStartArray();
+            WriteFingerprintNumber(writer, x);
+            WriteFingerprintNumber(writer, y);
+            WriteFingerprintNumber(writer, z);
+            WriteFingerprintNumber(writer, w);
+            writer.WriteEndArray();
+        }
+
+        private static void WriteVector(
+            Utf8JsonWriter writer,
+            double x,
+            double y,
+            double z,
+            double w,
+            double v
+        )
+        {
+            writer.WriteStartArray();
+            WriteFingerprintNumber(writer, x);
+            WriteFingerprintNumber(writer, y);
+            WriteFingerprintNumber(writer, z);
+            WriteFingerprintNumber(writer, w);
+            WriteFingerprintNumber(writer, v);
+            writer.WriteEndArray();
+        }
+
+        private static void WriteFingerprintNumber(Utf8JsonWriter writer, double value)
+        {
+            if (double.IsNaN(value))
+            {
+                writer.WriteStringValue("NaN");
+            }
+            else if (double.IsPositiveInfinity(value))
+            {
+                writer.WriteStringValue("Infinity");
+            }
+            else if (double.IsNegativeInfinity(value))
+            {
+                writer.WriteStringValue("-Infinity");
+            }
+            else
+            {
+                writer.WriteNumberValue(value);
+            }
         }
 
         private static string Identity(Object subject, Transform transform)

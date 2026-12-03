@@ -65,6 +65,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             return findings;
         }
 
+        private static Rigidbody FindHeavyBody(Scene scene)
+        {
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                foreach (Rigidbody body in root.GetComponentsInChildren<Rigidbody>(true))
+                {
+                    if (10f < body.mass)
+                    {
+                        return body;
+                    }
+                }
+            }
+            return null;
+        }
+
         [SetUp]
         public void SetUp()
         {
@@ -352,6 +367,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             );
             Undo.PerformUndo();
             Assert.AreEqual(1, CountSceneBodies());
+        }
+
+        [Test]
+        public void SceneRigidbodyFingerprintIsStableAcrossReopen()
+        {
+            string path = SavedScene();
+            Rigidbody before = FindHeavyBody(_scene);
+            string first = ValidationProjectRule.Fingerprint(before, path);
+            EditorSceneManager.CloseScene(_scene, true);
+            _scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            _trackedScenes.Add(_scene);
+            Rigidbody after = FindHeavyBody(_scene);
+            string second = ValidationProjectRule.Fingerprint(after, path);
+            Assert.AreEqual(
+                first,
+                second,
+                "The scene fingerprint must survive a close and reopen."
+            );
         }
 
         [Test]
