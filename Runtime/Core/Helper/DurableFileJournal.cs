@@ -1,0 +1,679 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Core.Helper
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Globalization;
+    using System.IO;
+    using System.Security.Cryptography;
+    using System.Text;
+    using WallstopStudios.UnityHelpers.Core.Threading;
+
+    internal sealed class DurableFileJournal : IDisposable
+    {
+        internal const string WorkspaceDirectoryName = ".wallstop-durable-journal";
+        internal const string StagingDirectoryName = "stage";
+        internal const string JournalDirectoryName = "active";
+        internal const string RetiredDirectoryName = "retired";
+        internal const string ManifestName = "manifest";
+        internal const string CommitName = "committed";
+
+        private const string FormatDirectoryName = "format-v1";
+        private const string ChecksumName = "checksum";
+        private const string LockName = ".wallstop-durable-journal-lock";
+        private const string ManifestVersion = "WallstopDurableFile 1";
+        private const string Missing = "-";
+        private const int MaximumFiles = 64;
+        private const int MaximumNameLength = 96;
+        private const int MaximumManifestBytes = 12 * 1024;
+
+        private readonly string _root;
+        private readonly DurableFileSync _directory;
+        private readonly FileStream _owner;
+        private readonly SemaphoreLease _gate;
+        private readonly string _workspace;
+        private readonly string _staging;
+        private readonly string _journal;
+        private readonly string _retired;
+        private readonly List<JournalEntry> _entries = new();
+        private List<KeyValuePair<string, byte[]>> _files;
+        private string _manifestDigest;
+        private int _nextEntry;
+        private Phase _phase = Phase.Idle;
+
+        private DurableFileJournal(
+            string root,
+            DurableFileSync directory,
+            FileStream owner,
+            SemaphoreLease gate
+        )
+        {
+            _root = root;
+            _directory = directory;
+            _owner = owner;
+            _gate = gate;
+            _workspace = Path.Combine(root, WorkspaceDirectoryName);
+            _staging = Path.Combine(_workspace, StagingDirectoryName);
+            _journal = Path.Combine(_workspace, JournalDirectoryName);
+            _retired = Path.Combine(_workspace, RetiredDirectoryName);
+        }
+
+        internal static DurableFileJournal Open(string root)
+        {
+            root = Path.GetFullPath(root);
+            string lockPath = Path.Combine(root, LockName);
+            SemaphoreLease gate = DurableFile.EnterGate(lockPath);
+            DurableFileSync directory = null;
+            FileStream owner = null;
+            try
+            {
+                directory = DurableFileSync.Open(root);
+                directory.Flush();
+                owner = DurableFileOwnershipStream.Acquire(lockPath);
+                DurableFileJournal journal = new(root, directory, owner, gate);
+                journal.OpenWorkspace();
+                journal.Recover();
+                return journal;
+            }
+            catch
+            {
+                Release(directory, owner, gate);
+                throw;
+            }
+        }
+
+        private static void Release(
+            DurableFileSync directory,
+            FileStream owner,
+            SemaphoreLease gate
+        )
+        {
+            try
+            {
+                using (directory)
+                {
+                    owner?.Dispose();
+                }
+            }
+            finally
+            {
+                gate.Dispose();
+            }
+        }
+
+        private static bool ValidName(string name)
+        {
+            if (
+                string.IsNullOrWhiteSpace(name)
+                || name.Length > MaximumNameLength
+                || name[0] == '.'
+                || name[name.Length - 1] == '.'
+                || name.Contains("..", StringComparison.Ordinal)
+            )
+            {
+                return false;
+            }
+
+            foreach (char character in name)
+            {
+                if (
+                    character
+                    is not (
+                        >= 'A'
+                        and <= 'Z'
+                        or >= 'a'
+                        and <= 'z'
+                        or >= '0'
+                        and <= '9'
+                        or '.'
+                        or '_'
+                        or '-'
+                    )
+                )
+                {
+                    return false;
+                }
+            }
+
+            string stem = name.Split('.')[0].ToUpperInvariant();
+            return stem is not ("CON" or "PRN" or "AUX" or "NUL")
+                && !(
+                    stem.Length == 4
+                    && (
+                        stem.StartsWith("COM", StringComparison.Ordinal)
+                        || stem.StartsWith("LPT", StringComparison.Ordinal)
+                    )
+                    && stem[3] is >= '0' and <= '9'
+                );
+        }
+
+        private static void FlushDirectory(string path)
+        {
+            using DurableFileSync directory = DurableFileSync.Open(path);
+            directory.Flush();
+        }
+
+        private static string ContentPath(string directory, int index, bool restore)
+        {
+            return Path.Combine(
+                directory,
+                index.ToString(CultureInfo.InvariantCulture) + (restore ? ".before" : ".after")
+            );
+        }
+
+        private static string Digest(Stream payload)
+        {
+            using SHA256 hash = SHA256.Create();
+            return Convert.ToBase64String(hash.ComputeHash(payload));
+        }
+
+        private static string Digest(byte[] payload)
+        {
+            using SHA256 hash = SHA256.Create();
+            return Convert.ToBase64String(hash.ComputeHash(payload));
+        }
+
+        private static byte[] ReadRecord(string path)
+        {
+            using FileStream stream = DurableFileOwnershipStream.OpenRegularSource(
+                path,
+                4096,
+                false
+            );
+            using MemoryStream contents = new();
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
+            {
+                if (MaximumManifestBytes - contents.Length < read)
+                {
+                    throw new InvalidDataException("Transaction record exceeds its format limit.");
+                }
+
+                contents.Write(buffer, 0, read);
+            }
+            return contents.ToArray();
+        }
+
+        private static void WriteData(string path, byte[] contents)
+        {
+            using FileStream stream = new(
+                path,
+                FileMode.CreateNew,
+                FileAccess.Write,
+                FileShare.None
+            );
+            stream.Write(contents, 0, contents.Length);
+            DurableFileSync.FlushFileData(stream);
+        }
+
+        private static string CopyData(string from, string to, bool allowMissing)
+        {
+            FileStream source;
+            try
+            {
+                source = DurableFileOwnershipStream.OpenRegularSource(from, 81920, false);
+            }
+            catch (FileNotFoundException) when (allowMissing)
+            {
+                return Missing;
+            }
+
+            using (source)
+            {
+                using FileStream destination = new(
+                    to,
+                    FileMode.CreateNew,
+                    FileAccess.ReadWrite,
+                    FileShare.None
+                );
+                source.CopyTo(destination);
+                DurableFileSync.FlushFileData(destination);
+                destination.Position = 0;
+                return Digest(destination);
+            }
+        }
+
+        private static string ReadDigest(string path)
+        {
+            try
+            {
+                using FileStream source = DurableFileOwnershipStream.OpenRegularSource(
+                    path,
+                    4096,
+                    false
+                );
+                return Digest(source);
+            }
+            catch (FileNotFoundException)
+            {
+                return Missing;
+            }
+        }
+
+        private static bool ExistsDirectory(string path)
+        {
+            try
+            {
+                FileAttributes attributes = File.GetAttributes(path);
+                if (
+                    (attributes & FileAttributes.Directory) == 0
+                    || (attributes & FileAttributes.ReparsePoint) != 0
+                )
+                {
+                    throw new IOException(
+                        "The transaction directory is occupied by an unexpected entry."
+                    );
+                }
+                return true;
+            }
+            catch (FileNotFoundException)
+            {
+                return false;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                return false;
+            }
+        }
+
+        private static void RemoveDirectory(string path)
+        {
+            if (ExistsDirectory(path))
+            {
+                Directory.Delete(path, recursive: true);
+            }
+        }
+
+        private static void VerifyDigest(string expected, string observed)
+        {
+            if (!string.Equals(expected, observed, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException(
+                    "Transaction file contents do not match the record."
+                );
+            }
+        }
+
+        private static bool ValidDigest(string value)
+        {
+            if (string.Equals(value, Missing, StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            Span<byte> decoded = stackalloc byte[32];
+            return value.Length == 44
+                && Convert.TryFromBase64String(value, decoded, out int written)
+                && written == decoded.Length;
+        }
+
+        public void Dispose()
+        {
+            if (_phase == Phase.Disposed)
+            {
+                return;
+            }
+
+            _phase = Phase.Disposed;
+            Release(_directory, _owner, _gate);
+        }
+
+        internal void BeginWrite(IReadOnlyDictionary<string, byte[]> files)
+        {
+            if (_phase != Phase.Idle || files == null || files.Count is < 1 or > MaximumFiles)
+            {
+                throw new InvalidOperationException(
+                    "Supply one idle journal and a bounded save set."
+                );
+            }
+
+            HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+            List<KeyValuePair<string, byte[]>> entries = new(files.Count);
+            foreach (KeyValuePair<string, byte[]> file in files)
+            {
+                if (!ValidName(file.Key) || !names.Add(file.Key))
+                {
+                    throw new ArgumentException(
+                        "Save files need distinct portable names.",
+                        nameof(files)
+                    );
+                }
+                entries.Add(file);
+            }
+
+            entries.Sort((first, second) => StringComparer.Ordinal.Compare(first.Key, second.Key));
+            _files = entries;
+            _phase = Phase.Stage;
+        }
+
+        internal bool Advance()
+        {
+            Phase current = _phase;
+            if (current is Phase.Failed or Phase.Disposed)
+            {
+                throw new InvalidOperationException(
+                    "Reopen this journal after an interrupted operation."
+                );
+            }
+
+            _phase = Phase.Failed;
+            switch (current)
+            {
+                case Phase.Idle:
+                    _phase = Phase.Idle;
+                    return false;
+                case Phase.Stage:
+                    Stage();
+                    _phase = Phase.WriteManifest;
+                    break;
+                case Phase.WriteManifest:
+                    WriteManifest();
+                    _phase = Phase.Seal;
+                    break;
+                case Phase.Seal:
+                    Directory.Move(_staging, _journal);
+                    _phase = Phase.FlushJournal;
+                    break;
+                case Phase.FlushJournal:
+                    FlushDirectory(_workspace);
+                    _phase = Phase.Publish;
+                    break;
+                case Phase.Publish:
+                    Apply(_entries[_nextEntry], _nextEntry, restore: false);
+                    ++_nextEntry;
+                    _phase = _nextEntry == _entries.Count ? Phase.FlushDestinations : Phase.Publish;
+                    break;
+                case Phase.FlushDestinations:
+                    _directory.Flush();
+                    _phase = Phase.Commit;
+                    break;
+                case Phase.Commit:
+                    WriteCommit();
+                    _phase = Phase.FlushCommit;
+                    break;
+                case Phase.FlushCommit:
+                    FlushDirectory(_journal);
+                    _phase = Phase.Retire;
+                    break;
+                case Phase.Restore:
+                    Apply(_entries[_nextEntry], _nextEntry, restore: true);
+                    ++_nextEntry;
+                    _phase = _nextEntry == _entries.Count ? Phase.FlushRestoration : Phase.Restore;
+                    break;
+                case Phase.FlushRestoration:
+                    VerifyDestinations(restore: true);
+                    _directory.Flush();
+                    _phase = Phase.Retire;
+                    break;
+                case Phase.Retire:
+                    Directory.Move(_journal, _retired);
+                    _phase = Phase.FlushRetirement;
+                    break;
+                case Phase.FlushRetirement:
+                    FlushDirectory(_workspace);
+                    _phase = Phase.Clean;
+                    break;
+                case Phase.Clean:
+                    RemoveDirectory(_retired);
+                    FlushDirectory(_workspace);
+                    _entries.Clear();
+                    _files = null;
+                    _manifestDigest = null;
+                    _nextEntry = 0;
+                    _phase = Phase.Idle;
+                    break;
+                default:
+                    throw new InvalidOperationException(
+                        "Reopen this journal after an interrupted operation."
+                    );
+            }
+            return _phase != Phase.Idle;
+        }
+
+        private void OpenWorkspace()
+        {
+            if (!ExistsDirectory(_workspace))
+            {
+                Directory.CreateDirectory(_workspace);
+            }
+
+            string format = Path.Combine(_workspace, FormatDirectoryName);
+            if (ExistsDirectory(format))
+            {
+                return;
+            }
+
+            using IEnumerator<string> contents = Directory
+                .EnumerateFileSystemEntries(_workspace)
+                .GetEnumerator();
+            if (contents.MoveNext())
+            {
+                throw new InvalidDataException(
+                    "The transaction workspace belongs to an unknown format."
+                );
+            }
+
+            Directory.CreateDirectory(format);
+            FlushDirectory(_workspace);
+            _directory.Flush();
+        }
+
+        private void Recover()
+        {
+            RemoveDirectory(_staging);
+            RemoveDirectory(_retired);
+            FlushDirectory(_workspace);
+            if (!ExistsDirectory(_journal))
+            {
+                return;
+            }
+
+            ReadManifest();
+            string markerPath = Path.Combine(_journal, CommitName);
+            byte[] marker;
+            try
+            {
+                marker = ReadRecord(markerPath);
+            }
+            catch (FileNotFoundException)
+            {
+                marker = null;
+            }
+
+            if (marker != null)
+            {
+                VerifyDigest(_manifestDigest, Encoding.ASCII.GetString(marker));
+                VerifyDestinations(restore: false);
+                _phase = Phase.Retire;
+                return;
+            }
+
+            for (int index = 0; index < _entries.Count; ++index)
+            {
+                VerifyDigest(
+                    _entries[index].Before,
+                    ReadDigest(ContentPath(_journal, index, restore: true))
+                );
+            }
+            _phase = Phase.Restore;
+        }
+
+        private void Stage()
+        {
+            Directory.CreateDirectory(_staging);
+            for (int index = 0; index < _files.Count; ++index)
+            {
+                KeyValuePair<string, byte[]> file = _files[index];
+                string name = file.Key;
+                string before = CopyData(
+                    Path.Combine(_root, name),
+                    ContentPath(_staging, index, restore: true),
+                    allowMissing: true
+                );
+                byte[] bytes = file.Value;
+                string after = Missing;
+                if (bytes != null)
+                {
+                    WriteData(ContentPath(_staging, index, restore: false), bytes);
+                    after = Digest(bytes);
+                }
+
+                _entries.Add(new JournalEntry(name, before, after));
+            }
+        }
+
+        private void WriteManifest()
+        {
+            StringBuilder manifest = new();
+            manifest.Append(ManifestVersion).Append('\n');
+            foreach (JournalEntry entry in _entries)
+            {
+                manifest
+                    .Append(entry.Name)
+                    .Append('\t')
+                    .Append(entry.Before)
+                    .Append('\t')
+                    .Append(entry.After)
+                    .Append('\n');
+            }
+
+            byte[] encodedManifest = Encoding.ASCII.GetBytes(manifest.ToString());
+            _manifestDigest = Digest(encodedManifest);
+            WriteData(Path.Combine(_staging, ManifestName), encodedManifest);
+            WriteData(
+                Path.Combine(_staging, ChecksumName),
+                Encoding.ASCII.GetBytes(_manifestDigest)
+            );
+            FlushDirectory(_staging);
+            FlushDirectory(_workspace);
+        }
+
+        private void ReadManifest()
+        {
+            byte[] payload = ReadRecord(Path.Combine(_journal, ManifestName));
+            _manifestDigest = Digest(payload);
+            VerifyDigest(
+                _manifestDigest,
+                Encoding.ASCII.GetString(ReadRecord(Path.Combine(_journal, ChecksumName)))
+            );
+            string[] lines = Encoding.ASCII.GetString(payload).Split('\n');
+            if (
+                lines.Length is < 3 or > MaximumFiles + 2
+                || !string.Equals(lines[0], ManifestVersion, StringComparison.Ordinal)
+                || lines[lines.Length - 1].Length != 0
+            )
+            {
+                throw new InvalidDataException("Unsupported transaction manifest format.");
+            }
+
+            HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+            int lastLine = lines.Length - 1;
+            for (int line = 1; line < lastLine; ++line)
+            {
+                string[] fields = lines[line].Split('\t');
+                if (
+                    fields.Length != 3
+                    || !ValidName(fields[0])
+                    || !names.Add(fields[0])
+                    || !ValidDigest(fields[1])
+                    || !ValidDigest(fields[2])
+                )
+                {
+                    throw new InvalidDataException("Invalid transaction manifest entry.");
+                }
+
+                _entries.Add(new JournalEntry(fields[0], fields[1], fields[2]));
+            }
+        }
+
+        private void Apply(JournalEntry entry, int index, bool restore)
+        {
+            string destination = Path.Combine(_root, entry.Name);
+            string expected = restore ? entry.Before : entry.After;
+            if (
+                restore
+                && string.Equals(expected, ReadDigest(destination), StringComparison.Ordinal)
+            )
+            {
+                return;
+            }
+
+            if (string.Equals(expected, Missing, StringComparison.Ordinal))
+            {
+                File.Delete(destination);
+                return;
+            }
+
+            string source = ContentPath(_journal, index, restore);
+            if (!restore)
+            {
+                VerifyDigest(expected, ReadDigest(source));
+                DurableFile.Swap(source, destination);
+                return;
+            }
+
+            string scratch = Path.Combine(_journal, "publish");
+            File.Delete(scratch);
+            VerifyDigest(expected, CopyData(source, scratch, allowMissing: false));
+            DurableFile.Swap(scratch, destination);
+        }
+
+        private void WriteCommit()
+        {
+            VerifyDestinations(restore: false);
+            string temporary = Path.Combine(_journal, "commit-stage");
+            WriteData(temporary, Encoding.ASCII.GetBytes(_manifestDigest));
+            File.Move(temporary, Path.Combine(_journal, CommitName));
+        }
+
+        private void VerifyDestinations(bool restore)
+        {
+            foreach (JournalEntry entry in _entries)
+            {
+                VerifyDigest(
+                    restore ? entry.Before : entry.After,
+                    ReadDigest(Path.Combine(_root, entry.Name))
+                );
+            }
+        }
+
+        private enum Phase
+        {
+            [Obsolete("Choose an explicit journal phase.")]
+            None = 0,
+            Idle = 1,
+            Stage = 2,
+            WriteManifest = 3,
+            Seal = 4,
+            FlushJournal = 5,
+            Publish = 6,
+            FlushDestinations = 7,
+            Commit = 8,
+            FlushCommit = 9,
+            Restore = 10,
+            FlushRestoration = 11,
+            Retire = 12,
+            FlushRetirement = 13,
+            Clean = 14,
+            Failed = 15,
+            Disposed = 16,
+        }
+
+        private sealed class JournalEntry
+        {
+            internal readonly string Name;
+            internal readonly string Before;
+            internal readonly string After;
+
+            internal JournalEntry(string name, string before, string after)
+            {
+                Name = name;
+                Before = before;
+                After = after;
+            }
+        }
+    }
+}

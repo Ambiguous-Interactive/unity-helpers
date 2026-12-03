@@ -492,6 +492,15 @@ jobs:
         shell: pwsh
         run: npm run format:csharp:check
 
+      - name: Verify durable journal recovery on Windows
+        if: matrix.phase == 'orchestration'
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        shell: pwsh
+        run: >-
+          dotnet test "Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests"
+          -c Release --nologo --filter FullyQualifiedName~DurableFileJournalTests
+
   assembly-tools-windows:
     name: Assembly tools (Windows)
     needs: windows-tool-phases

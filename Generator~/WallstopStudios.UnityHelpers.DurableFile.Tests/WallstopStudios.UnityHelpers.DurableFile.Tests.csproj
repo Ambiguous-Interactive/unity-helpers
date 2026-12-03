@@ -15,6 +15,10 @@
       Link="ObjectsHashCodeStub.cs"
     />
     <Compile Include="../../Runtime/Core/Helper/DurableFile.cs" Link="DurableFile.cs" />
+    <Compile
+      Include="../../Runtime/Core/Helper/DurableFileJournal.cs"
+      Link="DurableFileJournal.cs"
+    />
     <Compile Include="../../Runtime/Core/Helper/DurableFileSync.cs" Link="DurableFileSync.cs" />
     <Compile
       Include="../../Tests/Runtime/Helper/DurableFileCompareExchangeTests.cs"

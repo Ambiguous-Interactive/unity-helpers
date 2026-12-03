@@ -1527,6 +1527,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         // The destination can change after the existence probe; retry the matching alternative on that race.
         /// <summary>Publishes a staging file over an absent or existing destination.</summary>
+        internal static SemaphoreLease EnterGate(string path)
+        {
+            return GateFor(path).Acquire();
+        }
+
         internal static void Swap(string temporaryPath, string path)
         {
 #if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
@@ -2542,11 +2547,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             return gates;
-        }
-
-        private static SemaphoreLease EnterGate(string path)
-        {
-            return GateFor(path).Acquire();
         }
 
         private static ValueTask<SemaphoreLease> EnterGateAsync(
