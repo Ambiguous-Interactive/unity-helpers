@@ -23,6 +23,18 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
 
         internal static int Main(string[] arguments)
         {
+            if (
+                arguments.Length == 4
+                && string.Equals(
+                    arguments[0],
+                    DurableFileJournalTests.WorkerCommand,
+                    StringComparison.Ordinal
+                )
+            )
+            {
+                return DurableFileJournalTests.RunWorker(arguments[1], arguments[2], arguments[3]);
+            }
+
             if (arguments.Length == 2 && (arguments[0] is CompareText or CompareBytes))
             {
                 return CompareThenReplace(arguments[0], arguments[1]);
@@ -52,15 +64,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             }
             byte[] contents = CreateContents(int.Parse(arguments[2], CultureInfo.InvariantCulture));
             ulong limit = ulong.Parse(arguments[3], CultureInfo.InvariantCulture);
-            if (GetResourceLimit(FileSizeResource, out ResourceLimit resourceLimit) != 0)
-            {
-                return 4;
-            }
-            resourceLimit.Current = limit;
-            if (
-                SetSignal(FileSizeExceededSignal, new IntPtr(1)) == new IntPtr(-1)
-                || SetResourceLimit(FileSizeResource, in resourceLimit) != 0
-            )
+            if (!TrySetFileSizeLimit(limit))
             {
                 return 5;
             }
@@ -76,6 +80,17 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 contents[index] = (byte)(index % 251);
             }
             return contents;
+        }
+
+        internal static bool TrySetFileSizeLimit(ulong limit)
+        {
+            if (GetResourceLimit(FileSizeResource, out ResourceLimit resourceLimit) != 0)
+            {
+                return false;
+            }
+            resourceLimit.Current = limit;
+            return SetSignal(FileSizeExceededSignal, new IntPtr(1)) != new IntPtr(-1)
+                && SetResourceLimit(FileSizeResource, in resourceLimit) == 0;
         }
 
         private static int CompareThenReplace(string command, string path)

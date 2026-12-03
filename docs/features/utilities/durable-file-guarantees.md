@@ -14,6 +14,7 @@ options for a stronger multi-file transaction API. It is the design record for
 - [Design options](./durable-file-guarantees.md#design-options)
 - [Recommendation](./durable-file-guarantees.md#recommendation)
 - [Prototype plan](./durable-file-guarantees.md#prototype-plan)
+- [Prototype evidence](./durable-file-guarantees.md#prototype-evidence)
 - [Remaining acceptance](./durable-file-guarantees.md#remaining-acceptance)
 
 ## Scope
@@ -143,17 +144,17 @@ flush the commit record. Retain the undo files until the commit record is durabl
 cannot flush the directory entry, the transaction reports a weaker durability outcome rather than
 claiming the stronger guarantee. Recovery reads the journal. With no commit record, it restores each
 undo file over its destination, deletes a destination that was recorded absent, verifies the digest,
-and removes the journal. With a commit record, it keeps the new files and removes the undo files only
-after confirming the destinations are durable; otherwise it restores the undo files. Recovery is
+and removes the journal. With a commit record, it verifies the new files and removes the undo data.
+If committed data is unexpected, it preserves the evidence and reports a failure. Recovery is
 idempotent, so a crash during recovery can rerun the same steps. An orphan undo file is identified by
 its transaction id and cleaned on a later open.
 
 **Strengths:** works with existing file formats; bounded extra writes; restores the previous group
 after a crash; portable to desktop file systems; recovery can be idempotent and retried.
 
-**Limits:** up to twice the live data is present during the transaction; one journal write and
-directory barrier per transaction; recovery must distinguish committed from uncommitted records;
-non-cooperating readers can observe intermediate files unless they also use the transaction API.
+**Limits:** staging space is the sum of the before-images, new payloads, and journal overhead.
+Recovery can also hold one temporary copy of the file it is restoring. Direct filesystem readers
+can observe intermediate files. Participating readers use the transaction API to read the full set.
 
 ### 3. Immutable generations with a commit record
 
@@ -212,10 +213,76 @@ claim multi-file atomicity in the browser.
 6. Measure latency, write count, space and recovery time on representative saves, including a
    many-small-files case and a one-large-file case.
 
+## Prototype evidence
+
+The internal prototype gives one cooperating reader or writer at a time ownership of one
+existing local directory. A transaction can replace, create, or delete up to 64 direct child
+files with distinct portable names. It reserves a versioned journal workspace beside those
+files. Callers keep their existing save formats. The prototype restores bytes and file presence.
+ACLs, ownership, timestamps, and other filesystem metadata need separate qualification.
+
+The journal stays active through destination synchronization and commit. Recovery verifies all
+before-images before rolling back an uncommitted transaction. A committed record keeps the
+complete new contents after verifying their digests. If the record or data is invalid, recovery
+preserves the evidence and reports a failure. The prototype synchronizes the workspace after it
+moves the active journal to the retired name. Only then can it delete undo data. An interruption
+during cleanup leaves a retired journal that can be removed on the next open.
+
+The host fixture checks abrupt process termination across staging, publication, commit, and
+cleanup. It also interrupts recovery, checks isolation between participating threads and processes,
+and uses a Linux kernel file-size limit to refuse a real journal write. Digest and version controls
+refuse invalid records before modifying save files. These results cover process termination.
+Power-loss testing remains open. Direct filesystem readers can observe intermediate states, and
+every writer in the directory needs to cooperate.
+
+The prototype requires a directory barrier from `DurableFileSync`. It is exercised on Linux and
+the Windows path requires a local fixed NTFS drive. The prototype refuses to open on macOS because
+its directory barrier is unavailable in this implementation. Android, iOS, and WebGL are outside
+the prototype boundary. Existing single-file APIs still use their current platform behavior.
+
+### Storage measurements
+
+Release .NET 9 on a Linux overlay filesystem, with seven recorded samples following one warmup.
+The baseline measured independent writes through the existing `TryWriteAllBytes` API.
+The journal sample replaced all files. Recovery measured reopening and restoring the full prior
+set after interruption before the commit marker.
+
+| Save set          | Direct median | Journal median | Recovery median | Staged bytes |
+| ----------------- | ------------: | -------------: | --------------: | -----------: |
+| 48 files of 4 KiB |      88.43 ms |      229.01 ms |        99.05 ms |      398,216 |
+| One file of 8 MiB |       8.81 ms |       52.53 ms |        31.58 ms |   16,777,384 |
+
+Managed allocation medians compare the original prototype with the current build on the same
+host and save sets. The current build reuses a payload hash, hashes while copying, and reuses pooled
+buffers. Record digests use the package's span-based SHA-256 helper. File-system timings varied
+between runs.
+
+| Save set          | Publication before | Publication current | Recovery before | Recovery current |
+| ----------------- | -----------------: | ------------------: | --------------: | ---------------: |
+| 48 files of 4 KiB |          331,712 B |           261,968 B |       373,064 B |        278,272 B |
+| One file of 8 MiB |           32,640 B |            31,144 B |        27,520 B |         16,864 B |
+
+For a successful replacement of `N` files in these samples, the prototype writes `N` new files,
+`N` before-images, the manifest, its checksum, and the commit marker. It moves staged payloads
+into place without copying them again. Rollback writes a copy for each changed file that had a
+before-image. These counts describe logical file writes. Filesystem write amplification and
+power-loss recovery time have separate evidence requirements. Direct writes were faster for both
+save sets, with a larger relative cost for the single-file journal workload.
+
+Reproduce the focused Linux crash and lock suite with
+`npm run test:durable-file -- --filter FullyQualifiedName~DurableFileJournalTests`.
+On Linux, set `TMPDIR` to an existing writable directory on the filesystem you want to measure.
+The fixture creates its test directories under `Path.GetTempPath()`.
+
+```bash
+TMPDIR=/path/to/existing/temp npm run test:durable-file -- \
+  --filter Name~MeasurePublicationAndRecovery --logger "console;verbosity=detailed"
+```
+
 ## Remaining acceptance
 
 - [x] Publish the guarantee matrix, failure model and recommendation (this page).
-- [ ] Build the journal prototype and its kill-process controls.
-- [ ] Qualify Android, iOS and WebGL behavior, or state the exact unsupported boundary.
-- [ ] Measure the transaction cost and recovery time on representative saves.
-- [ ] Review the public API shape before promoting it from the test-only entry point.
+- [x] Build the internal journal prototype and its kill-process controls.
+- [x] State the unsupported macOS, Android, iOS and WebGL boundary for this prototype.
+- [x] Measure transaction cost and recovery time on representative save sets.
+- [ ] Review the public API shape before promoting the journal.

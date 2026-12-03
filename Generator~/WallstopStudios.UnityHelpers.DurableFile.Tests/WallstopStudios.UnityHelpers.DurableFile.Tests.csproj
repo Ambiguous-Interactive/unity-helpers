@@ -15,6 +15,10 @@
       Link="ObjectsHashCodeStub.cs"
     />
     <Compile Include="../../Runtime/Core/Helper/DurableFile.cs" Link="DurableFile.cs" />
+    <Compile
+      Include="../../Runtime/Core/Helper/DurableFileJournal.cs"
+      Link="DurableFileJournal.cs"
+    />
     <Compile Include="../../Runtime/Core/Helper/DurableFileSync.cs" Link="DurableFileSync.cs" />
     <Compile
       Include="../../Tests/Runtime/Helper/DurableFileCompareExchangeTests.cs"
@@ -37,6 +41,7 @@
       Link="DurableFileWindowsBackupTests.cs"
     />
     <Compile Include="../../Runtime/Core/Helper/FileHelper.cs" Link="FileHelper.cs" />
+    <Compile Include="../../Runtime/Core/Helper/Sha256Digest.cs" Link="Sha256Digest.cs" />
     <Compile Include="../../Runtime/Core/Threading/SemaphoreLease.cs" Link="SemaphoreLease.cs" />
     <Compile Include="../../Runtime/Utils/BufferAction.cs" Link="BufferAction.cs" />
     <Compile Include="../../Runtime/Utils/BufferFunc.cs" Link="BufferFunc.cs" />

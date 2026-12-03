@@ -1,0 +1,800 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.DurableFile.Tests
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Diagnostics;
+    using System.Globalization;
+    using System.IO;
+    using System.Security.Cryptography;
+    using System.Text;
+    using System.Threading;
+    using System.Threading.Tasks;
+    using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Utils;
+    using RealFile = System.IO.File;
+    using SimulatedFile = WallstopStudios.UnityHelpers.Core.Helper.File;
+
+    /// <summary>Exercises the journal across process termination and recovery.</summary>
+    [TestFixture]
+    [NonParallelizable]
+    public sealed class DurableFileJournalTests
+    {
+        internal const string WorkerCommand = "--journal-worker";
+
+        private const string Write = "write";
+        private const string Recover = "recover";
+        private const string Limit = "limit";
+        private const string DifferentRoots = "different-roots";
+        private const string Ready = "ready";
+        private const string First = "first.save";
+        private const string New = "new.save";
+        private const string Removed = "removed.save";
+        private const string OriginalFirst = "Original bytes: π";
+        private const string OriginalRemoved = "Original secondary bytes";
+        private const string UpdatedFirst = "Replacement bytes: Δ";
+        private const string NewContents = "New save";
+        private const int TimeoutMilliseconds = 20000;
+        private const int ReplacedCreatedAndDeleted = 7;
+        private const int CommitMarkerPublished = 9;
+
+        private string _root;
+
+        internal static int RunWorker(string root, string operation, string checkpoint)
+        {
+            if (string.Equals(operation, DifferentRoots, StringComparison.Ordinal))
+            {
+                return OpenDistinctRoots(root);
+            }
+            int steps = int.Parse(checkpoint, CultureInfo.InvariantCulture);
+            bool limit = string.Equals(operation, Limit, StringComparison.Ordinal);
+            if (limit && !Program.TrySetFileSizeLimit(64))
+            {
+                return 5;
+            }
+
+            try
+            {
+                using DurableFileJournal journal = DurableFileJournal.Open(root);
+                if (!string.Equals(operation, Recover, StringComparison.Ordinal))
+                {
+                    journal.BeginWrite(Changes());
+                }
+
+                for (int step = 0; step < steps; ++step)
+                {
+                    journal.Advance();
+                }
+
+                if (limit)
+                {
+                    return 6;
+                }
+
+                Console.WriteLine(Ready);
+                Console.Out.Flush();
+                return Console.ReadLine() == null ? 7 : 0;
+            }
+            catch (Exception exception)
+                when (exception is IOException
+                    || (limit && exception is ArgumentOutOfRangeException)
+                )
+            {
+                Console.Error.WriteLine(exception);
+                return Program.OwnershipRefused;
+            }
+        }
+
+        private static int OpenDistinctRoots(string root)
+        {
+            List<DurableFileJournal> journals = new(33);
+            try
+            {
+                for (int index = 0; index < 33; ++index)
+                {
+                    string path = Path.Combine(root, index.ToString(CultureInfo.InvariantCulture));
+                    Directory.CreateDirectory(path);
+                    journals.Add(DurableFileJournal.Open(path));
+                }
+                if (
+                    !DurableFile.TryWriteAllText(
+                        Path.Combine(root, First),
+                        UpdatedFirst,
+                        out Exception error
+                    )
+                )
+                {
+                    Console.Error.WriteLine(error);
+                    return 5;
+                }
+                Console.WriteLine(Ready);
+                Console.Out.Flush();
+                return Console.ReadLine() == null ? 7 : 0;
+            }
+            finally
+            {
+                foreach (DurableFileJournal journal in journals)
+                {
+                    journal.Dispose();
+                }
+            }
+        }
+
+        private static Dictionary<string, byte[]> Changes()
+        {
+            return new Dictionary<string, byte[]>
+            {
+                { First, Encoding.UTF8.GetBytes(UpdatedFirst) },
+                { New, Encoding.UTF8.GetBytes(NewContents) },
+                { Removed, null },
+            };
+        }
+
+        private static void Complete(DurableFileJournal journal)
+        {
+            while (journal.Advance()) { }
+        }
+
+        private static void RequireCheckpoint(Process child)
+        {
+            Task<string> line = child.StandardOutput.ReadLineAsync();
+            Assert.IsTrue(
+                line.Wait(TimeoutMilliseconds),
+                "The worker did not reach its checkpoint."
+            );
+            Assert.AreEqual(
+                Ready,
+                line.Result,
+                child.HasExited ? child.StandardError.ReadToEnd() : string.Empty
+            );
+            Assert.IsFalse(child.HasExited);
+        }
+
+        private static void KillAndReap(Process child)
+        {
+            if (!child.HasExited)
+            {
+                child.Kill(entireProcessTree: true);
+            }
+
+            Assert.IsTrue(child.WaitForExit(TimeoutMilliseconds), "The worker did not terminate.");
+        }
+
+        [SetUp]
+        public void SetUp()
+        {
+            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
+            {
+                Assert.Ignore("The prototype requires a supported directory barrier.");
+            }
+
+            SimulatedFile.Reset();
+            _root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(_root);
+            RealFile.WriteAllText(Path.Combine(_root, First), OriginalFirst);
+            RealFile.WriteAllText(Path.Combine(_root, Removed), OriginalRemoved);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            SimulatedFile.Reset();
+            if (Directory.Exists(_root))
+            {
+                Directory.Delete(_root, recursive: true);
+            }
+        }
+
+        [Test]
+        public void KilledWriterRecoversTheWholeOldOrNewSaveSet([Range(0, 13)] int steps)
+        {
+            using (Process child = StartWorker(Write, steps))
+            {
+                try
+                {
+                    RequireCheckpoint(child);
+                    Assert.IsTrue(
+                        Directory.Exists(WorkspacePath(DurableFileJournal.StagingDirectoryName))
+                            == (steps is 1 or 2)
+                    );
+                    Assert.AreEqual(
+                        steps is >= 3 and < 11,
+                        Directory.Exists(WorkspacePath(DurableFileJournal.JournalDirectoryName))
+                    );
+                    Assert.AreEqual(
+                        steps is 9 or 10,
+                        RealFile.Exists(
+                            Path.Combine(
+                                WorkspacePath(DurableFileJournal.JournalDirectoryName),
+                                DurableFileJournal.CommitName
+                            )
+                        )
+                    );
+                    Assert.AreEqual(5 <= steps ? UpdatedFirst : OriginalFirst, Read(First));
+                    Assert.AreEqual(6 <= steps ? NewContents : null, Read(New));
+                    Assert.AreEqual(7 <= steps ? null : OriginalRemoved, Read(Removed));
+                }
+                finally
+                {
+                    KillAndReap(child);
+                }
+            }
+
+            RecoverAndAssert(CommitMarkerPublished <= steps);
+        }
+
+        [Test]
+        public void KilledRecoveryCanRepeatEveryRestorationStep([Range(0, 7)] int steps)
+        {
+            CrashAt(Write, ReplacedCreatedAndDeleted);
+            AssertSaveSet(committed: true);
+            CrashAt(Recover, steps);
+            RecoverAndAssert(committed: false);
+        }
+
+        [Test]
+        public void RetiredJournalMayBePartiallyDeletedBeforeRecoveryRestarts()
+        {
+            CrashAt(Write, 12);
+            string retired = WorkspacePath(DurableFileJournal.RetiredDirectoryName);
+            RealFile.Delete(Path.Combine(retired, DurableFileJournal.ManifestName));
+            RealFile.Delete(Path.Combine(retired, DurableFileJournal.CommitName));
+
+            RecoverAndAssert(committed: true);
+        }
+
+        [Test]
+        public void UnknownWorkspacePreservesUnrelatedFiles()
+        {
+            string existing = WorkspacePath(DurableFileJournal.StagingDirectoryName);
+            Directory.CreateDirectory(existing);
+            string unrelated = Path.Combine(existing, First);
+            RealFile.WriteAllText(unrelated, OriginalFirst);
+
+            Assert.Throws<InvalidDataException>(() => DurableFileJournal.Open(_root).Dispose());
+            Assert.AreEqual(OriginalFirst, RealFile.ReadAllText(unrelated));
+            AssertSaveSet(committed: false);
+        }
+
+        [TestCase("CON.save")]
+        [TestCase("slot.")]
+        [TestCase(".wallstop-durable-journal")]
+        public void UnportableSaveNamesDoNotStageOrChangeFiles(string name)
+        {
+            using DurableFileJournal journal = DurableFileJournal.Open(_root);
+            Dictionary<string, byte[]> changes = Changes();
+            changes.Add(name, Array.Empty<byte>());
+            Assert.Throws<ArgumentException>(() => journal.BeginWrite(changes));
+            Assert.IsFalse(journal.Advance());
+            AssertSaveSet(committed: false);
+        }
+
+        [Test]
+        public void WindowsSharingConflictCanRetryFromRetainedBeforeImages()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Ignore("Requires Windows file sharing rules.");
+            }
+
+            using (
+                FileStream locked = RealFile.Open(
+                    Path.Combine(_root, Removed),
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read
+                )
+            )
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                journal.BeginWrite(Changes());
+                Assert.Catch<IOException>(() => Complete(journal));
+                Assert.AreEqual(UpdatedFirst, Read(First));
+                Assert.AreEqual(NewContents, Read(New));
+                Assert.AreEqual(OriginalRemoved, Read(Removed));
+                Assert.IsTrue(
+                    Directory.Exists(WorkspacePath(DurableFileJournal.JournalDirectoryName))
+                );
+            }
+
+            RecoverAndAssert(committed: false);
+        }
+
+        [Test]
+        public void UnknownVersionLeavesMixedDestinationsAndUndoFilesUntouched()
+        {
+            CrashAt(Write, 5);
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            string manifestPath = Path.Combine(journal, DurableFileJournal.ManifestName);
+            string manifest = RealFile.ReadAllText(manifestPath);
+            string unknown = "WallstopDurableFile 2" + manifest.Substring(manifest.IndexOf('\n'));
+            byte[] bytes = Encoding.ASCII.GetBytes(unknown);
+            RealFile.WriteAllBytes(manifestPath, bytes);
+            RealFile.WriteAllText(
+                Path.Combine(journal, "checksum"),
+                Convert.ToBase64String(SHA256.HashData(bytes))
+            );
+
+            Assert.Throws<InvalidDataException>(() => DurableFileJournal.Open(_root).Dispose());
+            Assert.AreEqual(UpdatedFirst, Read(First));
+            Assert.AreEqual(OriginalRemoved, Read(Removed));
+            Assert.IsNull(Read(New));
+            CollectionAssert.AreEqual(bytes, RealFile.ReadAllBytes(manifestPath));
+            Assert.IsTrue(RealFile.Exists(Path.Combine(journal, "0.before")));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ReadsFrozenVersionOneJournalAndPreservesItsCommitOutcome(bool committed)
+        {
+            const string name = "legacy.save";
+            const string before = "original version-one bytes";
+            const string after = "updated version-one bytes";
+            const string manifest =
+                "WallstopDurableFile 1\nlegacy.save\tw2kbfN3R8TbeyKIj+Q5IIqaqIbcgEQrTTNMOfBlbGTs=\ttGILkHIdphFNdvuMCfUcj98I2dPS5EhR2cVcfhNSU/0=\n";
+            const string checksum = "PmD56rx7cHbMSdoNRKp81BNrYyLgPZlFfi4mu2f3Rcc=";
+
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                Assert.IsFalse(journal.Advance());
+            }
+            string recorded = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            Directory.CreateDirectory(recorded);
+            RealFile.WriteAllText(Path.Combine(_root, name), after);
+            RealFile.WriteAllText(Path.Combine(recorded, "manifest"), manifest);
+            RealFile.WriteAllText(Path.Combine(recorded, "checksum"), checksum);
+            RealFile.WriteAllText(Path.Combine(recorded, "0.before"), before);
+            if (committed)
+            {
+                RealFile.WriteAllText(Path.Combine(recorded, "committed"), checksum);
+            }
+
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                Complete(journal);
+                Assert.AreEqual(committed ? after : before, Read(name));
+            }
+            Assert.IsFalse(Directory.Exists(recorded));
+        }
+
+        [Test]
+        public void CorruptCommittedContentsPreserveTheJournalForInspection()
+        {
+            CrashAt(Write, CommitMarkerPublished);
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            RealFile.WriteAllText(Path.Combine(_root, New), "unexpected bytes");
+
+            Assert.Throws<InvalidDataException>(() => DurableFileJournal.Open(_root).Dispose());
+            Assert.IsTrue(RealFile.Exists(Path.Combine(journal, "0.before")));
+            Assert.AreEqual(UpdatedFirst, Read(First));
+            Assert.AreEqual("unexpected bytes", Read(New));
+            Assert.IsNull(Read(Removed));
+        }
+
+        [Test]
+        public void OversizedRecordLeavesDestinationsAndBeforeImagesUntouched()
+        {
+            CrashAt(Write, ReplacedCreatedAndDeleted);
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            string manifest = Path.Combine(journal, DurableFileJournal.ManifestName);
+            RealFile.WriteAllBytes(manifest, new byte[13 * 1024]);
+
+            Assert.Throws<InvalidDataException>(() => DurableFileJournal.Open(_root).Dispose());
+            AssertSaveSet(committed: true);
+            Assert.AreEqual(OriginalFirst, RealFile.ReadAllText(Path.Combine(journal, "0.before")));
+            Assert.AreEqual(
+                OriginalRemoved,
+                RealFile.ReadAllText(Path.Combine(journal, "2.before"))
+            );
+        }
+
+        [Test]
+        public void CorruptBeforeImagePreventsEveryRestore()
+        {
+            CrashAt(Write, ReplacedCreatedAndDeleted);
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            RealFile.WriteAllText(Path.Combine(journal, "2.before"), "corrupt");
+
+            Assert.Throws<InvalidDataException>(() => DurableFileJournal.Open(_root).Dispose());
+            AssertSaveSet(committed: true);
+            Assert.IsTrue(Directory.Exists(journal));
+        }
+
+        [Test]
+        public void FileSizeRefusalKeepsOldFilesAndAllowsRetry()
+        {
+            if (!OperatingSystem.IsLinux() || !Environment.Is64BitProcess)
+            {
+                Assert.Ignore("Requires the Linux 64-bit RLIMIT_FSIZE ABI.");
+            }
+
+            using (Process child = StartWorker(Limit, 2))
+            {
+                try
+                {
+                    Assert.IsTrue(child.WaitForExit(TimeoutMilliseconds));
+                    Assert.AreEqual(
+                        Program.OwnershipRefused,
+                        child.ExitCode,
+                        child.StandardError.ReadToEnd()
+                    );
+                    Assert.IsTrue(
+                        Directory.Exists(WorkspacePath(DurableFileJournal.StagingDirectoryName))
+                    );
+                    AssertSaveSet(committed: false);
+                }
+                finally
+                {
+                    KillAndReap(child);
+                }
+            }
+
+            RecoverAndAssert(committed: false);
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                journal.BeginWrite(Changes());
+                Complete(journal);
+            }
+            AssertSaveSet(committed: true);
+        }
+
+        [TestCase(Write)]
+        [TestCase(Recover)]
+        public void OtherProcessesCannotReadOrPublishWhileWriterOwnsTheJournal(string operation)
+        {
+            using (Process writer = StartWorker(Write, 5))
+            {
+                try
+                {
+                    RequireCheckpoint(writer);
+                    using Process competitor = StartWorker(operation, 13);
+                    try
+                    {
+                        Assert.IsTrue(competitor.WaitForExit(TimeoutMilliseconds));
+                        Assert.AreEqual(
+                            Program.OwnershipRefused,
+                            competitor.ExitCode,
+                            competitor.StandardError.ReadToEnd()
+                        );
+                        Assert.AreEqual(UpdatedFirst, Read(First));
+                        Assert.IsNull(Read(New));
+                        Assert.AreEqual(OriginalRemoved, Read(Removed));
+                    }
+                    finally
+                    {
+                        KillAndReap(competitor);
+                    }
+                }
+                finally
+                {
+                    KillAndReap(writer);
+                }
+            }
+
+            RecoverAndAssert(committed: false);
+        }
+
+        [Test]
+        public void DistinctRootsAndOrdinaryWritesStayIndependent()
+        {
+            using Process child = StartWorker(DifferentRoots, 0);
+            try
+            {
+                RequireCheckpoint(child);
+                Assert.AreEqual(UpdatedFirst, Read(First));
+                child.StandardInput.WriteLine();
+                Assert.IsTrue(child.WaitForExit(TimeoutMilliseconds));
+                Assert.AreEqual(0, child.ExitCode, child.StandardError.ReadToEnd());
+            }
+            finally
+            {
+                KillAndReap(child);
+            }
+        }
+
+        [Test]
+        public void ThreadsUsingEquivalentRootPathsWaitForTheSameOwner()
+        {
+            using ManualResetEventSlim started = new();
+            using ManualResetEventSlim opened = new();
+            Task waiter;
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                journal.BeginWrite(Changes());
+                for (int step = 0; step < 5; ++step)
+                {
+                    Assert.IsTrue(journal.Advance());
+                }
+
+                waiter = Task.Run(() =>
+                {
+                    started.Set();
+                    using DurableFileJournal competing = DurableFileJournal.Open(
+                        Path.Combine(_root, ".")
+                    );
+                    Complete(competing);
+                    AssertSaveSet(committed: true);
+                    opened.Set();
+                });
+
+                Assert.IsTrue(started.Wait(TimeoutMilliseconds));
+                Assert.IsFalse(
+                    opened.Wait(200),
+                    "The reader opened before the writer released its ownership."
+                );
+                Complete(journal);
+            }
+            Assert.IsTrue(waiter.Wait(TimeoutMilliseconds));
+            Assert.IsTrue(opened.IsSet);
+        }
+
+        [Test]
+        public void ExistingSingleFileApisSerializeContendingProcessLocalCompareExchanges()
+        {
+            string destination = Path.Combine(_root, First);
+            byte[] zero = { 0 };
+            RealFile.WriteAllBytes(destination, zero);
+            Parallel.For(0, 4, _ =>
+            {
+                for (int increment = 0; increment < 16; ++increment)
+                {
+                    for (int attempt = 0; ; ++attempt)
+                    {
+                        Assert.Less(attempt, 128);
+                        Assert.IsTrue(
+                            DurableFile.TryReadAllBytes(
+                                destination,
+                                out PooledArray<byte> lease,
+                                out Exception readError
+                            ),
+                            readError?.ToString()
+                        );
+                        byte previous;
+                        using (lease)
+                        {
+                            previous = lease.array[0];
+                        }
+                        byte[] current = { previous };
+                        byte[] next = { (byte)(previous + 1) };
+                        Assert.IsTrue(
+                            DurableFile.TryCompareExchangeBytes(
+                                destination,
+                                current,
+                                next,
+                                out bool exchanged,
+                                out Exception error
+                            ),
+                            error?.ToString()
+                        );
+                        if (exchanged)
+                        {
+                            break;
+                        }
+                    }
+                }
+            });
+            CollectionAssert.AreEqual(new byte[] { 64 }, RealFile.ReadAllBytes(destination));
+        }
+
+        [TestCase(48, 4096)]
+        [TestCase(1, 8388608)]
+        [Explicit(
+            "Runs a representative storage measurement on a caller-selected host filesystem."
+        )]
+        public void MeasurePublicationAndRecovery(int files, int bytesPerFile)
+        {
+            Dictionary<string, byte[]> updates = new(files);
+            byte[] baseline = Program.CreateContents(bytesPerFile);
+            byte[] candidate = (byte[])baseline.Clone();
+            candidate[0] = 255;
+            for (int index = 0; index < files; ++index)
+            {
+                updates.Add($"slot-{index}.save", candidate);
+            }
+
+            List<double> direct = new();
+            List<double> transaction = new();
+            List<double> recovery = new();
+            List<long> transactionAllocations = new();
+            List<long> recoveryAllocations = new();
+            long stagedBytes = 0;
+            for (int sample = -1; sample < 7; ++sample)
+            {
+                if (sample % 2 != 0)
+                {
+                    MeasureDirect(updates, baseline, sample, direct);
+                }
+                foreach (string name in updates.Keys)
+                {
+                    RealFile.WriteAllBytes(Path.Combine(_root, name), baseline);
+                }
+                long startingAllocation = GC.GetAllocatedBytesForCurrentThread();
+                Stopwatch timer = Stopwatch.StartNew();
+                using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+                {
+                    journal.BeginWrite(updates);
+                    Complete(journal);
+                }
+                timer.Stop();
+                if (0 <= sample)
+                {
+                    transaction.Add(timer.Elapsed.TotalMilliseconds);
+                    transactionAllocations.Add(
+                        GC.GetAllocatedBytesForCurrentThread() - startingAllocation
+                    );
+                }
+                if (sample % 2 == 0)
+                {
+                    MeasureDirect(updates, baseline, sample, direct);
+                }
+
+                foreach (string name in updates.Keys)
+                {
+                    RealFile.WriteAllBytes(Path.Combine(_root, name), baseline);
+                }
+                using (DurableFileJournal interrupted = DurableFileJournal.Open(_root))
+                {
+                    interrupted.BeginWrite(updates);
+                    for (int step = 0; step < files + 4; ++step)
+                    {
+                        Assert.IsTrue(interrupted.Advance());
+                        if (step == 1)
+                        {
+                            stagedBytes = 0;
+                            foreach (
+                                string path in Directory.GetFiles(
+                                    WorkspacePath(DurableFileJournal.StagingDirectoryName)
+                                )
+                            )
+                            {
+                                stagedBytes += new FileInfo(path).Length;
+                            }
+                        }
+                    }
+                }
+
+                startingAllocation = GC.GetAllocatedBytesForCurrentThread();
+                timer.Restart();
+                using (DurableFileJournal recovering = DurableFileJournal.Open(_root))
+                {
+                    Complete(recovering);
+                }
+                timer.Stop();
+                if (0 <= sample)
+                {
+                    recovery.Add(timer.Elapsed.TotalMilliseconds);
+                    recoveryAllocations.Add(
+                        GC.GetAllocatedBytesForCurrentThread() - startingAllocation
+                    );
+                }
+                foreach (string name in updates.Keys)
+                {
+                    CollectionAssert.AreEqual(
+                        baseline,
+                        RealFile.ReadAllBytes(Path.Combine(_root, name))
+                    );
+                }
+            }
+
+            TestContext.WriteLine(
+                $"files={files}; bytes per file={bytesPerFile}; staged bytes={stagedBytes}"
+            );
+            TestContext.WriteLine($"direct ms: {string.Join(", ", direct)}");
+            TestContext.WriteLine($"journal ms: {string.Join(", ", transaction)}");
+            TestContext.WriteLine($"recovery ms: {string.Join(", ", recovery)}");
+            TestContext.WriteLine(
+                $"journal allocated bytes: {string.Join(", ", transactionAllocations)}"
+            );
+            TestContext.WriteLine(
+                $"recovery allocated bytes: {string.Join(", ", recoveryAllocations)}"
+            );
+            Assert.AreEqual(7, direct.Count);
+            Assert.AreEqual(7, transaction.Count);
+            Assert.AreEqual(7, recovery.Count);
+        }
+
+        private void MeasureDirect(
+            Dictionary<string, byte[]> updates,
+            byte[] baseline,
+            int sample,
+            List<double> observations
+        )
+        {
+            foreach (string name in updates.Keys)
+            {
+                RealFile.WriteAllBytes(Path.Combine(_root, name), baseline);
+            }
+            Stopwatch timer = Stopwatch.StartNew();
+            foreach (KeyValuePair<string, byte[]> entry in updates)
+            {
+                Assert.IsTrue(
+                    DurableFile.TryWriteAllBytes(
+                        Path.Combine(_root, entry.Key),
+                        entry.Value,
+                        out Exception failure
+                    ),
+                    failure?.ToString()
+                );
+            }
+            timer.Stop();
+            if (0 <= sample)
+            {
+                observations.Add(timer.Elapsed.TotalMilliseconds);
+            }
+        }
+
+        private Process StartWorker(string operation, int steps)
+        {
+            ProcessStartInfo start = new()
+            {
+                FileName = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
+                UseShellExecute = false,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true,
+                RedirectStandardInput = true,
+            };
+            start.ArgumentList.Add(typeof(Program).Assembly.Location);
+            start.ArgumentList.Add(WorkerCommand);
+            start.ArgumentList.Add(_root);
+            start.ArgumentList.Add(operation);
+            start.ArgumentList.Add(steps.ToString(CultureInfo.InvariantCulture));
+            return Process.Start(start);
+        }
+
+        private void CrashAt(string operation, int steps)
+        {
+            using Process child = StartWorker(operation, steps);
+            try
+            {
+                RequireCheckpoint(child);
+            }
+            finally
+            {
+                KillAndReap(child);
+            }
+            Assert.AreNotEqual(0, child.ExitCode);
+        }
+
+        private void RecoverAndAssert(bool committed)
+        {
+            for (int opening = 0; opening < 2; ++opening)
+            {
+                using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+                {
+                    Complete(journal);
+                    AssertSaveSet(committed);
+                }
+                Assert.IsFalse(
+                    Directory.Exists(WorkspacePath(DurableFileJournal.StagingDirectoryName))
+                );
+                Assert.IsFalse(
+                    Directory.Exists(WorkspacePath(DurableFileJournal.JournalDirectoryName))
+                );
+                Assert.IsFalse(
+                    Directory.Exists(WorkspacePath(DurableFileJournal.RetiredDirectoryName))
+                );
+            }
+        }
+
+        private void AssertSaveSet(bool committed)
+        {
+            Assert.AreEqual(committed ? UpdatedFirst : OriginalFirst, Read(First));
+            Assert.AreEqual(committed ? NewContents : null, Read(New));
+            Assert.AreEqual(committed ? null : OriginalRemoved, Read(Removed));
+        }
+
+        private string WorkspacePath(string entry)
+        {
+            return Path.Combine(_root, DurableFileJournal.WorkspaceDirectoryName, entry);
+        }
+
+        private string Read(string name)
+        {
+            string path = Path.Combine(_root, name);
+            return RealFile.Exists(path) ? RealFile.ReadAllText(path) : null;
+        }
+    }
+}
