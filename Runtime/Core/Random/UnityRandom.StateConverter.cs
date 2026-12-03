@@ -1,10 +1,6 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
-#if !((UNITY_WEBGL && !UNITY_EDITOR) || ENABLE_IL2CPP)
-#define TYPED_RANDOM_STATE_ACCESS
-#endif
-
 namespace WallstopStudios.UnityHelpers.Core.Random
 {
 #if UNITY_5_3_OR_NEWER
@@ -13,7 +9,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     using System.Text;
     using System.Text.Json;
     using UnityEngine;
-#if TYPED_RANDOM_STATE_ACCESS
+#if !((UNITY_WEBGL && !UNITY_EDITOR) || ENABLE_IL2CPP)
     using WallstopStudios.UnityHelpers.Core.Helper;
 #pragma warning disable WUH005 // This alias is only used by the UnityRandom adapter.
     using StateStorage = UnityEngine.Random.State;
@@ -195,7 +191,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             private readonly struct StateField
             {
                 internal readonly JsonEncodedText Name;
-#if TYPED_RANDOM_STATE_ACCESS
+#if !((UNITY_WEBGL && !UNITY_EDITOR) || ENABLE_IL2CPP)
                 private readonly Func<EngineRandom.State, int> _get;
                 private readonly FieldSetter<EngineRandom.State, int> _set;
 #else
@@ -205,7 +201,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 internal StateField(FieldInfo field)
                 {
                     Name = JsonEncodedText.Encode(field.Name);
-#if TYPED_RANDOM_STATE_ACCESS
+#if !((UNITY_WEBGL && !UNITY_EDITOR) || ENABLE_IL2CPP)
                     _get = ReflectionHelpers.GetFieldGetter<EngineRandom.State, int>(field);
                     _set = ReflectionHelpers.GetFieldSetter<EngineRandom.State, int>(field);
 #else
@@ -216,7 +212,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
                 internal int Get(StateStorage storage)
                 {
-#if TYPED_RANDOM_STATE_ACCESS
+#if !((UNITY_WEBGL && !UNITY_EDITOR) || ENABLE_IL2CPP)
                     return _get(storage);
 #else
                     return (int)_field.GetValue(storage);
@@ -225,7 +221,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
                 internal void Set(ref StateStorage storage, int value)
                 {
-#if TYPED_RANDOM_STATE_ACCESS
+#if !((UNITY_WEBGL && !UNITY_EDITOR) || ENABLE_IL2CPP)
                     _set(ref storage, value);
 #else
                     _field.SetValue(storage, value);
