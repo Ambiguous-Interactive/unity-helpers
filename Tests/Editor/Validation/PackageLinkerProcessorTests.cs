@@ -22,22 +22,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
     {
         private static IEnumerable<TestCaseData> AssemblyPreservationCases()
         {
-            yield return new TestCaseData("protobuf-net", true).SetName(
+            yield return new TestCaseData("protobuf-net", true, null).SetName(
                 "PackageLinker.Preserve.Protobuf.Optional"
             );
-            yield return new TestCaseData("protobuf-net.Core", true).SetName(
+            yield return new TestCaseData("protobuf-net.Core", true, null).SetName(
                 "PackageLinker.Preserve.ProtobufCore.Optional"
             );
-            yield return new TestCaseData("System.Text.Json", false).SetName(
+            yield return new TestCaseData("System.Text.Json", false, null).SetName(
                 "PackageLinker.Preserve.Json.Required"
             );
-            yield return new TestCaseData("System.Collections.Immutable", false).SetName(
+            yield return new TestCaseData("System.Collections.Immutable", false, null).SetName(
                 "PackageLinker.Preserve.Immutable.Required"
             );
             yield return new TestCaseData(
                 typeof(Serializer).Assembly.GetName().Name,
-                false
+                false,
+                null
             ).SetName("PackageLinker.Preserve.Runtime.Required");
+            yield return new TestCaseData(
+                typeof(UnityEngine.Object).Assembly.GetName().Name,
+                false,
+                "UnityEngine.Random/State"
+            ).SetName("PackageLinker.Preserve.UnityRandom.Fields");
         }
 
         [Test]
@@ -92,7 +98,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [TestCaseSource(nameof(AssemblyPreservationCases))]
-        public void DescriptorRetainsAssemblyPreservationPolicy(string assemblyName, bool optional)
+        public void DescriptorRetainsAssemblyPreservationPolicy(
+            string assemblyName,
+            bool optional,
+            string fieldsOnlyType
+        )
         {
             string root = TestPackageRoot.Resolve(typeof(PackageLinkerProcessorTests).Assembly);
             Assert.IsFalse(string.IsNullOrWhiteSpace(root));
@@ -122,12 +132,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 }
             }
 
-            Assert.AreEqual(5, count);
+            Assert.AreEqual(6, count);
             Assert.IsTrue(selected != null);
-            Assert.AreEqual("all", (string)selected.Attribute("preserve"));
+            Assert.AreEqual(
+                fieldsOnlyType == null ? "all" : null,
+                (string)selected.Attribute("preserve")
+            );
             Assert.AreEqual(
                 optional ? "true" : null,
                 (string)selected.Attribute("ignoreIfMissing")
+            );
+            using IEnumerator<XElement> children = selected.Elements().GetEnumerator();
+            if (fieldsOnlyType != null)
+            {
+                Assert.IsTrue(children.MoveNext());
+                XElement type = children.Current;
+                Assert.AreEqual("type", type.Name.LocalName);
+                Assert.AreEqual(fieldsOnlyType, (string)type.Attribute("fullname"));
+                Assert.AreEqual("fields", (string)type.Attribute("preserve"));
+                Assert.IsFalse(type.HasElements);
+            }
+            Assert.IsFalse(
+                children.MoveNext(),
+                "Assembly preservation must have no extra entries."
             );
         }
 

@@ -103,6 +103,8 @@ and restoring one **writes `UnityEngine.Random.state` back**. Anything else draw
 resets through `InitState`. A snapshot written before 3.6 carries no position; restoring one of those
 leaves the engine exactly where it is, and so does a payload that is not an engine position at all;
 assigning one would leave `UnityEngine.Random` stuck returning a single value for the rest of the run.
+The engine position keeps its original snapshot format, so existing saves resume the same stream
+when loaded on the same Unity version.
 
 `UnityRandom` snapshots and `Copy()` retain cached Gaussian samples, including zero, alongside the
 bit and byte reservoirs. Saving a `RandomState` through JSON or protobuf preserves those reservoirs

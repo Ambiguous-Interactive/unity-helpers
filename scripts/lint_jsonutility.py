@@ -24,7 +24,6 @@ RAW_INTERPOLATION = "\0raw-interpolation\0"
 IDENTIFIER_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
 
 BASELINE = {
-    "Runtime/Core/Random/UnityRandom.cs": 4,
     "Editor/Sprites/SpriteSheetAnimationCreator.cs": 2,
 }
 

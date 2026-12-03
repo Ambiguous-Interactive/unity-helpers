@@ -12,4 +12,7 @@
   <assembly fullname="System.Text.Json" preserve="all" />
   <assembly fullname="System.Collections.Immutable" preserve="all" />
   <assembly fullname="WallstopStudios.UnityHelpers" preserve="all" />
+  <assembly fullname="UnityEngine.CoreModule">
+    <type fullname="UnityEngine.Random/State" preserve="fields" />
+  </assembly>
 </linker>
