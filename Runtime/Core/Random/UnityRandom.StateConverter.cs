@@ -1,6 +1,7 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+#undef TYPED_RANDOM_STATE_ACCESS
 #if !((UNITY_WEBGL && !UNITY_EDITOR) || ENABLE_IL2CPP)
 #define TYPED_RANDOM_STATE_ACCESS
 #endif
