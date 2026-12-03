@@ -1230,23 +1230,6 @@ formatters are emitted as a nested type of the contract, which is why the contra
 `[WProtoAfterDeserialization]` runs only after a **successful** read, so a corrupt payload reports
 failure instead of handing back an object whose derived state was rebuilt from half-written members.
 
-### Compatibility source import
-
-External C# 9 `netstandard2.1` projects that already supply Unity compatibility shims can
-import the package's source list in their `.csproj`. Adjust the path to your package's
-`Runtime` directory.
-
-```xml
-<Import Project="../Packages/com.wallstop-studios.unity-helpers/Runtime/UnityHelpers.Compatibility.props" />
-```
-
-The import supplies the random generators, WallstopProto runtime, and supporting helper sources
-used by this compatibility profile. It resolves the source paths from the installed package.
-Replace the corresponding package `Compile` entries and keep your project's references, the
-WallstopProto analyzer, and compatibility source files. The selected helpers still require
-compatibility types for Unity APIs and for the consumer's buffer and serializer implementations.
-The installed package version controls which files the import selects.
-
 ### The generator
 
 For a plain `netstandard2.1` consumer, the generator supplies `ModuleInitializerAttribute` if the

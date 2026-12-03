@@ -50,7 +50,7 @@ Unity Helpers provides tested utilities for common Unity patterns. Benchmarks sh
 
 👉 [Full installation instructions](#installation) with step-by-step guides for each method.
 
-External .NET projects that compile package sources with Unity compatibility shims can use the [MSBuild compatibility source import](./docs/features/serialization/serialization.md#compatibility-source-import).
+External .NET projects that compile package sources with Unity compatibility shims can use the [MSBuild compatibility source import](./docs/overview/getting-started.md#compatibility-source-import).
 
 ---
 
