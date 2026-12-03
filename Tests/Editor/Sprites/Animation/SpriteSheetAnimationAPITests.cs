@@ -166,6 +166,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 Assert.IsFalse(SpriteSheetAnimationCreatorSession.TryRestore(window, damaged));
                 Assert.AreEqual(legacy, JsonUtility.ToJson(window));
 
+                SessionState.EraseString(key);
                 UnityEngine.Object.DestroyImmediate(window); // UNH-SUPPRESS UNH001: OnDisable writes SessionState.
                 string migrated = SessionState.GetString(key, string.Empty);
                 Assert.IsNotEmpty(migrated);
