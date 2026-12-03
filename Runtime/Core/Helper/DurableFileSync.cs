@@ -18,6 +18,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int MacInappropriateIoctl = 25;
         private const int MacOperationUnsupported = 45;
         private const int MacFullSync = 51;
+        private const int MacOpenDirectoryNoFollowCloseOnExec = 0x01100100;
+        private const uint MacLocalMount = 0x1000;
+        private const uint MacApfsTypeName = 0x73667061;
+        private const string MacLibrary = "libSystem.B.dylib";
         private const int MacOperationNotSupportedOnSocket = 102;
         private const uint FixedDrive = 3;
         private const uint GenericWrite = 0x40000000;
@@ -29,6 +33,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private readonly SafeFileHandle _windowsHandle;
         private readonly LinuxDirectoryHandle _linuxDirectory;
+        private readonly MacDirectoryHandle _macDirectory;
         private readonly int _linuxDescriptor;
         private readonly string _path;
 
@@ -45,6 +50,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _linuxDescriptor = descriptor;
         }
 
+        private DurableFileSync(string path, MacDirectoryHandle directory)
+        {
+            _path = path;
+            _macDirectory = directory;
+        }
+
         internal static DurableFileSync Open(string path)
         {
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -56,10 +67,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 return OpenLinux(path);
             }
+
+            if (
+                RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+            )
+            {
+                return OpenMac(path);
+            }
+
             throw DirectorySyncUnavailable();
         }
 
-        internal static void FlushFileData(FileStream stream)
+        internal static void FlushFileData(FileStream stream, bool requireMacFullSync = false)
         {
             bool linux = HostRuntimeInformation.IsOSPlatform(OSPlatform.Linux);
             bool mac = HostRuntimeInformation.IsOSPlatform(OSPlatform.OSX);
@@ -80,7 +100,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     handle.DangerousAddRef(ref acquired);
                     int descriptor = handle.DangerousGetHandle().ToInt32();
-                    FlushUnixDescriptor(descriptor, stream.Name, mac);
+                    FlushUnixDescriptor(descriptor, stream.Name, mac, requireMacFullSync);
                 }
                 finally
                 {
@@ -120,6 +140,46 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        private static DurableFileSync OpenMac(string path)
+        {
+            int descriptor = OpenMacDirectoryEntry(path, MacOpenDirectoryNoFollowCloseOnExec);
+            if (descriptor < 0)
+            {
+                throw NativeFailure("open", path, Marshal.GetLastWin32Error());
+            }
+
+            MacDirectoryHandle directory = new(descriptor);
+            try
+            {
+                if (ReadMacMount(descriptor, out MacFilesystem filesystem) != 0)
+                {
+                    throw NativeFailure(
+                        "identify the filesystem for",
+                        path,
+                        Marshal.GetLastWin32Error()
+                    );
+                }
+
+                if (
+                    (filesystem.Flags & MacLocalMount) == 0
+                    || filesystem.TypeName != MacApfsTypeName
+                    || filesystem.TypeNameTerminator != 0
+                )
+                {
+                    throw new PlatformNotSupportedException(
+                        $"Parent directory synchronization requires local APFS: '{path}'."
+                    );
+                }
+
+                return new DurableFileSync(path, directory);
+            }
+            catch
+            {
+                directory.Dispose();
+                throw;
+            }
+        }
+
         private static void FlushWindowsHandle(SafeFileHandle handle, string path)
         {
             if (!FlushFileBuffers(handle))
@@ -128,7 +188,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        private static void FlushUnixDescriptor(int descriptor, string path, bool mac)
+        private static void FlushUnixDescriptor(
+            int descriptor,
+            string path,
+            bool mac,
+            bool requireMacFullSync = false
+        )
         {
             if (mac)
             {
@@ -136,11 +201,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     int error = Marshal.GetLastWin32Error();
                     if (
-                        error
-                        is MacInvalidArgument
-                            or MacInappropriateIoctl
-                            or MacOperationUnsupported
-                            or MacOperationNotSupportedOnSocket
+                        !requireMacFullSync
+                        && error
+                            is MacInvalidArgument
+                                or MacInappropriateIoctl
+                                or MacOperationUnsupported
+                                or MacOperationNotSupportedOnSocket
                     )
                     {
                         // Some volumes accept fsync but do not support the Apple hardware flush.
@@ -248,6 +314,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return new IOException($"Could not {action} '{path}' (OS error {error}).");
         }
 
+        [DllImport(MacLibrary, EntryPoint = "open", ExactSpelling = true, SetLastError = true)]
+        private static extern int OpenMacDirectoryEntry(string path, int flags);
+
+        [DllImport(MacLibrary, EntryPoint = "fstatfs", ExactSpelling = true, SetLastError = true)]
+        private static extern int ReadMacMount(int descriptor, out MacFilesystem filesystem);
+
+        [DllImport(MacLibrary, EntryPoint = "close", ExactSpelling = true)]
+        private static extern int CloseMacDirectory(int descriptor);
+
         [DllImport("libc", EntryPoint = "opendir", ExactSpelling = true, SetLastError = true)]
         private static extern IntPtr OpenDirectory(string path);
 
@@ -337,6 +412,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             _windowsHandle?.Dispose();
             _linuxDirectory?.Dispose();
+            _macDirectory?.Dispose();
         }
 
         internal void Flush()
@@ -344,6 +420,27 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             if (_windowsHandle != null)
             {
                 FlushWindowsHandle(_windowsHandle, _path);
+            }
+            else if (_macDirectory != null)
+            {
+                bool acquired = false;
+                try
+                {
+                    _macDirectory.DangerousAddRef(ref acquired);
+                    FlushUnixDescriptor(
+                        _macDirectory.DangerousGetHandle().ToInt32(),
+                        _path,
+                        mac: true,
+                        requireMacFullSync: true
+                    );
+                }
+                finally
+                {
+                    if (acquired)
+                    {
+                        _macDirectory.DangerousRelease();
+                    }
+                }
             }
             else
             {
@@ -407,7 +504,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             throw DirectorySyncUnavailable();
         }
 
-        internal static void FlushFileData(FileStream stream)
+        internal static void FlushFileData(FileStream stream, bool requireMacFullSync = false)
         {
             stream.Flush(flushToDisk: true);
         }
@@ -433,6 +530,34 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
 #if UNITY_EDITOR || UNITY_STANDALONE || !UNITY_5_3_OR_NEWER
+        // Darwin's ARM64 struct statfs from sys/mount.h.
+        [StructLayout(LayoutKind.Explicit, Size = 2168)]
+        private struct MacFilesystem
+        {
+            [FieldOffset(64)]
+            internal uint Flags;
+
+            [FieldOffset(72)]
+            internal uint TypeName;
+
+            [FieldOffset(76)]
+            internal byte TypeNameTerminator;
+        }
+
+        private sealed class MacDirectoryHandle : SafeHandleMinusOneIsInvalid
+        {
+            internal MacDirectoryHandle(int descriptor)
+                : base(ownsHandle: true)
+            {
+                SetHandle(new IntPtr(descriptor));
+            }
+
+            protected override bool ReleaseHandle()
+            {
+                return CloseMacDirectory(handle.ToInt32()) == 0;
+            }
+        }
+
         private sealed class LinuxDirectoryHandle : SafeHandleZeroOrMinusOneIsInvalid
         {
             internal LinuxDirectoryHandle(IntPtr directory)

@@ -39,3 +39,20 @@ jobs:
           test ! -e "$scratch"
           trap - EXIT
           echo "Disposable APFS probe cleanup verified"
+
+      - name: Exercise the journal with strict APFS barriers
+        shell: bash
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "${RUNNER_TEMP:?}/uh-apfs-fixtures-1354.XXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir "$scratch/cases"
+          export TMPDIR="$scratch/cases"
+          dotnet --version
+          dotnet test 'Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests' \
+            -c Release --nologo --filter FullyQualifiedName~DurableFileJournalTests \
+            --logger 'console;verbosity=normal' --logger "trx;LogFileName=$scratch/mac-journal.trx"
+          test -z "$(find "$scratch/cases" -name .wallstop-durable-journal -print)"
+          echo "Temporary journal workspaces cleaned"

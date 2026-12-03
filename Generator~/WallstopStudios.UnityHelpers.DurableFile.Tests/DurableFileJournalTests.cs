@@ -166,7 +166,11 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         [SetUp]
         public void SetUp()
         {
-            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
+            if (
+                !OperatingSystem.IsLinux()
+                && !OperatingSystem.IsWindows()
+                && !OperatingSystem.IsMacOS()
+            )
             {
                 Assert.Ignore("The prototype requires a supported directory barrier.");
             }

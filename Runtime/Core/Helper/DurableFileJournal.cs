@@ -223,7 +223,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 FileShare.None
             );
             stream.Write(contents, 0, contents.Length);
-            DurableFileSync.FlushFileData(stream);
+            DurableFileSync.FlushFileData(stream, requireMacFullSync: true);
         }
 
         private static bool ExistsDirectory(string path)
@@ -435,7 +435,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     bufferSize: 1
                 );
                 string digest = DigestStream(source, destination);
-                DurableFileSync.FlushFileData(destination);
+                DurableFileSync.FlushFileData(destination, requireMacFullSync: true);
                 return digest;
             }
         }

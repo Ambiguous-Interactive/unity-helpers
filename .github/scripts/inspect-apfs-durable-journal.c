@@ -2,12 +2,19 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+_Static_assert(sizeof(struct statfs) == 2168, "Darwin ARM64 statfs size");
+_Static_assert(offsetof(struct statfs, f_flags) == 64, "Darwin ARM64 mount flags offset");
+_Static_assert(offsetof(struct statfs, f_fstypename) == 72, "Darwin ARM64 type name offset");
+_Static_assert(MNT_LOCAL == 0x1000, "Darwin local volume flag");
+_Static_assert((O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC) == 0x01100100, "Darwin directory open flags");
 
 static void require(bool satisfied, const char *step)
 {
