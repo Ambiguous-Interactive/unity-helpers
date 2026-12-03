@@ -1,41 +1,73 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
+#if !((UNITY_WEBGL && !UNITY_EDITOR) || ENABLE_IL2CPP)
+#define TYPED_RANDOM_STATE_ACCESS
+#endif
+
 namespace WallstopStudios.UnityHelpers.Core.Random
 {
 #if UNITY_5_3_OR_NEWER
     using System;
     using System.Reflection;
+    using System.Text;
     using System.Text.Json;
-    using System.Text.Json.Serialization;
-    using System.Text.Json.Serialization.Metadata;
     using UnityEngine;
+#if TYPED_RANDOM_STATE_ACCESS
+    using WallstopStudios.UnityHelpers.Core.Helper;
+#pragma warning disable WUH005 // This alias is only used by the UnityRandom adapter.
+    using StateStorage = UnityEngine.Random.State;
+#pragma warning restore WUH005
+#else
+    using StateStorage = System.Object;
+#endif
+    using WallstopStudios.UnityHelpers.Core.Serialization;
+    using WallstopStudios.UnityHelpers.Utils;
     using EngineRandom = UnityEngine.Random;
 
     public sealed partial class UnityRandom
     {
-        private sealed class StateConverter : JsonConverter<EngineRandom.State>
+        private static class StateConverter
         {
-            // Braces and separators plus four property names and signed Int32 values.
-            private const int MaximumPayloadLength = 2 + 3 + 4 * (5 + 11);
+            private const int StateWordCount = 4;
+            private const int PropertyPrefixLength = 5;
 
-            private static readonly FieldInfo[] StateFields = FindStateFields();
+            // Braces and separators plus four property prefixes and signed Int32 values.
+            private const int MaximumPayloadLength =
+                2 + 3 + StateWordCount * (PropertyPrefixLength + 11);
 
-            private static readonly JsonTypeInfo<EngineRandom.State> StateType = CreateStateType();
-
-            private StateConverter() { }
+            private static readonly StateField[] StateFields = FindStateFields();
 
             internal static string Serialize(EngineRandom.State state)
             {
-                return StateFields == null ? null : JsonSerializer.Serialize(state, StateType);
+                if (StateFields == null)
+                {
+                    return null;
+                }
+
+                StateStorage storage = state;
+                using PooledResource<PooledArrayBufferWriter> lease = PooledArrayBufferWriter.Rent(
+                    out PooledArrayBufferWriter buffer
+                );
+                using Utf8JsonWriter writer = new(buffer);
+                writer.WriteStartObject();
+                foreach (StateField field in StateFields)
+                {
+                    int value = field.Get(storage);
+                    writer.WriteNumber(field.Name, value);
+                }
+                writer.WriteEndObject();
+                writer.Flush();
+                return Encoding.UTF8.GetString(buffer.WrittenSpan);
             }
 
             internal static bool TryDeserialize(string payload, out EngineRandom.State state)
             {
+                int payloadLength = payload?.Length ?? 0;
                 if (
                     StateFields == null
-                    || payload == null
-                    || MaximumPayloadLength < payload.Length
+                    || payloadLength == 0
+                    || MaximumPayloadLength < payloadLength
                     || string.IsNullOrWhiteSpace(payload)
                 )
                 {
@@ -43,43 +75,39 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                     return false;
                 }
 
-                try
+                Span<byte> bytes = stackalloc byte[MaximumPayloadLength];
+                for (int index = 0; index < payloadLength; ++index)
                 {
-                    EngineRandom.State candidate = JsonSerializer.Deserialize(payload, StateType);
-                    string canonical = JsonSerializer.Serialize(candidate, StateType);
-                    if (!string.Equals(canonical, payload, StringComparison.Ordinal))
+                    char character = payload[index];
+                    if ('\x7f' < character)
                     {
                         state = default;
                         return false;
                     }
+                    bytes[index] = (byte)character;
+                }
 
-                    state = candidate;
-                    return true;
-                }
-                catch (JsonException)
+                try
                 {
-                    state = default;
-                    return false;
+                    ReadOnlySpan<byte> json = bytes[..payloadLength];
+                    if (TryReadState(json, out EngineRandom.State candidate))
+                    {
+                        state = candidate;
+                        return true;
+                    }
                 }
+                catch (JsonException) { }
+
+                state = default;
+                return false;
             }
 
-            private static JsonTypeInfo<EngineRandom.State> CreateStateType()
-            {
-                // Explicit metadata lets stripped players use the codec without a reflection resolver.
-                JsonSerializerOptions options = new()
-                {
-                    TypeInfoResolver = JsonTypeInfoResolver.Combine(),
-                };
-                StateConverter converter = new();
-                return JsonMetadataServices.CreateValueInfo<EngineRandom.State>(options, converter);
-            }
-
-            private static FieldInfo[] FindStateFields()
+            private static StateField[] FindStateFields()
             {
                 const BindingFlags flags =
                     BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
                 Type stateType = typeof(EngineRandom.State);
-                // Keep the named Unity serialization fields in legacy wire order, independent of reflection order.
+                // Keep the named Unity serialization fields in legacy wire order.
                 FieldInfo[] fields =
                 {
                     stateType.GetField("s0", flags),
@@ -88,7 +116,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                     stateType.GetField("s3", flags),
                 };
                 if (
-                    stateType.GetFields(flags).Length != fields.Length
+                    stateType.GetFields(flags).Length != StateWordCount
                     || Array.Exists(fields, static field =>
                         field == null || field.FieldType != typeof(int) || field.IsInitOnly
                     )
@@ -100,67 +128,109 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                     return null;
                 }
 
-                return fields;
+                StateField[] accessors = new StateField[StateWordCount];
+                for (int index = 0; index < StateWordCount; ++index)
+                {
+                    accessors[index] = new StateField(fields[index]);
+                }
+                return accessors;
             }
 
-            public override EngineRandom.State Read(
-                ref Utf8JsonReader reader,
-                Type typeToConvert,
-                JsonSerializerOptions options
-            )
+            private static bool TryReadState(ReadOnlySpan<byte> json, out EngineRandom.State state)
             {
-                if (reader.TokenType != JsonTokenType.StartObject)
+                Utf8JsonReader reader = new(json);
+                if (
+                    !reader.Read()
+                    || reader.TokenType != JsonTokenType.StartObject
+                    || reader.TokenStartIndex != 0
+                )
                 {
-                    throw new JsonException("Expected a Unity random state object.");
+                    state = default;
+                    return false;
                 }
 
-                object boxed = default(EngineRandom.State);
+                // Check token starts to preserve the exact compact legacy format without writing it again.
+                long fieldOffset = reader.BytesConsumed;
                 int nonzeroBits = 0;
-                foreach (FieldInfo field in StateFields)
+                StateStorage storage = default(EngineRandom.State);
+                foreach (StateField field in StateFields)
                 {
                     if (
                         !reader.Read()
                         || reader.TokenType != JsonTokenType.PropertyName
-                        || !reader.ValueTextEquals(field.Name)
+                        || reader.TokenStartIndex != fieldOffset
+                        || !reader.ValueSpan.SequenceEqual(field.Name.EncodedUtf8Bytes)
                         || !reader.Read()
                         || reader.TokenType != JsonTokenType.Number
+                        || reader.TokenStartIndex != fieldOffset + PropertyPrefixLength
                         || !reader.TryGetInt32(out int word)
+                        || (word == 0 && reader.ValueSpan.Length != 1)
                     )
                     {
-                        throw new JsonException(
-                            "Expected the four signed Unity random state words in order."
-                        );
+                        state = default;
+                        return false;
                     }
 
-                    field.SetValue(boxed, word);
+                    field.Set(ref storage, word);
                     nonzeroBits |= word;
+                    fieldOffset = reader.BytesConsumed + 1;
                 }
 
                 if (
-                    !reader.Read()
+                    nonzeroBits == 0
+                    || !reader.Read()
                     || reader.TokenType != JsonTokenType.EndObject
-                    || nonzeroBits == 0
+                    || reader.TokenStartIndex != fieldOffset - 1
+                    || reader.BytesConsumed != json.Length
                 )
                 {
-                    throw new JsonException("Expected the end of a nonzero Unity random state.");
+                    state = default;
+                    return false;
                 }
 
-                return (EngineRandom.State)boxed;
+                state = (EngineRandom.State)storage;
+                return true;
             }
 
-            public override void Write(
-                Utf8JsonWriter writer,
-                EngineRandom.State value,
-                JsonSerializerOptions options
-            )
+            private readonly struct StateField
             {
-                object boxed = value;
-                writer.WriteStartObject();
-                foreach (FieldInfo field in StateFields)
+                internal readonly JsonEncodedText Name;
+#if TYPED_RANDOM_STATE_ACCESS
+                private readonly Func<EngineRandom.State, int> _get;
+                private readonly FieldSetter<EngineRandom.State, int> _set;
+#else
+                private readonly FieldInfo _field;
+#endif
+
+                internal StateField(FieldInfo field)
                 {
-                    writer.WriteNumber(field.Name, (int)field.GetValue(boxed));
+                    Name = JsonEncodedText.Encode(field.Name);
+#if TYPED_RANDOM_STATE_ACCESS
+                    _get = ReflectionHelpers.GetFieldGetter<EngineRandom.State, int>(field);
+                    _set = ReflectionHelpers.GetFieldSetter<EngineRandom.State, int>(field);
+#else
+                    // One box per snapshot on AOT. The typed reflection fallback boxes per field.
+                    _field = field;
+#endif
                 }
-                writer.WriteEndObject();
+
+                internal int Get(StateStorage storage)
+                {
+#if TYPED_RANDOM_STATE_ACCESS
+                    return _get(storage);
+#else
+                    return (int)_field.GetValue(storage);
+#endif
+                }
+
+                internal void Set(ref StateStorage storage, int value)
+                {
+#if TYPED_RANDOM_STATE_ACCESS
+                    _set(ref storage, value);
+#else
+                    _field.SetValue(storage, value);
+#endif
+                }
             }
         }
     }
