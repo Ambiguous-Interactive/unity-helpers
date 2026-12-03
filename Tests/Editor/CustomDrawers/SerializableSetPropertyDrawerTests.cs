@@ -1783,6 +1783,42 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             Assert.AreEqual("sample", clone.label, "Deep clone should decouple string fields.");
         }
 
+        [TestCase(false, TestName = "DrawerClone.Set.PreservesUnityGraph")]
+        [TestCase(true, TestName = "DrawerClone.Dictionary.PreservesUnityGraph")]
+        public void CloneDrawerValuePreservesManagedReferencesAndCallbacks(bool dictionary)
+        {
+            CloneableSample child = new() { number = 42 };
+            child.first = child;
+            CloneableSample original = new()
+            {
+                first = child,
+                second = child,
+                texture = Texture2D.whiteTexture,
+            };
+            Type valueType = typeof(CloneableSample);
+
+            object result = dictionary
+                ? SerializableDictionaryPropertyDrawer.EnsurePaletteValueInstance(
+                    original,
+                    valueType
+                )
+                : SerializableSetPropertyDrawer.CloneComplexValue(original, valueType);
+
+            Assert.That(result, Is.TypeOf<CloneableSample>());
+            CloneableSample clone = (CloneableSample)result;
+            Assert.AreNotSame(original, clone);
+            Assert.IsTrue(clone.first != null);
+            Assert.AreNotSame(child, clone.first);
+            Assert.AreSame(clone.first, clone.second);
+            Assert.AreSame(clone.first, clone.first.first);
+            Assert.AreEqual(42, clone.first.number);
+            Assert.AreSame(original.texture, clone.texture);
+            Assert.AreEqual(1, original.beforeSerializeCount);
+            Assert.AreEqual(1, clone.afterDeserializeCount);
+            Assert.AreEqual(0, clone.beforeSerializeCount);
+            Assert.AreEqual(0, original.afterDeserializeCount);
+        }
+
         [Test]
         public void PendingEntryRetainsStringValueAcrossFrames()
         {
@@ -5727,10 +5763,34 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
         }
 
         [Serializable]
-        private sealed class CloneableSample
+        private sealed class CloneableSample : ISerializationCallbackReceiver
         {
             public int number = 5;
             public string label = "alpha";
+
+            [SerializeReference]
+            public CloneableSample first;
+
+            [SerializeReference]
+            public CloneableSample second;
+
+            public Texture2D texture;
+
+            [NonSerialized]
+            public int beforeSerializeCount;
+
+            [NonSerialized]
+            public int afterDeserializeCount;
+
+            public void OnBeforeSerialize()
+            {
+                ++beforeSerializeCount;
+            }
+
+            public void OnAfterDeserialize()
+            {
+                ++afterDeserializeCount;
+            }
         }
 
         private sealed class SetTweenDisabledScope : IDisposable
