@@ -529,8 +529,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 
             try
             {
-                string json = JsonUtility.ToJson(source);
-                JsonUtility.FromJsonOverwrite(json, clone);
+                EditorUtility.CopySerializedManagedFieldsOnly(source, clone);
                 return clone;
             }
             catch
