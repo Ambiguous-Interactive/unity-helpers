@@ -5,6 +5,7 @@ on:
     paths:
       - .github/workflows/inspect-apfs-durable-journal.yml
       - .github/scripts/inspect-apfs-durable-journal.c
+      - .github/scripts/inspect-apfs-journal-capacity.py
 
 permissions:
   contents: read
@@ -12,7 +13,7 @@ permissions:
 jobs:
   mac-primitive:
     runs-on: [self-hosted, macOS, ARM64]
-    timeout-minutes: 5
+    timeout-minutes: 8
     steps:
       - name: Check out the diagnostic
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -56,3 +57,30 @@ jobs:
             --logger 'console;verbosity=normal' --logger "trx;LogFileName=$scratch/mac-journal.trx"
           test -z "$(find "$scratch/cases" -name .wallstop-durable-journal -print)"
           echo "Temporary journal workspaces cleaned"
+
+      - name: Reproduce a full APFS disk in an owned volume
+        shell: bash
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "${RUNNER_TEMP:?}/uh-apfs-capacity-1354.XXXXXX")"
+          mounted=0
+          cleanup() {
+            if [ "$mounted" -eq 1 ] && ! hdiutil detach "$scratch/mounted"; then
+              echo "::error::The disposable image still needs to detach from $scratch/mounted"
+              return 1
+            fi
+            rm -rf -- "$scratch"
+          }
+          trap cleanup EXIT
+          mkdir "$scratch/mounted"
+          hdiutil create -size 64m -type SPARSE -fs APFS -volname UHDurableJournal "$scratch/journal.sparseimage"
+          hdiutil attach -nobrowse -noverify -mountpoint "$scratch/mounted" "$scratch/journal.sparseimage"
+          mounted=1
+          python3 .github/scripts/inspect-apfs-journal-capacity.py \
+            'Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests/bin/Release/net9.0/WallstopStudios.UnityHelpers.DurableFile.Tests.dll' "$scratch/mounted"
+          cleanup
+          trap - EXIT
+          test ! -e "$scratch"
+          echo "Bounded APFS image detached and removed"
