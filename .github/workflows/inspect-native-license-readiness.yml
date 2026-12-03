@@ -42,6 +42,8 @@ jobs:
           [[ -x "/Applications/Unity/Hub/Editor/$version/$mac_executable" ||
              -x "$UNITY_TOOL_CACHE/u6-v3/$version/Editor/$mac_executable" ||
              -x "$UNITY_TOOL_CACHE/u6-v3/_ci-managed-editors/$version/Editor/$mac_executable" ]]
+          /usr/bin/python3 -c 'import os, sys; assert sys.version_info >= (3, 8); assert os.O_NOFOLLOW'
+          printf '%s\n' 'Verified the absolute system Python used by the BrowserStorage probe.'
 
   linux:
     name: Verify state stays in the owning Linux container
@@ -72,6 +74,29 @@ jobs:
             sha256sum /opt/unity/Editor/Unity
           '
           docker run --rm "${limits[@]}" "$image" -ec 'test ! -e /probe/owned'
+          docker exec --user 0:0 "$holder" /usr/bin/python3 -c '
+          import ctypes
+          import os
+          import sys
+          from pathlib import Path
+          assert sys.version_info >= (3, 8)
+          assert ctypes.CDLL(None).prctl(36, 1, 0, 0, 0) == 0
+          assert Path(f"/proc/self/task/{os.getpid()}/children").read_text() == ""
+          candidate = Path("/probe/native-permission-control")
+          with candidate.open("xb") as owned:
+              owned.write(b"control")
+              owned.flush()
+              os.fchmod(owned.fileno(), 0)
+              try:
+                  with candidate.open("rb"):
+                      raise AssertionError("Expected permission denied")
+              except PermissionError:
+                  pass
+              os.fchmod(owned.fileno(), 0o600)
+              assert candidate.read_bytes() == b"control"
+          candidate.unlink()
+          print("Verified the Linux Python guard and root with dropped-capability read denial.")
+          '
           docker rm -f "$holder"
           trap - EXIT
           [[ -z "$(docker ps -aq --filter "id=$holder")" ]]
