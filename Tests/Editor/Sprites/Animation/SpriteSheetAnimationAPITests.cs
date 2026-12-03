@@ -122,6 +122,78 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void SpriteWindowRestoresLegacyLayoutAcrossReopen()
+        {
+            string key = typeof(SpriteSheetAnimationCreator).FullName;
+            string previous = SessionState.GetString(key, string.Empty);
+            SpriteSheetAnimationCreator window = null;
+            try
+            {
+                SessionState.EraseString(key);
+                window = ScriptableObject.CreateInstance<SpriteSheetAnimationCreator>(); // UNH-SUPPRESS UNH002: Destroy before restoring SessionState.
+                window.minSize = new Vector2(321, 432);
+                window.maxSize = new Vector2(1111, 1222);
+                window.position = new Rect(42, 57, 690, 620);
+                window.titleContent = new GUIContent(
+                    "Legacy layout",
+                    Texture2D.whiteTexture,
+                    "Layout tooltip"
+                );
+                using (SerializedObject layout = new(window))
+                {
+                    using SerializedProperty modes = layout.FindProperty(
+                        "m_SerializedDataModeController.m_SupportedDataModes"
+                    );
+                    if (modes != null)
+                    {
+                        modes.arraySize = 2;
+                        using SerializedProperty first = modes.GetArrayElementAtIndex(0);
+                        using SerializedProperty second = modes.GetArrayElementAtIndex(1);
+                        first.intValue = 1;
+                        second.intValue = 2;
+                        layout.ApplyModifiedPropertiesWithoutUndo();
+                    }
+                }
+                string legacy = JsonUtility.ToJson(window);
+
+                UnityEngine.Object.DestroyImmediate(window); // UNH-SUPPRESS UNH001: OnDisable writes SessionState.
+                SessionState.SetString(key, legacy);
+                window = ScriptableObject.CreateInstance<SpriteSheetAnimationCreator>(); // UNH-SUPPRESS UNH002: Destroy before restoring SessionState.
+
+                Assert.AreEqual(legacy, JsonUtility.ToJson(window));
+                Assert.AreEqual(Texture2D.whiteTexture, window.titleContent.image);
+                string damaged = "{\"m_MinSize\":{\"x\":10,\"y\":20},\"m_MaxSize\":false}";
+                Assert.IsFalse(SpriteSheetAnimationCreatorSession.TryRestore(window, damaged));
+                Assert.AreEqual(legacy, JsonUtility.ToJson(window));
+
+                UnityEngine.Object.DestroyImmediate(window); // UNH-SUPPRESS UNH001: OnDisable writes SessionState.
+                string migrated = SessionState.GetString(key, string.Empty);
+                Assert.IsNotEmpty(migrated);
+                window = ScriptableObject.CreateInstance<SpriteSheetAnimationCreator>(); // UNH-SUPPRESS UNH002: Destroy before restoring SessionState.
+
+                Assert.AreEqual(legacy, JsonUtility.ToJson(window));
+                window.titleContent = new GUIContent("Changed layout");
+                JsonUtility.FromJsonOverwrite(migrated, window);
+                Assert.AreEqual(legacy, JsonUtility.ToJson(window));
+            }
+            finally
+            {
+                if (window != null)
+                {
+                    UnityEngine.Object.DestroyImmediate(window); // UNH-SUPPRESS UNH001: OnDisable writes SessionState.
+                }
+                if (string.IsNullOrEmpty(previous))
+                {
+                    SessionState.EraseString(key);
+                }
+                else
+                {
+                    SessionState.SetString(key, previous);
+                }
+            }
+        }
+
+        [Test]
         public void AcceptedSpriteImportConfiguresBothSettings()
         {
             Texture2D texture = CreateTexture();
