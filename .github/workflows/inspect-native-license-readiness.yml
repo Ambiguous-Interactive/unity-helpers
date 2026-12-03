@@ -1,0 +1,78 @@
+name: Inspect native Unity license readiness
+
+on:
+  push:
+    branches: [diagnostics/native-license-readiness-1134]
+    paths: [.github/workflows/inspect-native-license-readiness.yml]
+
+permissions: {}
+
+jobs:
+  macos:
+    name: Check the macOS return editor layout
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 5
+    steps:
+      - name: Check the tool cache and installed Editor signature
+        env:
+          UNITY_TOOL_CACHE: ${{ runner.tool_cache }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version='6000.5.2f1'
+          team='9QW8UQUTAA'
+          requirement="anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists"
+          requirement="$requirement and certificate leaf[field.1.2.840.113635.100.6.1.13] exists"
+          requirement="$requirement and certificate leaf[subject.OU] = \"$team\""
+          mac_executable='Unity.app/Contents/MacOS/Unity'
+          for editor in \
+            "$UNITY_TOOL_CACHE/u6-v3/$version/Editor/$mac_executable" \
+            "$UNITY_TOOL_CACHE/u6-v3/_ci-managed-editors/$version/Editor/$mac_executable" \
+            "/Applications/Unity/Hub/Editor/$version/$mac_executable"; do
+            if [[ ! -x "$editor" ]]; then
+              printf 'Editor missing: %s\n' "$editor"
+              continue
+            fi
+            python3 -c 'from pathlib import Path; import sys; p = Path(sys.argv[1]); assert p.resolve(strict=True) == p' "$editor"
+            /usr/bin/codesign --verify --strict -R "=$requirement" -- "$editor"
+            identity="$(/usr/bin/codesign -dv --verbose=4 -- "$editor" 2>&1)"
+            grep -Fx "TeamIdentifier=$team" <<< "$identity"
+            printf 'Verified Editor: %s\n' "$editor"
+          done
+          [[ -x "/Applications/Unity/Hub/Editor/$version/$mac_executable" ||
+             -x "$UNITY_TOOL_CACHE/u6-v3/$version/Editor/$mac_executable" ||
+             -x "$UNITY_TOOL_CACHE/u6-v3/_ci-managed-editors/$version/Editor/$mac_executable" ]]
+
+  linux:
+    name: Verify state stays in the owning Linux container
+    runs-on: [self-hosted, Linux, X64]
+    timeout-minutes: 5
+    steps:
+      - name: Exercise the pinned image with disposable in-container state
+        shell: bash
+        run: |
+          set -euo pipefail
+          image='unityci/editor@sha256:e37aa292de0904f01120e7cfb421e8f17b1788de6dc9ba3807b2dffc0abcb9be'
+          expected='sha256:4ecb5f1f6a44b14994074021cd8c2e23f3156a902e1fb3b83f311732692ab37c'
+          image_id="$(docker image inspect --format '{{.Id}}' "$image")"
+          [[ "$image_id" == "$expected" ]]
+          limits=(--network none --read-only --cap-drop ALL --security-opt no-new-privileges
+            --user 65534:65534 --tmpfs "/probe:rw,nosuid,nodev,noexec,size=64k,mode=1777" --entrypoint /bin/sh)
+          holder="$(docker create "${limits[@]}" "$image" -c 'exec sleep 120')"
+          trap 'docker rm -f "$holder"' EXIT
+          docker start "$holder"
+          [[ "$(docker inspect --type container --format '{{.Image}}' "$holder")" == "$expected" ]]
+          docker exec "$holder" /bin/sh -ec '
+            test -x /opt/unity/Editor/Unity
+            test ! -e /probe/owned
+            printf "%s\n" state-owned-by-this-container > /probe/owned
+          '
+          docker exec "$holder" /bin/sh -ec '
+            test "$(cat /probe/owned)" = state-owned-by-this-container
+            sha256sum /opt/unity/Editor/Unity
+          '
+          docker run --rm "${limits[@]}" "$image" -ec 'test ! -e /probe/owned'
+          docker rm -f "$holder"
+          trap - EXIT
+          [[ -z "$(docker ps -aq --filter "id=$holder")" ]]
+          printf '%s\n' 'Verified persisted state belongs to the exact removed container.'
