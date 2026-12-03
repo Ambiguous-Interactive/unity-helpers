@@ -1,0 +1,41 @@
+name: Observe the native APFS journal barriers
+on:
+  push:
+    branches: [diagnostics/durable-apfs-1354-20261203]
+    paths:
+      - .github/workflows/inspect-apfs-durable-journal.yml
+      - .github/scripts/inspect-apfs-durable-journal.c
+
+permissions:
+  contents: read
+
+jobs:
+  mac-primitive:
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 5
+    steps:
+      - name: Check out the diagnostic
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Inspect APFS file and parent directory barriers
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "${RUNNER_TEMP:?}/uh-apfs-1354.XXXXXX")"
+          trap 'rm -rf -- "$scratch"' EXIT
+          uname -sm
+          sw_vers -productVersion
+          git rev-parse HEAD
+          xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -o "$scratch/probe" .github/scripts/inspect-apfs-durable-journal.c
+          if command -v dotnet >/dev/null; then
+            dotnet --list-sdks
+          fi
+          mkdir "$scratch/cases"
+          "$scratch/probe" "$scratch/cases"
+          rmdir "$scratch/cases"
+          rm "$scratch/probe"
+          rmdir "$scratch"
+          test ! -e "$scratch"
+          trap - EXIT
+          echo "Disposable APFS probe cleanup verified"
