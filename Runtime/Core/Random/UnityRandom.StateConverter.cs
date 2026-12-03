@@ -32,7 +32,6 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
             internal static bool TryDeserialize(string payload, out EngineRandom.State state)
             {
-                state = default;
                 if (
                     StateFields == null
                     || payload == null
@@ -40,6 +39,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                     || string.IsNullOrWhiteSpace(payload)
                 )
                 {
+                    state = default;
                     return false;
                 }
 
@@ -49,6 +49,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                     string canonical = JsonSerializer.Serialize(candidate, StateType);
                     if (!string.Equals(canonical, payload, StringComparison.Ordinal))
                     {
+                        state = default;
                         return false;
                     }
 
@@ -57,6 +58,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 }
                 catch (JsonException)
                 {
+                    state = default;
                     return false;
                 }
             }
