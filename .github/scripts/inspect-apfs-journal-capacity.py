@@ -19,11 +19,11 @@ def saves(root):
     return tuple((root / name).read_bytes() if (root / name).is_file() else None for name in (FIRST, REMOVED, NEW))
 
 
-def create_root(volume, name):
+def create_root(volume, name, original=ORIGINAL):
     root = volume / name
     root.mkdir()
-    (root / FIRST).write_bytes(ORIGINAL[0])
-    (root / REMOVED).write_bytes(ORIGINAL[1])
+    (root / FIRST).write_bytes(original[0])
+    (root / REMOVED).write_bytes(original[1])
     return root
 
 
@@ -102,7 +102,8 @@ def inspect(binary, volume):
     checkpoint(binary, before_commit, "recover", 0)
     assert saves(before_commit) == ORIGINAL, "recovery changed the original set"
 
-    interrupted = create_root(volume, "interrupted")
+    large_original = (os.urandom(1 << 20), os.urandom(1 << 20), None)
+    interrupted = create_root(volume, "interrupted", large_original)
     checkpoint(binary, interrupted, "write", 7, kill=True)
     assert saves(interrupted) == MIXED, "writer did not leave the pre-commit checkpoint"
     active = interrupted / WORKSPACE / "active"
@@ -115,7 +116,7 @@ def inspect(binary, volume):
     pressure.unlink()
     checkpoint(binary, interrupted, "recover", 0)
     checkpoint(binary, interrupted, "recover", 0)
-    assert saves(interrupted) == ORIGINAL, "repeated recovery did not restore the original set"
+    assert saves(interrupted) == large_original, "repeated recovery did not restore the original set"
 
     for root in (before_commit, interrupted):
         assert not any((root / WORKSPACE / entry).exists() for entry in ("stage", "active", "retired"))
