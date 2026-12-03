@@ -283,16 +283,62 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             Assert.AreEqual(first, restored.NextUint());
         }
 
+        [TestCase(int.MinValue)]
+        [TestCase(-1)]
+        [TestCase(0)]
+        [TestCase(4242)]
+        [TestCase(int.MaxValue)]
+        [Parallelizable(ParallelScope.None)]
+        public void LegacyUnityJsonPayloadRetainsTheSameBytesAndContinuation(int seed)
+        {
+            using RestorableGlobal<UnityEngine.Random.State>.Scope scope = EngineState.Borrow(
+                UnityEngine.Random.state
+            );
+            UnityRandom random = new(seed);
+            for (int i = 0; i < DrawsBeforeSnapshot; ++i)
+            {
+                random.NextUint();
+            }
+
+            byte[] legacyPayload = Encoding.UTF8.GetBytes(
+                UnityEngine.JsonUtility.ToJson(UnityEngine.Random.state)
+            );
+            CollectionAssert.AreEqual(legacyPayload, random.InternalState.PayloadBytes);
+            uint[] expected = new uint[ComparedDraws];
+            for (int i = 0; i < expected.Length; ++i)
+            {
+                expected[i] = random.NextUint();
+            }
+
+            UnityEngine.Random.InitState(1234);
+            UnityRandom restored = new(new RandomState(0UL, payload: legacyPayload));
+
+            CollectionAssert.AreEqual(legacyPayload, restored.InternalState.PayloadBytes);
+            foreach (uint draw in expected)
+            {
+                Assert.AreEqual(draw, restored.NextUint());
+            }
+        }
+
         [Test]
+        [Parallelizable(ParallelScope.None)]
         public void APayloadThatIsNotAnEnginePositionLeavesTheEngineAlone()
         {
-            // JsonUtility accepts foreign JSON as zeroed state; applying it would freeze the generator.
+            using RestorableGlobal<UnityEngine.Random.State>.Scope scope = EngineState.Borrow(
+                UnityEngine.Random.state
+            );
+            // Assigning a zero state would freeze the generator.
             string[] foreign =
             {
                 "{\"foo\":1}",
                 "{}",
                 "{\"s0\":0,\"s1\":0,\"s2\":0,\"s3\":0}",
                 "not json at all",
+                "{\"s0\":1,\"s1\":2,\"s2\":3}",
+                "{\"s0\":1,\"s1\":2,\"s2\":3,\"s3\":4,\"s3\":5}",
+                "{\"s0\":2147483648,\"s1\":2,\"s2\":3,\"s3\":4}",
+                "{\"s1\":2,\"s0\":1,\"s2\":3,\"s3\":4}",
+                "{\"s0\":1, \"s1\":2,\"s2\":3,\"s3\":4}",
             };
 
             foreach (string payload in foreign)

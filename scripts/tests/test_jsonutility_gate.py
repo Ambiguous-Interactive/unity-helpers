@@ -5,6 +5,8 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 
@@ -84,27 +86,30 @@ def test_alias_is_rejected() -> None:
     assert reasons == ["alias of JsonUtility hides the call site"]
 
 
-def test_baseline_file_allows_its_frozen_count() -> None:
-    path = "Runtime/Core/Random/UnityRandom.cs"
-    allowed = gate.BASELINE[path]
+def test_baseline_file_allows_its_frozen_count(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "Runtime/Legacy.cs"
+    allowed = 2
+    monkeypatch.setitem(gate.BASELINE, path, allowed)
     source = "\n".join(
         "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed)
     )
     assert gate.analyze_source(path, source) == []
 
 
-def test_baseline_file_rejects_one_more_use() -> None:
-    path = "Runtime/Core/Random/UnityRandom.cs"
-    allowed = gate.BASELINE[path]
+def test_baseline_file_rejects_one_more_use(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "Runtime/Legacy.cs"
+    allowed = 2
+    monkeypatch.setitem(gate.BASELINE, path, allowed)
     source = "\n".join(
         "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed + 1)
     )
     assert gate.analyze_source(path, source) == [f"{allowed + 1} use(s), frozen baseline {allowed}"]
 
 
-def test_baseline_file_rejects_one_fewer_use() -> None:
-    path = "Runtime/Core/Random/UnityRandom.cs"
-    allowed = gate.BASELINE[path]
+def test_baseline_file_rejects_one_fewer_use(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = "Runtime/Legacy.cs"
+    allowed = 2
+    monkeypatch.setitem(gate.BASELINE, path, allowed)
     source = "\n".join(
         "class C { string M() { return JsonUtility.ToJson(this); } }" for _ in range(allowed - 1)
     )

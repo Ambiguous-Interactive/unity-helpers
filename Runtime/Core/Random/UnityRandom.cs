@@ -60,9 +60,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     /// <para>
     /// <b>Snapshots resume.</b> <see cref="InternalState"/> carries the engine's live position, and a
     /// generator rebuilt from that snapshot writes it back, so a save file reproduces the sequence the
-    /// way every other generator here does. The position travels as text produced by
-    /// <c>JsonUtility</c> from <c>UnityEngine.Random.State</c>, so this package never has to know how
-    /// many fields that struct has. Snapshots and copies also preserve the Gaussian, bit, and byte
+    /// way every other generator here does. The engine position retains the same compact JSON format
+    /// as earlier releases. Snapshots and copies also preserve the Gaussian, bit, and byte
     /// reservoirs. Legacy snapshots retain their seed metadata and available engine position, but
     /// cannot recover a Gaussian partner that the old snapshot discarded.
     /// </para>
@@ -87,11 +86,6 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         private const ulong SeededSnapshot = 2;
 
         public static readonly UnityRandom Instance = new();
-
-        // Derive the zero-state representation without assuming Unity field count.
-        private static readonly string ZeroedEngineState = UnityEngine.JsonUtility.ToJson(
-            default(UnityEngine.Random.State)
-        );
 
         /// <summary>
         /// Captures the shared engine position and this object's cached samples.
@@ -164,8 +158,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         private static string CaptureEngineState()
         {
-            // JsonUtility preserves the public Random.State contract without depending on its private field layout.
-            return UnityEngine.JsonUtility.ToJson(UnityEngine.Random.state);
+            return StateConverter.Serialize(UnityEngine.Random.state);
         }
 
         private static byte[] EncodeEngineState(string engineState)
@@ -218,33 +211,10 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         private void ApplyEngineState()
         {
-            if (string.IsNullOrEmpty(_engineState))
+            if (StateConverter.TryDeserialize(_engineState, out UnityEngine.Random.State state))
             {
-                return;
+                UnityEngine.Random.state = state;
             }
-
-            UnityEngine.Random.State parsed;
-            try
-            {
-                parsed = UnityEngine.JsonUtility.FromJson<UnityEngine.Random.State>(_engineState);
-            }
-            catch (ArgumentException)
-            {
-                // Invalid state text leaves the engine position unchanged.
-                return;
-            }
-
-            // Unrelated valid JSON can parse to a zero state; round-trip validation prevents installing a stuck generator.
-            string round = UnityEngine.JsonUtility.ToJson(parsed);
-            if (
-                !string.Equals(round, _engineState, StringComparison.Ordinal)
-                || string.Equals(round, ZeroedEngineState, StringComparison.Ordinal)
-            )
-            {
-                return;
-            }
-
-            UnityEngine.Random.state = parsed;
         }
     }
 #endif
