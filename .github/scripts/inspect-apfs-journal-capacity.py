@@ -112,11 +112,11 @@ def inspect(binary, volume):
     if len(before_images) != 2:
         raise RuntimeError(f"Expected two before-images: {sorted(p.name for p in active.iterdir())}")
     pressure = fill(volume)
-    require_journal_refusal(binary, interrupted, "recover", 0)
+    require_journal_refusal(binary, interrupted, "recover", 13)
     assert {name: (active / name).read_bytes() for name in before_images} == before_images
     pressure.unlink()
-    checkpoint(binary, interrupted, "recover", 0)
-    checkpoint(binary, interrupted, "recover", 0)
+    checkpoint(binary, interrupted, "recover", 13)
+    checkpoint(binary, interrupted, "recover", 13)
     assert saves(interrupted) == large_original, "repeated recovery did not restore the original set"
 
     for root in (before_commit, interrupted):
