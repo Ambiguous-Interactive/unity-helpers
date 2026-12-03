@@ -45,7 +45,7 @@ jobs:
 
   linux:
     name: Verify state stays in the owning Linux container
-    runs-on: [self-hosted, Linux, X64]
+    runs-on: [self-hosted, Linux, X64, RAM-64GB, agent-sandbox]
     timeout-minutes: 5
     steps:
       - name: Exercise the pinned image with disposable in-container state
