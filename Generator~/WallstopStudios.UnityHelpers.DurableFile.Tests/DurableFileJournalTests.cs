@@ -536,6 +536,41 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         }
 
         [Test]
+        public void MacDirectorySpellingAliasesWaitForTheSameOwner()
+        {
+            if (!OperatingSystem.IsMacOS())
+            {
+                Assert.Ignore("Requires macOS APFS.");
+            }
+
+            string root = Path.Combine(_root, "SaveRoot");
+            string alias = Path.Combine(_root, "saveroot");
+            Directory.CreateDirectory(root);
+            if (!Directory.Exists(alias))
+            {
+                Assert.Ignore("Requires case-insensitive APFS for the alias.");
+            }
+
+            using ManualResetEventSlim started = new();
+            Task waiter;
+            using (DurableFileJournal owner = DurableFileJournal.Open(root))
+            {
+                waiter = Task.Run(() =>
+                {
+                    started.Set();
+                    using DurableFileJournal waitingOwner = DurableFileJournal.Open(alias);
+                });
+                Assert.IsTrue(started.Wait(TimeoutMilliseconds));
+                Assert.IsFalse(
+                    waiter.Wait(500),
+                    "The spelling alias bypassed the process-local gate."
+                );
+            }
+
+            Assert.IsTrue(waiter.Wait(TimeoutMilliseconds));
+        }
+
+        [Test]
         public void ExistingSingleFileApisSerializeContendingProcessLocalCompareExchanges()
         {
             string destination = Path.Combine(_root, First);

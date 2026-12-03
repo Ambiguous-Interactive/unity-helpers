@@ -6,6 +6,10 @@ on:
       - .github/workflows/inspect-apfs-durable-journal.yml
       - .github/scripts/inspect-apfs-durable-journal.c
       - .github/scripts/inspect-apfs-journal-capacity.py
+      - Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests/DurableFileJournalTests.cs
+      - Runtime/Core/Helper/DurableFileJournal.cs
+      - Runtime/Core/Helper/DurableFileSync.cs
+      - Runtime/Core/Helper/DurableFileOwnershipStream.cs
 
 permissions:
   contents: read
