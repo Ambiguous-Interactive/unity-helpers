@@ -173,9 +173,9 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                             )
                         )
                     );
-                    Assert.AreEqual(steps >= 5 ? UpdatedFirst : OriginalFirst, Read(First));
-                    Assert.AreEqual(steps >= 6 ? NewContents : null, Read(New));
-                    Assert.AreEqual(steps >= 7 ? null : OriginalRemoved, Read(Removed));
+                    Assert.AreEqual(5 <= steps ? UpdatedFirst : OriginalFirst, Read(First));
+                    Assert.AreEqual(6 <= steps ? NewContents : null, Read(New));
+                    Assert.AreEqual(7 <= steps ? null : OriginalRemoved, Read(Removed));
                 }
                 finally
                 {
@@ -183,7 +183,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 }
             }
 
-            RecoverAndAssert(steps >= CommitMarkerPublished);
+            RecoverAndAssert(CommitMarkerPublished <= steps);
         }
 
         [Test]
@@ -541,7 +541,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                     Complete(journal);
                 }
                 timer.Stop();
-                if (sample >= 0)
+                if (0 <= sample)
                 {
                     transaction.Add(timer.Elapsed.TotalMilliseconds);
                 }
@@ -581,7 +581,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                     Complete(recovering);
                 }
                 timer.Stop();
-                if (sample >= 0)
+                if (0 <= sample)
                 {
                     recovery.Add(timer.Elapsed.TotalMilliseconds);
                 }
@@ -629,7 +629,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 );
             }
             timer.Stop();
-            if (sample >= 0)
+            if (0 <= sample)
             {
                 observations.Add(timer.Elapsed.TotalMilliseconds);
             }

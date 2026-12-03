@@ -107,7 +107,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             if (
                 string.IsNullOrWhiteSpace(name)
-                || name.Length > MaximumNameLength
+                || MaximumNameLength < name.Length
                 || name[0] == '.'
                 || name[name.Length - 1] == '.'
                 || name.Contains("..", StringComparison.Ordinal)
