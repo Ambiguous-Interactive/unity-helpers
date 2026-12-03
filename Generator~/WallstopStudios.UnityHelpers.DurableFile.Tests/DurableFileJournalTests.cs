@@ -28,6 +28,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         private const string Write = "write";
         private const string Recover = "recover";
         private const string Limit = "limit";
+        private const string DifferentRoots = "different-roots";
         private const string Ready = "ready";
         private const string First = "first.save";
         private const string New = "new.save";
@@ -44,6 +45,10 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
 
         internal static int RunWorker(string root, string operation, string checkpoint)
         {
+            if (string.Equals(operation, DifferentRoots, StringComparison.Ordinal))
+            {
+                return OpenDistinctRoots(root);
+            }
             int steps = int.Parse(checkpoint, CultureInfo.InvariantCulture);
             bool limit = string.Equals(operation, Limit, StringComparison.Ordinal);
             if (limit && !Program.TrySetFileSizeLimit(64))
@@ -80,6 +85,41 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             {
                 Console.Error.WriteLine(exception);
                 return Program.OwnershipRefused;
+            }
+        }
+
+        private static int OpenDistinctRoots(string root)
+        {
+            List<DurableFileJournal> journals = new(33);
+            try
+            {
+                for (int index = 0; index < 33; ++index)
+                {
+                    string path = Path.Combine(root, index.ToString(CultureInfo.InvariantCulture));
+                    Directory.CreateDirectory(path);
+                    journals.Add(DurableFileJournal.Open(path));
+                }
+                if (
+                    !DurableFile.TryWriteAllText(
+                        Path.Combine(root, First),
+                        UpdatedFirst,
+                        out Exception error
+                    )
+                )
+                {
+                    Console.Error.WriteLine(error);
+                    return 5;
+                }
+                Console.WriteLine(Ready);
+                Console.Out.Flush();
+                return Console.ReadLine() == null ? 7 : 0;
+            }
+            finally
+            {
+                foreach (DurableFileJournal journal in journals)
+                {
+                    journal.Dispose();
+                }
             }
         }
 
@@ -335,6 +375,23 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         }
 
         [Test]
+        public void OversizedRecordLeavesDestinationsAndBeforeImagesUntouched()
+        {
+            CrashAt(Write, ReplacedCreatedAndDeleted);
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            string manifest = Path.Combine(journal, DurableFileJournal.ManifestName);
+            RealFile.WriteAllBytes(manifest, new byte[13 * 1024]);
+
+            Assert.Throws<InvalidDataException>(() => DurableFileJournal.Open(_root).Dispose());
+            AssertSaveSet(committed: true);
+            Assert.AreEqual(OriginalFirst, RealFile.ReadAllText(Path.Combine(journal, "0.before")));
+            Assert.AreEqual(
+                OriginalRemoved,
+                RealFile.ReadAllText(Path.Combine(journal, "2.before"))
+            );
+        }
+
+        [Test]
         public void CorruptBeforeImagePreventsEveryRestore()
         {
             CrashAt(Write, ReplacedCreatedAndDeleted);
@@ -418,6 +475,24 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             }
 
             RecoverAndAssert(committed: false);
+        }
+
+        [Test]
+        public void DistinctRootsAndOrdinaryWritesStayIndependent()
+        {
+            using Process child = StartWorker(DifferentRoots, 0);
+            try
+            {
+                RequireCheckpoint(child);
+                Assert.AreEqual(UpdatedFirst, Read(First));
+                child.StandardInput.WriteLine();
+                Assert.IsTrue(child.WaitForExit(TimeoutMilliseconds));
+                Assert.AreEqual(0, child.ExitCode, child.StandardError.ReadToEnd());
+            }
+            finally
+            {
+                KillAndReap(child);
+            }
         }
 
         [Test]
@@ -523,6 +598,8 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             List<double> direct = new();
             List<double> transaction = new();
             List<double> recovery = new();
+            List<long> transactionAllocations = new();
+            List<long> recoveryAllocations = new();
             long stagedBytes = 0;
             for (int sample = -1; sample < 7; ++sample)
             {
@@ -534,6 +611,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 {
                     RealFile.WriteAllBytes(Path.Combine(_root, name), baseline);
                 }
+                long startingAllocation = GC.GetAllocatedBytesForCurrentThread();
                 Stopwatch timer = Stopwatch.StartNew();
                 using (DurableFileJournal journal = DurableFileJournal.Open(_root))
                 {
@@ -544,6 +622,9 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 if (0 <= sample)
                 {
                     transaction.Add(timer.Elapsed.TotalMilliseconds);
+                    transactionAllocations.Add(
+                        GC.GetAllocatedBytesForCurrentThread() - startingAllocation
+                    );
                 }
                 if (sample % 2 == 0)
                 {
@@ -575,6 +656,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                     }
                 }
 
+                startingAllocation = GC.GetAllocatedBytesForCurrentThread();
                 timer.Restart();
                 using (DurableFileJournal recovering = DurableFileJournal.Open(_root))
                 {
@@ -584,6 +666,9 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 if (0 <= sample)
                 {
                     recovery.Add(timer.Elapsed.TotalMilliseconds);
+                    recoveryAllocations.Add(
+                        GC.GetAllocatedBytesForCurrentThread() - startingAllocation
+                    );
                 }
                 foreach (string name in updates.Keys)
                 {
@@ -600,6 +685,12 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             TestContext.WriteLine($"direct ms: {string.Join(", ", direct)}");
             TestContext.WriteLine($"journal ms: {string.Join(", ", transaction)}");
             TestContext.WriteLine($"recovery ms: {string.Join(", ", recovery)}");
+            TestContext.WriteLine(
+                $"journal allocated bytes: {string.Join(", ", transactionAllocations)}"
+            );
+            TestContext.WriteLine(
+                $"recovery allocated bytes: {string.Join(", ", recoveryAllocations)}"
+            );
             Assert.AreEqual(7, direct.Count);
             Assert.AreEqual(7, transaction.Count);
             Assert.AreEqual(7, recovery.Count);

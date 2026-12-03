@@ -41,6 +41,7 @@
       Link="DurableFileWindowsBackupTests.cs"
     />
     <Compile Include="../../Runtime/Core/Helper/FileHelper.cs" Link="FileHelper.cs" />
+    <Compile Include="../../Runtime/Core/Helper/Sha256Digest.cs" Link="Sha256Digest.cs" />
     <Compile Include="../../Runtime/Core/Threading/SemaphoreLease.cs" Link="SemaphoreLease.cs" />
     <Compile Include="../../Runtime/Utils/BufferAction.cs" Link="BufferAction.cs" />
     <Compile Include="../../Runtime/Utils/BufferFunc.cs" Link="BufferFunc.cs" />

@@ -152,9 +152,9 @@ its transaction id and cleaned on a later open.
 **Strengths:** works with existing file formats; bounded extra writes; restores the previous group
 after a crash; portable to desktop file systems; recovery can be idempotent and retried.
 
-**Limits:** staging can hold up to two additional copies of the live data; one journal write and
-directory barrier per transaction; recovery must distinguish committed from uncommitted records;
-non-cooperating readers can observe intermediate files unless they also use the transaction API.
+**Limits:** staging space is the sum of the before-images, new payloads, and journal overhead.
+Recovery can also hold one temporary copy of the file it is restoring. Direct filesystem readers
+can observe intermediate files. Participating readers use the transaction API to read the full set.
 
 ### 3. Immutable generations with a commit record
 
@@ -218,8 +218,8 @@ claim multi-file atomicity in the browser.
 The internal prototype gives one cooperating reader or writer at a time ownership of one
 existing local directory. A transaction can replace, create, or delete up to 64 direct child
 files with distinct portable names. It reserves a versioned journal workspace beside those
-files. The file contents and existing save formats are unchanged. The prototype restores bytes
-and file presence. It does not certify ACLs, ownership, timestamps, or other filesystem metadata.
+files. Callers keep their existing save formats. The prototype restores bytes and file presence.
+ACLs, ownership, timestamps, and other filesystem metadata need separate qualification.
 
 The journal stays active through destination synchronization and commit. Recovery verifies all
 before-images before rolling back an uncommitted transaction. A committed record keeps the
@@ -231,9 +231,9 @@ during cleanup leaves a retired journal that can be removed on the next open.
 The host fixture checks abrupt process termination across staging, publication, commit, and
 cleanup. It also interrupts recovery, checks isolation between participating threads and processes,
 and uses a Linux kernel file-size limit to refuse a real journal write. Digest and version controls
-refuse invalid records before modifying save files. These results cover process termination. The
-prototype has no power-loss certification. Direct filesystem readers can observe intermediate
-states, and every writer in the directory needs to cooperate.
+refuse invalid records before modifying save files. These results cover process termination.
+Power-loss testing remains open. Direct filesystem readers can observe intermediate states, and
+every writer in the directory needs to cooperate.
 
 The prototype requires a directory barrier from `DurableFileSync`. It is exercised on Linux and
 the Windows path requires a local fixed NTFS drive. The prototype refuses to open on macOS because
@@ -243,7 +243,7 @@ the prototype boundary. Existing single-file APIs still use their current platfo
 ### Storage measurements
 
 Release .NET 9 on a Linux overlay filesystem, with seven recorded samples following one warmup.
-The direct baseline used existing `TryWriteAllBytes` calls and did not provide a group transaction.
+The baseline measured independent writes through the existing `TryWriteAllBytes` API.
 The journal sample replaced all files. Recovery measured reopening and restoring the full prior
 set after interruption before the commit marker.
 
@@ -251,6 +251,16 @@ set after interruption before the commit marker.
 | ----------------- | ------------: | -------------: | --------------: | -----------: |
 | 48 files of 4 KiB |      88.43 ms |      229.01 ms |        99.05 ms |      398,216 |
 | One file of 8 MiB |       8.81 ms |       52.53 ms |        31.58 ms |   16,777,384 |
+
+Managed allocation medians compare the original prototype with the current build on the same
+host and save sets. The current build reuses a payload hash, hashes while copying, and reuses pooled
+buffers. Record digests use the package's span-based SHA-256 helper. File-system timings varied
+between runs.
+
+| Save set          | Publication before | Publication current | Recovery before | Recovery current |
+| ----------------- | -----------------: | ------------------: | --------------: | ---------------: |
+| 48 files of 4 KiB |          331,712 B |           261,968 B |       373,064 B |        278,272 B |
+| One file of 8 MiB |           32,640 B |            31,144 B |        27,520 B |         16,864 B |
 
 For a successful replacement of `N` files in these samples, the prototype writes `N` new files,
 `N` before-images, the manifest, its checksum, and the commit marker. It moves staged payloads
@@ -261,9 +271,13 @@ save sets, with a larger relative cost for the single-file journal workload.
 
 Reproduce the focused Linux crash and lock suite with
 `npm run test:durable-file -- --filter FullyQualifiedName~DurableFileJournalTests`.
-Run the opt-in measurements with
-`npm run test:durable-file -- --filter Name~MeasurePublicationAndRecovery --logger "console;verbosity=detailed"`
-against a temporary directory on the filesystem of interest.
+On Linux, set `TMPDIR` to an existing writable directory on the filesystem you want to measure.
+The fixture creates its test directories under `Path.GetTempPath()`.
+
+```bash
+TMPDIR=/path/to/existing/temp npm run test:durable-file -- \
+  --filter Name~MeasurePublicationAndRecovery --logger "console;verbosity=detailed"
+```
 
 ## Remaining acceptance
 

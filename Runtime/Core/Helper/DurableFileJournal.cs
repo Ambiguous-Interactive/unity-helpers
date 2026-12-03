@@ -7,9 +7,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System.Collections.Generic;
     using System.Globalization;
     using System.IO;
+    using System.Runtime.InteropServices;
     using System.Security.Cryptography;
     using System.Text;
-    using WallstopStudios.UnityHelpers.Core.Threading;
+    using System.Threading;
+    using WallstopStudios.UnityHelpers.Utils;
 
     internal sealed class DurableFileJournal : IDisposable
     {
@@ -28,11 +30,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int MaximumFiles = 64;
         private const int MaximumNameLength = 96;
         private const int MaximumManifestBytes = 12 * 1024;
+        private const int PayloadBufferSize = 64 * 1024;
 
         private readonly string _root;
         private readonly DurableFileSync _directory;
         private readonly FileStream _owner;
-        private readonly SemaphoreLease _gate;
+        private readonly RootGate _gate;
         private readonly string _workspace;
         private readonly string _staging;
         private readonly string _journal;
@@ -40,6 +43,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private readonly List<JournalEntry> _entries = new();
         private List<KeyValuePair<string, byte[]>> _files;
         private string _manifestDigest;
+        private IncrementalHash _payloadHash;
         private int _nextEntry;
         private Phase _phase = Phase.Idle;
 
@@ -47,7 +51,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             string root,
             DurableFileSync directory,
             FileStream owner,
-            SemaphoreLease gate
+            RootGate gate
         )
         {
             _root = root;
@@ -64,31 +68,35 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             root = Path.GetFullPath(root);
             string lockPath = Path.Combine(root, LockName);
-            SemaphoreLease gate = DurableFile.EnterGate(lockPath);
+            RootGate gate = RootGate.Enter(lockPath);
             DurableFileSync directory = null;
             FileStream owner = null;
+            DurableFileJournal journal = null;
             try
             {
                 directory = DurableFileSync.Open(root);
                 directory.Flush();
                 owner = DurableFileOwnershipStream.Acquire(lockPath);
-                DurableFileJournal journal = new(root, directory, owner, gate);
+                journal = new DurableFileJournal(root, directory, owner, gate);
                 journal.OpenWorkspace();
                 journal.Recover();
                 return journal;
             }
             catch
             {
-                Release(directory, owner, gate);
+                if (journal == null)
+                {
+                    Release(directory, owner, gate);
+                }
+                else
+                {
+                    journal.Dispose();
+                }
                 throw;
             }
         }
 
-        private static void Release(
-            DurableFileSync directory,
-            FileStream owner,
-            SemaphoreLease gate
-        )
+        private static void Release(DurableFileSync directory, FileStream owner, RootGate gate)
         {
             try
             {
@@ -99,7 +107,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             finally
             {
-                gate.Dispose();
+                gate.Exit();
             }
         }
 
@@ -137,13 +145,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
             }
 
-            string stem = name.Split('.')[0].ToUpperInvariant();
-            return stem is not ("CON" or "PRN" or "AUX" or "NUL")
+            ReadOnlySpan<char> stem = name.AsSpan();
+            int dot = stem.IndexOf('.');
+            if (0 <= dot)
+            {
+                stem = stem.Slice(0, dot);
+            }
+
+            return !stem.Equals("CON".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                && !stem.Equals("PRN".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                && !stem.Equals("AUX".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                && !stem.Equals("NUL".AsSpan(), StringComparison.OrdinalIgnoreCase)
                 && !(
                     stem.Length == 4
                     && (
-                        stem.StartsWith("COM", StringComparison.Ordinal)
-                        || stem.StartsWith("LPT", StringComparison.Ordinal)
+                        stem.StartsWith("COM".AsSpan(), StringComparison.OrdinalIgnoreCase)
+                        || stem.StartsWith("LPT".AsSpan(), StringComparison.OrdinalIgnoreCase)
                     )
                     && stem[3] is >= '0' and <= '9'
                 );
@@ -163,38 +180,38 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             );
         }
 
-        private static string Digest(Stream payload)
+        private static string DigestRecord(ReadOnlySpan<byte> payload)
         {
-            using SHA256 hash = SHA256.Create();
-            return Convert.ToBase64String(hash.ComputeHash(payload));
-        }
-
-        private static string Digest(byte[] payload)
-        {
-            using SHA256 hash = SHA256.Create();
-            return Convert.ToBase64String(hash.ComputeHash(payload));
+            Span<byte> digest = stackalloc byte[Sha256Digest.Size];
+            Sha256Digest.Compute(payload, digest);
+            return Convert.ToBase64String(digest);
         }
 
         private static byte[] ReadRecord(string path)
         {
-            using FileStream stream = DurableFileOwnershipStream.OpenRegularSource(
-                path,
-                4096,
-                false
-            );
-            using MemoryStream contents = new();
-            byte[] buffer = new byte[4096];
-            int read;
-            while ((read = stream.Read(buffer, 0, buffer.Length)) != 0)
+            using FileStream stream = DurableFileOwnershipStream.OpenRegularSource(path, 1, false);
+            long length = stream.Length;
+            if (MaximumManifestBytes < length)
             {
-                if (MaximumManifestBytes - contents.Length < read)
-                {
-                    throw new InvalidDataException("Transaction record exceeds its format limit.");
-                }
-
-                contents.Write(buffer, 0, read);
+                throw new InvalidDataException("Transaction record exceeds its format limit.");
             }
-            return contents.ToArray();
+
+            int recordLength = (int)length;
+            byte[] contents = new byte[recordLength];
+            for (int offset = 0; offset < recordLength; )
+            {
+                int read = stream.Read(contents, offset, recordLength - offset);
+                if (read == 0)
+                {
+                    throw new InvalidDataException("Transaction record was truncated.");
+                }
+                offset += read;
+            }
+            if (stream.ReadByte() != -1)
+            {
+                throw new InvalidDataException("Transaction record grew while it was read.");
+            }
+            return contents;
         }
 
         private static void WriteData(string path, byte[] contents)
@@ -207,50 +224,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             );
             stream.Write(contents, 0, contents.Length);
             DurableFileSync.FlushFileData(stream);
-        }
-
-        private static string CopyData(string from, string to, bool allowMissing)
-        {
-            FileStream source;
-            try
-            {
-                source = DurableFileOwnershipStream.OpenRegularSource(from, 81920, false);
-            }
-            catch (FileNotFoundException) when (allowMissing)
-            {
-                return Missing;
-            }
-
-            using (source)
-            {
-                using FileStream destination = new(
-                    to,
-                    FileMode.CreateNew,
-                    FileAccess.ReadWrite,
-                    FileShare.None
-                );
-                source.CopyTo(destination);
-                DurableFileSync.FlushFileData(destination);
-                destination.Position = 0;
-                return Digest(destination);
-            }
-        }
-
-        private static string ReadDigest(string path)
-        {
-            try
-            {
-                using FileStream source = DurableFileOwnershipStream.OpenRegularSource(
-                    path,
-                    4096,
-                    false
-                );
-                return Digest(source);
-            }
-            catch (FileNotFoundException)
-            {
-                return Missing;
-            }
         }
 
         private static bool ExistsDirectory(string path)
@@ -318,7 +291,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             _phase = Phase.Disposed;
-            Release(_directory, _owner, _gate);
+            try
+            {
+                _payloadHash?.Dispose();
+            }
+            finally
+            {
+                Release(_directory, _owner, _gate);
+            }
         }
 
         internal void BeginWrite(IReadOnlyDictionary<string, byte[]> files)
@@ -433,6 +413,86 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return _phase != Phase.Idle;
         }
 
+        private string CopyData(string from, string to, bool allowMissing)
+        {
+            FileStream source;
+            try
+            {
+                source = DurableFileOwnershipStream.OpenRegularSource(from, 1, false);
+            }
+            catch (FileNotFoundException) when (allowMissing)
+            {
+                return Missing;
+            }
+
+            using (source)
+            {
+                using FileStream destination = new(
+                    to,
+                    FileMode.CreateNew,
+                    FileAccess.Write,
+                    FileShare.None,
+                    bufferSize: 1
+                );
+                string digest = DigestStream(source, destination);
+                DurableFileSync.FlushFileData(destination);
+                return digest;
+            }
+        }
+
+        private string ReadDigest(string path)
+        {
+            try
+            {
+                using FileStream source = DurableFileOwnershipStream.OpenRegularSource(
+                    path,
+                    1,
+                    false
+                );
+                return DigestStream(source, destination: null);
+            }
+            catch (FileNotFoundException)
+            {
+                return Missing;
+            }
+        }
+
+        private string DigestStream(FileStream source, FileStream destination)
+        {
+            _payloadHash ??= IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            using PooledArray<byte> lease = SystemArrayPool<byte>.Get(
+                PayloadBufferSize,
+                out byte[] buffer
+            );
+            int read;
+            while ((read = source.Read(buffer, 0, PayloadBufferSize)) != 0)
+            {
+                destination?.Write(buffer, 0, read);
+                _payloadHash.AppendData(buffer, 0, read);
+            }
+            return FinishPayloadDigest();
+        }
+
+        private string DigestPayload(byte[] payload)
+        {
+            _payloadHash ??= IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+            _payloadHash.AppendData(payload);
+            return FinishPayloadDigest();
+        }
+
+        private string FinishPayloadDigest()
+        {
+            Span<byte> digest = stackalloc byte[Sha256Digest.Size];
+            if (
+                !_payloadHash.TryGetHashAndReset(digest, out int written)
+                || written != digest.Length
+            )
+            {
+                throw new IOException("The save payload digest could not be computed.");
+            }
+            return Convert.ToBase64String(digest);
+        }
+
         private void OpenWorkspace()
         {
             if (!ExistsDirectory(_workspace))
@@ -518,7 +578,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 if (bytes != null)
                 {
                     WriteData(ContentPath(_staging, index, restore: false), bytes);
-                    after = Digest(bytes);
+                    after = DigestPayload(bytes);
                 }
 
                 _entries.Add(new JournalEntry(name, before, after));
@@ -541,7 +601,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             byte[] encodedManifest = Encoding.ASCII.GetBytes(manifest.ToString());
-            _manifestDigest = Digest(encodedManifest);
+            _manifestDigest = DigestRecord(encodedManifest);
             WriteData(Path.Combine(_staging, ManifestName), encodedManifest);
             WriteData(
                 Path.Combine(_staging, ChecksumName),
@@ -554,7 +614,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private void ReadManifest()
         {
             byte[] payload = ReadRecord(Path.Combine(_journal, ManifestName));
-            _manifestDigest = Digest(payload);
+            _manifestDigest = DigestRecord(payload);
             VerifyDigest(
                 _manifestDigest,
                 Encoding.ASCII.GetString(ReadRecord(Path.Combine(_journal, ChecksumName)))
@@ -662,7 +722,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             Disposed = 16,
         }
 
-        private sealed class JournalEntry
+        private readonly struct JournalEntry
         {
             internal readonly string Name;
             internal readonly string Before;
@@ -673,6 +733,73 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 Name = name;
                 Before = before;
                 After = after;
+            }
+        }
+
+        private sealed class RootGate
+        {
+            private static readonly Dictionary<string, RootGate> Gates = new(
+                RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                    ? StringComparer.OrdinalIgnoreCase
+                    : StringComparer.Ordinal
+            );
+
+            private readonly string _path;
+            private readonly SemaphoreSlim _semaphore = new(1, 1);
+            private int _users;
+
+            private RootGate(string path)
+            {
+                _path = path;
+            }
+
+            internal static RootGate Enter(string path)
+            {
+                RootGate gate;
+                lock (Gates)
+                {
+                    if (!Gates.TryGetValue(path, out gate))
+                    {
+                        gate = new RootGate(path);
+                        Gates.Add(path, gate);
+                    }
+                    ++gate._users;
+                }
+
+                try
+                {
+                    gate._semaphore.Wait();
+                    return gate;
+                }
+                catch
+                {
+                    gate.RemoveUser();
+                    throw;
+                }
+            }
+
+            internal void Exit()
+            {
+                try
+                {
+                    _semaphore.Release();
+                }
+                finally
+                {
+                    RemoveUser();
+                }
+            }
+
+            private void RemoveUser()
+            {
+                lock (Gates)
+                {
+                    if (--_users == 0)
+                    {
+                        Gates.Remove(_path);
+                        _semaphore.Dispose();
+                    }
+                }
             }
         }
     }
