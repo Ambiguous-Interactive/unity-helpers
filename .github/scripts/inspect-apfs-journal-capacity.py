@@ -69,7 +69,8 @@ def fill(volume):
                     break
             else:
                 raise RuntimeError("Disposable APFS image never reached ENOSPC")
-    print(f"Native APFS ENOSPC after at least {written} bounded pressure bytes", flush=True)
+    stat = os.statvfs(volume)
+    print(f"Native APFS ENOSPC after at least {written} pressure bytes; {stat.f_bavail * stat.f_frsize} bytes available", flush=True)
     return pressure
 
 
@@ -102,7 +103,7 @@ def inspect(binary, volume):
     checkpoint(binary, before_commit, "recover", 0)
     assert saves(before_commit) == ORIGINAL, "recovery changed the original set"
 
-    large_original = (os.urandom(1 << 20), os.urandom(1 << 20), None)
+    large_original = (os.urandom(8 << 20), os.urandom(8 << 20), None)
     interrupted = create_root(volume, "interrupted", large_original)
     checkpoint(binary, interrupted, "write", 7, kill=True)
     assert saves(interrupted) == MIXED, "writer did not leave the pre-commit checkpoint"

@@ -68,13 +68,18 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             root = Path.GetFullPath(root);
             string lockPath = Path.Combine(root, LockName);
-            RootGate gate = RootGate.Enter(lockPath);
+            RootGate gate = null;
             DurableFileSync directory = null;
             FileStream owner = null;
             DurableFileJournal journal = null;
             try
             {
-                directory = DurableFileSync.Open(root);
+                if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+                {
+                    directory = DurableFileSync.Open(root);
+                }
+                gate = RootGate.Enter(directory?.MacOwnershipKey ?? lockPath);
+                directory ??= DurableFileSync.Open(root);
                 directory.Flush();
                 owner = DurableFileOwnershipStream.Acquire(lockPath);
                 journal = new DurableFileJournal(root, directory, owner, gate);
@@ -107,7 +112,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             finally
             {
-                gate.Exit();
+                gate?.Exit();
             }
         }
 

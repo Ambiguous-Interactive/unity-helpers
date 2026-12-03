@@ -12,6 +12,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
     internal sealed class DurableFileSync : IDisposable
     {
+        internal string MacOwnershipKey { get; }
+
 #if UNITY_EDITOR || UNITY_STANDALONE || !UNITY_5_3_OR_NEWER
         private const int Interrupted = 4;
         private const int MacInvalidArgument = 22;
@@ -50,10 +52,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _linuxDescriptor = descriptor;
         }
 
-        private DurableFileSync(string path, MacDirectoryHandle directory)
+        private DurableFileSync(string path, MacDirectoryHandle directory, string ownershipKey)
         {
             _path = path;
             _macDirectory = directory;
+            MacOwnershipKey = ownershipKey;
         }
 
         internal static DurableFileSync Open(string path)
@@ -171,7 +174,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     );
                 }
 
-                return new DurableFileSync(path, directory);
+                string ownershipKey = DurableFileOwnershipStream.GetArm64MacDirectoryOwnershipKey(
+                    descriptor,
+                    path
+                );
+                return new DurableFileSync(path, directory, ownershipKey);
             }
             catch
             {

@@ -110,6 +110,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             );
         }
 
+        internal static string GetArm64MacDirectoryOwnershipKey(int descriptor, string path)
+        {
+#if DURABLE_FILE_DESKTOP_OWNERSHIP
+            if (StatMacDescriptor(descriptor, out MacFileIdentity identity) == 0)
+            {
+                return FormattableString.Invariant($"{identity.Device}:{identity.Inode}");
+            }
+
+            throw MetadataError(path, Marshal.GetLastWin32Error());
+#else
+            throw new PlatformNotSupportedException("macOS directory identity requires a desktop runtime.");
+#endif
+        }
+
         private static void RejectLockReparsePoint(string lockPath)
         {
             FileAttributes attributes;
