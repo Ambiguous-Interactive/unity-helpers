@@ -150,7 +150,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     return true;
                 case SerializedPropertyType.ObjectReference:
                     writer.WriteStartObject();
-#if UNITY_6000_6_OR_NEWER
+#if UNITY_6000_4_OR_NEWER
                     writer.WriteNumber(
                         "instanceID",
                         EntityId.ToULong(property.objectReferenceEntityIdValue)
@@ -295,7 +295,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         private static bool TryReadReference(SerializedProperty property, JsonElement reference)
         {
-#if UNITY_6000_6_OR_NEWER
+#if UNITY_6000_4_OR_NEWER
             if (!reference.TryGetUInt64(out ulong rawId))
             {
                 return false;
