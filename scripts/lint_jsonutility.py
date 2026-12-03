@@ -23,9 +23,7 @@ ALIAS = re.compile(r"\busing\s+[^\W\d]\w*\s*=\s*" + QUALIFIER + r"(?:Editor)?Jso
 RAW_INTERPOLATION = "\0raw-interpolation\0"
 IDENTIFIER_ESCAPE = re.compile(r"\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8}))")
 
-BASELINE = {
-    "Editor/Sprites/SpriteSheetAnimationCreator.cs": 2,
-}
+BASELINE: dict[str, int] = {}
 
 
 def decode_identifiers(code: str) -> str:

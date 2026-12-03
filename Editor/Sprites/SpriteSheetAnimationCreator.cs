@@ -642,11 +642,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         {
             EditorApplication.update += _editorUpdateCallback;
 
-            string data = SessionState.GetString(GetType().FullName, "");
-            if (!string.IsNullOrEmpty(data))
-            {
-                JsonUtility.FromJsonOverwrite(data, this);
-            }
+            string data = SessionState.GetString(GetType().FullName, string.Empty);
+            SpriteSheetAnimationCreatorSession.TryRestore(this, data);
             if (_selectedSpriteSheet != null)
             {
                 EditorApplication.delayCall += () =>
@@ -666,8 +663,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             EditorApplication.update -= _editorUpdateCallback;
             StopCurrentPreview();
 
-            string data = JsonUtility.ToJson(this);
-            SessionState.SetString(GetType().FullName, data);
+            if (SpriteSheetAnimationCreatorSession.TryCapture(this, out string data))
+            {
+                SessionState.SetString(GetType().FullName, data);
+            }
         }
 
         private void OnEditorUpdate()
@@ -1295,8 +1294,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         {
             _isPreviewing = false;
             _lastTick = null;
-            _playPreviewButton.style.display = DisplayStyle.Flex;
-            _stopPreviewButton.style.display = DisplayStyle.None;
+            if (_playPreviewButton != null && _stopPreviewButton != null)
+            {
+                _playPreviewButton.style.display = DisplayStyle.Flex;
+                _stopPreviewButton.style.display = DisplayStyle.None;
+            }
         }
 
         private void SetPreviewFrame(int frameIndex)
