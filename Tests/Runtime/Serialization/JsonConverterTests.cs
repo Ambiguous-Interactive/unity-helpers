@@ -1405,41 +1405,143 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
         }
 
-        [Test]
-        public void ResolutionConverterSerializeAndDeserializeSuccess()
-        {
-            Resolution original = new() { width = 1920, height = 1080 };
-            string json = Serializer.JsonStringify(original);
-            Resolution deserialized = Serializer.JsonDeserialize<Resolution>(json);
-            Assert.AreEqual(original.width, deserialized.width);
-            Assert.AreEqual(original.height, deserialized.height);
-        }
-
-        [Test]
-        public void ResolutionConverterWritesRefreshFields()
-        {
-            Resolution original = new() { width = 1280, height = 720 };
-            string json = Serializer.JsonStringify(original);
-            Assert.IsTrue(json.Contains("\"refreshRate\""));
 #if UNITY_2022_2_OR_NEWER
-            Assert.IsTrue(json.Contains("\"refreshRateRatio\""));
-            Assert.IsTrue(json.Contains("\"numerator\""));
-            Assert.IsTrue(json.Contains("\"denominator\""));
-#endif
-        }
-
-        [Test]
-        public void ResolutionConverterReadsRatioShape()
+        [TestCase(60000u, 1001u, 60, TestName = "ResolutionJson.Fractional.RoundTripsAllProfiles")]
+        [TestCase(
+            uint.MaxValue,
+            1u,
+            int.MaxValue,
+            TestName = "ResolutionJson.WideNumerator.RoundTripsAllProfiles"
+        )]
+        [TestCase(
+            uint.MaxValue,
+            uint.MaxValue,
+            1,
+            TestName = "ResolutionJson.WideDenominator.RoundTripsAllProfiles"
+        )]
+        [TestCase(0u, 0u, 0, TestName = "ResolutionJson.DefaultRatio.RoundTripsAllProfiles")]
+        [TestCase(1u, 0u, 0, TestName = "ResolutionJson.ZeroDenominator.RoundTripsAllProfiles")]
+        public void ResolutionJsonRoundTripsAllProfiles(
+            uint numerator,
+            uint denominator,
+            int roundedHertz
+        )
         {
-#if UNITY_2022_2_OR_NEWER
-            string json =
-                "{\"width\":800,\"height\":600,\"refreshRate\":60,\"refreshRateRatio\":{\"numerator\":60,\"denominator\":1,\"value\":60.0}}";
+            Resolution original = new()
+            {
+                width = 1920,
+                height = 1080,
+                refreshRateRatio = new RefreshRate
+                {
+                    numerator = numerator,
+                    denominator = denominator,
+                },
+            };
+
+            string normal = Serializer.JsonStringify(original);
+            string pretty = Serializer.JsonStringify(original, pretty: true);
+            byte[] fast = Serializer.JsonSerializeFast(original);
+
+            string expected = FormattableString.Invariant(
+                $"{{\"width\":1920,\"height\":1080,\"refreshRate\":{roundedHertz},\"refreshRateRatio\":{{\"numerator\":{numerator},\"denominator\":{denominator}}}}}"
+            );
+            Assert.That(normal, Is.EqualTo(expected));
+            Assert.That(Encoding.UTF8.GetString(fast), Is.EqualTo(expected));
+
+            Resolution[] restored =
+            {
+                Serializer.JsonDeserialize<Resolution>(normal),
+                Serializer.JsonDeserialize<Resolution>(pretty),
+                Serializer.JsonDeserializeFast<Resolution>(fast),
+            };
+            foreach (Resolution resolution in restored)
+            {
+                Assert.That(resolution.width, Is.EqualTo(original.width));
+                Assert.That(resolution.height, Is.EqualTo(original.height));
+                Assert.That(resolution.refreshRateRatio.numerator, Is.EqualTo(numerator));
+                Assert.That(resolution.refreshRateRatio.denominator, Is.EqualTo(denominator));
+            }
+        }
 #else
-            string json = "{\"width\":800,\"height\":600,\"refreshRate\":60}";
+        [Test]
+        public void ResolutionJsonKeepsLegacyIntegerOutput()
+        {
+            Resolution resolution = new()
+            {
+                width = 1920,
+                height = 1080,
+                refreshRate = 144,
+            };
+            const string expected = "{\"width\":1920,\"height\":1080,\"refreshRate\":144}";
+            Assert.That(Serializer.JsonStringify(resolution), Is.EqualTo(expected));
+            byte[] fast = Serializer.JsonSerializeFast(resolution);
+            Assert.That(Encoding.UTF8.GetString(fast), Is.EqualTo(expected));
+            Assert.That(
+                Serializer.JsonDeserializeFast<Resolution>(fast).refreshRate,
+                Is.EqualTo(144)
+            );
+        }
 #endif
-            Resolution deserialized = Serializer.JsonDeserialize<Resolution>(json);
-            string round = Serializer.JsonStringify(deserialized);
-            Assert.IsTrue(round.Contains("\"refreshRate\""));
+
+        [TestCase(
+            "\"refreshRate\":144",
+            144,
+            144u,
+            1u,
+            TestName = "ResolutionJson.Legacy.ReadsWholeHertz"
+        )]
+        [TestCase(
+            "\"refreshRateRatio\":{\"denominator\":1001,\"value\":59.94,\"numerator\":60000},\"refreshRate\":75",
+            75,
+            60000u,
+            1001u,
+            TestName = "ResolutionJson.Modern.ReadsVersionAppropriateRate"
+        )]
+        [TestCase(
+            "\"refreshRateRatio\":{\"numerator\":60000,\"denominator\":1001}",
+            60,
+            60000u,
+            1001u,
+            TestName = "ResolutionJson.RatioOnly.ReadsVersionAppropriateRate"
+        )]
+        [TestCase(
+            "\"refreshRate\":144,\"refreshRateRatio\":{\"numerator\":60000}",
+            144,
+            144u,
+            1u,
+            TestName = "ResolutionJson.PartialRatio.UsesLegacyHertz"
+        )]
+        [TestCase("\"width\":800", 0, 0u, 0u, TestName = "ResolutionJson.OmittedRate.KeepsDefault")]
+        public void ResolutionJsonReadsSavedRefreshRate(
+            string fields,
+            int expectedHertz,
+            uint expectedNumerator,
+            uint expectedDenominator
+        )
+        {
+            string json = "{" + fields + "}";
+            Resolution resolution = Serializer.JsonDeserialize<Resolution>(json);
+#if UNITY_2022_2_OR_NEWER
+            Assert.That(resolution.refreshRateRatio.numerator, Is.EqualTo(expectedNumerator));
+            Assert.That(resolution.refreshRateRatio.denominator, Is.EqualTo(expectedDenominator));
+#else
+            Assert.That(resolution.refreshRate, Is.EqualTo(expectedHertz));
+#endif
+        }
+
+        [TestCase("true", TestName = "ResolutionJson.BooleanRatio.RejectsInvalidRatio")]
+        [TestCase(
+            "{\"numerator\":-1,\"denominator\":1}",
+            TestName = "ResolutionJson.NegativeNumerator.RejectsInvalidRatio"
+        )]
+        [TestCase(
+            "{\"numerator\":1,\"denominator\":4294967296}",
+            TestName = "ResolutionJson.WideDenominator.RejectsInvalidRatio"
+        )]
+        public void ResolutionJsonRejectsMalformedRatio(string ratio)
+        {
+            string json = "{\"refreshRateRatio\":" + ratio + "}";
+            Assert.That(Serializer.TryJsonDeserialize(json, out Resolution _), Is.False);
         }
 
         [Test]

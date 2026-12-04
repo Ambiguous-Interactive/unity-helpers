@@ -8,8 +8,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts display resolutions and refresh rates to and from JSON.</summary>
     public sealed class ResolutionConverter : JsonConverter<Resolution>
     {
+        /// <summary>Gets the shared resolution converter.</summary>
         public static readonly ResolutionConverter Instance = new();
 
         private static readonly JsonEncodedText WidthProp = JsonEncodedText.Encode("width");
@@ -17,7 +19,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
         private static readonly JsonEncodedText RefreshRateProp = JsonEncodedText.Encode(
             "refreshRate"
         );
-#if UNITY_2022_2_OR_NEWER
         private static readonly JsonEncodedText RefreshRatioProp = JsonEncodedText.Encode(
             "refreshRateRatio"
         );
@@ -26,10 +27,68 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             "denominator"
         );
         private static readonly JsonEncodedText RatioValProp = JsonEncodedText.Encode("value");
-#endif
 
         private ResolutionConverter() { }
 
+        private static int RoundRefreshRate(uint numerator, uint denominator)
+        {
+            if (denominator == 0)
+            {
+                return 0;
+            }
+
+            double rounded = Math.Round((double)numerator / denominator);
+            return (int)Math.Min(rounded, int.MaxValue);
+        }
+
+        private static (uint? Numerator, uint? Denominator) ReadRefreshRateRatio(
+            ref Utf8JsonReader reader
+        )
+        {
+            if (reader.TokenType != JsonTokenType.StartObject)
+            {
+                throw new JsonException("refreshRateRatio must be an object");
+            }
+
+            uint? numerator = null;
+            uint? denominator = null;
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndObject)
+                {
+                    return (numerator, denominator);
+                }
+
+                if (reader.TokenType != JsonTokenType.PropertyName)
+                {
+                    continue;
+                }
+
+                if (reader.ValueTextEquals(RatioNumProp.EncodedUtf8Bytes))
+                {
+                    reader.Read();
+                    numerator = reader.GetUInt32();
+                }
+                else if (reader.ValueTextEquals(RatioDenProp.EncodedUtf8Bytes))
+                {
+                    reader.Read();
+                    denominator = reader.GetUInt32();
+                }
+                else if (reader.ValueTextEquals(RatioValProp.EncodedUtf8Bytes))
+                {
+                    reader.Read();
+                    reader.GetSingle();
+                }
+                else
+                {
+                    throw new JsonException("Unknown property for refreshRateRatio");
+                }
+            }
+
+            throw new JsonException("Incomplete JSON for refreshRateRatio");
+        }
+
+        /// <inheritdoc />
         public override Resolution Read(
             ref Utf8JsonReader reader,
             Type typeToConvert,
@@ -43,95 +102,77 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
             int width = 0;
             int height = 0;
-            int refreshHz = 0;
-#if UNITY_2022_2_OR_NEWER
-            int ratioNum = 0;
-            int ratioDen = 0;
-#endif
+            int? refreshRate = null;
+            uint? numerator = null;
+            uint? denominator = null;
 
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    Resolution r = new() { width = width, height = height };
-#if !UNITY_2022_2_OR_NEWER
-                    r.refreshRate = refreshHz;
+                    Resolution resolution = new() { width = width, height = height };
+#if UNITY_2022_2_OR_NEWER
+                    if (numerator.HasValue && denominator.HasValue)
+                    {
+                        resolution.refreshRateRatio = new RefreshRate
+                        {
+                            numerator = numerator.Value,
+                            denominator = denominator.Value,
+                        };
+                    }
+                    else if (0 < refreshRate.GetValueOrDefault())
+                    {
+                        resolution.refreshRateRatio = new RefreshRate
+                        {
+                            numerator = (uint)refreshRate.Value,
+                            denominator = 1,
+                        };
+                    }
+#else
+                    resolution.refreshRate = refreshRate
+                        ?? RoundRefreshRate(
+                            numerator.GetValueOrDefault(),
+                            denominator.GetValueOrDefault()
+                        );
 #endif
-                    return r;
+                    return resolution;
                 }
 
-                if (reader.TokenType == JsonTokenType.PropertyName)
+                if (reader.TokenType != JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("width"))
-                    {
-                        reader.Read();
-                        width = reader.GetInt32();
-                    }
-                    else if (reader.ValueTextEquals("height"))
-                    {
-                        reader.Read();
-                        height = reader.GetInt32();
-                    }
-                    else if (reader.ValueTextEquals("refreshRate"))
-                    {
-                        reader.Read();
-                        refreshHz = reader.GetInt32();
-                    }
-#if UNITY_2022_2_OR_NEWER
-                    else if (reader.ValueTextEquals("refreshRateRatio"))
-                    {
-                        reader.Read();
-                        if (reader.TokenType == JsonTokenType.StartObject)
-                        {
-                            while (reader.Read())
-                            {
-                                if (reader.TokenType == JsonTokenType.EndObject)
-                                {
-                                    break;
-                                }
+                    continue;
+                }
 
-                                if (reader.TokenType == JsonTokenType.PropertyName)
-                                {
-                                    if (reader.ValueTextEquals("numerator"))
-                                    {
-                                        reader.Read();
-                                        ratioNum = reader.GetInt32();
-                                    }
-                                    else if (reader.ValueTextEquals("denominator"))
-                                    {
-                                        reader.Read();
-                                        ratioDen = reader.GetInt32();
-                                    }
-                                    else if (reader.ValueTextEquals("value"))
-                                    {
-                                        reader.Read(); /* ignore float value; num/den preferred */
-                                        reader.GetSingle();
-                                    }
-                                    else
-                                    {
-                                        throw new JsonException(
-                                            "Unknown property for refreshRateRatio"
-                                        );
-                                    }
-                                }
-                            }
-                        }
-                        else
-                        {
-                            throw new JsonException("refreshRateRatio must be an object");
-                        }
-                    }
-#endif
-                    else
-                    {
-                        throw new JsonException("Unknown property for Resolution");
-                    }
+                if (reader.ValueTextEquals(WidthProp.EncodedUtf8Bytes))
+                {
+                    reader.Read();
+                    width = reader.GetInt32();
+                }
+                else if (reader.ValueTextEquals(HeightProp.EncodedUtf8Bytes))
+                {
+                    reader.Read();
+                    height = reader.GetInt32();
+                }
+                else if (reader.ValueTextEquals(RefreshRateProp.EncodedUtf8Bytes))
+                {
+                    reader.Read();
+                    refreshRate = reader.GetInt32();
+                }
+                else if (reader.ValueTextEquals(RefreshRatioProp.EncodedUtf8Bytes))
+                {
+                    reader.Read();
+                    (numerator, denominator) = ReadRefreshRateRatio(ref reader);
+                }
+                else
+                {
+                    throw new JsonException("Unknown property for Resolution");
                 }
             }
 
             throw new JsonException("Incomplete JSON for Resolution");
         }
 
+        /// <inheritdoc />
         public override void Write(
             Utf8JsonWriter writer,
             Resolution value,
@@ -142,15 +183,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             writer.WriteNumber(WidthProp, value.width);
             writer.WriteNumber(HeightProp, value.height);
 #if UNITY_2022_2_OR_NEWER
-            uint num = value.refreshRateRatio.numerator;
-            uint den = value.refreshRateRatio.denominator;
-            int hz = den != 0 ? (int)Math.Round((double)num / den) : 0;
-            writer.WriteNumber(RefreshRateProp, hz);
+            RefreshRate ratio = value.refreshRateRatio;
+            int hertz = RoundRefreshRate(ratio.numerator, ratio.denominator);
+            writer.WriteNumber(RefreshRateProp, hertz);
             writer.WritePropertyName(RefreshRatioProp);
             writer.WriteStartObject();
-            writer.WriteNumber(RatioNumProp, num);
-            writer.WriteNumber(RatioDenProp, den);
-            // Omit "value" to avoid NaN/Infinity writes; consumers can compute from num/den
+            writer.WriteNumber(RatioNumProp, ratio.numerator);
+            writer.WriteNumber(RatioDenProp, ratio.denominator);
             writer.WriteEndObject();
 #else
             writer.WriteNumber(RefreshRateProp, value.refreshRate);

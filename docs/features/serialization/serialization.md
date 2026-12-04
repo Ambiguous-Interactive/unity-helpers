@@ -57,6 +57,11 @@ On Unity 2022.2 and later, Normal, Pretty, and Fast JSON preserve an explicitly 
 A saved gradient without the field keeps Unity's default color space. Unity 2021.3 can
 read the new field for otherwise supported gradients and uses its own gradient behavior.
 
+Normal, Pretty, and Fast JSON preserve the numerator and denominator of a display
+`Resolution` on Unity 2022.2 and later. Saves with only a positive integer
+`refreshRate` restore that whole-hertz value. Unity 2021.3 uses the saved rounded
+integer rate when it loads JSON written by a newer editor.
+
 ### WProto-only builds
 
 Add `WALLSTOP_PROTO_ONLY` to the scripting define symbols for each player target when all
