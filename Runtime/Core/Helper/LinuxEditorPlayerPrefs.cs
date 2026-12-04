@@ -27,7 +27,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 Path.Combine(directory, "prefs"),
                 OpenNonBlocking | OpenCloseOnExec
             );
-            if (descriptor >= 0)
+            if (!(descriptor < 0))
             {
                 return Close(descriptor) == 0;
             }
