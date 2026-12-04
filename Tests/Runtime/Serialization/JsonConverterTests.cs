@@ -1025,6 +1025,64 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(original.keys[0].value, deserialized.keys[0].value);
         }
 
+        [TestCase(
+            float.PositiveInfinity,
+            "Infinity",
+            TestName = "AnimationCurveJson.PositiveInfinity.PreservesStep"
+        )]
+        [TestCase(
+            float.NegativeInfinity,
+            "-Infinity",
+            TestName = "AnimationCurveJson.NegativeInfinity.PreservesStep"
+        )]
+        [SkipUnderIL2CPP]
+        public void AnimationCurveJsonPreservesSteppedKeys(float tangent, string literal)
+        {
+            AnimationCurve original = new(
+                new Keyframe(0f, 2f, 0f, tangent),
+                new Keyframe(1f, 7f, tangent, 0f)
+            );
+
+            string json = Serializer.JsonStringify(original);
+            AnimationCurve restored = Serializer.JsonDeserialize<AnimationCurve>(json);
+
+            Assert.That(json, Does.Contain($"\"outTangent\":\"{literal}\""));
+            Assert.That(json, Does.Contain($"\"inTangent\":\"{literal}\""));
+            Assert.That(restored[0].outTangent, Is.EqualTo(tangent));
+            Assert.That(restored[1].inTangent, Is.EqualTo(tangent));
+            Assert.That(restored.Evaluate(0f), Is.EqualTo(original.Evaluate(0f)));
+            Assert.That(restored.Evaluate(0.5f), Is.EqualTo(original.Evaluate(0.5f)));
+            Assert.That(restored.Evaluate(1f), Is.EqualTo(original.Evaluate(1f)));
+        }
+
+        [Test]
+        [SkipUnderIL2CPP]
+        public void AnimationCurveJsonPreservesLegacyNumericTangents()
+        {
+            const string legacy =
+                "{\"keys\":[{\"time\":0,\"value\":2,\"inTangent\":-1.25,\"outTangent\":0.5}]}";
+
+            AnimationCurve curve = Serializer.JsonDeserialize<AnimationCurve>(legacy);
+            using JsonDocument written = JsonDocument.Parse(Serializer.JsonStringify(curve));
+            JsonElement key = written.RootElement.GetProperty("keys")[0];
+
+            Assert.That(curve[0].inTangent, Is.EqualTo(-1.25f));
+            Assert.That(curve[0].outTangent, Is.EqualTo(0.5f));
+            Assert.That(key.GetProperty("inTangent").GetSingle(), Is.EqualTo(-1.25f));
+            Assert.That(key.GetProperty("outTangent").GetSingle(), Is.EqualTo(0.5f));
+        }
+
+        [TestCase("NaN", TestName = "AnimationCurveJson.NaN.RejectsTangent")]
+        [TestCase("1", TestName = "AnimationCurveJson.QuotedNumber.RejectsTangent")]
+        [SkipUnderIL2CPP]
+        public void AnimationCurveJsonRefusesUnsupportedTangentStrings(string literal)
+        {
+            string json = $"{{\"keys\":[{{\"outTangent\":\"{literal}\"}}]}}";
+
+            Assert.That(Serializer.TryJsonDeserialize(json, out AnimationCurve result), Is.False);
+            Assert.That(result == null, Is.True);
+        }
+
         [Test]
         [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         public void GradientConverterSerializeAndDeserializeSuccess()
@@ -1153,6 +1211,47 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(original.constant, deserialized.constant);
             Assert.AreEqual(original.constantMin, deserialized.constantMin);
             Assert.AreEqual(original.constantMax, deserialized.constantMax);
+        }
+
+        [Test]
+        [SkipUnderIL2CPP]
+        public void MinMaxCurveJsonPreservesNestedSteppedCurve()
+        {
+            AnimationCurve stepped = new(
+                new Keyframe(0f, 2f, 0f, float.PositiveInfinity),
+                new Keyframe(1f, 7f, float.PositiveInfinity, 0f)
+            );
+            ParticleSystem.MinMaxCurve original = new(3f, stepped);
+            JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
+
+            string json = Serializer.JsonStringify(original, options);
+            ParticleSystem.MinMaxCurve restored =
+                Serializer.JsonDeserialize<ParticleSystem.MinMaxCurve>(json, options: options);
+
+            Assert.That(restored.mode, Is.EqualTo(ParticleSystemCurveMode.Curve));
+            Assert.That(restored.curveMultiplier, Is.EqualTo(3f));
+            Assert.That(restored.Evaluate(0.5f), Is.EqualTo(6f));
+            Assert.That(restored.Evaluate(1f), Is.EqualTo(21f));
+        }
+
+        [Test]
+        [SkipUnderIL2CPP]
+        public void MinMaxCurveJsonRestoresMultiplierForTwoFiniteCurves()
+        {
+            ParticleSystem.MinMaxCurve original = new(
+                2f,
+                AnimationCurve.Linear(0f, 1f, 1f, 3f),
+                AnimationCurve.Linear(0f, 5f, 1f, 7f)
+            );
+
+            string json = Serializer.JsonStringify(original);
+            ParticleSystem.MinMaxCurve restored =
+                Serializer.JsonDeserialize<ParticleSystem.MinMaxCurve>(json);
+
+            Assert.That(restored.mode, Is.EqualTo(ParticleSystemCurveMode.TwoCurves));
+            Assert.That(restored.curveMultiplier, Is.EqualTo(2f));
+            Assert.That(restored.Evaluate(0.5f, 0f), Is.EqualTo(4f));
+            Assert.That(restored.Evaluate(0.5f, 1f), Is.EqualTo(12f));
         }
 
         [Test]

@@ -40,6 +40,11 @@ Human-readable; ideal for settings, debug, modding, and Git diffs.
   - System.Type (type metadata)
 - Profiles: Normal, Pretty, Fast, FastPOCO (see below)
 
+The animation curve converter stores finite keyframe tangents as JSON numbers. For stepped
+segments it stores infinite tangents as `"Infinity"` or `"-Infinity"` strings and restores
+their signs when loading. `ParticleSystem.MinMaxCurve` uses the same tangent format for nested
+curves and restores the saved multiplier.
+
 ### WProto-only builds
 
 Add `WALLSTOP_PROTO_ONLY` to the scripting define symbols for each player target when all

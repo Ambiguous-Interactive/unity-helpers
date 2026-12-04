@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts particle curves and their multiplier to and from JSON.</summary>
     public sealed class MinMaxCurveConverter : JsonConverter<ParticleSystem.MinMaxCurve>
     {
         public static readonly MinMaxCurveConverter Instance = new();
@@ -53,9 +54,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    ParticleSystem.MinMaxCurve mmc = new(multiplier)
+                    ParticleSystem.MinMaxCurve mmc = new()
                     {
                         mode = mode,
+                        curveMultiplier = multiplier,
                         constant = constant,
                         constantMin = constantMin,
                         constantMax = constantMax,
