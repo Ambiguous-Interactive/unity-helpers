@@ -1,4 +1,4 @@
-name: Inspect the disposable storage preference
+name: Clean up the disposable storage preferences
 
 on:
   push:
@@ -8,122 +8,46 @@ on:
 permissions: {}
 
 jobs:
-  preference-layout:
-    name: Inspect the owned macOS preference layout
+  preference-cleanup:
+    name: Remove verified files from the early storage canaries
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 5
     steps:
-      - name: Locate the file written by the probe
-        shell: bash
-        run: |
-          set -euo pipefail
-          /usr/bin/python3 - <<'PY'
-          import os
-          import pwd
-          import re
-          import stat
-          from pathlib import Path
-
-          # The namespace belongs to the disposable probe from run 47255518132.
-          # cspell:ignore wuhbrowserstorage
-          company = "WuhBrowserStorage1134" + "ed2f69ea343553cf4286e66c80c21a3d"
-          homes = {Path.home(), Path(pwd.getpwuid(os.getuid()).pw_dir)}
-          print(f"Home paths agree: {len(homes) == 1}")
-          for home in homes:
-              preferences = home / "Library" / "Preferences"
-              for directory in (preferences, preferences / "ByHost"):
-                  if not directory.is_dir():
-                      continue
-                  for item in directory.iterdir():
-                      if company.lower() not in item.name.lower():
-                          continue
-                      attributes = item.lstat()
-                      if re.fullmatch(r"[a-zA-Z0-9_.-]{1,160}", item.name) is None:
-                          print(f"Owned preference has an unexpected filename in {directory.name}.")
-                          continue
-                      name = re.sub(re.escape(company), "<company>", item.name, flags=re.IGNORECASE)
-                      print(f"Owned layout: {directory.name}/{name} regular={stat.S_ISREG(attributes.st_mode)} "
-                            f"size={attributes.st_size}")
-          PY
-
-      - name: Compare owned preference reads after restoring file access
+      - name: Check ownership and the exact fixture value before removing each file
         shell: bash
         run: |
           set -euo pipefail
           /usr/bin/python3 - <<'PY'
           import os
           import plistlib
-          import subprocess
-          import sys
-          import uuid
+          import pwd
+          import stat
           from pathlib import Path
 
-          assert os.geteuid() != 0, "The preference control requires a non-root process."
-          domain = "unity.WuhStorageRecovery" + uuid.uuid4().hex
-          target = Path.home() / "Library" / "Preferences" / f"{domain}.plist"
-          source = target.parent / "unity.WuhBrowserStorage1134ed2f69ea343553cf4286e66c80c21a3d.Readable.plist"
-          assert source.is_file() and not source.is_symlink()
-          expected = source.read_bytes()
-          assert 0 < len(expected) <= 4096
-          contents = plistlib.loads(expected)
-          print(f"Owned Unity file contains expected raw-key value: {contents.get('PresentKey') == 'retained 雪 😀'}")
-          command = """
-          import ctypes as c
-          import sys
-
-          cf = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
-          cf.CFStringCreateWithCString.argtypes = (c.c_void_p, c.c_char_p, c.c_uint32)
-          cf.CFStringCreateWithCString.restype = c.c_void_p
-          cf.CFPreferencesCopyAppValue.argtypes = (c.c_void_p, c.c_void_p)
-          cf.CFPreferencesCopyAppValue.restype = c.c_void_p
-          cf.CFPreferencesAppSynchronize.argtypes = (c.c_void_p,)
-          cf.CFPreferencesAppSynchronize.restype = c.c_ubyte
-          cf.CFEqual.argtypes = (c.c_void_p, c.c_void_p)
-          cf.CFEqual.restype = c.c_ubyte
-          cf.CFRelease.argtypes = (c.c_void_p,)
-          domain, key, expected = (
-              cf.CFStringCreateWithCString(None, value.encode(), 0x08000100)
-              for value in (sys.argv[1], "PresentKey", "retained 雪 😀")
-          )
-          if sys.argv[2] == "sync":
-              print(f"Sync: {bool(cf.CFPreferencesAppSynchronize(domain))}")
-          value = cf.CFPreferencesCopyAppValue(key, domain)
-          print(f"Cache value recovered: {bool(value and cf.CFEqual(value, expected))}")
-          for reference in (value, expected, key, domain):
-              if reference:
-                  cf.CFRelease(reference)
-          """
-          def read(label, sync=False):
-              result = subprocess.run(
-                  [sys.executable, "-c", command, domain, "sync" if sync else "read"],
-                  capture_output=True, text=True, timeout=15, check=True,
-              )
-              for line in result.stdout.splitlines():
-                  if line in {"Sync: True", "Sync: False", "Cache value recovered: True", "Cache value recovered: False"}:
-                      print(f"{label}: {line}")
-              return "Cache value recovered: True" in result.stdout
-
-          with target.open("xb") as stream:
-              try:
-                  stream.write(expected)
-                  stream.flush()
-                  os.fchmod(stream.fileno(), 0)
+          assert os.geteuid() != 0
+          assert Path.home() == Path(pwd.getpwuid(os.getuid()).pw_dir)
+          preferences = Path.home() / "Library" / "Preferences"
+          namespaces = {
+              47254030808: "db57242800fbab0ce6de575389d05fbf",
+              47255518132: "ed2f69ea343553cf4286e66c80c21a3d",
+          }
+          for run, identifier in namespaces.items():
+              for product in ("Readable", "Denied"):
+                  path = preferences / f"unity.WuhBrowserStorage1134{identifier}.{product}.plist"
                   try:
-                      target.read_bytes()
-                      raise AssertionError("The independent denied read unexpectedly succeeded.")
-                  except PermissionError:
-                      pass
-                  assert not read("denied")
-                  os.fchmod(stream.fileno(), 0o600)
-                  recovered = read("mode-only")
-                  if not recovered:
-                      os.utime(stream.fileno())
-                      recovered = read("mtime")
-                  if not recovered:
-                      recovered = read("synchronize", sync=True)
-                  print(f"Readable backing bytes unchanged: {target.read_bytes() == expected}")
-                  print(f"Recovery observed: {recovered}")
-              finally:
-                  os.fchmod(stream.fileno(), 0o600)
-                  target.unlink()
+                      fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+                  except FileNotFoundError:
+                      print(f"Run {run}, {product}: absent")
+                      continue
+                  with os.fdopen(fd, "rb") as stream:
+                      metadata = os.fstat(stream.fileno())
+                      assert stat.S_ISREG(metadata.st_mode) and metadata.st_uid == os.getuid()
+                      assert metadata.st_nlink == 1 and 0 < metadata.st_size <= 4096
+                      data = stream.read(4097)
+                      assert len(data) == metadata.st_size
+                      assert plistlib.loads(data).get("PresentKey") == "retained 雪 😀"
+                      assert os.path.samestat(metadata, path.lstat())
+                      path.unlink()
+                      assert not os.path.lexists(path)
+                      print(f"Run {run}, {product}: verified and removed")
           PY
