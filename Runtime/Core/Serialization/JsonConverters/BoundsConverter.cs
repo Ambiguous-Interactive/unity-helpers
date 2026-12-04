@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts bounds to and from JSON, including unbounded dimensions when enabled.</summary>
     public sealed class BoundsConverter : JsonConverter<Bounds>
     {
         public static readonly BoundsConverter Instance = new();
@@ -17,7 +18,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
         private BoundsConverter() { }
 
-        private static Vector3 ReadVector3Strict(ref Utf8JsonReader reader)
+        private static Vector3 ReadCompleteVector(
+            ref Utf8JsonReader reader,
+            JsonSerializerOptions options
+        )
         {
             if (reader.TokenType != JsonTokenType.StartObject)
             {
@@ -43,22 +47,22 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("x"))
+                    if (reader.ValueTextEquals(nameof(Vector3.x)))
                     {
                         reader.Read();
-                        x = reader.GetSingle();
+                        x = JsonInfinity.Read(ref reader, options);
                         haveX = true;
                     }
-                    else if (reader.ValueTextEquals("y"))
+                    else if (reader.ValueTextEquals(nameof(Vector3.y)))
                     {
                         reader.Read();
-                        y = reader.GetSingle();
+                        y = JsonInfinity.Read(ref reader, options);
                         haveY = true;
                     }
-                    else if (reader.ValueTextEquals("z"))
+                    else if (reader.ValueTextEquals(nameof(Vector3.z)))
                     {
                         reader.Read();
-                        z = reader.GetSingle();
+                        z = JsonInfinity.Read(ref reader, options);
                         haveZ = true;
                     }
                     else
@@ -99,13 +103,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     if (reader.ValueTextEquals("center"))
                     {
                         reader.Read();
-                        center = ReadVector3Strict(ref reader);
+                        center = ReadCompleteVector(ref reader, options);
                         haveCenter = true;
                     }
                     else if (reader.ValueTextEquals("size"))
                     {
                         reader.Read();
-                        size = ReadVector3Strict(ref reader);
+                        size = ReadCompleteVector(ref reader, options);
                         haveSize = true;
                     }
                     else
@@ -124,11 +128,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             JsonSerializerOptions options
         )
         {
+            Vector3 size = value.size;
+            Vector3 extents = value.extents;
+            if (
+                (float.IsInfinity(size.x) && !float.IsInfinity(extents.x))
+                || (float.IsInfinity(size.y) && !float.IsInfinity(extents.y))
+                || (float.IsInfinity(size.z) && !float.IsInfinity(extents.z))
+            )
+            {
+                throw new ArgumentException(
+                    "A finite bounds extent overflowed when converted to size.",
+                    nameof(value)
+                );
+            }
+
             writer.WriteStartObject();
             writer.WritePropertyName(CenterProp);
             JsonSerializer.Serialize(writer, value.center, options);
             writer.WritePropertyName(SizeProp);
-            JsonSerializer.Serialize(writer, value.size, options);
+            JsonSerializer.Serialize(writer, size, options);
             writer.WriteEndObject();
         }
     }
