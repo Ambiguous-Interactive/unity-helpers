@@ -52,6 +52,11 @@ segments it stores infinite tangents as `"Infinity"` or `"-Infinity"` strings an
 their signs when loading. `ParticleSystem.MinMaxCurve` uses the same tangent format for nested
 curves and restores the saved multiplier.
 
+On Unity 2022.2 and later, Normal, Pretty, and Fast JSON preserve an explicitly set
+`Gradient.colorSpace`, including gradients stored in `ParticleSystem.MinMaxGradient`.
+A saved gradient without the field keeps Unity's default color space. Unity 2021.3 can
+read the new field for otherwise supported gradients and uses its own gradient behavior.
+
 ### WProto-only builds
 
 Add `WALLSTOP_PROTO_ONLY` to the scripting define symbols for each player target when all
