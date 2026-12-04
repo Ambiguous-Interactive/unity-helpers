@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix JSON saves losing display refresh rates, including fractional rates ([#1430](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1430)).
 - Fix JSON round trips for explicitly set Unity gradient color spaces, including particle gradients ([#1427](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1427)).
 - Fix Normal and Pretty JSON round trips for Unity vector infinity constants and unbounded rectangles and bounds ([#1424](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1424)).
 - Fix JSON round trips for stepped animation curves and particle curve multipliers ([#1421](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1421)).
