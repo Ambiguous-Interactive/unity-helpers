@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tests.Serialization
 {
     using System;
+    using System.Text;
     using System.Text.Json;
     using NUnit.Framework;
     using UnityEngine;
@@ -16,6 +17,153 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     [NUnit.Framework.Category("Fast")]
     public sealed class JsonConverterTests : CommonTestBase
     {
+        private static void AssertNamedVectorRoundTrip<T>(T value, string literal)
+        {
+            string normal = Serializer.JsonStringify(value);
+            string pretty = Serializer.JsonStringify(value, pretty: true);
+            Assert.That(normal, Does.Contain(literal));
+            Assert.That(pretty, Does.Contain(literal));
+            Assert.That(Serializer.JsonDeserialize<T>(normal), Is.EqualTo(value));
+            Assert.That(Serializer.JsonDeserialize<T>(pretty), Is.EqualTo(value));
+            Assert.Throws<ArgumentException>(() => Serializer.JsonSerializeFast(value));
+            Assert.Throws<SerializationCorruptDataException>(() =>
+                Serializer.JsonDeserializeFast<T>(Encoding.UTF8.GetBytes(normal))
+            );
+        }
+
+        [TestCase(true, TestName = "VectorJson.PositiveInfinity.PreservesSentinels")]
+        [TestCase(false, TestName = "VectorJson.NegativeInfinity.PreservesSentinels")]
+        public void VectorJsonPreservesUnityInfinityConstants(bool positive)
+        {
+            string literal = positive ? "\"Infinity\"" : "\"-Infinity\"";
+            AssertNamedVectorRoundTrip(
+                positive ? Vector2.positiveInfinity : Vector2.negativeInfinity,
+                literal
+            );
+            AssertNamedVectorRoundTrip(
+                positive ? Vector3.positiveInfinity : Vector3.negativeInfinity,
+                literal
+            );
+            AssertNamedVectorRoundTrip(
+                positive ? Vector4.positiveInfinity : Vector4.negativeInfinity,
+                literal
+            );
+        }
+
+        [Test]
+        public void VectorJsonKeepsFiniteComponentsNumeric()
+        {
+            Vector4 value = new(float.PositiveInfinity, -2.25f, float.NegativeInfinity, 4f);
+            const string json = "{\"x\":\"Infinity\",\"y\":-2.25,\"z\":\"-Infinity\",\"w\":4}";
+            Assert.That(Serializer.JsonStringify(value), Is.EqualTo(json));
+            Assert.That(Serializer.JsonDeserialize<Vector4>(json), Is.EqualTo(value));
+
+            Vector2 finite = new(1.5f, -2.25f);
+            const string finiteJson = "{\"x\":1.5,\"y\":-2.25}";
+            byte[] fast = Serializer.JsonSerializeFast(finite);
+            Assert.That(Encoding.UTF8.GetString(fast), Is.EqualTo(finiteJson));
+            Assert.That(Serializer.JsonDeserializeFast<Vector2>(fast), Is.EqualTo(finite));
+            Assert.That(Serializer.JsonDeserialize<Vector2>(finiteJson), Is.EqualTo(finite));
+        }
+
+        [TestCase("\"NaN\"", TestName = "VectorJson.NaN.RejectsComponent")]
+        [TestCase("\"infinity\"", TestName = "VectorJson.WrongCase.RejectsComponent")]
+        [TestCase("\"1\"", TestName = "VectorJson.QuotedNumber.RejectsComponent")]
+        [TestCase("1e40", TestName = "VectorJson.Overflow.RejectsComponent")]
+        public void VectorJsonRefusesUnsupportedComponents(string token)
+        {
+            string payload = $"{{\"x\":{token},\"y\":0}}";
+            Assert.That(Serializer.TryJsonDeserialize<Vector2>(payload, out _), Is.False);
+        }
+
+        [Test]
+        public void VectorJsonRefusesNaNOnWrite()
+        {
+            Assert.Throws<ArgumentException>(() =>
+                Serializer.JsonStringify(new Vector3(1f, float.NaN, 2f))
+            );
+        }
+
+        [TestCase(true, TestName = "RectJson.PositiveWidth.PreservesContainment")]
+        [TestCase(false, TestName = "RectJson.NegativeHeight.PreservesContainment")]
+        public void RectJsonPreservesUnboundedContainment(bool positive)
+        {
+            Rect value = positive
+                ? new Rect(1f, 2f, float.PositiveInfinity, 4f)
+                : new Rect(1f, 2f, 4f, float.NegativeInfinity);
+            Vector3 point = positive ? new Vector3(1000000f, 3f) : new Vector3(2f, -1000000f);
+            string expected = positive
+                ? "{\"x\":1,\"y\":2,\"width\":\"Infinity\",\"height\":4}"
+                : "{\"x\":1,\"y\":2,\"width\":4,\"height\":\"-Infinity\"}";
+            Assert.That(value.Contains(point, allowInverse: true), Is.True);
+            string normal = Serializer.JsonStringify(value);
+            Assert.That(normal, Is.EqualTo(expected));
+            Rect restored = Serializer.JsonDeserialize<Rect>(normal);
+            Assert.That(restored, Is.EqualTo(value));
+            Assert.That(restored.Contains(point, allowInverse: true), Is.True);
+            Assert.That(
+                Serializer.JsonDeserialize<Rect>(Serializer.JsonStringify(value, pretty: true)),
+                Is.EqualTo(value)
+            );
+            Assert.Throws<ArgumentException>(() => Serializer.JsonSerializeFast(value));
+            Assert.Throws<SerializationCorruptDataException>(() =>
+                Serializer.JsonDeserializeFast<Rect>(Encoding.UTF8.GetBytes(normal))
+            );
+        }
+
+        [Test]
+        public void RectJsonKeepsZeroDimensionsNumeric()
+        {
+            Rect value = new(1f, 2f, 0f, 0f);
+            const string json = "{\"x\":1,\"y\":2,\"width\":0,\"height\":0}";
+            Assert.That(Serializer.JsonStringify(value), Is.EqualTo(json));
+            Assert.That(Serializer.JsonDeserialize<Rect>(json), Is.EqualTo(value));
+            byte[] fast = Serializer.JsonSerializeFast(value);
+            Assert.That(Encoding.UTF8.GetString(fast), Is.EqualTo(json));
+            Assert.That(Serializer.JsonDeserializeFast<Rect>(fast), Is.EqualTo(value));
+        }
+
+        [TestCase("x", "Infinity", TestName = "RectJson.InfiniteOrigin.RejectsValue")]
+        [TestCase("width", "NaN", TestName = "RectJson.NaN.RejectsDimension")]
+        public void RectJsonRefusesUnsupportedFields(string field, string literal)
+        {
+            string payload = $"{{\"{field}\":\"{literal}\"}}";
+            Assert.That(Serializer.TryJsonDeserialize<Rect>(payload, out _), Is.False);
+        }
+
+        [Test]
+        public void RectJsonRefusesInfiniteOriginAndNaNDimensionOnWrite()
+        {
+            Assert.Throws<ArgumentException>(() =>
+                Serializer.JsonStringify(new Rect(float.PositiveInfinity, 2f, 3f, 4f))
+            );
+            Assert.Throws<ArgumentException>(() =>
+                Serializer.JsonStringify(new Rect(1f, 2f, float.NaN, 4f))
+            );
+        }
+
+        [Test]
+        public void BoundsJsonPreservesUnboundedContainment()
+        {
+            Bounds value = new(
+                new Vector3(1f, 2f, 3f),
+                new Vector3(float.PositiveInfinity, 4f, 6f)
+            );
+            Vector3 point = new(1000000f, 3f, 4f);
+            Assert.That(value.Contains(point), Is.True);
+            string json = Serializer.JsonStringify(value);
+            Assert.That(json, Does.Contain("\"size\":{\"x\":\"Infinity\",\"y\":4,\"z\":6}"));
+            Bounds restored = Serializer.JsonDeserialize<Bounds>(json);
+            Assert.That(restored, Is.EqualTo(value));
+            Assert.That(restored.Contains(point), Is.True);
+            Assert.Throws<ArgumentException>(() => Serializer.JsonSerializeFast(value));
+            Assert.Throws<SerializationCorruptDataException>(() =>
+                Serializer.JsonDeserializeFast<Bounds>(Encoding.UTF8.GetBytes(json))
+            );
+            const string incompleteSize = "{\"size\":{\"x\":\"Infinity\",\"y\":4}}";
+            Assert.That(Serializer.TryJsonDeserialize<Bounds>(incompleteSize, out _), Is.False);
+        }
+
         [Test]
         public void QuaternionConverterSerializeAndDeserializeSuccess()
         {

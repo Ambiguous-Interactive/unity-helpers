@@ -8,14 +8,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts Vector4 components to and from JSON, including named infinities when enabled.</summary>
     public sealed class Vector4Converter : JsonConverter<Vector4>
     {
         public static readonly Vector4Converter Instance = new();
 
-        private static readonly JsonEncodedText XProp = JsonEncodedText.Encode("x");
-        private static readonly JsonEncodedText YProp = JsonEncodedText.Encode("y");
-        private static readonly JsonEncodedText ZProp = JsonEncodedText.Encode("z");
-        private static readonly JsonEncodedText WProp = JsonEncodedText.Encode("w");
+        private static readonly JsonEncodedText XProp = JsonEncodedText.Encode(nameof(Vector4.x));
+        private static readonly JsonEncodedText YProp = JsonEncodedText.Encode(nameof(Vector4.y));
+        private static readonly JsonEncodedText ZProp = JsonEncodedText.Encode(nameof(Vector4.z));
+        private static readonly JsonEncodedText WProp = JsonEncodedText.Encode(nameof(Vector4.w));
 
         private Vector4Converter() { }
 
@@ -44,25 +45,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("x"))
+                    if (reader.ValueTextEquals(nameof(Vector4.x)))
                     {
                         reader.Read();
-                        x = reader.GetSingle();
+                        x = JsonInfinity.Read(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("y"))
+                    else if (reader.ValueTextEquals(nameof(Vector4.y)))
                     {
                         reader.Read();
-                        y = reader.GetSingle();
+                        y = JsonInfinity.Read(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("z"))
+                    else if (reader.ValueTextEquals(nameof(Vector4.z)))
                     {
                         reader.Read();
-                        z = reader.GetSingle();
+                        z = JsonInfinity.Read(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("w"))
+                    else if (reader.ValueTextEquals(nameof(Vector4.w)))
                     {
                         reader.Read();
-                        w = reader.GetSingle();
+                        w = JsonInfinity.Read(ref reader, options);
                     }
                     else
                     {
@@ -81,10 +82,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
         )
         {
             writer.WriteStartObject();
-            writer.WriteNumber(XProp, value.x);
-            writer.WriteNumber(YProp, value.y);
-            writer.WriteNumber(ZProp, value.z);
-            writer.WriteNumber(WProp, value.w);
+            JsonInfinity.Write(writer, XProp, value.x, options);
+            JsonInfinity.Write(writer, YProp, value.y, options);
+            JsonInfinity.Write(writer, ZProp, value.z, options);
+            JsonInfinity.Write(writer, WProp, value.w, options);
             writer.WriteEndObject();
         }
     }

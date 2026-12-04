@@ -8,14 +8,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts rectangles to and from JSON, including unbounded dimensions when enabled.</summary>
     public sealed class RectConverter : JsonConverter<Rect>
     {
         public static readonly RectConverter Instance = new();
 
-        private static readonly JsonEncodedText XProp = JsonEncodedText.Encode("x");
-        private static readonly JsonEncodedText YProp = JsonEncodedText.Encode("y");
-        private static readonly JsonEncodedText WProp = JsonEncodedText.Encode("width");
-        private static readonly JsonEncodedText HProp = JsonEncodedText.Encode("height");
+        private static readonly JsonEncodedText XProp = JsonEncodedText.Encode(nameof(Rect.x));
+        private static readonly JsonEncodedText YProp = JsonEncodedText.Encode(nameof(Rect.y));
+        private static readonly JsonEncodedText WProp = JsonEncodedText.Encode(nameof(Rect.width));
+        private static readonly JsonEncodedText HProp = JsonEncodedText.Encode(nameof(Rect.height));
 
         private RectConverter() { }
 
@@ -44,25 +45,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("x"))
+                    if (reader.ValueTextEquals(nameof(Rect.x)))
                     {
                         reader.Read();
-                        x = reader.GetSingle();
+                        x = JsonInfinity.ReadFinite(ref reader);
                     }
-                    else if (reader.ValueTextEquals("y"))
+                    else if (reader.ValueTextEquals(nameof(Rect.y)))
                     {
                         reader.Read();
-                        y = reader.GetSingle();
+                        y = JsonInfinity.ReadFinite(ref reader);
                     }
-                    else if (reader.ValueTextEquals("width"))
+                    else if (reader.ValueTextEquals(nameof(Rect.width)))
                     {
                         reader.Read();
-                        w = reader.GetSingle();
+                        w = JsonInfinity.Read(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("height"))
+                    else if (reader.ValueTextEquals(nameof(Rect.height)))
                     {
                         reader.Read();
-                        h = reader.GetSingle();
+                        h = JsonInfinity.Read(ref reader, options);
                     }
                     else
                     {
@@ -79,8 +80,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             writer.WriteStartObject();
             writer.WriteNumber(XProp, value.x);
             writer.WriteNumber(YProp, value.y);
-            writer.WriteNumber(WProp, value.width);
-            writer.WriteNumber(HProp, value.height);
+            JsonInfinity.Write(writer, WProp, value.width, options);
+            JsonInfinity.Write(writer, HProp, value.height, options);
             writer.WriteEndObject();
         }
     }

@@ -40,6 +40,13 @@ Human-readable; ideal for settings, debug, modding, and Git diffs.
   - System.Type (type metadata)
 - Profiles: Normal, Pretty, Fast, FastPOCO (see below)
 
+Normal and Pretty JSON preserve `"Infinity"` and `"-Infinity"` in `Vector2`, `Vector3`, and
+`Vector4` components, including those in `Bounds`. A `Rect` can use either sign for its width
+or height. Its origin must be finite. Finite components and dimensions stay JSON numbers,
+including zero. These fields reject `"NaN"` and quoted numbers. Fast JSON requires finite
+numbers in these fields. Custom options can allow signed infinity by setting
+`JsonNumberHandling.AllowNamedFloatingPointLiterals`.
+
 The animation curve converter stores finite keyframe tangents as JSON numbers. For stepped
 segments it stores infinite tangents as `"Infinity"` or `"-Infinity"` strings and restores
 their signs when loading. `ParticleSystem.MinMaxCurve` uses the same tangent format for nested
