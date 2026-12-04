@@ -772,7 +772,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     denominator = surrogate.refreshRateDenominator,
                 };
             }
-            else if (surrogate.refreshRate > 0)
+            else if (0 < surrogate.refreshRate)
             {
                 resolution.refreshRateRatio = new RefreshRate
                 {

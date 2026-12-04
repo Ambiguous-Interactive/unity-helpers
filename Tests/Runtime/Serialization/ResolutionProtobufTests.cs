@@ -13,7 +13,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
     [NUnit.Framework.Category("Serialization")]
-    public sealed partial class ResolutionProtobufTests
+    public sealed class ResolutionProtobufTests
     {
         // Captured from the released protobuf-net writer for 1920x1080 at 144 Hz.
         private static readonly byte[] HistoricalSave =
@@ -140,9 +140,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [Test]
         public void CurrentRateRoundTripsInsideAGeneratedContract()
         {
-            DisplaySettings settings = new() { resolution = CreateResolution(60000, 1001, 60) };
+            ResolutionProtobufDisplaySettings settings = new()
+            {
+                resolution = CreateResolution(60000, 1001, 60),
+            };
             Assert.IsTrue(WProtoFacade.TrySerialize(settings, out byte[] bytes));
-            Assert.IsTrue(WProtoFacade.TryDeserialize(bytes, out DisplaySettings restored));
+            Assert.IsTrue(
+                WProtoFacade.TryDeserialize(bytes, out ResolutionProtobufDisplaySettings restored)
+            );
             AssertResolution(restored.resolution, 60000, 1001, 60);
         }
 
@@ -172,15 +177,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             AssertResolution(restored, 60000, 1001, 60);
         }
 
-        [WProtoContract]
-        public sealed partial class DisplaySettings
-        {
-            [WProtoMember(1)]
-            public Resolution resolution;
-        }
-
         [ProtoBuf.ProtoContract]
-        public sealed class LegacyResolution
+        private sealed class LegacyResolution
         {
             [ProtoBuf.ProtoMember(1)]
             public int width;
