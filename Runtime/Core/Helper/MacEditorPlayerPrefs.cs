@@ -31,27 +31,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             string directory = Path.Combine(home, "Library", "Preferences");
-            // Unity uses the unity. prefix in current Editors and documents the com. prefix.
-            bool readable = CanRead(Path.Combine(directory, "unity." + name), out bool missing);
-            if (!missing)
-            {
-                return readable;
-            }
-
-            return CanRead(Path.Combine(directory, "com." + name), out missing) || missing;
+            // Unity uses both preference prefixes across supported versions.
+            return CanQuery(Path.Combine(directory, "unity." + name))
+                && CanQuery(Path.Combine(directory, "com." + name));
         }
 
-        private static bool CanRead(string path, out bool missing)
+        private static bool CanQuery(string path)
         {
             // This opens the existing store read-only and cannot wait on a named pipe.
             int descriptor = Open(path, OpenNonBlocking | OpenCloseOnExec);
             if (descriptor < 0)
             {
-                missing = Marshal.GetLastWin32Error() == FileNotFound;
-                return false;
+                return Marshal.GetLastWin32Error() == FileNotFound;
             }
 
-            missing = false;
             return Close(descriptor) == 0;
         }
 
