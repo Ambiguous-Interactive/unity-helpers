@@ -45,3 +45,80 @@ jobs:
                       print(f"Owned layout: {directory.name}/{name} regular={stat.S_ISREG(attributes.st_mode)} "
                             f"size={attributes.st_size}")
           PY
+
+      - name: Compare owned preference reads after restoring file access
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 - <<'PY'
+          import os
+          import plistlib
+          import subprocess
+          import sys
+          import uuid
+          from pathlib import Path
+
+          assert os.geteuid() != 0, "The preference control requires a non-root process."
+          domain = "unity.WuhStorageRecovery" + uuid.uuid4().hex
+          target = Path.home() / "Library" / "Preferences" / f"{domain}.plist"
+          expected = plistlib.dumps({"PresentKey": "retained-fixture"}, fmt=plistlib.FMT_BINARY)
+          command = """
+          import ctypes as c
+          import sys
+
+          cf = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+          cf.CFStringCreateWithCString.argtypes = (c.c_void_p, c.c_char_p, c.c_uint32)
+          cf.CFStringCreateWithCString.restype = c.c_void_p
+          cf.CFPreferencesCopyAppValue.argtypes = (c.c_void_p, c.c_void_p)
+          cf.CFPreferencesCopyAppValue.restype = c.c_void_p
+          cf.CFPreferencesAppSynchronize.argtypes = (c.c_void_p,)
+          cf.CFPreferencesAppSynchronize.restype = c.c_ubyte
+          cf.CFEqual.argtypes = (c.c_void_p, c.c_void_p)
+          cf.CFEqual.restype = c.c_ubyte
+          cf.CFRelease.argtypes = (c.c_void_p,)
+          domain, key, expected = (
+              cf.CFStringCreateWithCString(None, value.encode(), 0x08000100)
+              for value in (sys.argv[1], "PresentKey", "retained-fixture")
+          )
+          if sys.argv[2] == "sync":
+              print(f"Sync: {bool(cf.CFPreferencesAppSynchronize(domain))}")
+          value = cf.CFPreferencesCopyAppValue(key, domain)
+          print(f"Cache value recovered: {bool(value and cf.CFEqual(value, expected))}")
+          for reference in (value, expected, key, domain):
+              if reference:
+                  cf.CFRelease(reference)
+          """
+          def read(label, sync=False):
+              result = subprocess.run(
+                  [sys.executable, "-c", command, domain, "sync" if sync else "read"],
+                  capture_output=True, text=True, timeout=15, check=True,
+              )
+              for line in result.stdout.splitlines():
+                  if line in {"Sync: True", "Sync: False", "Cache value recovered: True", "Cache value recovered: False"}:
+                      print(f"{label}: {line}")
+              return "Cache value recovered: True" in result.stdout
+
+          with target.open("xb") as stream:
+              try:
+                  stream.write(expected)
+                  stream.flush()
+                  os.fchmod(stream.fileno(), 0)
+                  try:
+                      target.read_bytes()
+                      raise AssertionError("The independent denied read unexpectedly succeeded.")
+                  except PermissionError:
+                      pass
+                  assert not read("denied")
+                  os.fchmod(stream.fileno(), 0o600)
+                  recovered = read("mode-only")
+                  if not recovered:
+                      os.utime(stream.fileno())
+                      recovered = read("mtime")
+                  if not recovered:
+                      recovered = read("synchronize", sync=True)
+                  print(f"Readable backing bytes unchanged: {target.read_bytes() == expected}")
+                  print(f"Recovery observed: {recovered}")
+              finally:
+                  os.fchmod(stream.fileno(), 0o600)
+                  target.unlink()
+          PY
