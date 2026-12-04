@@ -12,6 +12,8 @@ jobs:
     name: Check the macOS return editor layout
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
       - name: Check the tool cache and installed Editor signature
         env:
@@ -44,6 +46,85 @@ jobs:
              -x "$UNITY_TOOL_CACHE/u6-v3/_ci-managed-editors/$version/Editor/$mac_executable" ]]
           /usr/bin/python3 -c 'import os, sys; assert sys.version_info >= (3, 8); assert os.O_NOFOLLOW'
           printf '%s\n' 'Verified the absolute system Python used by the BrowserStorage probe.'
+
+      - name: Get the reviewed BrowserStorage source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 3e159679cb326ae4a419adf2bf979369ec274bac
+          path: browser-storage-source
+          sparse-checkout: "Runtime/Core/Helper/BrowserStorage.cs\nRuntime/Core/Helper/LinuxEditorPlayerPrefs.cs"
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Get the reviewed managed probe
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Ambiguous-Interactive/ambiguous-organization-build-lock
+          ref: 53bd6956299c26b5b1ccd6331d573db962e6545a
+          path: browser-storage-fixture
+          sparse-checkout: .github/fixtures/native-browser-storage/BrowserStorageProbe.cs
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Compile the reviewed fixture with the installed SDK without a seat
+        shell: bash
+        run: |
+          /usr/bin/python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import re
+          import subprocess
+          import tempfile
+
+          contents = Path("/Applications/Unity/Hub/Editor/6000.5.2f1/Unity.app/Contents")
+          candidate = None
+          for assembly in sorted(contents.rglob("csc.dll")):
+              runtimes = [parent / "dotnet" for parent in assembly.parents
+                          if parent == contents or contents in parent.parents]
+              for runtime in runtimes:
+                  if runtime.is_file() and os.access(runtime, os.X_OK):
+                      candidate = (runtime, assembly)
+                      break
+              if candidate:
+                  break
+          standards = sorted(contents.rglob("netstandard.dll"))
+          standard = [file for file in standards if "ref" in file.parts and "2.1.0" in file.parts]
+          core = sorted(contents.rglob("UnityEngine.CoreModule.dll"))
+          print(f"Unity compiler components found: SDK={bool(candidate)} standard={bool(standard)} core={bool(core)}")
+          if not standard:
+              print(f"Available standard assemblies in the bundle: {[str(file.relative_to(contents)) for file in standards[:8]]}")
+          if not candidate or not standard or not core:
+              raise SystemExit(1)
+          runtime, compiler = candidate
+          print(f"Compiler path in bundle: {compiler.relative_to(contents)}")
+          workspace = Path(os.environ["GITHUB_WORKSPACE"])
+          helper = workspace / "browser-storage-source" / "Runtime" / "Core" / "Helper"
+          fixture = workspace / "browser-storage-fixture/.github/fixtures/native-browser-storage/BrowserStorageProbe.cs"
+          sources = [helper / "BrowserStorage.cs", helper / "LinuxEditorPlayerPrefs.cs", fixture]
+          assert all(source.is_file() for source in sources)
+          runner_temp = Path(os.environ["RUNNER_TEMP"])
+          results = []
+          with tempfile.TemporaryDirectory(prefix="browser-storage-probe-", dir=runner_temp) as scratch:
+              root = Path(scratch)
+              for label, temp in (("runner", runner_temp), ("probe", root)):
+                  command = [
+                      runtime, compiler, "-nologo", "-noconfig", "-nostdlib", "-target:library", "-langversion:9.0",
+                      "-define:UNITY_EDITOR,UNITY_EDITOR_OSX", f"-reference:{standard[0]}", f"-reference:{core[0]}",
+                      f"-out:{root / (label + '.dll')}", *sources,
+                  ]
+                  environment = {
+                      "HOME": os.environ["HOME"], "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": str(temp),
+                      "DOTNET_CLI_HOME": str(root), "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+                      "DOTNET_SKIP_FIRST_TIME_EXPERIENCE": "1",
+                  }
+                  result = subprocess.run(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                          timeout=25, check=False)
+                  codes = sorted(set(re.findall(rb"error (CS[0-9]{4})\b", result.stdout)))
+                  results.append(result.returncode)
+                  print(f"Compiler scratch={label} exit={result.returncode} codes={[code.decode() for code in codes]}")
+          if any(results):
+              raise SystemExit(1)
+          PY
 
   linux:
     name: Verify state stays in the owning Linux container
