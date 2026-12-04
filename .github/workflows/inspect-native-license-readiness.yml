@@ -70,11 +70,13 @@ jobs:
         shell: bash
         run: |
           /usr/bin/python3 - <<'PY'
+          import hashlib
           import os
           from pathlib import Path
           import re
           import subprocess
           import tempfile
+          import time
 
           contents = Path("/Applications/Unity/Hub/Editor/6000.5.2f1/Unity.app/Contents")
           candidate = None
@@ -97,6 +99,29 @@ jobs:
               raise SystemExit(1)
           runtime, compiler = candidate
           print(f"Compiler path in bundle: {compiler.relative_to(contents)}")
+          for label, component in (("runtime", runtime), ("compiler", compiler),
+                                   ("standard", standard[0]), ("core", core[0])):
+              digest = hashlib.sha256()
+              with component.open("rb") as handle:
+                  for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                      digest.update(chunk)
+              print(f"Compiler component {label}: {component.relative_to(contents)} sha256={digest.hexdigest()}")
+          unity_team = (
+              'anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists'
+              ' and certificate leaf[field.1.2.840.113635.100.6.1.13] exists'
+              ' and certificate leaf[subject.OU] = "9QW8UQUTAA"'
+          )
+          for label, options in (("bundle-seal", ["--deep", "--strict"]),
+                                 ("unity-team", ["--strict", "-R", "=" + unity_team])):
+              start = time.monotonic()
+              result = subprocess.run(
+                  ["/usr/bin/codesign", "--verify", *options, str(contents.parent)],
+                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                  timeout=90, check=False,
+              )
+              print(f"Compiler trust {label}: exit={result.returncode} elapsed={time.monotonic() - start:.2f}s")
+              if result.returncode != 0:
+                  raise SystemExit(1)
           workspace = Path(os.environ["GITHUB_WORKSPACE"])
           helper = workspace / "browser-storage-source" / "Runtime" / "Core" / "Helper"
           fixture = workspace / "browser-storage-fixture/.github/fixtures/native-browser-storage/BrowserStorageProbe.cs"
