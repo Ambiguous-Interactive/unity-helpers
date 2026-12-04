@@ -41,9 +41,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             return (int)Math.Min(rounded, int.MaxValue);
         }
 
-        private static (uint? Numerator, uint? Denominator) ReadRefreshRateRatio(
-            ref Utf8JsonReader reader
-        )
+        private static SavedRefreshRateRatio? ReadRefreshRateRatio(ref Utf8JsonReader reader)
         {
             if (reader.TokenType != JsonTokenType.StartObject)
             {
@@ -56,7 +54,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    return (numerator, denominator);
+                    return numerator.HasValue && denominator.HasValue
+                        ? new SavedRefreshRateRatio(numerator.Value, denominator.Value)
+                        : null;
                 }
 
                 if (reader.TokenType != JsonTokenType.PropertyName)
@@ -103,8 +103,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             int width = 0;
             int height = 0;
             int? refreshRate = null;
-            uint? numerator = null;
-            uint? denominator = null;
+            SavedRefreshRateRatio? refreshRateRatio = null;
 
             while (reader.Read())
             {
@@ -112,12 +111,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 {
                     Resolution resolution = new() { width = width, height = height };
 #if UNITY_2022_2_OR_NEWER
-                    if (numerator.HasValue && denominator.HasValue)
+                    if (refreshRateRatio is SavedRefreshRateRatio ratio)
                     {
                         resolution.refreshRateRatio = new RefreshRate
                         {
-                            numerator = numerator.Value,
-                            denominator = denominator.Value,
+                            numerator = ratio.Numerator,
+                            denominator = ratio.Denominator,
                         };
                     }
                     else if (0 < refreshRate.GetValueOrDefault())
@@ -130,9 +129,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     }
 #else
                     resolution.refreshRate = refreshRate
-                        ?? RoundRefreshRate(
-                            numerator.GetValueOrDefault(),
-                            denominator.GetValueOrDefault()
+                        ?? (
+                            refreshRateRatio is SavedRefreshRateRatio ratio
+                                ? RoundRefreshRate(ratio.Numerator, ratio.Denominator)
+                                : 0
                         );
 #endif
                     return resolution;
@@ -161,7 +161,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 else if (reader.ValueTextEquals(RefreshRatioProp.EncodedUtf8Bytes))
                 {
                     reader.Read();
-                    (numerator, denominator) = ReadRefreshRateRatio(ref reader);
+                    refreshRateRatio = ReadRefreshRateRatio(ref reader);
                 }
                 else
                 {
@@ -195,6 +195,18 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             writer.WriteNumber(RefreshRateProp, value.refreshRate);
 #endif
             writer.WriteEndObject();
+        }
+
+        private readonly struct SavedRefreshRateRatio
+        {
+            public uint Numerator { get; }
+            public uint Denominator { get; }
+
+            public SavedRefreshRateRatio(uint numerator, uint denominator)
+            {
+                Numerator = numerator;
+                Denominator = denominator;
+            }
         }
     }
 }
