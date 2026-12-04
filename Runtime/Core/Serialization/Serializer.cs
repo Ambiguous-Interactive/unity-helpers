@@ -24,6 +24,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     using System.Text.Json.Serialization;
     using System.Threading.Tasks;
     using JsonConverters;
+    using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -161,9 +162,19 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             converters.Add(RangeConverterFactory.Instance);
             converters.Add(FastVector2IntConverter.Instance);
             converters.Add(FastVector3IntConverter.Instance);
+            // Name the closed gradient enum converters so Unity 2021.3 IL2CPP can compile them.
             if (stringEnums)
             {
+                converters.Add(new JsonStringEnumConverter<GradientMode>());
+                converters.Add(new JsonStringEnumConverter<ColorSpace>());
+                converters.Add(new JsonStringEnumConverter<ParticleSystemGradientMode>());
                 converters.Add(new JsonStringEnumConverter());
+            }
+            else
+            {
+                converters.Add(new JsonNumberEnumConverter<GradientMode>());
+                converters.Add(new JsonNumberEnumConverter<ColorSpace>());
+                converters.Add(new JsonNumberEnumConverter<ParticleSystemGradientMode>());
             }
 
             converters.Add(Vector3Converter.Instance);
