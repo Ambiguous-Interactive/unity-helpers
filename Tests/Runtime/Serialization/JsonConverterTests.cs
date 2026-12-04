@@ -1270,7 +1270,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         public void GradientConverterSerializeAndDeserializeSuccess()
         {
             Gradient original = new()
@@ -1313,13 +1312,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
-        [Test]
-        public void GradientJsonReadsColorSpaceMetadataOnEverySupportedEditor()
+        [TestCase(false, TestName = "GradientJson.Fast.ReadsColorSpaceMetadata")]
+        [TestCase(true, TestName = "GradientJson.Normal.ReadsColorSpaceMetadata")]
+        public void GradientJsonReadsColorSpaceMetadataOnEverySupportedEditor(bool useNames)
         {
-            const string payload = "{\"mode\":0,\"colorSpace\":1}";
-            Gradient gradient = Serializer.JsonDeserializeFast<Gradient>(
-                Encoding.UTF8.GetBytes(payload)
-            );
+            const string numeric = "{\"mode\":0,\"colorSpace\":1}";
+            const string named = "{\"mode\":\"Blend\",\"colorSpace\":\"Linear\"}";
+            byte[] numericBytes = Encoding.UTF8.GetBytes(numeric);
+            Gradient gradient = useNames
+                ? Serializer.JsonDeserialize<Gradient>(named)
+                : Serializer.JsonDeserializeFast<Gradient>(numericBytes);
 
             Assert.That(gradient.mode, Is.EqualTo(GradientMode.Blend));
 #if UNITY_2022_2_OR_NEWER
@@ -1360,7 +1362,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
         [TestCase(false, TestName = "GradientJson.Normal.PreservesColorSpace")]
         [TestCase(true, TestName = "GradientJson.Pretty.PreservesColorSpace")]
-        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         public void GradientJsonTextProfilesPreservePerceptualColorSpace(bool pretty)
         {
             Gradient original = CreatePerceptualGradient(ColorSpace.Linear);
@@ -1528,7 +1529,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         public void MinMaxGradientConverterSerializeAndDeserializeSuccess()
         {
             ParticleSystem.MinMaxGradient original = new(Color.green)
