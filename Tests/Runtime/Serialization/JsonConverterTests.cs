@@ -164,6 +164,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.That(Serializer.TryJsonDeserialize<Bounds>(incompleteSize, out _), Is.False);
         }
 
+        [TestCase(0, 2e38f, TestName = "BoundsJson.OverflowingX.RejectsSize")]
+        [TestCase(1, -2e38f, TestName = "BoundsJson.OverflowingY.RejectsSize")]
+        [TestCase(2, 2e38f, TestName = "BoundsJson.OverflowingZ.RejectsSize")]
+        public void BoundsJsonRefusesOverflowedSizeAlongsideGenuineInfinity(int axis, float extent)
+        {
+            Vector3 extents = Vector3.positiveInfinity;
+            extents[axis] = extent;
+            Bounds value = new(Vector3.zero, Vector3.one) { extents = extents };
+
+            Assert.That(float.IsInfinity(value.extents[axis]), Is.False);
+            Assert.That(float.IsInfinity(value.size[axis]), Is.True);
+            Assert.Throws<ArgumentException>(() => Serializer.JsonStringify(value));
+        }
+
         [Test]
         public void QuaternionConverterSerializeAndDeserializeSuccess()
         {

@@ -128,11 +128,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             JsonSerializerOptions options
         )
         {
+            Vector3 size = value.size;
+            Vector3 extents = value.extents;
+            if (
+                (float.IsInfinity(size.x) && !float.IsInfinity(extents.x))
+                || (float.IsInfinity(size.y) && !float.IsInfinity(extents.y))
+                || (float.IsInfinity(size.z) && !float.IsInfinity(extents.z))
+            )
+            {
+                throw new ArgumentException(
+                    "A finite bounds extent overflowed when converted to size.",
+                    nameof(value)
+                );
+            }
+
             writer.WriteStartObject();
             writer.WritePropertyName(CenterProp);
             JsonSerializer.Serialize(writer, value.center, options);
             writer.WritePropertyName(SizeProp);
-            JsonSerializer.Serialize(writer, value.size, options);
+            JsonSerializer.Serialize(writer, size, options);
             writer.WriteEndObject();
         }
     }
