@@ -960,6 +960,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 new(typeof(SphericalHarmonicsL2), default(SphericalHarmonicsL2)),
                 new(typeof(AnimationCurve), curve),
                 new(typeof(Gradient), gradient),
+                new(typeof(GradientMode), GradientMode.Fixed),
+                new(typeof(ColorSpace), ColorSpace.Linear),
+                new(typeof(ParticleSystemGradientMode), ParticleSystemGradientMode.Gradient),
                 new(typeof(ParticleSystem.MinMaxCurve), new ParticleSystem.MinMaxCurve(2f)),
                 new(
                     typeof(ParticleSystem.MinMaxGradient),

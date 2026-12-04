@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using NUnit.Framework;
+    using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Tests.Core;
@@ -42,13 +43,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         /// How many converters the normal configuration registers, pinned against history so a
         /// reorder or a silent addition to the one shared list is visible.
         /// </summary>
-        private const int ShippedConverterCount = 47;
+        private const int ShippedConverterCount = 50;
 
-        /// <summary>
-        /// Where <see cref="JsonStringEnumConverter"/> sits in that list. Registration order is
-        /// precedence, and this is the only entry claiming a category rather than a concrete type.
-        /// </summary>
-        private const int StringEnumConverterIndex = 4;
+        private const int GradientEnumConverterIndex = 4;
+        private const int StringEnumConverterIndex = 7;
 
         /// <summary>
         /// Registered converters this package does not own and does not fuzz, each with the reason.
@@ -283,8 +281,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         /// <summary>
-        /// The three shipped configurations must register the same converters in the same order, and
-        /// the fast one must differ only by <see cref="JsonStringEnumConverter"/>.
+        /// Pins the shared converter order and the names-versus-numbers enum policy.
         /// </summary>
         /// <remarks>
         /// They used to be three verbatim copies of one forty-six entry list, so a converter added to
@@ -307,24 +304,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 "The pretty configuration must register exactly what the normal one does."
             );
 
-            List<Type> normalWithoutEnums = new();
-            foreach (Type type in normal)
+            Type[] namedGradientEnums =
             {
-                if (type != typeof(JsonStringEnumConverter))
-                {
-                    normalWithoutEnums.Add(type);
-                }
-            }
-
+                typeof(JsonStringEnumConverter<GradientMode>),
+                typeof(JsonStringEnumConverter<ColorSpace>),
+                typeof(JsonStringEnumConverter<ParticleSystemGradientMode>),
+            };
+            Type[] numericGradientEnums =
+            {
+                typeof(JsonNumberEnumConverter<GradientMode>),
+                typeof(JsonNumberEnumConverter<ColorSpace>),
+                typeof(JsonNumberEnumConverter<ParticleSystemGradientMode>),
+            };
             CollectionAssert.AreEqual(
-                normalWithoutEnums,
-                fast,
-                "The fast configuration must differ from the normal one by JsonStringEnumConverter and nothing else."
+                namedGradientEnums,
+                normal.GetRange(GradientEnumConverterIndex, namedGradientEnums.Length),
+                "Each named gradient converter must take precedence over the general enum converter."
             );
-            CollectionAssert.DoesNotContain(
+
+            List<Type> expectedFast = new(normal);
+            expectedFast.RemoveAt(StringEnumConverterIndex);
+            expectedFast.RemoveRange(GradientEnumConverterIndex, namedGradientEnums.Length);
+            expectedFast.InsertRange(GradientEnumConverterIndex, numericGradientEnums);
+            CollectionAssert.AreEqual(
+                expectedFast,
                 fast,
-                typeof(JsonStringEnumConverter),
-                "The fast configuration writes an enum as its underlying number; adding the string converter changes the wire format."
+                "Fast options must replace only the enum registrations and keep every other converter in order."
             );
 
             /*
@@ -339,7 +344,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(
                 StringEnumConverterIndex,
                 normal.IndexOf(typeof(JsonStringEnumConverter)),
-                "JsonStringEnumConverter must stay at the index it has always occupied; moving it changes which converter claims an enum-shaped type first."
+                "JsonStringEnumConverter must follow the typed gradient enum converters."
             );
         }
     }
