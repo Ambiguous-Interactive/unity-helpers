@@ -61,7 +61,12 @@ jobs:
           assert os.geteuid() != 0, "The preference control requires a non-root process."
           domain = "unity.WuhStorageRecovery" + uuid.uuid4().hex
           target = Path.home() / "Library" / "Preferences" / f"{domain}.plist"
-          expected = plistlib.dumps({"PresentKey": "retained-fixture"}, fmt=plistlib.FMT_BINARY)
+          source = target.parent / "unity.WuhBrowserStorage1134ed2f69ea343553cf4286e66c80c21a3d.Readable.plist"
+          assert source.is_file() and not source.is_symlink()
+          expected = source.read_bytes()
+          assert 0 < len(expected) <= 4096
+          contents = plistlib.loads(expected)
+          print(f"Owned Unity file contains expected raw-key value: {contents.get('PresentKey') == 'retained 雪 😀'}")
           command = """
           import ctypes as c
           import sys
@@ -78,7 +83,7 @@ jobs:
           cf.CFRelease.argtypes = (c.c_void_p,)
           domain, key, expected = (
               cf.CFStringCreateWithCString(None, value.encode(), 0x08000100)
-              for value in (sys.argv[1], "PresentKey", "retained-fixture")
+              for value in (sys.argv[1], "PresentKey", "retained 雪 😀")
           )
           if sys.argv[2] == "sync":
               print(f"Sync: {bool(cf.CFPreferencesAppSynchronize(domain))}")
