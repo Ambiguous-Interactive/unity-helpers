@@ -2550,7 +2550,7 @@ or delete existing saves when created.
 
 `TryHasKey(key, out bool exists)` returns true with `exists == true` for a present key,
 including an empty value, and true with `exists == false` for an absent key. Invalid keys and
-invalid scoped stores return false with `exists == false`. WebGL and the Windows and Linux Editors also
+invalid scoped stores return false with `exists == false`. WebGL and the Windows, macOS, and Linux Editors also
 return false when access to the store is denied. Other PlayerPrefs targets rely on Unity to
 report backend errors. Existence does not validate the stored value's text or type.
 
