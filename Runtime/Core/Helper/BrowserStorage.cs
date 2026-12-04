@@ -83,7 +83,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Checks key existence and reports detected backend failures separately from absence.</summary>
         /// <remarks>
         /// Returns false with exists=false for invalid keys, an invalid scope, or detected backend failure.
-        /// WebGL and the Windows and Linux Editors detect denied access. Other targets rely on PlayerPrefs to report failures.
+        /// WebGL and the Windows, macOS, and Linux Editors detect denied access. Other targets rely on PlayerPrefs to report failures.
         /// </remarks>
         public bool TryHasKey(string key, out bool exists)
         {
@@ -113,6 +113,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
 #elif UNITY_EDITOR_LINUX
                 if (!present && !LinuxEditorPlayerPrefs.CanQuery())
+                {
+                    exists = false;
+                    return false;
+                }
+#elif UNITY_EDITOR_OSX
+                if (!present && !MacEditorPlayerPrefs.CanQuery())
                 {
                     exists = false;
                     return false;

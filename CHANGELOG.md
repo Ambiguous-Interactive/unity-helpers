@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix `BrowserStorage.TryHasKey` reporting denied macOS Editor storage as a missing key ([#1134](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1134)).
 - Fix `BrowserStorage.TryHasKey` reporting denied Linux Editor storage as a missing key ([#1134](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1134)).
 - Fix concurrent `DurableFile` writers overlapping on macOS and Linux. Preserve Sprite Settings staging assets when cleanup detects a later edit ([#863](https://github.com/Ambiguous-Interactive/unity-helpers/issues/863)).
 - Fix Sentinel's first save overwriting a suppression file created by another tool while the save was in progress ([#863](https://github.com/Ambiguous-Interactive/unity-helpers/issues/863)).
