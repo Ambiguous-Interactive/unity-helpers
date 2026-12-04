@@ -248,10 +248,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             yield return Case(
                 nameof(Resolution),
                 new Resolution { width = 1920, height = 1080 },
-                /*
-                    Unity 2022.2 replaced refreshRate; both serializers restore only width and height through
-                    the shared surrogate.
-                */
                 (Resolution expected, Resolution actual) =>
                     expected.width == actual.width && expected.height == actual.height
             );

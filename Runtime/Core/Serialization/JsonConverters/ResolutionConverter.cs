@@ -30,17 +30,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
         private ResolutionConverter() { }
 
-        private static int RoundRefreshRate(uint numerator, uint denominator)
-        {
-            if (denominator == 0)
-            {
-                return 0;
-            }
-
-            double rounded = Math.Round((double)numerator / denominator);
-            return (int)Math.Min(rounded, int.MaxValue);
-        }
-
         private static SavedRefreshRateRatio? ReadRefreshRateRatio(ref Utf8JsonReader reader)
         {
             if (reader.TokenType != JsonTokenType.StartObject)
@@ -131,7 +120,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     resolution.refreshRate = refreshRate
                         ?? (
                             refreshRateRatio is SavedRefreshRateRatio ratio
-                                ? RoundRefreshRate(ratio.Numerator, ratio.Denominator)
+                                ? ResolutionRefreshRate.RoundToWholeHertz(
+                                    ratio.Numerator,
+                                    ratio.Denominator
+                                )
                                 : 0
                         );
 #endif
@@ -184,7 +176,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             writer.WriteNumber(HeightProp, value.height);
 #if UNITY_2022_2_OR_NEWER
             RefreshRate ratio = value.refreshRateRatio;
-            int hertz = RoundRefreshRate(ratio.numerator, ratio.denominator);
+            int hertz = ResolutionRefreshRate.RoundToWholeHertz(ratio.numerator, ratio.denominator);
             writer.WriteNumber(RefreshRateProp, hertz);
             writer.WritePropertyName(RefreshRatioProp);
             writer.WriteStartObject();

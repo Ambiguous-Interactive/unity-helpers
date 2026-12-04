@@ -938,6 +938,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime
                 (Action)(
                     () =>
                         AssertDifferent(
+                            default(global::WallstopStudios.UnityHelpers.Core.Serialization.ResolutionSurrogate),
+                            new global::WallstopStudios.UnityHelpers.Core.Serialization.ResolutionSurrogate
+                            {
+                                refreshRateNumerator = 1,
+                            }
+                        )
+                )
+            ).SetName("ResolutionSurrogateRefreshRateNumeratorParticipatesInEquality");
+            yield return new TestCaseData(
+                (Action)(
+                    () =>
+                        AssertDifferent(
+                            default(global::WallstopStudios.UnityHelpers.Core.Serialization.ResolutionSurrogate),
+                            new global::WallstopStudios.UnityHelpers.Core.Serialization.ResolutionSurrogate
+                            {
+                                refreshRateDenominator = 1,
+                            }
+                        )
+                )
+            ).SetName("ResolutionSurrogateRefreshRateDenominatorParticipatesInEquality");
+            yield return new TestCaseData(
+                (Action)(
+                    () =>
+                        AssertDifferent(
                             default(global::WallstopStudios.UnityHelpers.Core.Serialization.ParabolaSurrogate),
                             new global::WallstopStudios.UnityHelpers.Core.Serialization.ParabolaSurrogate
                             {

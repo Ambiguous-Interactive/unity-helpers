@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "sourceRevision": "1053338b435a8f706e1d52970469695acbc3af66",
   "scope": "Reviewed WProto guide capability claims and explicit limitations; source witness additions after this revision are unqualified until fresh ordinary artifacts are verified.",
-  "guideSha256": "aa268f8f403703552694a8f2915d6fee6e38ed344ae4d3b4ffc5695ae8f5b67b",
+  "guideSha256": "6ade817bebdefbc06215b8cb45b4a66de7457aabf8b6d31a2f9df7d67db51988",
   "qualificationPolicy": "This catalog records no current qualification. Complete means complete declared selector coverage, not semantic/backend acceptance. Fixture receipts are verified separately; missing or partial lane requirements prevent full-catalog completion.",
   "lanes": [
     {

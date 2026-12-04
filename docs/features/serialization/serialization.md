@@ -577,6 +577,12 @@ These layouts match both protobuf-net majors. As with the existing float surroga
 protobuf omits zero components, so a negative zero reads as positive zero. Nonzero
 float bit patterns, including NaN payloads and infinities, retain their bits.
 
+`Resolution` uses tags 1 and 2 for dimensions and tag 3 for rounded whole hertz.
+Unity 2022.2 and later also write the exact unsigned numerator and denominator at
+tags 4 and 5. Current readers on modern Unity restore a positive tag 3 as a ratio
+with denominator 1 when the exact fields are absent. On Unity 2021.3, both older
+and current readers can still read the whole-hertz value from tag 3.
+
 ### Checking the surrogates took effect
 
 protobuf-net's type model is process-global, and it freezes a type the first time anything

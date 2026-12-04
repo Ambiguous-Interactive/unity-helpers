@@ -324,13 +324,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     }
 
     /// <summary>Serializes a <see cref="Resolution"/> root through its surrogate.</summary>
-    /// <remarks>
-    /// The conversion to the surrogate is obsolete rather than wrong: it reads
-    /// <c>Resolution.refreshRate</c>, which Unity retired at 2022.2 in favour of
-    /// <c>refreshRateRatio</c>. The surrogate keeps writing the integer field so a payload written by
-    /// an earlier build still reads, which is the same reason protobuf-net's path calls the same
-    /// operator.
-    /// </remarks>
     internal sealed class ResolutionMarshalFormatter
         : SurrogateMarshalFormatter<Resolution, ResolutionSurrogate>
     {
@@ -339,12 +332,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             : base(ResolutionSurrogate.WProtoFormatter.Instance) { }
 
         /// <inheritdoc />
-#pragma warning disable CS0618 // The surrogate conversion is obsolete but retains the required wire contract.
         protected override ResolutionSurrogate ToSurrogate(in Resolution value)
         {
             return value;
         }
-#pragma warning restore CS0618
 
         /// <inheritdoc />
         protected override Resolution FromSurrogate(in ResolutionSurrogate surrogate)
