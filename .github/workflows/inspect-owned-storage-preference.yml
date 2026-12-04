@@ -1,4 +1,4 @@
-name: Clean up the disposable storage preferences
+name: Test a scoped macOS preference refresh
 
 on:
   push:
@@ -8,46 +8,97 @@ on:
 permissions: {}
 
 jobs:
-  preference-cleanup:
-    name: Remove verified files from the early storage canaries
+  preference-refresh:
+    name: Test one warmed, disposable CoreFoundation domain
     runs-on: [self-hosted, macOS, ARM64]
     timeout-minutes: 5
     steps:
-      - name: Check ownership and the exact fixture value before removing each file
+      - name: Compare the warmed cache before and after a scoped refresh
         shell: bash
         run: |
           set -euo pipefail
           /usr/bin/python3 - <<'PY'
           import os
-          import plistlib
-          import pwd
           import stat
+          import subprocess
+          import sys
+          import uuid
           from pathlib import Path
 
           assert os.geteuid() != 0
-          assert Path.home() == Path(pwd.getpwuid(os.getuid()).pw_dir)
-          preferences = Path.home() / "Library" / "Preferences"
-          namespaces = {
-              47254030808: "db57242800fbab0ce6de575389d05fbf",
-              47255518132: "ed2f69ea343553cf4286e66c80c21a3d",
-          }
-          for run, identifier in namespaces.items():
-              for product in ("Readable", "Denied"):
-                  path = preferences / f"unity.WuhBrowserStorage1134{identifier}.{product}.plist"
+          domain = "unity.WuhStorageRefresh" + uuid.uuid4().hex
+          target = Path.home() / "Library" / "Preferences" / f"{domain}.plist"
+          assert not os.path.lexists(target)
+          command = """
+          import ctypes as c
+          import sys
+
+          cf = c.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
+          pointer = c.c_void_p
+          cf.CFStringCreateWithCString.argtypes = (pointer, c.c_char_p, c.c_uint32)
+          cf.CFStringCreateWithCString.restype = pointer
+          cf.CFPreferencesSetValue.argtypes = (pointer,) * 5
+          cf.CFPreferencesSetValue.restype = None
+          cf.CFPreferencesCopyValue.argtypes = (pointer,) * 4
+          cf.CFPreferencesCopyValue.restype = pointer
+          cf.CFPreferencesSynchronize.argtypes = (pointer,) * 3
+          cf.CFPreferencesSynchronize.restype = c.c_ubyte
+          cf.CFEqual.argtypes = (pointer, pointer)
+          cf.CFEqual.restype = c.c_ubyte
+          cf.CFRelease.argtypes = (pointer,)
+          domain, key, expected = (
+              cf.CFStringCreateWithCString(None, value.encode(), 0x08000100)
+              for value in (sys.argv[1], "PresentKey", "retained 雪 😀")
+          )
+          user = pointer.in_dll(cf, "kCFPreferencesCurrentUser")
+          host = pointer.in_dll(cf, "kCFPreferencesAnyHost")
+          if sys.argv[2] == "seed":
+              cf.CFPreferencesSetValue(key, expected, domain, user, host)
+          if sys.argv[2] in {"seed", "sync"}:
+              print(f"synchronized={bool(cf.CFPreferencesSynchronize(domain, user, host))}")
+          value = cf.CFPreferencesCopyValue(key, domain, user, host)
+          print(f"raw-present={bool(value and cf.CFEqual(value, expected))}")
+          for reference in (value, expected, key, domain):
+              if reference:
+                  cf.CFRelease(reference)
+          """
+
+          def run(stage, operation):
+              result = subprocess.run([sys.executable, "-c", command, domain, operation],
+                                      capture_output=True, text=True, timeout=15, check=True)
+              allowed = {f"{key}={value}" for key in ("synchronized", "raw-present") for value in (True, False)}
+              lines = result.stdout.splitlines()
+              assert lines and all(line in allowed for line in lines)
+              print(stage, *lines)
+              return set(lines)
+
+          try:
+              assert {"synchronized=True", "raw-present=True"} <= run("seed", "seed")
+              assert "raw-present=True" in run("fresh-readable", "read")
+              with os.fdopen(os.open(target, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+                  original = os.fstat(stream.fileno())
+                  assert stat.S_ISREG(original.st_mode) and original.st_uid == os.getuid()
+                  assert original.st_nlink == 1 and 0 < original.st_size <= 4096
+                  data = stream.read(4097)
+                  assert len(data) == original.st_size
                   try:
-                      fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-                  except FileNotFoundError:
-                      print(f"Run {run}, {product}: absent")
-                      continue
-                  with os.fdopen(fd, "rb") as stream:
-                      metadata = os.fstat(stream.fileno())
-                      assert stat.S_ISREG(metadata.st_mode) and metadata.st_uid == os.getuid()
-                      assert metadata.st_nlink == 1 and 0 < metadata.st_size <= 4096
-                      data = stream.read(4097)
-                      assert len(data) == metadata.st_size
-                      assert plistlib.loads(data).get("PresentKey") == "retained 雪 😀"
-                      assert os.path.samestat(metadata, path.lstat())
-                      path.unlink()
-                      assert not os.path.lexists(path)
-                      print(f"Run {run}, {product}: verified and removed")
+                      os.fchmod(stream.fileno(), 0)
+                      try:
+                          with target.open("rb"):
+                              raise AssertionError("The independent denied read succeeded.")
+                      except PermissionError:
+                          print("independent-file-read-denied=True")
+                      run("denied", "read")
+                      run("denied-after-scoped-refresh", "sync")
+                      run("denied-fresh-after-refresh", "read")
+                  finally:
+                      os.fchmod(stream.fileno(), stat.S_IMODE(original.st_mode))
+                  assert os.path.samestat(original, target.lstat())
+                  assert target.read_bytes() == data
+                  run("restored", "read")
+                  run("restored-after-scoped-refresh", "sync")
+                  assert target.read_bytes() == data
+                  print("owned-backing-bytes-preserved=True")
+          finally:
+              target.unlink(missing_ok=True)
           PY
