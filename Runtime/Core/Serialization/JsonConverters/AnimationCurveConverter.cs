@@ -10,8 +10,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Utils;
 
+    /// <summary>Converts animation curves, including stepped keyframe tangents, to and from JSON.</summary>
     public sealed class AnimationCurveConverter : JsonConverter<AnimationCurve>
     {
+        private const string PositiveInfinityTangent = "Infinity";
+        private const string NegativeInfinityTangent = "-Infinity";
+
         public static readonly AnimationCurveConverter Instance = new();
 
         private static readonly JsonEncodedText KeysProp = JsonEncodedText.Encode("keys");
@@ -91,12 +95,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     else if (reader.ValueTextEquals("inTangent"))
                     {
                         reader.Read();
-                        inTan = reader.GetSingle();
+                        inTan = ReadTangent(ref reader);
                     }
                     else if (reader.ValueTextEquals("outTangent"))
                     {
                         reader.Read();
-                        outTan = reader.GetSingle();
+                        outTan = ReadTangent(ref reader);
                     }
                     else if (reader.ValueTextEquals("inWeight"))
                     {
@@ -136,6 +140,46 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 }
             }
             throw new JsonException("Incomplete JSON for Keyframe");
+        }
+
+        private static float ReadTangent(ref Utf8JsonReader reader)
+        {
+            if (reader.TokenType != JsonTokenType.String)
+            {
+                return reader.GetSingle();
+            }
+
+            if (reader.ValueTextEquals(PositiveInfinityTangent))
+            {
+                return float.PositiveInfinity;
+            }
+
+            if (reader.ValueTextEquals(NegativeInfinityTangent))
+            {
+                return float.NegativeInfinity;
+            }
+
+            throw new JsonException(
+                "Expected a number or a signed infinity for a keyframe tangent."
+            );
+        }
+
+        private static void WriteTangent(
+            Utf8JsonWriter writer,
+            JsonEncodedText property,
+            float tangent
+        )
+        {
+            if (float.IsInfinity(tangent))
+            {
+                writer.WriteString(
+                    property,
+                    0f < tangent ? PositiveInfinityTangent : NegativeInfinityTangent
+                );
+                return;
+            }
+
+            writer.WriteNumber(property, tangent);
         }
 
         public override AnimationCurve Read(
@@ -230,8 +274,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 writer.WriteStartObject();
                 writer.WriteNumber(TimeProp, k.time);
                 writer.WriteNumber(ValueProp, k.value);
-                writer.WriteNumber(InTangentProp, k.inTangent);
-                writer.WriteNumber(OutTangentProp, k.outTangent);
+                WriteTangent(writer, InTangentProp, k.inTangent);
+                WriteTangent(writer, OutTangentProp, k.outTangent);
 #if UNITY_2018_1_OR_NEWER
                 writer.WriteNumber(WeightedModeProp, (int)k.weightedMode);
                 writer.WriteNumber(InWeightProp, k.inWeight);
