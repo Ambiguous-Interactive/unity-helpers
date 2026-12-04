@@ -31,6 +31,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
+#if UNITY_2022_2_OR_NEWER
+        private static Gradient CreatePerceptualGradient(ColorSpace colorSpace)
+        {
+            Gradient gradient = new()
+            {
+                mode = GradientMode.PerceptualBlend,
+                colorSpace = colorSpace,
+            };
+            GradientColorKey[] colorKeys = { new(Color.black, 0f), new(Color.white, 1f) };
+            GradientAlphaKey[] alphaKeys = { new(0.25f, 0f), new(0.75f, 1f) };
+            gradient.SetKeys(colorKeys, alphaKeys);
+            return gradient;
+        }
+
+        private static void AssertPerceptualGradientMatches(Gradient original, Gradient restored)
+        {
+            Assert.That(restored.mode, Is.EqualTo(original.mode));
+            Assert.That(restored.colorSpace, Is.EqualTo(original.colorSpace));
+            Assert.That(restored.Evaluate(0.25f), Is.EqualTo(original.Evaluate(0.25f)));
+            Assert.That(restored.Evaluate(0.5f), Is.EqualTo(original.Evaluate(0.5f)));
+            Assert.That(restored.Evaluate(0.75f), Is.EqualTo(original.Evaluate(0.75f)));
+        }
+#endif
+
         [TestCase(true, TestName = "VectorJson.PositiveInfinity.PreservesSentinels")]
         [TestCase(false, TestName = "VectorJson.NegativeInfinity.PreservesSentinels")]
         public void VectorJsonPreservesUnityInfinityConstants(bool positive)
@@ -1267,6 +1291,93 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(original.colorKeys[0].color, deserialized.colorKeys[0].color);
             Assert.AreEqual(original.colorKeys[0].time, deserialized.colorKeys[0].time);
         }
+
+        [Test]
+        public void GradientJsonKeepsLegacyDefaultAndWireShape()
+        {
+            const string legacy =
+                "{\"mode\":0,\"colorKeys\":[{\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":1},\"time\":0},{\"color\":{\"r\":1,\"g\":1,\"b\":1,\"a\":1},\"time\":1}],\"alphaKeys\":[{\"alpha\":0.25,\"time\":0},{\"alpha\":0.75,\"time\":1}]}";
+
+            Gradient restored = Serializer.JsonDeserializeFast<Gradient>(
+                Encoding.UTF8.GetBytes(legacy)
+            );
+
+            Assert.That(restored.mode, Is.EqualTo(GradientMode.Blend));
+            Assert.That(restored.Evaluate(0.5f).a, Is.EqualTo(0.5f).Within(0.001f));
+#if UNITY_2022_2_OR_NEWER
+            Assert.That(restored.colorSpace, Is.EqualTo(new Gradient().colorSpace));
+#endif
+            Assert.That(
+                Encoding.UTF8.GetString(Serializer.JsonSerializeFast(restored)),
+                Is.EqualTo(legacy)
+            );
+        }
+
+        [Test]
+        public void GradientJsonReadsColorSpaceMetadataOnEverySupportedEditor()
+        {
+            const string payload = "{\"mode\":0,\"colorSpace\":1}";
+            Gradient gradient = Serializer.JsonDeserializeFast<Gradient>(
+                Encoding.UTF8.GetBytes(payload)
+            );
+
+            Assert.That(gradient.mode, Is.EqualTo(GradientMode.Blend));
+#if UNITY_2022_2_OR_NEWER
+            Assert.That(gradient.colorSpace, Is.EqualTo(ColorSpace.Linear));
+#endif
+        }
+
+        [TestCase("12", TestName = "GradientJson.InvalidColorSpace.RejectsUndefinedValue")]
+        [TestCase("true", TestName = "GradientJson.InvalidColorSpace.RejectsBoolean")]
+        public void GradientJsonRejectsInvalidColorSpace(string token)
+        {
+            string payload = $"{{\"colorSpace\":{token}}}";
+            byte[] bytes = Encoding.UTF8.GetBytes(payload);
+
+            Assert.That(Serializer.TryJsonDeserializeFast(bytes, out Gradient gradient), Is.False);
+            Assert.That(gradient == null, Is.True);
+        }
+
+#if UNITY_2022_2_OR_NEWER
+        [TestCase(ColorSpace.Linear, TestName = "GradientJson.Linear.PreservesColorSpace")]
+        [TestCase(ColorSpace.Gamma, TestName = "GradientJson.Gamma.PreservesColorSpace")]
+        public void GradientJsonPreservesPerceptualColorSpace(ColorSpace colorSpace)
+        {
+            Gradient original = CreatePerceptualGradient(colorSpace);
+            byte[] json = Serializer.JsonSerializeFast(original);
+            Gradient restored = Serializer.JsonDeserializeFast<Gradient>(json);
+
+            AssertPerceptualGradientMatches(original, restored);
+
+            ParticleSystem.MinMaxGradient particles = new(original);
+            byte[] particleJson = Serializer.JsonSerializeFast(particles);
+            ParticleSystem.MinMaxGradient restoredParticles =
+                Serializer.JsonDeserializeFast<ParticleSystem.MinMaxGradient>(particleJson);
+
+            Assert.That(restoredParticles.mode, Is.EqualTo(ParticleSystemGradientMode.Gradient));
+            AssertPerceptualGradientMatches(original, restoredParticles.gradient);
+        }
+
+        [TestCase(false, TestName = "GradientJson.Normal.PreservesColorSpace")]
+        [TestCase(true, TestName = "GradientJson.Pretty.PreservesColorSpace")]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
+        public void GradientJsonTextProfilesPreservePerceptualColorSpace(bool pretty)
+        {
+            Gradient original = CreatePerceptualGradient(ColorSpace.Linear);
+            string json = Serializer.JsonStringify(original, pretty: pretty);
+
+            Assert.That(json, Does.Contain("\"Linear\""));
+            AssertPerceptualGradientMatches(original, Serializer.JsonDeserialize<Gradient>(json));
+
+            ParticleSystem.MinMaxGradient particles = new(original);
+            string particleJson = Serializer.JsonStringify(particles, pretty: pretty);
+            ParticleSystem.MinMaxGradient restoredParticles =
+                Serializer.JsonDeserialize<ParticleSystem.MinMaxGradient>(particleJson);
+
+            Assert.That(restoredParticles.mode, Is.EqualTo(ParticleSystemGradientMode.Gradient));
+            AssertPerceptualGradientMatches(original, restoredParticles.gradient);
+        }
+#endif
 
         [Test]
         public void SphericalHarmonicsL2ConverterSerializeAndDeserializeSuccess()

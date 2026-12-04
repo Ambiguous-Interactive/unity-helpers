@@ -4,20 +4,25 @@
 namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 {
     using System;
-    using System.Collections.Generic;
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using UnityEngine;
-    using WallstopStudios.UnityHelpers.Utils;
 
+    /// <summary>Converts gradients and their color-space settings to and from JSON.</summary>
     public sealed class GradientConverter : JsonConverter<Gradient>
     {
         /// <summary>The number of keys a <see cref="Gradient"/> stores per channel.</summary>
         private const int MaximumKeys = 8;
+        private const string ColorSpaceName = "colorSpace";
 
         public static readonly GradientConverter Instance = new();
 
         private static readonly JsonEncodedText ModeProp = JsonEncodedText.Encode("mode");
+#if UNITY_2022_2_OR_NEWER
+        private static readonly JsonEncodedText ColorSpaceProp = JsonEncodedText.Encode(
+            ColorSpaceName
+        );
+#endif
         private static readonly JsonEncodedText ColorKeysProp = JsonEncodedText.Encode("colorKeys");
         private static readonly JsonEncodedText AlphaKeysProp = JsonEncodedText.Encode("alphaKeys");
 
@@ -141,6 +146,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             GradientAlphaKey[] alphaKeys = null;
             GradientMode mode = GradientMode.Blend;
             bool haveMode = false;
+#if UNITY_2022_2_OR_NEWER
+            ColorSpace? colorSpace = null;
+#endif
 
             while (reader.Read())
             {
@@ -158,6 +166,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     }
 
                     g.mode = haveMode ? mode : GradientMode.Blend;
+#if UNITY_2022_2_OR_NEWER
+                    if (colorSpace.HasValue)
+                    {
+                        g.colorSpace = colorSpace.Value;
+                    }
+#endif
                     return g;
                 }
                 if (reader.TokenType == JsonTokenType.PropertyName)
@@ -167,6 +181,28 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                         reader.Read();
                         mode = JsonSerializer.Deserialize<GradientMode>(ref reader, options);
                         haveMode = true;
+                    }
+                    else if (reader.ValueTextEquals(ColorSpaceName))
+                    {
+                        reader.Read();
+                        ColorSpace parsedColorSpace = JsonSerializer.Deserialize<ColorSpace>(
+                            ref reader,
+                            options
+                        );
+                        if (
+                            parsedColorSpace
+                            is not (
+                                ColorSpace.Uninitialized
+                                or ColorSpace.Gamma
+                                or ColorSpace.Linear
+                            )
+                        )
+                        {
+                            throw new JsonException("Invalid color space for Gradient");
+                        }
+#if UNITY_2022_2_OR_NEWER
+                        colorSpace = parsedColorSpace;
+#endif
                     }
                     else if (reader.ValueTextEquals("colorKeys"))
                     {
@@ -241,6 +277,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             writer.WriteStartObject();
             writer.WritePropertyName(ModeProp);
             JsonSerializer.Serialize(writer, value.mode, options);
+#if UNITY_2022_2_OR_NEWER
+            ColorSpace colorSpace = value.colorSpace;
+            if (colorSpace != ColorSpace.Uninitialized)
+            {
+                writer.WritePropertyName(ColorSpaceProp);
+                JsonSerializer.Serialize(writer, colorSpace, options);
+            }
+#endif
 
             writer.WritePropertyName(ColorKeysProp);
             writer.WriteStartArray();
