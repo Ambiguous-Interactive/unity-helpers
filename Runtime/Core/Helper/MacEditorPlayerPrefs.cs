@@ -31,7 +31,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             string directory = Path.Combine(home, "Library", "Preferences");
-            // Unity uses both preference prefixes across supported versions.
+            // Check the observed unity. prefix and the documented com. prefix.
             return CanQuery(Path.Combine(directory, "unity." + name))
                 && CanQuery(Path.Combine(directory, "com." + name));
         }
