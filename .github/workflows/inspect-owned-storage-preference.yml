@@ -1,0 +1,47 @@
+name: Inspect the disposable storage preference
+
+on:
+  push:
+    branches: [diagnostics/native-license-readiness-1134]
+    paths: [.github/workflows/inspect-owned-storage-preference.yml]
+
+permissions: {}
+
+jobs:
+  preference-layout:
+    name: Inspect the owned macOS preference layout
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 5
+    steps:
+      - name: Locate the file written by the probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          /usr/bin/python3 - <<'PY'
+          import os
+          import pwd
+          import re
+          import stat
+          from pathlib import Path
+
+          # The namespace belongs to the disposable probe from run 47255518132.
+          # cspell:ignore wuhbrowserstorage
+          company = "WuhBrowserStorage1134" + "ed2f69ea343553cf4286e66c80c21a3d"
+          homes = {Path.home(), Path(pwd.getpwuid(os.getuid()).pw_dir)}
+          print(f"Home paths agree: {len(homes) == 1}")
+          for home in homes:
+              preferences = home / "Library" / "Preferences"
+              for directory in (preferences, preferences / "ByHost"):
+                  if not directory.is_dir():
+                      continue
+                  for item in directory.iterdir():
+                      if company.lower() not in item.name.lower():
+                          continue
+                      attributes = item.lstat()
+                      if re.fullmatch(r"[a-zA-Z0-9_.-]{1,160}", item.name) is None:
+                          print(f"Owned preference has an unexpected filename in {directory.name}.")
+                          continue
+                      name = re.sub(re.escape(company), "<company>", item.name, flags=re.IGNORECASE)
+                      print(f"Owned layout: {directory.name}/{name} regular={stat.S_ISREG(attributes.st_mode)} "
+                            f"size={attributes.st_size}")
+          PY
