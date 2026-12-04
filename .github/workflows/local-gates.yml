@@ -29,6 +29,7 @@ jobs:
   contract-suites:
     name: Contract Suites (shard ${{ matrix.shard }})
     runs-on: ubuntu-latest
+    timeout-minutes: 12
     strategy:
       fail-fast: false
       matrix:
@@ -41,6 +42,7 @@ jobs:
       # sees a single commit, every file resolves to the year of that commit, and the gate skips
       # itself rather than measuring anything.
       - name: Checkout
+        timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: unity-helpers
@@ -48,6 +50,7 @@ jobs:
           persist-credentials: false
 
       - name: Setup Python
+        timeout-minutes: 3
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
         with:
           python-version: "3.11"
@@ -55,12 +58,14 @@ jobs:
           cache-dependency-path: unity-helpers/scripts/python~/uv.lock
 
       - name: Install uv
+        timeout-minutes: 3
         run: python -m pip install --disable-pip-version-check uv==0.13.8
 
       # Read the pin out of the workflows rather than restating it. Dependabot bumps a `uses:` SHA
       # but never a `ref:` input, so a hand-copied commit checks out the previous policy and the
       # parity suite then passes against the wrong version.
       - name: Resolve pinned central cleanup policy commit
+        timeout-minutes: 3
         id: policy_pin
         working-directory: unity-helpers
         shell: bash
@@ -79,6 +84,7 @@ jobs:
       # and a Dependabot pull request is the one place a build-lock bump can be caught before it
       # merges, because every licensed Unity leg is skipped there for want of secrets.
       - name: Checkout immutable central cleanup policy
+        timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: Ambiguous-Interactive/ambiguous-organization-build-lock
@@ -88,6 +94,7 @@ jobs:
           persist-credentials: false
 
       - name: Require centrally approved build-lock action pins
+        timeout-minutes: 3
         working-directory: unity-helpers
         env:
           BUILD_LOCK_POLICY_ROOT: ${{ github.workspace }}/build-lock-policy
@@ -97,6 +104,7 @@ jobs:
       # rule and `cache: npm` on its own fails the job outright with "Dependencies lock file is not
       # found". Same shape as validate-formatting.yml, for the same reason.
       - name: Setup Node.js (cached)
+        timeout-minutes: 3
         if: ${{ hashFiles('unity-helpers/package-lock.json') != '' }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
@@ -105,12 +113,14 @@ jobs:
           cache-dependency-path: unity-helpers/package-lock.json
 
       - name: Setup Node.js (no cache)
+        timeout-minutes: 3
         if: ${{ hashFiles('unity-helpers/package-lock.json') == '' }}
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "22"
 
       - name: Setup .NET
+        timeout-minutes: 3
         id: dotnet
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         env:
@@ -129,6 +139,7 @@ jobs:
           test "$selected_sdk" = "${EXPECTED_DOTNET_SDK:?Missing installed SDK version}"
 
       - name: Install dependencies
+        timeout-minutes: 3
         working-directory: unity-helpers
         run: |
           set -euo pipefail
@@ -139,18 +150,20 @@ jobs:
           fi
 
       - name: Validate migrated Python scripts
+        timeout-minutes: 3
         if: matrix.shard == 0
         working-directory: unity-helpers
         run: npm run lint:python
 
       - name: Select GNU timeout for process-group controls
+        timeout-minutes: 3
         shell: bash
         run: |
           set -euo pipefail
           timeout_version="$(timeout --version)"
           if [[ "$timeout_version" != *"(GNU coreutils)"* ]]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y --no-install-recommends gnu-coreutils
+            sudo timeout --kill-after=5s 60s apt-get update -qq
+            sudo timeout --kill-after=5s 60s apt-get install -y --no-install-recommends gnu-coreutils
             gnu_timeout="$(command -v gnutimeout)"
             gnu_tools="$RUNNER_TEMP/unity-helpers-gnu-tools"
             mkdir -p "$gnu_tools"
@@ -162,6 +175,7 @@ jobs:
           fi
 
       - name: Run bounded-random arithmetic proof
+        timeout-minutes: 3
         if: matrix.shard == 0
         working-directory: unity-helpers
         run: |
@@ -169,6 +183,7 @@ jobs:
           timeout 2m uv run --project scripts/python~ --locked --no-dev --group proof python scripts/random-quality/verify-bounded-sampling.py
 
       - name: Setup .NET for CSharpier
+        timeout-minutes: 3
         id: formatter-dotnet
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         env:
@@ -189,6 +204,7 @@ jobs:
       # The pre-commit integration suite drives scripts/format-staged-csharp.ps1, which shells out to
       # CSharpier. Without the restore it would exercise a missing tool rather than the binding.
       - name: Restore .NET tools
+        timeout-minutes: 3
         working-directory: unity-helpers
         run: dotnet tool restore
 
@@ -200,6 +216,7 @@ jobs:
       # This suite also stages the release .unitypackage payload under Assets and verifies that its
       # runtime asmdef keeps the same default-on serialization path as a Package Manager install.
       - name: Record task selection and native coverage proposal
+        timeout-minutes: 3
         if: matrix.shard == 0
         working-directory: unity-helpers
         env:
@@ -207,6 +224,7 @@ jobs:
         run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/agent_check.py --tier pr --base "$AGENT_CHECK_BASE" --plan --json
 
       - name: Run contract suites
+        timeout-minutes: 8
         working-directory: unity-helpers
         env:
           BUILD_LOCK_POLICY_ROOT: ${{ github.workspace }}/build-lock-policy
@@ -221,6 +239,7 @@ jobs:
         run: git rev-parse HEAD > "$RUNNER_TEMP/contract-shard-$SHARD.txt"
 
       - name: Retain completed shard
+        timeout-minutes: 2
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: contract-shard-${{ matrix.shard }}
@@ -231,11 +250,13 @@ jobs:
   contract-suites-success:
     name: Contract Suites
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     needs: contract-suites
     if: ${{ always() }}
     steps:
       # Require positive evidence even if Actions misreports an abandoned matrix job.
       - name: Download shard receipts
+        timeout-minutes: 2
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: contract-shard-*
@@ -263,15 +284,18 @@ jobs:
   typecheck-phases:
     name: Type-check (${{ matrix.phase }})
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         phase: [sources, controls]
     steps:
       - name: Checkout
+        timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Setup .NET
+        timeout-minutes: 3
         id: dotnet
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         env:
@@ -290,11 +314,13 @@ jobs:
           test "$selected_sdk" = "${EXPECTED_DOTNET_SDK:?Missing installed SDK version}"
 
       - name: Setup Node
+        timeout-minutes: 3
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "22"
 
       - name: Cache NuGet packages
+        timeout-minutes: 3
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.nuget/packages
@@ -303,24 +329,29 @@ jobs:
             hashFiles('Generator~/**/*.csproj', 'Generator~/**/*.props', 'Generator~/**/*.targets', '**/NuGet.Config', '**/nuget.config') }}
 
       - name: Setup Python tooling
+        timeout-minutes: 3
         uses: ./.github/actions/setup-python-tools
 
       # Separate checkouts keep control-injected build outputs away from ordinary builds.
       # Both commands remain whole: every source variant and every negative control still runs.
       - name: Type-check the runtime and test sources
+        timeout-minutes: 15
         if: matrix.phase == 'sources'
         run: npm run typecheck:unity
 
       - name: Verify value enumeration and allocation controls
+        timeout-minutes: 3
         if: matrix.phase == 'sources'
         shell: bash
         run: npm run test:enumeration
 
       - name: Verify scene canonicalization and reference identity
+        timeout-minutes: 3
         if: matrix.phase == 'sources'
         run: npm run test:stable-assets
 
       - name: Run integer-map correctness without Unity
+        timeout-minutes: 3
         if: matrix.phase == 'sources'
         run: npm run test:intmap
 
@@ -331,6 +362,7 @@ jobs:
       # Parallel SDK startup hit a missing NuGet-Migrations shared-memory directory before compilation.
       # Keep local two-worker iteration while avoiding competing SDK launches in this job.
       - name: Prove each type-check gate can still fail
+        timeout-minutes: 15
         if: matrix.phase == 'controls'
         run: npm run typecheck:controls -- --jobs=1
 
@@ -339,6 +371,7 @@ jobs:
     needs: typecheck-phases
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 3
     steps:
       - name: Require both type-check phases
         env:
@@ -359,9 +392,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
+        timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
       - name: Setup Node
+        timeout-minutes: 3
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: "22"
@@ -369,6 +404,7 @@ jobs:
           cache-dependency-path: package.json
 
       - name: Install Node tools
+        timeout-minutes: 3
         shell: pwsh
         run: |
           if (Test-Path package-lock.json) {
@@ -378,19 +414,23 @@ jobs:
           }
 
       - name: Setup Python tooling
+        timeout-minutes: 3
         uses: ./.github/actions/setup-python-tools
 
       - name: Check strict Python policies on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'metadata'
         shell: pwsh
         run: uv run --project scripts/python~ --locked python scripts/python~/check.py
 
       - name: Verify assembly discovery on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'metadata'
         shell: pwsh
         run: uv run --project scripts/python~ --locked pytest scripts/tests/test_asmdef.py -q
 
       - name: Verify workspace and log adapters on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'metadata'
         shell: pwsh
         run: >-
@@ -399,6 +439,7 @@ jobs:
           -q --durations=20
 
       - name: Verify metadata validation on Windows
+        timeout-minutes: 7
         if: matrix.phase == 'metadata'
         shell: pwsh
         # Keep each test file in one worker. A worker crash fails the check.
@@ -433,6 +474,7 @@ jobs:
           -vv --durations=20
 
       - name: Verify compiler payload publication on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'metadata'
         shell: pwsh
         run: >-
@@ -441,6 +483,7 @@ jobs:
           -k "not project_copy_configuration and not debug_payload_copy"
 
       - name: Verify process orchestration on Windows
+        timeout-minutes: 7
         if: matrix.phase == 'orchestration'
         shell: pwsh
         run: >-
@@ -451,11 +494,13 @@ jobs:
           -vv --durations=20
 
       - name: Verify Unity result publication on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'orchestration'
         shell: pwsh
         run: npm run test:unity-test-filter
 
       - name: Verify loaded framework evidence on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'orchestration'
         shell: pwsh
         run: >-
@@ -463,11 +508,13 @@ jobs:
           -k "archive_cannot_register or identical_bytes_cannot_replace or persistent_changes_after_python_verification"
 
       - name: Verify nullable consumer player manifests on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'orchestration'
         shell: pwsh
         run: npm run test:il2cpp-conversion-inputs
 
       - name: Setup .NET for CSharpier on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'orchestration'
         id: windows-formatter-dotnet
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
@@ -493,6 +540,7 @@ jobs:
         run: npm run format:csharp:check
 
       - name: Verify durable journal recovery on Windows
+        timeout-minutes: 3
         if: matrix.phase == 'orchestration'
         env:
           DOTNET_ROLL_FORWARD: Major
