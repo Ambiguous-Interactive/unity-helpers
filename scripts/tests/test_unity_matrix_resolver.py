@@ -106,7 +106,8 @@ def test_frozen_javascript_results() -> None:
     for candidates in versions:
         for version, mode, requested in product(requests, modes, acceptance):
             record(
-                partial(resolver.resolve_test_matrix, candidates, version, mode, requested), lines
+                partial(resolver.resolve_test_matrix, candidates, version, mode, requested),
+                lines,
             )
         record(partial(resolver.latest_version, candidates), lines)
         record(partial(resolver.resolve_compatibility_matrix, candidates), lines)
@@ -194,7 +195,10 @@ def test_cli_appends_ordered_lf_matrix_and_summary(
 @pytest.mark.parametrize(
     ("environment", "error"),
     [
-        ({"INPUT_UNITY_VERSION": "9999.1.1f1"}, "Unsupported Unity version: 9999.1.1f1"),
+        (
+            {"INPUT_UNITY_VERSION": "9999.1.1f1"},
+            "Unsupported Unity version: 9999.1.1f1",
+        ),
         ({"INPUT_TEST_MODE": "browser"}, "Unsupported Unity test mode: browser"),
         (
             {"GITHUB_EVENT_NAME": "pull_request"},
@@ -204,7 +208,10 @@ def test_cli_appends_ordered_lf_matrix_and_summary(
             {"GITHUB_EVENT_NAME": "pull_request", "AGENT_CHECK_BASE": "0" * 40},
             "Affected inventory failed:",
         ),
-        ({"GITHUB_OUTPUT": ""}, "GITHUB_OUTPUT is required to publish the Unity test matrix."),
+        (
+            {"GITHUB_OUTPUT": ""},
+            "GITHUB_OUTPUT is required to publish the Unity test matrix.",
+        ),
     ],
 )
 def test_invalid_matrix_keeps_both_output_files(
@@ -214,7 +221,8 @@ def test_invalid_matrix_keeps_both_output_files(
     for path in (out, summary):
         path.write_bytes(b"retained\n")
     result = run_cli(
-        {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary), **environment}, tmp_path
+        {"GITHUB_OUTPUT": str(out), "GITHUB_STEP_SUMMARY": str(summary), **environment},
+        tmp_path,
     )
     assert result.returncode == 1
     assert result.stdout == b""
@@ -283,7 +291,9 @@ def pull_request_matrix(files: list[str], root: Path = ROOT) -> resolver.Matrix:
         pytest.param(["NEW-PAGE.md"], "true", id="root-markdown-without-meta"),
         pytest.param(["AGENTS.md.meta"], "true", id="root-markdown-meta"),
         pytest.param(
-            ["docs/index.md", "Runtime/Core/Helper/ElapsedTime.cs"], "true", id="docs-and-runtime"
+            ["docs/index.md", "Runtime/Core/Helper/ElapsedTime.cs"],
+            "true",
+            id="docs-and-runtime",
         ),
         pytest.param(["Runtime/Core/Helper/ElapsedTime.cs.meta"], "true", id="runtime-meta"),
         pytest.param(["Samples~/README.md"], "true", id="sample-markdown"),
@@ -340,12 +350,43 @@ def test_unavailable_unity_workflows_run_unity(tmp_path: Path) -> None:
     assert matrix.get("unity-inputs") == [[".llm/context.md", resolver.UNITY_INPUT]]
 
 
-def test_published_classification_is_capped_but_counted() -> None:
-    files = [f".llm/generated/{index:04}.md" for index in range(resolver.UNITY_INPUTS_LIMIT + 7)]
+@pytest.mark.parametrize(
+    ("extra", "required"),
+    [
+        pytest.param(0, "false", id="at-limit-skips"),
+        pytest.param(1, "true", id="over-limit-runs"),
+    ],
+)
+def test_only_a_fully_listed_change_set_can_skip(extra: int, required: str) -> None:
+    files = [
+        f".llm/generated/{index:04}.md" for index in range(resolver.UNITY_INPUTS_LIMIT + extra)
+    ]
     matrix = pull_request_matrix(files)
-    assert matrix.get("unity-required") == "false"
+    assert matrix.get("unity-required") == required
     assert matrix.get("unity-inputs-count") == len(files)
     assert len(matrix.get("unity-inputs", [])) == resolver.UNITY_INPUTS_LIMIT
+
+
+@pytest.mark.parametrize("missing", [False, True], ids=["nested-call", "unreadable-call"])
+def test_transitively_called_workflows_are_never_skippable(tmp_path: Path, missing: bool) -> None:
+    write(
+        tmp_path,
+        ".github/workflows/unity-tests.yml",
+        "jobs:\n  shared:\n    uses: ./.github/workflows/shared.yml\n",
+    )
+    write(
+        tmp_path,
+        ".github/workflows/shared.yml",
+        "jobs:\n  nested:\n    uses: ./.github/workflows/nested.yml\n"
+        "  again:\n    uses: ./.github/workflows/unity-tests.yml\n",
+    )
+    if not missing:
+        write(tmp_path, ".github/workflows/nested.yml")
+    write(tmp_path, ".github/workflows/other.yml")
+    files = [".github/workflows/nested.yml", ".github/workflows/other.yml"]
+    labels = [label for _, label in pull_request_matrix(files, tmp_path).get("unity-inputs", [])]
+    expected_other = resolver.UNITY_INPUT if missing else "non-Unity workflow"
+    assert labels == [resolver.UNITY_INPUT, expected_other]
 
 
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", "merge_group"])
@@ -451,9 +492,7 @@ def test_every_unity_gate_reads_the_same_resolver_decision() -> None:
             "needs.matrix-config.outputs.unity-skip == 'true') &&\n"
         ) in workflow_job(job), job
     assert (
-        "        ${{ steps.resolve.outputs.unity-required == 'false' &&\n"
-        "          steps.resolve.outputs.unity-inputs-count != '' && "
-        "steps.resolve.outputs.unity-inputs-count != '0' }}\n"
+        "      unity-skip: ${{ steps.resolve.outputs.unity-required == 'false' }}\n"
     ) in workflow_job("matrix-config")
 
 

@@ -41,7 +41,7 @@ HIDDEN_INERT_TREES = (
     (".github/ISSUE_TEMPLATE/", "issue templates"),
 )
 UNITY_INPUT = "Unity input"
-# The published per-file list is capped so a large change set cannot overflow job outputs.
+# A skip lists every file; a larger change set runs Unity instead of overflowing job outputs.
 UNITY_INPUTS_LIMIT = 50
 REUSABLE_WORKFLOW = re.compile(r"uses:\s*\./\.github/workflows/([A-Za-z0-9_.-]+)")
 Exclusion = TypedDict("Exclusion", {"unity-version": str})
@@ -136,15 +136,23 @@ def resolve_compatibility_matrix(values: object) -> Matrix:
 
 
 def reusable_unity_workflows(root: Path) -> frozenset[str]:
-    """Return the workflow files any Unity workflow calls through `uses: ./.github/workflows/`."""
-    workflows = sorted((root / ".github/workflows").glob("unity-*.y*ml"))
-    if not workflows:
+    """Return every workflow a Unity workflow reaches through `uses: ./.github/workflows/` calls.
+
+    Calls are followed transitively. A reachable workflow that cannot be read raises, so the
+    caller classifies every file as a Unity input.
+    """
+    directory = root / ".github/workflows"
+    pending = [path.name for path in sorted(directory.glob("unity-*.y*ml"))]
+    if not pending:
         raise ValueError("No Unity workflow was found.")
-    return frozenset(
-        f".github/workflows/{name}"
-        for path in workflows
-        for name in REUSABLE_WORKFLOW.findall(path.read_text(encoding="utf-8"))
-    )
+    seen: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        pending.extend(REUSABLE_WORKFLOW.findall((directory / name).read_text(encoding="utf-8")))
+    return frozenset(f".github/workflows/{name}" for name in seen)
 
 
 def unity_skip_category(file: str, root: Path, called: frozenset[str]) -> str | None:
@@ -195,7 +203,12 @@ def resolve_pull_request_matrix(values: object, files: list[str], *, root: Path 
         selection = select(files, "pr", root)
         proposal = selection["unity"]
         classification, failure = unity_input_classification(selection["files"], root)
-    required = not classification or any(label == UNITY_INPUT for _, label in classification)
+    # A change set too large to list in full runs Unity, so every skip is fully reported.
+    required = (
+        not classification
+        or len(classification) > UNITY_INPUTS_LIMIT
+        or any(label == UNITY_INPUT for _, label in classification)
+    )
     if not required:
         counts: dict[str, int] = {}
         for _, label in classification:

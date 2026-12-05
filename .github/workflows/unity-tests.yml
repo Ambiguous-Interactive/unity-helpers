@@ -270,11 +270,9 @@ jobs:
       unity-exclusions: ${{ steps.resolve.outputs.unity-exclusions }}
       release-unity-version: ${{ steps.release_version.outputs.version }}
       test-modes: ${{ steps.resolve.outputs.test-modes }}
-      # `true` only when the resolver proved every changed file of a pull request is on its
-      # tested allowlist and counted them; a missing or malformed output runs Unity.
-      unity-skip: >-
-        ${{ steps.resolve.outputs.unity-required == 'false' &&
-          steps.resolve.outputs.unity-inputs-count != '' && steps.resolve.outputs.unity-inputs-count != '0' }}
+      # `true` only on the resolver's literal `false`, which it publishes only for a nonempty,
+      # fully listed pull request change set on its tested allowlist; any other output runs Unity.
+      unity-skip: ${{ steps.resolve.outputs.unity-required == 'false' }}
       unity-reason: ${{ steps.resolve.outputs.reason }}
       unity-inputs: ${{ steps.resolve.outputs.unity-inputs }}
       unity-inputs-count: ${{ steps.resolve.outputs.unity-inputs-count }}

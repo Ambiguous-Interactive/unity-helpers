@@ -190,11 +190,15 @@ top-level workflows not named `unity-*` that no Unity workflow calls, and root m
 existing, unchanged `.meta` other than the root readme, the
 changelog and other export-smoke entries. Documentation and scripts always run
 Unity, because editor tests read files such as the documentation image manifest from disk. Any
-other file, an empty change list, or a failure to read the Unity workflows runs Unity.
+other file, a workflow any Unity workflow reaches through reusable calls, an empty change list,
+more than 50 changed files, or a failure to read the Unity workflows runs Unity.
 `Unity CI Success` and the test and package smoke aggregates pass a skip only on that recorded
-decision over a nonzero file count. They list the classification of up to 50 files and still fail
-on a run, failure or cancellation. Pushes, manual dispatches and Unity Compatibility keep full
-coverage.
+decision, and still fail on a run, failure or cancellation. `Unity CI Success` lists each file's
+classification; the other two aggregates print only a generic skip message. Fork and Dependabot
+pull requests are separate: they never queue licensed jobs, whatever they change, and the gates
+pass them on that basis. Pushes and Unity Compatibility keep full coverage. A manual dispatch keeps
+full coverage with default inputs; setting `test-mode` runs only that mode, and setting
+`native-readback-run-id` runs no licensed Unity test job.
 
 Repository check processes disable automatic Python bytecode cache writes. This keeps parallel checks
 from changing inputs while the acceptance runner records its strict source census.
