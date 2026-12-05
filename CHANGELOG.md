@@ -67,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Change JSON loads of colors, `Color32` and quaternions that omit `a` or `w` to read 0, matching Unity. A hand-written `{"r":1,"g":0,"b":0}` now loads transparent; write `"a":1` for opaque ([#1439](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1439)).
+- Change JSON loads of colors, `Color32` and quaternions that omit `a` or `w` to read 0, matching Unity. A hand-written `{"r":1,"g":0,"b":0}` now loads transparent; write `"a":1` (`Color`) or `"a":255` (`Color32`) for opaque ([#1439](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1439)).
 - Move validation workspace mutation snapshots onto typed deep copies, preserving rollback, persistence failure handling and Undo behavior ([#870](https://github.com/Ambiguous-Interactive/unity-helpers/issues/870)).
 - Move dictionary apply recovery records onto the package JSON serializer, preserving numeric enums, field names, recovery hashes and legacy v1/v2 payload reads ([#870](https://github.com/Ambiguous-Interactive/unity-helpers/issues/870)).
 - Report multi-dimensional arrays, raw dictionaries and sets, delegates and `Nullable<T>` fields in `WUH002`, including inside nested `[Serializable]` types, `[field: SerializeField]` auto-properties, and supported dictionary values, with version-aware dictionary reporting and shape-specific fixes ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).

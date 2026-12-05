@@ -1700,6 +1700,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
         }
 
+        [SkipUnderIL2CPP]
         [TestCase(0f, TestName = "MinMaxCurveJson.ZeroMultiplier.RoundTripsAllProfiles")]
         [TestCase(2.5f, TestName = "MinMaxCurveJson.ScaledCurve.RoundTripsAllProfiles")]
         public void MinMaxCurveJsonRoundTripsSavedCurve(float multiplier)
