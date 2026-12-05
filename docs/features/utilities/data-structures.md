@@ -556,15 +556,15 @@ Raw data: [iteration](../../performance/intmap-iteration-evidence.json) and
 ### Lookup and insertion compared with 3.7.1
 
 A replay of a consumer's iteration-heavy harness on Linux x64 compares `Dictionary`, release
-3.7.1, and a pre-release development build of the 3.7.2 map; later 3.7.2 lookup changes are not
-included. Each runtime ran three fresh processes with one warm-up and 21 rotating rounds over dense,
+3.7.1, and a pre-release development build of the 3.7.2 map; later 3.7.2 lookup and insert
+changes are not included. Each runtime ran three fresh processes with one warm-up and 21 rotating rounds over dense,
 seeded sparse, and `i * 1024` keys. The ranges cover 64 and 1,024 entries; ratios compare median
 process medians, and lower is faster.
 
-| Runtime     | Pair iteration / Dictionary | Hits / 3.7.1 | Misses / 3.7.1 | Fresh insert / 3.7.1 |
-| ----------- | --------------------------- | ------------ | -------------- | -------------------- |
-| .NET 10     | 0.821–0.979                 | 0.980–1.084  | 1.089–1.436    | 1.077–1.155          |
-| Mono 6.14.1 | 1.059–1.107                 | 0.996–1.224  | 1.016–1.120    | 1.068–1.272          |
+| Runtime | Pair iteration / Dictionary | Hits / 3.7.1 | Misses / 3.7.1 | Fresh insert / 3.7.1 |
+| ------- | --------------------------- | ------------ | -------------- | -------------------- |
+| .NET 10 | 0.821–0.979                 | 0.980–1.084  | 1.089–1.436    | 1.077–1.155          |
+| Mono    | 1.059–1.107                 | 0.996–1.224  | 1.016–1.120    | 1.068–1.272          |
 
 Iteration stays within 1.5x of `Dictionary` in every tested shape. Lookup and insert costs exceed
 3.7.1's by more than 10% in several cells; at eight dense keys, .NET misses take about twice 3.7.1's
