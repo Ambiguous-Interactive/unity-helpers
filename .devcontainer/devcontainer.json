@@ -87,7 +87,7 @@
   // 1. Fix volume mount permissions (Docker named volumes are root-owned)
   // 2. Restore .NET tools (CSharpier, etc.)
   // 3. Install npm dependencies (markdownlint-cli, cspell, prettier)
-  // 4. Install/update AI coding agent CLIs and MCP runtimes (latest via npm)
+  // 4. Bootstrap native agent CLIs and refresh npm-managed tools
   // 5. Check Codex authentication state (advisory)
   // 6. Sync Unity and shared MCP client configs (all agents)
   // 7. Install git hooks
@@ -491,6 +491,10 @@
   "mounts": [
     // Keep Linux npm tools on native storage while the Windows Editor reads the shared source.
     "source=unity-helpers-${devcontainerId}-node-modules,target=${containerWorkspaceFolder}/node_modules,type=volume,volume-nocopy",
+    // Persist native launchers and release files together across rebuilds.
+    "source=unity-helpers-${devcontainerId}-local-bin,target=/home/vscode/.local/bin,type=volume",
+    "source=unity-helpers-${devcontainerId}-claude-releases,target=/home/vscode/.local/share/claude,type=volume",
+    "source=unity-helpers-${devcontainerId}-opencode-bin,target=/home/vscode/.opencode/bin,type=volume",
     "source=unity-helpers-${devcontainerId}-codex,target=/home/vscode/.codex,type=volume",
     "source=unity-helpers-${devcontainerId}-claude,target=/home/vscode/.claude,type=volume",
     "source=unity-helpers-${devcontainerId}-claude-zai,target=/home/vscode/.claude-zai,type=volume",

@@ -340,6 +340,9 @@ RUN FETCH_JS_DIR="$(find /opt/mcp-uv-tools/mcp-server-fetch -type d -path '*/rea
 # Note: /var/lib/docker is managed by the Docker-in-Docker feature and must
 # remain root-owned. It is NOT pre-created here (the DinD feature handles it).
 RUN mkdir -p /home/vscode/.codex \
+    /home/vscode/.local/bin \
+    /home/vscode/.local/share/claude \
+    /home/vscode/.opencode/bin \
     /home/vscode/.claude \
     /home/vscode/.claude-zai \
     /home/vscode/.claude-openrouter \
@@ -351,7 +354,8 @@ RUN mkdir -p /home/vscode/.codex \
     /home/vscode/.copilot \
     /home/vscode/.config/gh \
     /home/vscode/.mcp-auth \
-    && chown vscode:vscode /home/vscode/.local /home/vscode/.local/share \
+    && chown vscode:vscode /home/vscode/.local /home/vscode/.local/share /home/vscode/.opencode \
+    && chown vscode:vscode /home/vscode/.local/bin /home/vscode/.local/share/claude /home/vscode/.opencode/bin \
     && chown -R vscode:vscode /home/vscode/.codex /home/vscode/.claude /home/vscode/.claude-zai /home/vscode/.claude-openrouter /home/vscode/.config/opencode /home/vscode/.local/share/opencode /home/vscode/.local/state/opencode /home/vscode/.config/nanocoder /home/vscode/.local/share/nanocoder /home/vscode/.copilot /home/vscode/.config/gh /home/vscode/.mcp-auth \
     && chmod 0700 /home/vscode/.codex /home/vscode/.claude /home/vscode/.claude-zai /home/vscode/.claude-openrouter /home/vscode/.config/opencode /home/vscode/.local/share/opencode /home/vscode/.local/state/opencode /home/vscode/.config/nanocoder /home/vscode/.local/share/nanocoder /home/vscode/.copilot /home/vscode/.config/gh /home/vscode/.mcp-auth
 
@@ -373,18 +377,12 @@ RUN dotnet tool install -g csharpier --version 1.4.2
 # added below (ENV for processes, profile.d for login shells).
 RUN npm config set prefix "${HOME}/.local"
 
-# Pre-install the AI coding agent CLIs and local MCP runtime packages so a freshly
-# built/rebuilt image has them even before post-create runs. post-create.sh and
-# post-start.sh refresh these to the latest versions, so this layer is a fast
-# offline-safe baseline rather than the source of truth.
-RUN npm install -g --no-fund --no-audit --allow-scripts=opencode-ai \
-    "@openai/codex@latest" \
-    "opencode-ai@latest" \
+# Keep an image baseline for the npm-managed tools. The lifecycle scripts
+# bootstrap the standalone coding agents into user-owned volumes.
+RUN npm install -g --no-fund --no-audit \
     "@nanocollective/nanocoder@latest" \
     "@z_ai/mcp-server@latest" \
     "mcp-remote@latest" \
-    && "$(npm prefix -g)/bin/codex" --version \
-    && "$(npm prefix -g)/bin/opencode" --version \
     && "$(npm prefix -g)/bin/nanocoder" --version \
     && test -x "$(npm prefix -g)/bin/zai-mcp-server" \
     && "$(npm prefix -g)/bin/mcp-remote" --version

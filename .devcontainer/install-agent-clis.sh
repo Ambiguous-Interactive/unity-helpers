@@ -1,35 +1,11 @@
 #!/usr/bin/env bash
 # shellcheck shell=bash
-# =============================================================================
-# install-agent-clis.sh
-# -----------------------------------------------------------------------------
-# Idempotently install the latest AI coding agent CLIs and MCP runtime packages
-# as user-global npm packages. This script is safe to run on every container
-# start.
-#
-# Packages installed:
-#   * @openai/codex                (bin: codex)
-#   * @anthropic-ai/claude-code    (bin: claude)
-#   * opencode-ai                  (bin: opencode)
-#   * @nanocollective/nanocoder    (bin: nanocoder)
-#   * @z_ai/mcp-server             (bin: zai-mcp-server)
-#   * mcp-remote                   (bin: mcp-remote)
-#
-# Behavior:
-#   * Resolves each package's npm latest dist-tag with a bounded timeout.
-#   * Skips install when the current version already matches latest.
-#   * Installs into NPM_CONFIG_PREFIX (default: $HOME/.local) without sudo.
-#   * Retries transient failures with small backoff.
-#   * Never fails callers; offline and registry errors are non-fatal.
-#   * One missing package never blocks installing the others.
-# =============================================================================
+# Ensure the standalone agent CLIs and refresh the npm-managed tools.
+# Lifecycle callers treat install failures as advisory.
 
 set -euo pipefail
 
 PACKAGES=(
-    "@openai/codex|codex"
-    "@anthropic-ai/claude-code|claude"
-    "opencode-ai|opencode"
     "@nanocollective/nanocoder|nanocoder"
     "@z_ai/mcp-server|zai-mcp-server"
     "mcp-remote|mcp-remote"
@@ -37,7 +13,6 @@ PACKAGES=(
 NPM_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.local}"
 VIEW_TIMEOUT_SECONDS="${CODEX_NPM_VIEW_TIMEOUT_SECONDS:-20}"
 INSTALL_TIMEOUT_SECONDS="${CODEX_NPM_INSTALL_TIMEOUT_SECONDS:-300}"
-VERSION_TIMEOUT_SECONDS="${CODEX_VERSION_TIMEOUT_SECONDS:-10}"
 LOG_PREFIX="[install-agent-clis]"
 
 log() {
@@ -53,13 +28,15 @@ usage() {
 Usage: install-agent-clis.sh [--force-latest-check]
 
 Options:
-  --force-latest-check   Accepted for compatibility. Latest is always checked.
+  --force-latest-check   Also update already-installed native agent CLIs.
 EOF
 }
 
+native_options=(--ensure)
 while [ "$#" -gt 0 ]; do
     case "$1" in
         --force-latest-check)
+            native_options=()
             ;;
         --help|-h)
             usage
@@ -72,29 +49,26 @@ while [ "$#" -gt 0 ]; do
     shift
 done
 
+native_status=0
+bash "$(dirname "${BASH_SOURCE[0]}")/install-native-agent-clis.sh" "${native_options[@]}" || native_status=$?
+
 if ! command -v npm >/dev/null 2>&1; then
-    warn "npm not found; skipping agent CLI and MCP runtime installs."
-    exit 0
+    warn "npm not found; skipping npm tools and MCP runtime installs."
+    exit "$native_status"
 fi
 
 export NPM_CONFIG_PREFIX="${NPM_PREFIX}"
-export PATH="${NPM_PREFIX}/bin:${PATH}"
+export PATH="${HOME}/.local/bin:${NPM_PREFIX}/bin:${PATH}"
 
 if ! mkdir -p "${NPM_PREFIX}"; then
     warn "Unable to create npm prefix directory: ${NPM_PREFIX}."
-    exit 0
+    exit "$native_status"
 fi
 
 if [[ ! -w "${NPM_PREFIX}" ]]; then
     warn "npm prefix '${NPM_PREFIX}' is not writable; skipping install."
     warn "Run: sudo chown -R \"$(id -u):$(id -g)\" '${NPM_PREFIX}'"
-    exit 0
-fi
-
-NPM_VERSION="$(timeout "${VIEW_TIMEOUT_SECONDS}" npm --version 2>/dev/null || true)"
-NPM_MAJOR_VERSION=0
-if [[ "$NPM_VERSION" =~ ^([0-9]+)\. ]]; then
-    NPM_MAJOR_VERSION="${BASH_REMATCH[1]}"
+    exit "$native_status"
 fi
 
 # Read the currently installed version from the user-global install location.
@@ -120,8 +94,8 @@ view_key() {
     echo "${1//\//@}"
 }
 
-# Resolve every latest version concurrently: five serial `npm view` calls with a 20s timeout
-# each could stall a container start for ~100s against a slow or unreachable registry. The
+# Resolve every latest version concurrently: serial `npm view` calls with a 20s timeout
+# each could stall a container start against a slow or unreachable registry. The
 # installs stay serial because concurrent global installs into one prefix are not safe.
 resolve_latest_versions() {
     VIEW_DIR="$(mktemp -d)"
@@ -135,24 +109,14 @@ resolve_latest_versions() {
 
 verify_package() {
     local bin="$1"
-    command -v "${bin}" >/dev/null 2>&1 || return 1
-    case "$bin" in
-        opencode|claude) timeout "${VERSION_TIMEOUT_SECONDS}" "$bin" --version >/dev/null 2>&1 ;;
-        *) return 0 ;;
-    esac
+    test -x "${NPM_PREFIX}/bin/${bin}"
 }
 
 install_package() {
     local pkg="$1" bin="$2" latest="$3"
     local attempt
-    local install_options=()
-    if ((10#$NPM_MAJOR_VERSION >= 12)); then
-        case "$pkg" in
-            opencode-ai|@anthropic-ai/claude-code) install_options+=(--allow-scripts="$pkg") ;;
-        esac
-    fi
     for attempt in 1 2 3; do
-        if timeout "${INSTALL_TIMEOUT_SECONDS}" npm install -g "${pkg}@${latest}" "${install_options[@]}" --silent --no-fund --no-audit; then
+        if timeout "${INSTALL_TIMEOUT_SECONDS}" npm install -g "${pkg}@${latest}" --silent --no-fund --no-audit; then
             hash -r 2>/dev/null || true
             if verify_package "${bin}"; then
                 log "${pkg} ready: $(${bin} --version 2>/dev/null | head -1 || echo "${latest}")"
@@ -208,4 +172,4 @@ if [ "${failures}" -gt 0 ]; then
     warn "${failures} package(s) could not be verified; continuing without them."
 fi
 
-exit 0
+exit "$native_status"

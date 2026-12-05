@@ -27,7 +27,7 @@ NPM_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.local}"
 CODEX_VERSION_TIMEOUT_SECONDS="${CODEX_VERSION_TIMEOUT_SECONDS:-10}"
 CODEX_LOGIN_STATUS_TIMEOUT_SECONDS="${CODEX_LOGIN_STATUS_TIMEOUT_SECONDS:-5}"
 
-export PATH="${NPM_PREFIX}/bin:${PATH}"
+export PATH="${HOME}/.local/bin:${NPM_PREFIX}/bin:${PATH}"
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -64,6 +64,9 @@ log_step "Fixing volume mount permissions"
 
 VOLUME_DIRS=(
     "/home/vscode/.codex"
+    "/home/vscode/.local/bin"
+    "/home/vscode/.local/share/claude"
+    "/home/vscode/.opencode/bin"
     "/home/vscode/.claude"
     "/home/vscode/.claude-zai"
     "/home/vscode/.claude-openrouter"
@@ -143,13 +146,12 @@ uv sync --project "$SCRIPT_DIR/../scripts/python~" --locked
 log_ok "Locked Python tooling is available"
 
 # ── Step 4: Install/update AI coding agents and MCP runtimes ─────────────────
-# Ensures OpenAI Codex, OpenCode, nanocoder, Z.AI Vision MCP, and the remote MCP
-# adapter are installed globally and current on first container create. Failures
-# are non-fatal and retried again from post-start.
+# Bootstraps the native agents and refreshes the npm-managed tools. Failures
+# are advisory and post-start can retry missing tools.
 
 log_step "Installing AI coding agent CLIs and MCP runtimes"
 
-if bash "$SCRIPT_DIR/install-agent-clis.sh" --force-latest-check; then
+if bash "$SCRIPT_DIR/install-agent-clis.sh"; then
     for agent_bin in codex claude opencode nanocoder; do
         if command -v "$agent_bin" >/dev/null 2>&1 && timeout "${CODEX_VERSION_TIMEOUT_SECONDS}" "$agent_bin" --version >/dev/null 2>&1; then
             log_ok "$agent_bin CLI is available"

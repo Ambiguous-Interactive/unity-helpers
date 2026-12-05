@@ -48,6 +48,8 @@ TARGETS = (
     ".mcp-auth",
 )
 
+NATIVE_TARGETS = (".local/bin", ".local/share/claude", ".opencode/bin")
+
 
 def require_tool(name: str) -> str:
     executable = shutil.which(name)
@@ -64,9 +66,9 @@ def payload_bytes(bundle: tarfile.TarFile, member: tarfile.TarInfo) -> bytes:
 
 
 class MountTests(unittest.TestCase):
-    def test_all_personal_state_has_workspace_scoped_volumes(self) -> None:
+    def test_agent_state_and_native_tools_have_workspace_scoped_volumes(self) -> None:
         config = (ROOT / ".devcontainer/devcontainer.json").read_text()
-        for relative in TARGETS:
+        for relative in TARGETS + NATIVE_TARGETS:
             with self.subTest(relative=relative):
                 assert re.search(
                     r"source=unity-helpers-\$\{devcontainerId\}-[^,]+,target=/home/vscode/"
@@ -223,6 +225,10 @@ class StateTests(unittest.TestCase):
 
     def test_round_trip_all_tools_and_sqlite_snapshot(self) -> None:
         self.populate()
+        for relative in (".codex/packages/standalone", ".claude/downloads"):
+            installer_data = self.home / relative
+            installer_data.mkdir(parents=True)
+            (installer_data / "binary").write_bytes(b"reinstallable")
         database = self.home / ".codex/state.sqlite"
         with sqlite3.connect(database) as connection:
             connection.execute("PRAGMA journal_mode=WAL")
@@ -235,6 +241,8 @@ class StateTests(unittest.TestCase):
         self.run_state("restore", destination)
         for relative in TARGETS:
             assert (destination / relative / "synthetic-data").read_text() == "preserve " + relative
+        assert not (destination / ".codex/packages").exists()
+        assert not (destination / ".claude/downloads").exists()
         assert (destination / ".claude/.claude.json").read_text() == '{"theme":"dark"}'
         with sqlite3.connect(destination / ".codex/state.sqlite") as connection:
             assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -493,78 +501,151 @@ class StateTests(unittest.TestCase):
 
 
 class InstallerTests(unittest.TestCase):
-    def test_update_and_offline_fallback_preserve_personal_state(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="agent-update-") as directory:
-            home = Path(directory)
-            prefix = home / ".local"
-            binaries = prefix / "bin"
-            binaries.mkdir(parents=True)
-            npm = binaries / "npm"
-            npm.write_text("""#!/usr/bin/env python3
-import json, os, sys
-from pathlib import Path
-packages = {'@openai/codex': 'codex', '@anthropic-ai/claude-code': 'claude', 'opencode-ai': 'opencode', '@nanocollective/nanocoder': 'nanocoder', '@z_ai/mcp-server': 'zai-mcp-server', 'mcp-remote': 'mcp-remote'}
-if sys.argv[1] == 'view':
-    if os.environ.get('TEST_OFFLINE'): sys.exit(1)
-    print('2.0.0')
-elif sys.argv[1] == 'install':
-    package, version = sys.argv[3].rsplit('@', 1)
-    prefix = Path(os.environ['NPM_CONFIG_PREFIX'])
-    target = prefix / 'lib/node_modules' / package / 'package.json'
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(json.dumps({'version': version}))
-    binary = prefix / 'bin' / packages[package]
-    binary.write_text('#!/bin/sh\\necho ' + version + '\\n')
-    binary.chmod(0o755)
-else: sys.exit(2)
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory(prefix="agent-update-")
+        self.addCleanup(temporary.cleanup)
+        self.home = Path(temporary.name)
+        self.binaries = self.home / ".local/bin"
+        self.binaries.mkdir(parents=True)
+        self.downloads = self.home / "downloads"
+        curl = self.home / "curl"
+        curl.write_text("""#!/usr/bin/env bash
+set -eu
+[[ "$1" == --fail ]]
+case "${@: -1}" in
+    https://claude.ai/install.sh) cli=claude ;;
+    https://chatgpt.com/codex/install.sh) cli=codex ;;
+    https://opencode.ai/v2/install) cli=opencode ;;
+    *) exit 99 ;;
+esac
+echo "$cli" >> "$HOME/downloads"
+[[ "${TEST_OFFLINE:-}" != "$cli" ]] || exit 22
+cat <<'EOF'
+set -eu
+test -d "$TMPDIR"
+case "$0" in
+    */claude.sh)
+        test "$1" = latest
+        test ! -e "$HOME/.local/bin/claude" || test ! -L "$HOME/.local/bin/claude" ||
+            case "$(readlink "$HOME/.local/bin/claude")" in */versions/*) true ;; *) exit 4 ;; esac
+        test "${TEST_INSTALL_FAILURE:-}" != claude || exit 7
+        target="$HOME/.local/share/claude/versions/$TEST_VERSION"
+        ;;
+    */codex.sh)
+        test "$*" = '--release latest'
+        target="$CODEX_HOME/packages/standalone/releases/$TEST_VERSION/bin/codex"
+        mkdir -p "$CODEX_HOME/packages/standalone"
+        ln -sfnT "releases/$TEST_VERSION" "$CODEX_HOME/packages/standalone/current"
+        ;;
+    */opencode.sh)
+        test "$1" = --no-modify-path
+        target="$HOME/.opencode/bin/opencode"
+        ;;
+esac
+mkdir -p "$(dirname "$target")"
+printf '#!/bin/sh\necho %s\n' "$TEST_VERSION" > "$target"
+chmod +x "$target"
+case "$0" in
+    */claude.sh)
+        if test "${TEST_MISSING_LAUNCHER:-}" != claude; then
+            ln -sfnT "$target" "$HOME/.local/bin/claude"
+        fi
+        ;;
+    */codex.sh) ln -sfnT "$CODEX_HOME/packages/standalone/current/bin/codex" "$CODEX_INSTALL_DIR/codex" ;;
+esac
+EOF
 """)
-            npm.chmod(0o755)
-            initial = prefix / "lib/node_modules/@openai/codex/package.json"
-            initial.parent.mkdir(parents=True)
-            initial.write_text('{"version":"1.0.0"}')
-            codex = binaries / "codex"
-            codex.write_text("#!/bin/sh\necho 1.0.0\n")
-            codex.chmod(0o755)
-            assert subprocess.check_output([str(codex), "--version"], text=True).strip() == "1.0.0"
-            state = home / ".codex/auth.json"
-            state.parent.mkdir()
-            state.write_text("synthetic refreshed credential")
-            environment = dict(
-                os.environ,
-                HOME=str(home),
-                NPM_CONFIG_PREFIX=str(prefix),
-                PATH=str(binaries) + os.pathsep + os.environ["PATH"],
-            )
-            installer = str(ROOT / ".devcontainer/install-agent-clis.sh")
-            result = subprocess.run(
-                [require_tool("bash"), installer],
-                env=environment,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=20,
-            )
-            assert result.returncode == 0, result.stderr
-            version = subprocess.check_output(
-                [str(binaries / "codex"), "--version"], text=True, timeout=30
-            ).strip()
-            assert version == "2.0.0"
-            environment["TEST_OFFLINE"] = "1"
-            result = subprocess.run(
-                [require_tool("bash"), installer],
-                env=environment,
-                check=False,
-                capture_output=True,
-                text=True,
-                timeout=20,
-            )
-            assert result.returncode == 0, result.stderr
-            assert "Registry unreachable; keeping installed" in result.stdout
-            assert (
-                subprocess.check_output([str(binaries / "codex"), "--version"], text=True).strip()
-                == version
-            )
-            assert state.read_text() == "synthetic refreshed credential"
+        curl.chmod(0o755)
+        self.state = self.home / ".codex/auth.json"
+        self.state.parent.mkdir()
+        self.state.write_text("synthetic refreshed credential")
+        self.environment = dict(
+            os.environ,
+            HOME=str(self.home),
+            CODEX_HOME=str(self.state.parent),
+            CLAUDE_CONFIG_DIR=str(self.home / ".claude"),
+            XDG_CACHE_HOME=str(self.home / ".cache"),
+            XDG_DATA_HOME=str(self.home / ".local/share"),
+            TMPDIR=str(self.home / "unusable-tmp"),
+            PATH=os.pathsep.join((str(self.home), str(self.binaries), os.environ["PATH"])),
+            TEST_VERSION="2.0.0",
+        )
+
+    def legacy(self, cli: str, package: str, version: str) -> Path:
+        launcher = self.binaries / cli
+        target = self.home / ".local/lib/node_modules" / package / cli
+        target.parent.mkdir(parents=True)
+        target.write_text(f"#!/bin/sh\n{version}\n")
+        target.chmod(0o755)
+        launcher.symlink_to(target)
+        return target
+
+    def run_installer(self, *arguments: str, success: bool = True) -> None:
+        result = subprocess.run(
+            [
+                require_tool("bash"),
+                str(ROOT / ".devcontainer/install-native-agent-clis.sh"),
+                *arguments,
+            ],
+            env=self.environment,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert (result.returncode == 0) is success, result.stdout + result.stderr
+        assert self.state.read_text() == "synthetic refreshed credential"
+
+    def version(self, cli: str) -> str:
+        return subprocess.check_output(
+            [str(self.binaries / cli), "--version"], text=True, timeout=10
+        ).strip()
+
+    def test_bootstrap_replaces_npm_launchers_and_restart_skips_downloads(self) -> None:
+        self.legacy("claude", "@anthropic-ai/claude-code", "exit 1")
+        self.legacy("codex", "@openai/codex", "echo 1.0.0")
+        self.legacy("opencode", "@opencode/cli", "echo 1.0.0")
+        self.run_installer("--ensure")
+        assert set(self.downloads.read_text().splitlines()) == {"claude", "codex", "opencode"}
+        for cli in ("claude", "codex", "opencode"):
+            assert self.version(cli) == "2.0.0"
+        self.downloads.unlink()
+        self.run_installer("--ensure")
+        assert not self.downloads.exists()
+        self.environment["TEST_VERSION"] = "3.0.0"
+        self.run_installer("codex")
+        assert self.downloads.read_text() == "codex\n"
+        assert self.version("codex") == "3.0.0"
+        assert self.version("claude") == "2.0.0"
+
+    def test_failed_migration_restores_the_npm_launcher(self) -> None:
+        original = self.legacy("claude", "@anthropic-ai/claude-code", "exit 1")
+        self.environment["TEST_INSTALL_FAILURE"] = "claude"
+        self.run_installer("--ensure", success=False)
+        assert (self.binaries / "claude").resolve() == original
+        assert self.version("codex") == self.version("opencode") == "2.0.0"
+
+    def test_claude_migration_repairs_missing_native_launcher(self) -> None:
+        self.legacy("claude", "@anthropic-ai/claude-code", "exit 1")
+        self.environment["TEST_MISSING_LAUNCHER"] = "claude"
+        self.run_installer("claude")
+        assert self.version("claude") == "2.0.0"
+
+    def test_offline_update_keeps_the_working_native_launcher(self) -> None:
+        self.run_installer("opencode")
+        self.environment["TEST_OFFLINE"] = "opencode"
+        self.run_installer("opencode", success=False)
+        assert self.version("opencode") == "2.0.0"
+
+    def test_native_launchers_are_repaired_without_a_download(self) -> None:
+        self.run_installer("--ensure")
+        for cli in ("claude", "codex", "opencode"):
+            with self.subTest(cli=cli):
+                self.downloads.unlink(missing_ok=True)
+                (self.binaries / cli).unlink()
+                self.run_installer("--ensure", cli)
+                assert self.version(cli) == "2.0.0"
+                assert not self.downloads.exists()
 
 
 @unittest.skipUnless(
@@ -610,7 +691,7 @@ class DockerPersistenceTests(unittest.TestCase):
                 + block,
             )
             mounts: list[str] = []
-            for index, relative in enumerate(TARGETS):
+            for index, relative in enumerate(TARGETS + NATIVE_TARGETS):
                 volume = identifier + "-" + str(index)
                 volumes.append(volume)
                 mounts.extend(
@@ -638,10 +719,20 @@ class DockerPersistenceTests(unittest.TestCase):
                     code = f"""from pathlib import Path
 import sqlite3
 home = Path('/home/vscode')
-for relative in {TARGETS!r}:
+for relative in {TARGETS + NATIVE_TARGETS!r}:
     path = home / relative
     assert path.stat().st_uid == 1000
     (path / 'synthetic').write_text('persistent')
+for name, relative in {{
+    'claude': '.local/share/claude/versions/current',
+    'codex': '.codex/packages/standalone/current/bin/codex',
+    'opencode': '.opencode/bin/opencode',
+}}.items():
+    binary = home / relative
+    binary.parent.mkdir(parents=True, exist_ok=True)
+    binary.write_text('#!/bin/sh\\necho persistent\\n')
+    binary.chmod(0o755)
+    (home / '.local/bin' / name).symlink_to(binary)
 with sqlite3.connect(home / '.codex/state.sqlite') as connection:
     connection.execute('CREATE TABLE history (prompt TEXT)')
     connection.execute("INSERT INTO history VALUES ('synthetic conversation')")
@@ -674,8 +765,11 @@ with sqlite3.connect(home / '.codex/state.sqlite') as connection:
                     )
                     code = f"""from pathlib import Path
 import sqlite3
+import subprocess
 home = Path('/home/vscode')
-for relative in {TARGETS!r}:
+for cli in ('claude', 'codex', 'opencode'):
+    assert subprocess.check_output([str(home / '.local/bin' / cli), '--version']) == b'persistent\\n'
+for relative in {TARGETS + NATIVE_TARGETS!r}:
     path = home / relative
     assert (path / 'synthetic').read_text() == 'persistent'
     (path / 'still-writable').write_text('yes')
