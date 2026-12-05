@@ -43,7 +43,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             byte r = 0;
             byte g = 0;
             byte b = 0;
-            byte a = 255;
+            byte a = 0;
 
             while (reader.Read())
             {

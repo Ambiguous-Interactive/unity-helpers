@@ -41,76 +41,67 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 throw new JsonException($"Invalid token type {reader.TokenType}");
             }
 
-            ParticleSystemCurveMode mode = ParticleSystemCurveMode.Constant;
-            float constant = 0f;
-            float constantMin = 0f;
-            float constantMax = 0f;
-            float multiplier = 1f;
-            AnimationCurve curve = null;
-            AnimationCurve curveMin = null;
-            AnimationCurve curveMax = null;
+            ParticleSystem.MinMaxCurve curve = new();
 
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    ParticleSystem.MinMaxCurve mmc = new()
-                    {
-                        mode = mode,
-                        curveMultiplier = multiplier,
-                        constant = constant,
-                        constantMin = constantMin,
-                        constantMax = constantMax,
-                        curve = curve,
-                        curveMin = curveMin,
-                        curveMax = curveMax,
-                    };
-                    return mmc;
+                    return curve;
                 }
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("mode"))
+                    if (reader.ValueTextEquals(ModeProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        mode = JsonSerializer.Deserialize<ParticleSystemCurveMode>(
+                        curve.mode = JsonSerializer.Deserialize<ParticleSystemCurveMode>(
                             ref reader,
                             options
                         );
                     }
-                    else if (reader.ValueTextEquals("constant"))
+                    else if (reader.ValueTextEquals(ConstantProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        constant = reader.GetSingle();
+                        curve.constant = reader.GetSingle();
                     }
-                    else if (reader.ValueTextEquals("constantMin"))
+                    else if (reader.ValueTextEquals(ConstantMinProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        constantMin = reader.GetSingle();
+                        curve.constantMin = reader.GetSingle();
                     }
-                    else if (reader.ValueTextEquals("constantMax"))
+                    else if (reader.ValueTextEquals(ConstantMaxProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        constantMax = reader.GetSingle();
+                        curve.constantMax = reader.GetSingle();
                     }
-                    else if (reader.ValueTextEquals("curve"))
+                    else if (reader.ValueTextEquals(CurveProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        curve = JsonSerializer.Deserialize<AnimationCurve>(ref reader, options);
+                        curve.curve = JsonSerializer.Deserialize<AnimationCurve>(
+                            ref reader,
+                            options
+                        );
                     }
-                    else if (reader.ValueTextEquals("curveMin"))
+                    else if (reader.ValueTextEquals(CurveMinProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        curveMin = JsonSerializer.Deserialize<AnimationCurve>(ref reader, options);
+                        curve.curveMin = JsonSerializer.Deserialize<AnimationCurve>(
+                            ref reader,
+                            options
+                        );
                     }
-                    else if (reader.ValueTextEquals("curveMax"))
+                    else if (reader.ValueTextEquals(CurveMaxProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        curveMax = JsonSerializer.Deserialize<AnimationCurve>(ref reader, options);
+                        curve.curveMax = JsonSerializer.Deserialize<AnimationCurve>(
+                            ref reader,
+                            options
+                        );
                     }
-                    else if (reader.ValueTextEquals("multiplier"))
+                    else if (reader.ValueTextEquals(MultiplierProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        multiplier = reader.GetSingle();
+                        curve.curveMultiplier = reader.GetSingle();
                     }
                     else
                     {
