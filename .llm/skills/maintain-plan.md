@@ -52,9 +52,10 @@ Respect explicit user priorities and scope. Resolve dependencies that prevent hi
 
 At session start, check canonical main's CI and inventory open PRs (including drafts),
 unfinished local work, and the ignored session queue in `progress/tasks.json`. Resume tasks that
-already have a PR or a failing witness. Keep at most three PRs in flight, each in its own worktree with
-changed files disjoint from the others. While CI or review is pending on one, work on the next
-ready task. Make each PR close a whole issue or failure class.
+already have a PR or a failing witness. Keep one PR on the remote at a time, because draft PRs also run the
+shared CI. While its CI or review is pending, prepare up to three other tasks as reviewed `local-ready`
+branches in separate worktrees, not yet pushed. Push the next one only after the remote PR merges.
+Make each PR close a whole issue or failure class.
 
 Resolve actionable feedback and verify required reviews on the current head before requesting
 merge. For a direct merge, record the PR test merge commit's tree and verify all applicable

@@ -18,11 +18,11 @@ and deliver.
 The session queue and records are machine-local. They live under the ignored `progress/` folder
 and are never committed.
 
-| File                     | Contents                                                                                                                                                                                                    |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `progress/tasks.json`    | Ranked queue. Each task has an issue list, priority, track, acceptance check, status (`todo`; `red` when a failing witness exists; `green`; `pr`; `merged`; `blocked`), PR, worktree, evidence, and blocker |
-| `progress/metrics.jsonl` | One line per session: start, end, PRs merged, issues closed and split, open-issue counts at start and end, median PR open-to-merge minutes, notes                                                           |
-| `progress/session-*.md`  | Start time, deadline, short narrative, and a three-to-five-line retrospective                                                                                                                               |
+| File                     | Contents                                                                                                                                                                                                                                                                                  |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `progress/tasks.json`    | Ranked queue. Each task has an issue list, priority, track, acceptance check, status (`todo`; `red` when a failing witness exists; `green`; `local-ready` when committed, locally validated, and reviewed but not pushed; `pr`; `merged`; `blocked`), PR, worktree, evidence, and blocker |
+| `progress/metrics.jsonl` | One line per session: start, end, PRs merged, issues closed and split, open-issue counts at start and end, median PR open-to-merge minutes, notes                                                                                                                                         |
+| `progress/session-*.md`  | Start time, deadline, short narrative, and a three-to-five-line retrospective                                                                                                                                                                                                             |
 
 Change a task's status, PR, worktree, evidence, and blocker as work moves. Add, split, or reorder
 tasks only during triage, and record why in the session log.
@@ -46,17 +46,25 @@ tasks only during triage, and record why in the session log.
   child issues with acceptance checks, and close issues that landed work fully proves, with an
   evidence comment.
 
-## Run Deliveries in Parallel
+## Serialize Remote PRs, Parallelize Local Work
 
 - One PR closes a whole issue or failure class. Sweep every sibling type, serializer, platform,
   and entry point with the same defect in the same PR.
-- Keep at most three PRs in flight. Give each its own worktree and branch from updated canonical
-  main. Keep their changed files disjoint. Before starting another task and before each push,
-  compare each branch's committed changes (`git diff --name-only origin/main...HEAD`) plus its
-  uncommitted ones (`git status --porcelain`). On overlap, stack the PRs or hold the later one. Use a native GitHub stack for dependent PRs; it counts as one delivery.
-- Start the next ready task while CI or review runs on another. The session lead owns
-  `progress/tasks.json` and hands each implementation subagent its task directly: its own
-  worktree, a written spec, and the acceptance command.
+- CI runners are shared, and draft PRs run the full CI too. Keep only one PR on the remote at a
+  time; a native GitHub stack of dependent PRs counts as one. Push nothing else until it merges.
+- Work up to three tasks in parallel locally. Give each its own worktree and branch from updated
+  canonical main. Take each through red, green, local checks, and adversarial review to
+  `local-ready`, then hold it as a branch that is not yet pushed.
+- When the remote PR merges, rebase the next `local-ready` branch onto canonical main, rerun its
+  local checks, push it, and open its PR. Prefer the highest priority, then the smallest diff.
+- Keep the changed files of parallel branches disjoint where possible. Before starting another
+  task and before rebasing, compare each branch's committed changes
+  (`git diff --name-only origin/main...HEAD`) plus its uncommitted ones (`git status --porcelain`).
+  Overlap in shared files such as the changelog is resolved at rebase.
+- Every push runs full CI. Batch review fixes into one push per round, and finish local review
+  before the first push.
+- The session lead owns `progress/tasks.json` and hands each implementation subagent its task
+  directly: its own worktree, a written spec, and the acceptance command.
 - Read the canonical issue, comments, and retained evidence. Resume at the first unmet acceptance
   criterion. Record the expected failure and pass condition before editing. When a task needs a
   platform, fixture, or decision that is not available, mark it blocked, record the blocker on the
@@ -80,7 +88,8 @@ tasks only during triage, and record why in the session log.
   tree. Respect advertised retry times.
 - Close an issue only when landed work proves its full acceptance. Record partial work and the
   precise remaining criteria on the canonical issue.
-- Stop taking new tasks when the time to deliver one no longer fits before the deadline. Estimate
+- Stop taking new tasks when the time to deliver one no longer fits before the deadline. Count
+  the queued `local-ready` branches ahead of it, since each needs its own CI run. Estimate
   it from this session's merges, from the median in `progress/metrics.jsonl` before the first, or
   as 60 minutes when neither exists.
   Use the remaining time to land in-flight PRs.

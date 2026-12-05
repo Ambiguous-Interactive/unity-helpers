@@ -280,8 +280,8 @@ Start with one bounded task: objective, acceptance criteria, affected systems, f
 implementation, passing evidence, and remaining work. Read relevant guidance and history rather
 than loading unrelated backlog and dependency audits for every edit.
 
-Use one implementation owner by default. Production goal sessions run up to three owners on
-disjoint files in separate worktrees. Delegate independent investigations or isolated changes
+Use one implementation owner by default. Production goal sessions run up to three local owners in
+separate worktrees and push one PR at a time, because CI runners are shared. Delegate independent investigations or isolated changes
 when useful. Parallel writers need separate worktrees and explicit ownership. One owner validates
 each Unity project; never overlap aggregate builds against shared outputs. Wait for status changes
 and summarize deltas instead of repeatedly retrieving whole CI and review histories.
