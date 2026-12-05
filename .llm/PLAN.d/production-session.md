@@ -37,8 +37,10 @@ tasks only during triage, and record why in the session log.
 - Check canonical main's CI. A red main is the first task. Record the canonical main SHA and the
   open-issue and draft-inclusive open-PR counts for the metrics line.
 - Read the previous session log and `progress/tasks.json`. In a fresh checkout, create an empty
-  queue and a new session log. Recheck the live state of every task with status `red`, `green`, or
-  `pr` and resume those first. A task is ready when its status is `todo` and it has no blocker.
+  queue and a new session log. Recheck the live state of every task with status `red`, `green`,
+  `local-ready`, or `pr` and resume those first. Recheck each `blocked` task's blocker and return it
+  to `todo` when the blocker has cleared. A task is ready when its status is `todo` and it has no
+  blocker.
 - Reconcile the queue with the open issues. Add any open issue in the session scope (no
   cybersecurity work) that is missing from the queue, ranked by priority, so a new high-priority
   issue is selected before older lower-priority tasks.
@@ -56,11 +58,12 @@ tasks only during triage, and record why in the session log.
 - Work up to three tasks in parallel locally. Give each its own worktree and branch from updated
   canonical main. Take each through red, green, local checks, and adversarial review to
   `local-ready`, then hold it as a branch that is not yet pushed.
-- When the remote PR merges, rebase the next `local-ready` branch onto canonical main, rerun its
-  local checks, push it, and open its PR. Prefer the highest priority, then the smallest diff.
+- Whenever no PR is on the remote, rebase the next `local-ready` branch onto canonical main, rerun
+  its local checks, push it, and open its PR. Prefer the highest priority, then the smallest diff.
 - Keep the changed files of parallel branches disjoint where possible. Before starting another
   task and before rebasing, compare each branch's committed changes
-  (`git diff --name-only origin/main...HEAD`) plus its uncommitted ones (`git status --porcelain`).
+  (`git diff --name-only --no-renames origin/main...HEAD`) plus its uncommitted ones
+  (`git status --porcelain --untracked-files=all`).
   Overlap in shared files such as the changelog is resolved at rebase.
 - Every push runs full CI. Batch review fixes into one push per round, and finish local review
   before the first push.
@@ -96,6 +99,9 @@ tasks only during triage, and record why in the session log.
   Use the remaining time to land in-flight PRs.
 - Before the deadline, append the metrics line, finish the session log and retrospective, and
   record each unfinished task's branch, head, base, pending gates, live job or merge handles, and
-  first resume action in `progress/tasks.json`. Push unpublished work to its branch.
+  first resume action in `progress/tasks.json`. Commit unfinished edits to the task branch as a
+  work-in-progress commit and keep the branch local unless no PR is on the remote. Write a
+  `git bundle` of each unpublished branch to `progress/` and record its path, so a fresh checkout
+  can recover it.
 - At the deadline, stop implementation, polling, pushes, and merges. Let running workflows finish
   their configured cleanup. Start a fresh clock only when the user authorizes another session.
