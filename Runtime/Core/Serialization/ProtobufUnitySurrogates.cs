@@ -727,22 +727,63 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         [WProtoMember(3)]
         public int refreshRate;
 
-        [Obsolete("Obsolete")]
-        public static implicit operator ResolutionSurrogate(Resolution r) =>
-            new()
-            {
-                width = r.width,
-                height = r.height,
-                refreshRate = r.refreshRate,
-            };
-
-        public static implicit operator Resolution(ResolutionSurrogate s)
-        {
-            Resolution r = new() { width = s.width, height = s.height };
-#if !UNITY_2022_2_OR_NEWER
-            r.refreshRate = s.refreshRate;
+#if !WALLSTOP_PROTO_ONLY
+        [ProtoMember(4)]
 #endif
-            return r;
+        [WProtoMember(4)]
+        public uint refreshRateNumerator;
+
+#if !WALLSTOP_PROTO_ONLY
+        [ProtoMember(5)]
+#endif
+        [WProtoMember(5)]
+        public uint refreshRateDenominator;
+
+        public static implicit operator ResolutionSurrogate(Resolution resolution)
+        {
+            ResolutionSurrogate surrogate = new()
+            {
+                width = resolution.width,
+                height = resolution.height,
+            };
+#if UNITY_2022_2_OR_NEWER
+            RefreshRate ratio = resolution.refreshRateRatio;
+            surrogate.refreshRateNumerator = ratio.numerator;
+            surrogate.refreshRateDenominator = ratio.denominator;
+            surrogate.refreshRate = ResolutionRefreshRate.RoundToWholeHertz(
+                ratio.numerator,
+                ratio.denominator
+            );
+#else
+            surrogate.refreshRate = resolution.refreshRate;
+#endif
+            return surrogate;
+        }
+
+        public static implicit operator Resolution(ResolutionSurrogate surrogate)
+        {
+            Resolution resolution = new() { width = surrogate.width, height = surrogate.height };
+#if UNITY_2022_2_OR_NEWER
+            if (surrogate.refreshRateNumerator != 0 || surrogate.refreshRateDenominator != 0)
+            {
+                resolution.refreshRateRatio = new RefreshRate
+                {
+                    numerator = surrogate.refreshRateNumerator,
+                    denominator = surrogate.refreshRateDenominator,
+                };
+            }
+            else if (0 < surrogate.refreshRate)
+            {
+                resolution.refreshRateRatio = new RefreshRate
+                {
+                    numerator = (uint)surrogate.refreshRate,
+                    denominator = 1,
+                };
+            }
+#else
+            resolution.refreshRate = surrogate.refreshRate;
+#endif
+            return resolution;
         }
 
         /// <summary>Compares the stored fields with another value.</summary>
@@ -750,7 +791,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         {
             return width.Equals(other.width)
                 && height.Equals(other.height)
-                && refreshRate.Equals(other.refreshRate);
+                && refreshRate.Equals(other.refreshRate)
+                && refreshRateNumerator.Equals(other.refreshRateNumerator)
+                && refreshRateDenominator.Equals(other.refreshRateDenominator);
         }
 
         /// <inheritdoc />
@@ -765,7 +808,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return global::WallstopStudios.UnityHelpers.Core.Helper.Objects.HashCode(
                 width,
                 height,
-                refreshRate
+                refreshRate,
+                refreshRateNumerator,
+                refreshRateDenominator
             );
         }
     }
