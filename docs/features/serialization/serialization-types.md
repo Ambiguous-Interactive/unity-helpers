@@ -350,7 +350,7 @@ SerializableHashSet<SerializableDictionary<int, float>> variants;
 
 The reason is the same one the boxing exploits: `SerializableDictionary<int, float>` is a `[Serializable]`
 **class**, and Unity has always accepted a class as an array element. Only a _raw_ `List<T>` or `T[]`
-in that position is refused, and that is exactly the case the boxing now covers, so the two mechanisms
+in that position is refused, and that is exactly the case the boxing covers, so the two mechanisms
 compose:
 
 <!-- doc-sample: compiles -->
@@ -554,7 +554,7 @@ public SerializableHashSet<string> unlockedBadges = new();
 
 - **Project setting** establishes the initial state only.
 - **`[WSerializableCollectionFoldout]`** can request expanded or collapsed behavior for specific collections.
-- **Explicit changes** to `SerializedProperty.isExpanded` (scripts, custom inspectors, or tests) take ultimate precedence. The drawer now respects those manual decisions, so opting-in via code no longer gets undone by the attribute or the global default.
+- **Explicit changes** to `SerializedProperty.isExpanded` (scripts, custom inspectors, or tests) take ultimate precedence. Neither the attribute nor the global default overrides those manual decisions.
 
 The attribute applies to both `SerializableHashSet<T>`/`SerializableSortedSet<T>` and the dictionary equivalents, making it straightforward to mix project-wide defaults with per-field intentions.
 
