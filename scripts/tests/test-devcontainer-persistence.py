@@ -513,7 +513,13 @@ class InstallerTests(unittest.TestCase):
         npm = self.home / "npm"
         npm.write_text("""#!/usr/bin/env bash
 case "$*" in
-    'config get prefix') cat "$HOME/npm-prefix" ;;
+    'config get prefix')
+        if [[ -n "${NPM_CONFIG_PREFIX:-}" ]]; then
+            echo "$NPM_CONFIG_PREFIX"
+        else
+            cat "$HOME/npm-prefix"
+        fi
+        ;;
     'config set prefix '*" --location=user") printf '%s' "$4" > "$HOME/npm-prefix" ;;
     'view '*) echo 2.0.0 ;;
     *) exit 98 ;;
@@ -592,7 +598,9 @@ EOF
         launcher.symlink_to(target)
         return target
 
-    def run_installer(self, *arguments: str, success: bool = True) -> None:
+    def run_installer(
+        self, *arguments: str, success: bool = True
+    ) -> subprocess.CompletedProcess[str]:
         result = subprocess.run(
             [
                 require_tool("bash"),
@@ -607,6 +615,7 @@ EOF
         )
         assert (result.returncode == 0) is success, result.stdout + result.stderr
         assert self.state.read_text() == "synthetic refreshed credential"
+        return result
 
     def version(self, cli: str) -> str:
         return subprocess.check_output(
@@ -693,6 +702,41 @@ EOF
                 self.run_installer("--ensure", cli)
                 assert self.version(cli) == "2.0.0"
                 assert not self.downloads.exists()
+
+    def test_normalized_codex_home_and_claude_data_paths_keep_working_launchers(self) -> None:
+        self.run_installer("--ensure")
+        self.downloads.unlink()
+        self.environment["CODEX_HOME"] += "/"
+        self.environment["XDG_DATA_HOME"] += "/."
+        self.run_installer("--ensure")
+        assert not self.downloads.exists()
+
+    def test_dangling_codex_current_link_allows_reinstallation(self) -> None:
+        self.run_installer("codex")
+        (self.state.parent / "packages/standalone/current").unlink()
+        self.downloads.unlink()
+        self.run_installer("--ensure", "codex")
+        assert self.downloads.read_text() == "codex\n"
+        assert self.version("codex") == "2.0.0"
+
+    def test_claude_repairs_offline_with_an_older_working_release(self) -> None:
+        self.run_installer("claude")
+        (self.binaries / "claude").unlink()
+        self.downloads.unlink()
+        newest = self.home / ".local/share/claude/versions/3.0.0"
+        newest.write_text("#!/bin/sh\nexit 1\n")
+        newest.chmod(0o755)
+        self.environment["TEST_OFFLINE"] = "claude"
+        self.run_installer("--ensure", "claude")
+        assert self.version("claude") == "2.0.0"
+        assert not self.downloads.exists()
+
+    def test_npm_prefix_override_cannot_report_a_successful_move(self) -> None:
+        self.environment["NPM_CONFIG_PREFIX"] = str(self.home / ".local")
+        result = self.run_installer("codex", success=False)
+        assert "NPM_CONFIG_PREFIX" in result.stderr
+        assert "Moved future global npm installs" not in result.stdout
+        assert self.version("codex") == "2.0.0"
 
 
 @unittest.skipUnless(

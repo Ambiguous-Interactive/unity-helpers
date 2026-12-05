@@ -23,9 +23,9 @@ if (( $# != 0 )); then
 fi
 
 bin_dir="$HOME/.local/bin"
-claude_versions="${XDG_DATA_HOME:-$HOME/.local/share}/claude/versions"
-codex_root="${CODEX_HOME:-$HOME/.codex}/packages/standalone"
-opencode_bin="$HOME/.opencode/bin/opencode"
+claude_versions="$(readlink -m -- "${XDG_DATA_HOME:-$HOME/.local/share}/claude/versions")"
+codex_root="$(readlink -m -- "${CODEX_HOME:-$HOME/.codex}/packages/standalone")"
+opencode_bin="$(readlink -m -- "$HOME/.opencode/bin")/opencode"
 version_timeout="${CODEX_VERSION_TIMEOUT_SECONDS:-10}"
 install_timeout="${AGENT_CLI_INSTALL_TIMEOUT_SECONDS:-360}"
 export PATH="$bin_dir:$PATH"
@@ -40,7 +40,9 @@ fi
 native_target() {
     local target="$1" agent="$2"
     case "$agent:$target" in
-        claude:"$claude_versions/"* | codex:"$codex_root/releases/"* | opencode:"$opencode_bin") return 0 ;;
+        claude:"$claude_versions/"* | opencode:"$opencode_bin" | \
+        codex:"$codex_root/releases/"* | codex:"$codex_root/current/bin/codex" | \
+        codex:"$codex_root/current/codex") return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -68,11 +70,15 @@ link_native() {
 }
 
 repair_claude_launcher() {
-    local launcher="$1" version
+    local launcher="$1" versions version
     [[ -d "$claude_versions" ]] || return 1
-    version="$(find "$claude_versions" -maxdepth 1 -regextype posix-extended -type f -executable \
-        -regex '.*/[0-9]+\.[0-9]+\.[0-9]+(-[[:alnum:].-]+)?' -printf '%f\n' | sort -V | tail -n 1)" || return 1
-    [[ -n "$version" ]] && link_native "$claude_versions/$version" "$launcher" claude
+    versions="$(find "$claude_versions" -maxdepth 1 -regextype posix-extended -type f -executable \
+        -regex '.*/[0-9]+\.[0-9]+\.[0-9]+(-[[:alnum:].-]+)?' -printf '%f\n' | sort -Vr)" || return 1
+    [[ -n "$versions" ]] || return 1
+    while IFS= read -r version; do
+        link_native "$claude_versions/$version" "$launcher" claude && return 0
+    done <<< "$versions"
+    return 1
 }
 
 install_agent() (
@@ -152,10 +158,12 @@ status=0
 # A global npm update can reclaim a command link while an old package still owns its name.
 if command -v npm >/dev/null 2>&1 &&
     [[ "$(timeout "$version_timeout" npm config get prefix 2>/dev/null)" == "$HOME/.local" ]]; then
-    if timeout "$version_timeout" npm config set prefix "$HOME/.local/npm" --location=user; then
+    if timeout "$version_timeout" npm config set prefix "$HOME/.local/npm" --location=user &&
+        [[ "$(timeout "$version_timeout" npm config get prefix 2>/dev/null)" == "$HOME/.local/npm" ]]; then
         printf '%s\n' '[native-agents] Moved future global npm installs to ~/.local/npm.'
     else
-        printf '%s\n' '[native-agents] Could not separate the global npm prefix from native CLI links.' >&2
+        printf '%s\n' '[native-agents] The npm prefix move did not take effect.' \
+            "Unset NPM_CONFIG_PREFIX or set it to $HOME/.local/npm, then rerun this script." >&2
         status=1
     fi
 fi
