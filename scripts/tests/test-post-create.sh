@@ -44,9 +44,6 @@ esac
 
 # Ensure temporary directories are removed even on early failures.
 cleanup_temp_dirs() {
-    if [[ -n "${cli_install_fixture:-}" && -d "$cli_install_fixture" ]]; then
-        rm -rf "$cli_install_fixture" 2>/dev/null || true
-    fi
     [[ -n "${tmp_bin_dir:-}" && -d "$tmp_bin_dir" ]] && rm -rf "$tmp_bin_dir" 2>/dev/null || true
     [[ -n "${tmp_yolo_bin_dir:-}" && -d "$tmp_yolo_bin_dir" ]] && rm -rf "$tmp_yolo_bin_dir" 2>/dev/null || true
 }
@@ -56,6 +53,7 @@ trap cleanup_temp_dirs EXIT
 POST_CREATE="$REPO_ROOT/.devcontainer/post-create.sh"
 POST_START="$REPO_ROOT/.devcontainer/post-start.sh"
 INSTALL_AGENT_CLIS="$REPO_ROOT/.devcontainer/install-agent-clis.sh"
+INSTALL_NATIVE_AGENT_CLIS="$REPO_ROOT/.devcontainer/install-native-agent-clis.sh"
 CODEX_LOGIN_WRAPPER="$REPO_ROOT/scripts/codex-login.sh"
 CODEX_YOLO_WRAPPER="$REPO_ROOT/scripts/codex-yolo.sh"
 DEVCONTAINER_JSON="$REPO_ROOT/.devcontainer/devcontainer.json"
@@ -230,6 +228,7 @@ SCRIPT_CONTRACTS=(
     "$POST_CREATE|post-create.sh"
     "$POST_START|post-start.sh"
     "$INSTALL_AGENT_CLIS|install-agent-clis.sh"
+    "$INSTALL_NATIVE_AGENT_CLIS|install-native-agent-clis.sh"
     "$REPO_ROOT/.devcontainer/sync-mcp.sh|sync-mcp.sh"
     "$CODEX_LOGIN_WRAPPER|codex-login.sh"
     "$CODEX_YOLO_WRAPPER|codex-yolo.sh"
@@ -269,11 +268,11 @@ else
         "postStartCommand should call bash .devcontainer/post-start.sh"
 fi
 
-if grep -q 'install-agent-clis\.sh" --force-latest-check' "$POST_CREATE"; then
-    pass "post-create.sh forces latest agent CLI install check"
+if grep -q 'install-agent-clis\.sh' "$POST_CREATE"; then
+    pass "post-create.sh bootstraps the agent CLIs"
 else
-    fail "post-create.sh forces latest agent CLI install check" \
-        "post-create.sh should call install-agent-clis.sh --force-latest-check"
+    fail "post-create.sh bootstraps the agent CLIs" \
+        "post-create.sh should call install-agent-clis.sh"
 fi
 
 if grep -q 'CODEX_VERSION_TIMEOUT_SECONDS' "$POST_CREATE"; then
@@ -363,25 +362,13 @@ else
         "Expected timeout-wrapped agent_bin --version in post-start.sh"
 fi
 
-if grep -q '@openai/codex' "$INSTALL_AGENT_CLIS"; then
-    pass "install-agent-clis.sh targets @openai/codex"
+if grep -q 'install-native-agent-clis\.sh' "$INSTALL_AGENT_CLIS" &&
+    grep -q 'native_options=(--ensure)' "$INSTALL_AGENT_CLIS" &&
+    ! grep -Eq '@openai/codex|@anthropic-ai/claude-code|opencode-ai|@opencode/cli' "$INSTALL_AGENT_CLIS" "$DOCKERFILE"; then
+    pass "agent bootstrap delegates to the native installer"
 else
-    fail "install-agent-clis.sh targets @openai/codex" \
-        "install-agent-clis.sh must install @openai/codex"
-fi
-
-if grep -q 'opencode-ai' "$INSTALL_AGENT_CLIS"; then
-    pass "install-agent-clis.sh targets opencode-ai"
-else
-    fail "install-agent-clis.sh targets opencode-ai" \
-        "install-agent-clis.sh must install opencode-ai"
-fi
-
-if grep -q '@anthropic-ai/claude-code' "$INSTALL_AGENT_CLIS"; then
-    pass "install-agent-clis.sh targets @anthropic-ai/claude-code"
-else
-    fail "install-agent-clis.sh targets @anthropic-ai/claude-code" \
-        "install-agent-clis.sh must install @anthropic-ai/claude-code"
+    fail "agent bootstrap delegates to the native installer" \
+        "Expected native setup during the lifecycle and no npm installation of the three agents"
 fi
 
 if grep -q '@nanocollective/nanocoder' "$INSTALL_AGENT_CLIS"; then
@@ -974,87 +961,6 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
     pass "shellcheck not available (skipped)"
 fi
-
-cli_install_fixture="$(mktemp -d)"
-mkdir -p "$cli_install_fixture/bin"
-cat >"$cli_install_fixture/bin/npm" <<'EOF'
-#!/usr/bin/env bash
-set -euo pipefail
-case "$1" in
-    --version) printf '%s\n' "$CLI_TEST_NPM_VERSION" ;;
-    view) printf '1.0.0\n' ;;
-    install)
-        printf '%s\n' "$*" >> "$CLI_TEST_PREFIX/install-calls"
-        [[ "$*" == *"$CLI_TEST_PACKAGE@1.0.0"* ]] || exit 91
-        if [[ "$CLI_TEST_NPM_VERSION" == 12.* && "$*" != *"--allow-scripts=$CLI_TEST_PACKAGE"* ]]; then
-            exit 0
-        fi
-        if [[ "$CLI_TEST_NPM_VERSION" == 10.* && "$*" == *"--allow-scripts"* ]]; then
-            exit 92
-        fi
-        if [[ "$CLI_TEST_MODE" != blocked ]]; then rm -f "$CLI_TEST_PREFIX/$CLI_TEST_BIN-broken"; fi
-        ;;
-    *) exit 93 ;;
-esac
-EOF
-printf '#!/bin/sh\nexit 0\n' > "$cli_install_fixture/bin/sleep"
-chmod +x "$cli_install_fixture/bin/npm" "$cli_install_fixture/bin/sleep"
-for cli_test_npm_version in 10.9.2 12.2.1; do
-    for cli_test_target in 'opencode-ai|opencode' '@anthropic-ai/claude-code|claude'; do
-        cli_test_target_package="${cli_test_target%%|*}"
-        cli_test_target_bin="${cli_test_target##*|}"
-        for cli_test_mode in working broken blocked; do
-            cli_test_prefix="$cli_install_fixture/$cli_test_npm_version-$cli_test_target_bin-$cli_test_mode"
-            mkdir -p "$cli_test_prefix/bin"
-            : > "$cli_test_prefix/install-calls"
-            for cli_test_package in '@openai/codex|codex' '@anthropic-ai/claude-code|claude' 'opencode-ai|opencode' \
-                '@nanocollective/nanocoder|nanocoder' '@z_ai/mcp-server|zai-mcp-server' 'mcp-remote|mcp-remote'; do
-                cli_test_name="${cli_test_package%%|*}"
-                cli_test_bin="${cli_test_package##*|}"
-                mkdir -p "$cli_test_prefix/lib/node_modules/$cli_test_name"
-                printf '{"version":"1.0.0"}\n' > "$cli_test_prefix/lib/node_modules/$cli_test_name/package.json"
-                cat > "$cli_test_prefix/bin/$cli_test_bin" <<'EOF'
-#!/usr/bin/env bash
-if [[ "${0##*/}" == "$CLI_TEST_BIN" && -f "$CLI_TEST_PREFIX/$CLI_TEST_BIN-broken" ]]; then exit 1; fi
-printf '1.0.0\n'
-EOF
-                chmod +x "$cli_test_prefix/bin/$cli_test_bin"
-            done
-            if [[ "$cli_test_mode" != working ]]; then touch "$cli_test_prefix/$cli_test_target_bin-broken"; fi
-            cli_test_status=0
-            env NPM_CONFIG_PREFIX="$cli_test_prefix" CLI_TEST_PREFIX="$cli_test_prefix" \
-                CLI_TEST_NPM_VERSION="$cli_test_npm_version" CLI_TEST_MODE="$cli_test_mode" \
-                CLI_TEST_PACKAGE="$cli_test_target_package" CLI_TEST_BIN="$cli_test_target_bin" \
-                PATH="$cli_install_fixture/bin:$cli_test_prefix/bin:$PATH" \
-                bash "$INSTALL_AGENT_CLIS" > "$cli_test_prefix/output" 2>&1 || cli_test_status=$?
-            cli_test_calls="$(wc -l < "$cli_test_prefix/install-calls")"
-            cli_test_expected=0
-            [[ "$cli_test_mode" != broken ]] || cli_test_expected=1
-            [[ "$cli_test_mode" != blocked ]] || cli_test_expected=3
-            cli_test_ok=1
-            [[ "$cli_test_status" -eq 0 && "$cli_test_calls" -eq "$cli_test_expected" ]] || cli_test_ok=0
-            if [[ "$cli_test_mode" == blocked ]]; then
-                grep -Fq "Failed to install $cli_test_target_package" "$cli_test_prefix/output" || cli_test_ok=0
-                [[ -f "$cli_test_prefix/$cli_test_target_bin-broken" ]] || cli_test_ok=0
-            else
-                [[ ! -f "$cli_test_prefix/$cli_test_target_bin-broken" ]] || cli_test_ok=0
-            fi
-            if [[ "$cli_test_mode" != working ]]; then
-                if [[ "$cli_test_npm_version" == 12.* ]]; then
-                    grep -Fq -- "--allow-scripts=$cli_test_target_package" "$cli_test_prefix/install-calls" || cli_test_ok=0
-                elif grep -q -- '--allow-scripts' "$cli_test_prefix/install-calls"; then
-                    cli_test_ok=0
-                fi
-            fi
-            if [[ "$cli_test_ok" -eq 1 ]]; then
-                pass "agent installer verifies $cli_test_target_bin readiness with npm $cli_test_npm_version ($cli_test_mode)"
-            else
-                fail "agent installer verifies $cli_test_target_bin readiness with npm $cli_test_npm_version ($cli_test_mode)" \
-                    "status=$cli_test_status installs=$cli_test_calls expected=$cli_test_expected"
-            fi
-        done
-    done
-done
 
 # ── Summary ──────────────────────────────────────────────────────────────────
 

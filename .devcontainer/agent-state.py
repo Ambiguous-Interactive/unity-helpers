@@ -39,6 +39,10 @@ DIRECTORIES = (
     ".config/gh",
     ".mcp-auth",
 )
+INSTALLER_DATA = {
+    ".codex": ("packages",),
+    ".claude": ("downloads",),
+}
 MANIFEST = "agent-state-manifest.json"
 MARKER = ".devcontainer-restored-sha256"
 
@@ -48,12 +52,13 @@ def digest(path: Path) -> str:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def copy_directory(source: Path, destination: Path) -> None:
+def copy_directory(source: Path, destination: Path, excluded_at_root: tuple[str, ...] = ()) -> None:
     def ignore_special(directory: str, names: list[str]) -> list[str]:
         return [
             name
             for name in names
-            if not (
+            if (Path(directory) == source and name in excluded_at_root)
+            or not (
                 stat.S_ISREG((Path(directory) / name).lstat().st_mode)
                 or stat.S_ISDIR((Path(directory) / name).lstat().st_mode)
                 or stat.S_ISLNK((Path(directory) / name).lstat().st_mode)
@@ -61,7 +66,8 @@ def copy_directory(source: Path, destination: Path) -> None:
         ]
 
     shutil.copytree(source, destination, symlinks=True, ignore=ignore_special)
-    for database in source.rglob("*"):
+    for target in destination.rglob("*"):
+        database = source / target.relative_to(destination)
         if database.is_symlink() or not database.is_file():
             continue
         if database.suffix not in (".sqlite", ".sqlite3", ".db"):
@@ -69,7 +75,6 @@ def copy_directory(source: Path, destination: Path) -> None:
         with database.open("rb") as stream:
             if stream.read(16) != b"SQLite format 3\x00":
                 continue
-        target = destination / database.relative_to(source)
         target.unlink()
         with (
             closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as original,
@@ -93,7 +98,7 @@ def backup(home: Path, workspace: Path, archive: Path) -> None:
         for relative in DIRECTORIES:
             source = home / relative
             if source.is_dir():
-                copy_directory(source, staging / relative)
+                copy_directory(source, staging / relative, INSTALLER_DATA.get(relative, ()))
         legacy = home / ".claude.json"
         relocated = staging / ".claude/.claude.json"
         if legacy.is_file():

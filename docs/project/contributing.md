@@ -960,10 +960,37 @@ The dev container includes these additional tools that are **not required** on y
 - **yamllint**: YAML linter
 - **lychee**: Fast link checker
 
-The container also installs the coding agent CLIs at startup. With npm 12, the installer
-allows the OpenCode and Claude install scripts by package name, then checks that each
-launcher responds to `--version`. It repairs a broken launcher even when its package is
-already current. Registry failures remain nonfatal and are reported in the startup log.
+### Updating Coding Agents in a Running Devcontainer
+
+The devcontainer installs standalone Linux builds of Claude Code, Codex, and OpenCode
+on first start. Their release files and command links live in user-owned Docker volumes
+and survive a rebuild of the same devcontainer. Startup repairs missing agents and
+keeps working installs available offline. A fresh installation needs network access.
+
+From the repository root, run the installer without sudo. Omit the agent name to update all
+three, or pass `claude`, `codex`, or `opencode` to update one. The same command migrates an
+existing npm launcher in the running container. Start a new agent session to use the
+updated binary.
+
+```bash
+bash .devcontainer/install-native-agent-clis.sh
+bash .devcontainer/install-native-agent-clis.sh claude
+```
+
+The native update commands are `claude update`, `opencode upgrade`, and `codex update`.
+Run `codex update` from a fresh terminal after migrating from npm.
+The script uses each vendor's latest standalone release channel, including OpenCode 2.
+It reruns OpenAI's standalone installer for Codex updates. See the
+[Claude Code setup guide](https://code.claude.com/docs/en/setup#update-claude-code),
+[Codex CLI guide](https://learn.chatgpt.com/docs/cli), and
+[OpenCode install guide](https://opencode.ai/docs/).
+
+Claude's npm package can leave a nonfunctional launcher when npm 12 blocks its
+postinstall script. Native installation removes that dependency and lets the vendors
+manage updates. The devcontainer keeps global npm tools in `~/.local/npm` so an npm
+update cannot reclaim the standalone commands in `~/.local/bin`. Installer downloads
+and extraction use disk-backed storage because the small `/tmp` can fill during
+an update.
 
 ### Required Tools (All Environments)
 

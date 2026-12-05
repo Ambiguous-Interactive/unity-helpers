@@ -9,14 +9,14 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-NPM_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.local}"
+NPM_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.local/npm}"
 STATE_DIR="${HOME}/.cache/unity-helpers-devcontainer"
 FAIL_STATE_FILE="${STATE_DIR}/agent-clis-install-failure-state"
 BASE_BACKOFF_SECONDS="${CODEX_RETRY_BASE_BACKOFF_SECONDS:-60}"
 MAX_BACKOFF_SECONDS="${CODEX_RETRY_MAX_BACKOFF_SECONDS:-21600}"
 CODEX_VERSION_TIMEOUT_SECONDS="${CODEX_VERSION_TIMEOUT_SECONDS:-10}"
 
-export PATH="${NPM_PREFIX}/bin:${PATH}"
+export PATH="${HOME}/.local/bin:${NPM_PREFIX}/bin:${PATH}"
 
 log_step() {
     echo ""
@@ -43,6 +43,9 @@ log_step "Verifying volume mount ownership"
 
 USER_OWNED_DIRS=(
     "${HOME}/.codex"
+    "${HOME}/.local/bin"
+    "${HOME}/.local/share/claude"
+    "${HOME}/.opencode/bin"
     "${HOME}/.claude"
     "${HOME}/.claude-zai"
     "${HOME}/.claude-openrouter"
@@ -173,9 +176,8 @@ mkdir -p "$STATE_DIR"
 load_failure_state
 
 if ! retry_is_deferred; then
-    # Installer is non-fatal by design; verify command availability explicitly.
-    bash "$SCRIPT_DIR/install-agent-clis.sh" || true
     all_packages_available=true
+    bash "$SCRIPT_DIR/install-agent-clis.sh" || all_packages_available=false
     for agent_bin in codex claude opencode nanocoder; do
         if command -v "$agent_bin" >/dev/null 2>&1 && timeout "${CODEX_VERSION_TIMEOUT_SECONDS}" "$agent_bin" --version >/dev/null 2>&1; then
             log_ok "$agent_bin CLI is available"
@@ -198,7 +200,7 @@ if ! retry_is_deferred; then
         log_ok "All agent CLIs and MCP runtimes are available"
     else
         record_failure_and_backoff
-        log_warn "Package verification failed (non-fatal). Re-run: bash .devcontainer/install-agent-clis.sh --force-latest-check"
+        log_warn "Package verification failed (non-fatal). Re-run: bash .devcontainer/install-agent-clis.sh"
     fi
 fi
 
