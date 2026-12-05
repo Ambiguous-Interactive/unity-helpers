@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from agent_check import changed_files, select
 from cli_encoding import configure_output
+from stage_unitypackage import REQUIRED_ENTRIES
 
 ROOT = Path(__file__).resolve().parents[2]
 TEST_MODES = ("editmode", "playmode", "standalone")
@@ -27,6 +28,25 @@ SUMMARY = (
     "Unselected versions and modes are not validated by this run. Older editors run in Unity "
     "Compatibility; default manual dispatch retains full qualification.\n"
 )
+SKIPPED_SUMMARY = (
+    "Licensed Unity legs and package export smoke are skipped: every changed file is on the "
+    "tested allowlist of inputs Unity cannot consume. Main pushes still run full coverage.\n"
+)
+# Unity never imports a dot folder, npm pack excludes them, and no Unity test reads them.
+HIDDEN_INERT_TREES = (
+    (".llm/", "agent guidance (.llm)"),
+    (".agents/", "agent skill stubs (.agents)"),
+    (".claude/", "agent settings (.claude)"),
+    (".devcontainer/", "devcontainer"),
+    (".github/ISSUE_TEMPLATE/", "issue templates"),
+)
+UNITY_INPUT = "Unity input"
+# A skip lists every file; a larger change set runs Unity instead of overflowing job outputs.
+UNITY_INPUTS_LIMIT = 50
+# Matches plain, single- and double-quoted keys and values alike.
+REUSABLE_WORKFLOW = re.compile(
+    r"""["']?uses["']?\s*:\s*["']?\./\.github/workflows/([A-Za-z0-9_.-]+)"""
+)
 Exclusion = TypedDict("Exclusion", {"unity-version": str})
 Matrix = TypedDict(
     "Matrix",
@@ -36,6 +56,9 @@ Matrix = TypedDict(
         "test-modes": list[str],
         "coverage": NotRequired[str],
         "reason": NotRequired[str],
+        "unity-required": NotRequired[str],
+        "unity-inputs": NotRequired[list[list[str]]],
+        "unity-inputs-count": NotRequired[int],
     },
 )
 
@@ -115,10 +138,90 @@ def resolve_compatibility_matrix(values: object) -> Matrix:
     return matrix
 
 
+def reusable_unity_workflows(root: Path) -> frozenset[str]:
+    """Return every workflow a Unity workflow reaches through `uses: ./.github/workflows/` calls.
+
+    Calls are followed transitively. A reachable workflow that cannot be read raises, so the
+    caller classifies every file as a Unity input.
+    """
+    directory = root / ".github/workflows"
+    pending = [path.name for path in sorted(directory.glob("unity-*.y*ml"))]
+    if not pending:
+        raise ValueError("No Unity workflow was found.")
+    seen: set[str] = set()
+    while pending:
+        name = pending.pop()
+        if name in seen:
+            continue
+        seen.add(name)
+        pending.extend(REUSABLE_WORKFLOW.findall((directory / name).read_text(encoding="utf-8")))
+    return frozenset(f".github/workflows/{name}" for name in seen)
+
+
+def unity_skip_category(file: str, root: Path, called: frozenset[str]) -> str | None:
+    """Name the allowlisted category of a changed file Unity cannot consume, or None."""
+    if file.endswith(".meta") or file in REQUIRED_ENTRIES:
+        return None
+    for prefix, label in HIDDEN_INERT_TREES:
+        if file.startswith(prefix):
+            return label
+    suffix = Path(file).suffix
+    if file.startswith(".github/") and suffix == ".md":
+        return "GitHub markdown"
+    workflow = file.removeprefix(".github/workflows/")
+    if (
+        workflow != file
+        and "/" not in workflow
+        and suffix in {".yml", ".yaml"}
+        and not workflow.startswith("unity-")
+        and file not in called
+    ):
+        return "non-Unity workflow"
+    # Unity imports the checkout as a package, so a root page needs its unchanged .meta.
+    if (
+        "/" not in file
+        and suffix == ".md"
+        and (root / file).is_file()
+        and (root / f"{file}.meta").is_file()
+    ):
+        return "root markdown"
+    return None
+
+
+def unity_input_classification(files: Sequence[str], root: Path) -> tuple[list[list[str]], str]:
+    """Classify each file; any failure classifies every file as a Unity input."""
+    try:
+        called = reusable_unity_workflows(root)
+    except (OSError, ValueError) as error:
+        return [[file, UNITY_INPUT] for file in files], f"Unity inputs unavailable: {error}"
+    return [[file, unity_skip_category(file, root, called) or UNITY_INPUT] for file in files], ""
+
+
 def resolve_pull_request_matrix(values: object, files: list[str], *, root: Path = ROOT) -> Matrix:
     matrix = resolve_test_matrix(values, latest_version(values))
-    proposal = select(files, "pr", root)["unity"] if files else "full"
-    if proposal == "full":
+    proposal = "full"
+    classification: list[list[str]] = []
+    failure = ""
+    if files:
+        selection = select(files, "pr", root)
+        proposal = selection["unity"]
+        classification, failure = unity_input_classification(selection["files"], root)
+    # A change set too large to list in full runs Unity, so every skip is fully reported.
+    required = (
+        not classification
+        or len(classification) > UNITY_INPUTS_LIMIT
+        or any(label == UNITY_INPUT for _, label in classification)
+    )
+    if not required:
+        counts: dict[str, int] = {}
+        for _, label in classification:
+            counts[label] = counts.get(label, 0) + 1
+        matrix["test-modes"] = []
+        matrix["coverage"] = "none"
+        matrix["reason"] = "no Unity-consumable file changed: " + "; ".join(
+            f"{label} ({count})" for label, count in counts.items()
+        )
+    elif proposal == "full":
         matrix["coverage"] = "latest-full-modes"
         matrix["reason"] = (
             "compatibility-sensitive or unknown input; older editors run asynchronously"
@@ -127,10 +230,15 @@ def resolve_pull_request_matrix(values: object, files: list[str], *, root: Path 
         matrix["test-modes"] = ["editmode", "playmode"]
         matrix["coverage"] = "latest-editors"
         matrix["reason"] = (
-            "documentation retains latest editor validation pending conditional enrollment"
+            "documentation Unity can consume retains latest editor validation"
             if proposal == "none"
             else "ordinary C#; latest editors, older editors run asynchronously"
         )
+    if failure:
+        matrix["reason"] = f"{matrix.get('reason')}; {failure}"
+    matrix["unity-required"] = "true" if required else "false"
+    matrix["unity-inputs"] = classification[:UNITY_INPUTS_LIMIT]
+    matrix["unity-inputs-count"] = len(classification)
     return matrix
 
 
@@ -176,7 +284,8 @@ def publish_matrix(matrix: Matrix, environment: Mapping[str, str]) -> None:
     )
     summary = environment.get("GITHUB_STEP_SUMMARY")
     if summary:
-        append_text(summary, f"### Selected Unity coverage\n\n{json_line(matrix)}\n\n{SUMMARY}")
+        note = SKIPPED_SUMMARY if matrix.get("unity-required") == "false" else SUMMARY
+        append_text(summary, f"### Selected Unity coverage\n\n{json_line(matrix)}\n\n{note}")
 
 
 def bridge_result(payload: object) -> Matrix | str:

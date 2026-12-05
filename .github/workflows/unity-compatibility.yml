@@ -29,6 +29,12 @@ jobs:
       unity-exclusions: ${{ steps.resolve.outputs.unity-exclusions }}
       release-unity-version: ${{ steps.release_version.outputs.version }}
       test-modes: ${{ steps.resolve.outputs.test-modes }}
+      # `true` only on the resolver's literal `false`, which it publishes only for a nonempty,
+      # fully listed pull request change set on its tested allowlist; any other output runs Unity.
+      unity-skip: ${{ steps.resolve.outputs.unity-required == 'false' }}
+      unity-reason: ${{ steps.resolve.outputs.reason }}
+      unity-inputs: ${{ steps.resolve.outputs.unity-inputs }}
+      unity-inputs-count: ${{ steps.resolve.outputs.unity-inputs-count }}
       combine-variants: "false"
       editmode-integration-assemblies: ${{ steps.assemblies.outputs.editmode_integrations }}
       playmode-integration-assemblies: ${{ steps.assemblies.outputs.playmode_integrations }}
@@ -315,6 +321,7 @@ jobs:
         needs.matrix-config.result == 'success' &&
         needs.runner-preflight.result == 'success' &&
         needs.matrix-config.outputs.test-modes != '[]' &&
+        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-skip == 'true') &&
         needs.matrix-config.outputs.superseded != 'true'
       }}
     runs-on: [self-hosted, Windows, RAM-64GB, DAD-MACHINE]
@@ -1252,6 +1259,7 @@ jobs:
     name: Unity Compatibility Success
     if: ${{ always() }}
     needs:
+      - matrix-config
       - runner-preflight
       - unity-tests
     runs-on: ubuntu-latest
@@ -1262,6 +1270,7 @@ jobs:
         env:
           RUNNER_PREFLIGHT_RESULT: ${{ needs.runner-preflight.result }}
           UNITY_TESTS_RESULT: ${{ needs.unity-tests.result }}
+          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-skip == 'true' }}
           FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
@@ -1269,6 +1278,10 @@ jobs:
           if [ "${FORK_PR}" = "true" ] || [ "${DEPENDABOT_PR}" = "true" ]; then
             test "${RUNNER_PREFLIGHT_RESULT}" = skipped
             test "${UNITY_TESTS_RESULT}" = skipped
+          elif [ "${UNITY_SKIPPED:-false}" = "true" ]; then
+            test "${RUNNER_PREFLIGHT_RESULT}" = success
+            test "${UNITY_TESTS_RESULT}" = skipped
+            echo "Skipped by the matrix resolver: no changed file is Unity-consumable."
           else
             test "${RUNNER_PREFLIGHT_RESULT}" = success
             test "${UNITY_TESTS_RESULT}" = success

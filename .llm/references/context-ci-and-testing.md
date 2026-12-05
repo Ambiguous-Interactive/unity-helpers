@@ -90,6 +90,12 @@ redacted, uploaded, and required by the aggregate gate (#813).
 - **Superseding your own run reds the previous SHA's Unity Tests entry, and a QUEUED matrix is no
   cheaper**: every leg of the old run fails `require-current-pr-head` as stale whether or not it
   started. `Unity CI Success` re-resolves the head last and is not fooled. Batch anyway.
+- **A pull request touching only non-Unity inputs skips the licensed legs** (`.llm/`, `.agents/`,
+  `.claude/`, `.devcontainer/`, non-Unity workflows, root markdown with its `.meta`). `docs/` and
+  `scripts/` always run: editor tests read documentation from disk. `Unity CI Success` still
+  passes, naming each file's classification. Extend the allowlist only after checking that no
+  Unity test reads the path, with a table case in `scripts/tests/test_unity_matrix_resolver.py`.
+  See [testing patterns](../../docs/contributing/testing-patterns.md).
 
 ## Test Execution
 
