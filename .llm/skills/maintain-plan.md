@@ -32,12 +32,11 @@ The issue tracker owns the current backlog and each issue's scope and acceptance
 ## Session Limit
 
 Keep the **hard three-hour wall-clock limit** in the goal and plan. Follow the
-[production session plan](../PLAN.d/production-session.md) for the 120-minute checkpoint,
-150-minute intake cutoff, and 180-minute deadline for a full session. Use the earlier deadline
-and adjusted checkpoints when the user sets a shorter limit. Count CI, review, and handoff
-against the same clock across turns. Stop new intake at the recorded cutoff. Use the remaining
-time for delivery and handoff. Stop work at the recorded deadline. Resume unfinished acceptance
-only in a newly authorized session.
+[production session plan](../PLAN.d/production-session.md) for the session queue, parallel
+deliveries, and closeout. Use the earlier deadline when the user sets a shorter limit. Count CI,
+review, and closeout against the same clock across turns. Stop taking new tasks when one no
+longer fits before the deadline. Stop work at the deadline. Resume unfinished acceptance only in
+a newly authorized session.
 
 ## Priority Order
 
@@ -51,27 +50,33 @@ Respect explicit user priorities and scope. Resolve dependencies that prevent hi
 
 ## Work Selection and Delivery
 
-At session start, check canonical main's CI and inventory open PRs (including drafts) and
-unfinished local work. Resume the active delivery. For an ordinary PR, keep one task in
-implementation from the first branch, worktree or edit through verified merge. While CI or
-review is pending, investigate that task or wait. Leave the next task in the backlog.
+At session start, check canonical main's CI and inventory open PRs (including drafts),
+unfinished local work, and the ignored session queue in `progress/tasks.json`. Resume tasks that
+already have a PR or a failing witness. Keep one PR on the remote at a time, because draft PRs also run the
+shared CI. While its CI or review is pending, prepare up to three other tasks as reviewed `local-ready`
+branches in separate worktrees, not yet pushed. Push the next one only after the remote PR merges.
+Make each PR close a whole issue or failure class.
 
 Resolve actionable feedback and verify required reviews on the current head before requesting
 merge. For a direct merge, record the PR test merge commit's tree and verify all applicable
 required checks passed on it. If CI tests only the head, integrate the current canonical base
 into the branch and qualify the updated head. Repeat qualification when the integration tree changes.
+Immediately before a direct merge, confirm canonical main still matches the base of the qualified
+test merge. If it moved, integrate the new base and qualify again.
 
 For a queued merge, let the queue enforce required checks on its merge group. Read the tested
 group's tree and check results when available, including after an automatic merge. For either
 path, confirm GitHub reports the PR merged and compare the landed integration tree with the
-tested tree before starting the next task from updated canonical main.
+tested tree.
 
 A native stack of dependent PRs counts as one delivery. Prepare its branches and PRs together
 under the [native stack procedure](../references/github-stacked-pull-requests.md).
-Verify its atomic merge and landed tree before starting any other task.
+Verify its atomic merge and landed tree.
 
-1. Review the complete current issue backlog with terminal pagination before choosing work.
-2. Select the highest-priority actionable work, accounting for dependencies and user direction.
+1. Triage the complete issue backlog with terminal pagination when the session queue runs low.
+2. Select the highest-priority ready task, accounting for dependencies and user direction. Group
+   issues that share a failure class into one task. Split an umbrella issue into child issues with
+   acceptance checks before working it.
 3. Read the canonical issue's full scope and acceptance criteria; reproduce the problem before fixing it.
 4. Implement a complete fix and check for the same failure elsewhere.
 5. Validate with appropriate tests and evidence; verify the current PR head and every feedback surface.
@@ -84,7 +89,8 @@ Verify its atomic merge and landed tree before starting any other task.
 
 | Information                                     | Destination                           |
 | ----------------------------------------------- | ------------------------------------- |
-| Temporary selections, next actions, raw output  | Ignored local `progress/` files       |
+| Session queue, next actions, raw output         | Ignored local `progress/` files       |
+| Session throughput                              | Ignored `progress/metrics.jsonl`      |
 | Issue scope, dependencies, remaining acceptance | Canonical issue or design             |
 | Durable evidence, measurements, decisions       | Canonical issue or commit body        |
 | PR state, checks, and reviewer discussion       | Canonical PR                          |
