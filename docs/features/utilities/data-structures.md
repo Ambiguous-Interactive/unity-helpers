@@ -550,26 +550,27 @@ These measurements do not qualify IL2CPP, Unity editor timings, arbitrary value 
 large-table cache behavior. Runtime results used different operating systems and must not
 be compared as a cross-runtime speed claim.
 
+Raw data: [iteration](../../performance/intmap-iteration-evidence.json) and
+[growth](../../performance/intmap-growth-evidence.json).
+
 ### Lookup and insertion compared with 3.7.1
 
-A replay of a consumer's iteration-heavy harness on Linux x64 (.NET 10 and Mono 6.14.1) compares
-`Dictionary`, release 3.7.1, and the current map. Each runtime ran three fresh processes with one
-warm-up and 21 rotating rounds over dense, seeded sparse, and `i * 1024` keys. The ranges cover 64,
-1,024 and 16,384 entries; ratios compare median process medians, and lower is faster.
+A replay of a consumer's iteration-heavy harness on Linux x64 compares `Dictionary`, release
+3.7.1, and a pre-release development build of the 3.7.2 map; later 3.7.2 lookup changes are not
+included. Each runtime ran three fresh processes with one warm-up and 21 rotating rounds over dense,
+seeded sparse, and `i * 1024` keys. The ranges cover 64 and 1,024 entries; ratios compare median
+process medians, and lower is faster.
 
 | Runtime     | Pair iteration / Dictionary | Hits / 3.7.1 | Misses / 3.7.1 | Fresh insert / 3.7.1 |
 | ----------- | --------------------------- | ------------ | -------------- | -------------------- |
-| .NET 10     | 0.822–0.977                 | 0.987–1.093  | 1.031–1.314    | 1.014–1.195          |
-| Mono 6.14.1 | 1.056–1.091                 | 0.999–1.256  | 1.018–1.169    | 1.044–1.219          |
+| .NET 10     | 0.821–0.979                 | 0.980–1.084  | 1.089–1.436    | 1.077–1.155          |
+| Mono 6.14.1 | 1.059–1.107                 | 0.996–1.224  | 1.016–1.120    | 1.068–1.272          |
 
-Iteration stays within 1.5x of `Dictionary` in every tested shape. Lookups and fresh inserts can
-cost up to about 31% more than 3.7.1 in some cells.
-These host results do not qualify Unity players, IL2CPP, large values or arbitrary application
-work.
-
-Raw data: [iteration](../../performance/intmap-iteration-evidence.json),
-[growth](../../performance/intmap-growth-evidence.json) and
-[consumer replay](../../performance/intmap-consumer-evidence.json).
+Iteration stays within 1.5x of `Dictionary` in every tested shape. Lookup and insert costs exceed
+3.7.1's by more than 10% in several cells; at eight dense keys, .NET misses take about twice 3.7.1's
+time. Churn keeps the map at 64 slots in every process. These host results do not qualify Unity
+players, IL2CPP, large values or arbitrary application work. The
+[evidence record](../../performance/intmap-consumer-evidence.json) contains the replay summaries.
 
 ### Capacity and key limits
 

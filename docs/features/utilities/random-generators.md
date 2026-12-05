@@ -93,7 +93,8 @@ bool and byte reservoirs are compatible with payloads saved by earlier versions.
 
 For the 20 managed generators, `Copy()`, snapshot construction, and protobuf restoration retain
 pending Gaussian samples and partly consumed bool and byte reservoirs. Mixed draws continue with
-the same values and state, whether those caches are empty or primed.
+the same values and state, whether those caches are empty or primed. In 3.5.1 and earlier,
+`WyRandom.Copy()` dropped these caches, so a copy made after a mixed draw changed the continuation.
 
 `UnityRandom` resumes too, and it is worth knowing how. Its position belongs to
 `UnityEngine.Random`'s engine globals rather than to the object, so the snapshot carries that position
@@ -102,8 +103,8 @@ and restoring one **writes `UnityEngine.Random.state` back**. Anything else draw
 resets through `InitState`. A snapshot written before 3.6 carries no position; restoring one of those
 leaves the engine exactly where it is, and so does a payload that is not an engine position at all;
 assigning one would leave `UnityEngine.Random` stuck returning a single value for the rest of the run.
-The engine position uses the same snapshot format in every version, so a save resumes the same
-stream when loaded on the same Unity version.
+A snapshot from 3.6 or later stores the engine position as a serialized `UnityEngine.Random.State`, so it resumes
+the same stream when loaded on the same Unity version.
 
 `UnityRandom` snapshots and `Copy()` retain cached Gaussian samples, including zero, alongside the
 bit and byte reservoirs. Saving a `RandomState` through JSON or protobuf preserves those reservoirs
@@ -297,9 +298,9 @@ exclusive maximum: the legacy overload returns that value without consuming entr
 An infinite range ending at either sign of zero excludes both zero encodings; its largest allowed
 value is the smallest negative subnormal (`-float.Epsilon` or `-double.Epsilon`).
 
-For saved simulations recorded with 3.5.1 or earlier, finite-bound draw sequences and raw
-streams are the same. Calls with infinite bounds can consume different draws and produce
-different values on 3.6.0 and later; replay files using those calls should record their package version.
+Infinite-bound handling does not alter finite-bound draws. Calls with infinite bounds can
+consume different draws and produce different values on 3.6.0 and later than on 3.5.1 or earlier;
+replay files using those calls should record their package version.
 
 ### Subset sampling
 
@@ -343,9 +344,10 @@ exclusive maximum. Gaussian sampling accepts up to 1,048,576 candidate pairs; an
 request consumes one final pair to detect exhaustion. Neither surface draws extra entropy or
 caches a partner after exhaustion. Failed requests consume entropy and cannot be rolled back.
 
-Compared with 3.5.1 and earlier, raw `NextUint()` and `NextUlong()` streams, power-of-two
-reductions, saved state formats, and accepted draws and their order are the same. A failed request
-can consume fewer draws than in those versions, so later results after that failure can differ. Keep the package
+Exhaustion handling does not alter raw `NextUint()` and `NextUlong()` streams, power-of-two
+reductions, saved state formats, or accepted draws and their order. A failed request can consume
+fewer draws on 3.6.0 and later than on 3.5.1 or earlier, so later results after that failure can
+differ. Keep the package
 version and sampling call order with deterministic replays. These generators are not cryptographic
 random sources.
 

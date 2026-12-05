@@ -2342,7 +2342,8 @@ values as a `double`. Null or empty byte input returns false and NaN. The double
 overload requires ascending sorted input.
 
 On .NET 9 Linux at 8, 256 and 4,096 elements, the concrete loops take 0.886, 0.403 and 0.262 of
-the interface-indexing time for arrays, and 0.937, 0.496 and 0.356 for lists. Timed calls allocate
+the interface-indexing time for arrays, and 0.937, 0.496 and 0.356 for lists. The smallest array and
+wrapped-list controls, whose paths do not use the concrete loops, measured about 3% slower. Timed calls allocate
 zero bytes. These host results do not qualify Unity or player throughput. See the
 [raw samples](../../performance/byte-median-20261114.csv) and
 [method](../../performance/byte-median-20261114.json).
