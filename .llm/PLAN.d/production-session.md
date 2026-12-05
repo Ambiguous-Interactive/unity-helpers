@@ -39,8 +39,9 @@ tasks only during triage, and record why in the session log.
 - Read the previous session log and `progress/tasks.json`. In a fresh checkout, create an empty
   queue and a new session log. Recheck the live state of every task with status `red`, `green`, or
   `pr` and resume those first. A task is ready when its status is `todo` and it has no blocker.
-- Reconcile the queue with the open issues. Add any open issue missing from the queue, ranked by
-  priority, so a new high-priority issue is selected before older lower-priority tasks.
+- Reconcile the queue with the open issues. Add any open issue in the session scope (no
+  cybersecurity work) that is missing from the queue, ranked by priority, so a new high-priority
+  issue is selected before older lower-priority tasks.
 - When fewer than five tasks are ready, triage the backlog: rank open issues by the work plan's
   priority order, group issues that share a failure class into one task, split umbrella issues into
   child issues with acceptance checks, and close issues that landed work fully proves, with an
