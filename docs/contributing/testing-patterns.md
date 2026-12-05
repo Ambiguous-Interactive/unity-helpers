@@ -184,16 +184,17 @@ individual test cases passing while the run itself fails.
 PR and push version jobs activate once, then run the selected modes concurrently in separate persistent projects and owned source worktrees. Compiler fixtures can rewrite their own sources without changing another mode's inputs. The coordinator verifies cache ownership and repository identity before restoring a worktree; unknown paths are preserved. The two main EditMode shards retain separate editor caches. Their compiler and migration phases run in another project at the same time; all three workers must pass. PlayMode uses its own project. Windows workers use private desktops so concurrent editors do not share menu and window resources. Worker output uses plain text; raw Unity logs remain available. Cache pruning runs once during preparation. All projects retire legacy collectors before any parallel worker starts; workers do not prune sibling projects. Each worker verifies the session's version, editor path, job identity and live owner before reusing activation. At most five workers run at once, so both main EditMode shards, the isolated compiler phases, Standalone and PlayMode can start together. The WProto-only worker waits for a free slot. The coordinator waits for every worker and kills timed-out worker trees before central license return. Mode receipts record elapsed time and all outcomes. The existing per-mode NUnit, redaction and artifact gates still apply. Manual diagnostic dispatches keep the serial path.
 
 A pull request that changes only files Unity cannot consume skips the licensed legs and the package
-export smoke. The matrix resolver (`scripts/unity/resolve_test_matrix.py`) allows `.llm/`,
-`.agents/`, `.claude/`, `.devcontainer/`, issue templates, non-Unity workflows and GitHub markdown.
-It also allows documentation text, non-Unity scripts and root markdown beside an existing,
-unchanged `.meta`, because the test project imports the checkout as a package. It never allows
-the [README](../../README.md), the [changelog](../../CHANGELOG.md), a `.meta`, an image, `scripts/unity/`, `scripts/python~/`, or a path
-that a Unity workflow, its composite actions or the scripts they run name or import. Any other
-file, an empty change list, or a failure to derive those inputs runs Unity. `Unity CI Success`
-and the test and package smoke aggregates pass a skip only on that recorded decision. They list
-each file's classification and still fail on a run, failure or cancellation. Pushes, manual
-dispatches and Unity Compatibility keep full coverage.
+export smoke. The matrix resolver (`scripts/unity/resolve_test_matrix.py`) holds a fixed
+allowlist: `.llm/`, `.agents/`, `.claude/`, `.devcontainer/`, issue templates, GitHub markdown,
+top-level workflows not named `unity-*` that no Unity workflow calls, and root markdown beside an
+existing, unchanged `.meta` other than the [README](../../README.md), the
+[changelog](../../CHANGELOG.md) and other export-smoke entries. Documentation and scripts always run
+Unity, because editor tests read files such as the documentation image manifest from disk. Any
+other file, an empty change list, or a failure to read the Unity workflows runs Unity.
+`Unity CI Success` and the test and package smoke aggregates pass a skip only on that recorded
+decision over a nonzero file count. They list the classification of up to 50 files and still fail
+on a run, failure or cancellation. Pushes, manual dispatches and Unity Compatibility keep full
+coverage.
 
 Repository check processes disable automatic Python bytecode cache writes. This keeps parallel checks
 from changing inputs while the acceptance runner records its strict source census.

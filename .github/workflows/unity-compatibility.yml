@@ -29,11 +29,14 @@ jobs:
       unity-exclusions: ${{ steps.resolve.outputs.unity-exclusions }}
       release-unity-version: ${{ steps.release_version.outputs.version }}
       test-modes: ${{ steps.resolve.outputs.test-modes }}
-      # `false` only for a pull request whose every changed file the resolver's tested
-      # allowlist proves Unity cannot consume; anything else, absent included, runs Unity.
-      unity-required: ${{ steps.resolve.outputs.unity-required }}
+      # `true` only when the resolver proved every changed file of a pull request is on its
+      # tested allowlist and counted them; a missing or malformed output runs Unity.
+      unity-skip: >-
+        ${{ steps.resolve.outputs.unity-required == 'false' &&
+          steps.resolve.outputs.unity-inputs-count != '' && steps.resolve.outputs.unity-inputs-count != '0' }}
       unity-reason: ${{ steps.resolve.outputs.reason }}
       unity-inputs: ${{ steps.resolve.outputs.unity-inputs }}
+      unity-inputs-count: ${{ steps.resolve.outputs.unity-inputs-count }}
       combine-variants: "false"
       editmode-integration-assemblies: ${{ steps.assemblies.outputs.editmode_integrations }}
       playmode-integration-assemblies: ${{ steps.assemblies.outputs.playmode_integrations }}
@@ -320,7 +323,7 @@ jobs:
         needs.matrix-config.result == 'success' &&
         needs.runner-preflight.result == 'success' &&
         needs.matrix-config.outputs.test-modes != '[]' &&
-        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-required == 'false') &&
+        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-skip == 'true') &&
         needs.matrix-config.outputs.superseded != 'true'
       }}
     runs-on: [self-hosted, Windows, RAM-64GB, DAD-MACHINE]
@@ -1269,7 +1272,7 @@ jobs:
         env:
           RUNNER_PREFLIGHT_RESULT: ${{ needs.runner-preflight.result }}
           UNITY_TESTS_RESULT: ${{ needs.unity-tests.result }}
-          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-required == 'false' }}
+          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-skip == 'true' }}
           FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |

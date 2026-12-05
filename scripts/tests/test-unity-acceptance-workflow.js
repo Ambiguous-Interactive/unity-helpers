@@ -1314,7 +1314,7 @@ for (const name of ["unity-tests", "unitypackage-smoke"]) {
   assert.ok(block, name);
   const gate = jobGate(block);
   for (const event of ["pull_request", "push", "workflow_dispatch"]) {
-    for (const required of ["false", "true", "", undefined]) {
+    for (const skip of ["true", "false", "", undefined]) {
       const context = {
         github: {
           event_name: event,
@@ -1336,7 +1336,7 @@ for (const name of ["unity-tests", "unitypackage-smoke"]) {
             outputs: {
               "test-modes": '["editmode","playmode"]',
               superseded: "false",
-              "unity-required": required
+              "unity-skip": skip
             }
           },
           "runner-preflight": { result: "success" }
@@ -1344,8 +1344,8 @@ for (const name of ["unity-tests", "unitypackage-smoke"]) {
       };
       assert.equal(
         Boolean(gate(context)),
-        !(event === "pull_request" && required === "false"),
-        `${name} queues unless a pull request's resolver proved no Unity input: ${event}/${required}`
+        !(event === "pull_request" && skip === "true"),
+        `${name} queues unless a pull request's resolver proved no Unity input: ${event}/${skip}`
       );
       unitySkipControls++;
     }

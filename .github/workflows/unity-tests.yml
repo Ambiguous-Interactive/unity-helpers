@@ -270,11 +270,14 @@ jobs:
       unity-exclusions: ${{ steps.resolve.outputs.unity-exclusions }}
       release-unity-version: ${{ steps.release_version.outputs.version }}
       test-modes: ${{ steps.resolve.outputs.test-modes }}
-      # `false` only for a pull request whose every changed file the resolver's tested
-      # allowlist proves Unity cannot consume; anything else, absent included, runs Unity.
-      unity-required: ${{ steps.resolve.outputs.unity-required }}
+      # `true` only when the resolver proved every changed file of a pull request is on its
+      # tested allowlist and counted them; a missing or malformed output runs Unity.
+      unity-skip: >-
+        ${{ steps.resolve.outputs.unity-required == 'false' &&
+          steps.resolve.outputs.unity-inputs-count != '' && steps.resolve.outputs.unity-inputs-count != '0' }}
       unity-reason: ${{ steps.resolve.outputs.reason }}
       unity-inputs: ${{ steps.resolve.outputs.unity-inputs }}
+      unity-inputs-count: ${{ steps.resolve.outputs.unity-inputs-count }}
       combine-variants: >-
         ${{ contains(fromJSON(steps.resolve.outputs.unity-versions || '[]'), '6000.6.0f1') &&
           steps.resolve.outputs.test-modes != '' && steps.resolve.outputs.test-modes != '[]' &&
@@ -575,7 +578,7 @@ jobs:
         needs.matrix-config.result == 'success' &&
         needs.runner-preflight.result == 'success' &&
         needs.matrix-config.outputs.test-modes != '[]' &&
-        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-required == 'false') &&
+        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-skip == 'true') &&
         needs.matrix-config.outputs.superseded != 'true'
       }}
     runs-on: [self-hosted, Windows, RAM-64GB]
@@ -2327,7 +2330,7 @@ jobs:
         (github.event_name != 'push' || github.ref_protected) &&
         needs.matrix-config.result == 'success' &&
         needs.runner-preflight.result == 'success' &&
-        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-required == 'false') &&
+        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-skip == 'true') &&
         needs.matrix-config.outputs.superseded != 'true'
       }}
     runs-on: [self-hosted, Windows, RAM-64GB]
@@ -2556,7 +2559,7 @@ jobs:
         env:
           RUNNER_PREFLIGHT_RESULT: ${{ needs.runner-preflight.result }}
           UNITY_TESTS_RESULT: ${{ needs.unity-tests.result }}
-          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-required == 'false' }}
+          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-skip == 'true' }}
           FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
@@ -2625,7 +2628,7 @@ jobs:
         env:
           RUNNER_PREFLIGHT_RESULT: ${{ needs.runner-preflight.result }}
           UNITY_TESTS_RESULT: ${{ needs.unitypackage-smoke.result }}
-          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-required == 'false' }}
+          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-skip == 'true' }}
           FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
@@ -2715,9 +2718,10 @@ jobs:
           SINGLE_THREADED_RESULT: ${{ needs.unity-tests-single-threaded.result }}
           UH_COMBINED: ${{ needs.matrix-config.outputs.combine-variants == 'true' }}
           UNITYPACKAGE_SMOKE_RESULT: ${{ needs.unitypackage-smoke.result }}
-          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-required == 'false' }}
+          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-skip == 'true' }}
           UNITY_REASON: ${{ needs.matrix-config.outputs.unity-reason }}
-          UNITY_INPUTS: ${{ needs.matrix-config.outputs.unity-required == 'false' && needs.matrix-config.outputs.unity-inputs || '' }}
+          UNITY_INPUTS: ${{ needs.matrix-config.outputs.unity-skip == 'true' && needs.matrix-config.outputs.unity-inputs || '' }}
+          UNITY_INPUTS_COUNT: ${{ needs.matrix-config.outputs.unity-inputs-count }}
         run: |
           set -euo pipefail
 
@@ -2809,8 +2813,9 @@ jobs:
           # The resolver proved every changed file is on its tested allowlist of
           # inputs Unity cannot consume (scripts/unity/resolve_test_matrix.py), so
           # the licensed jobs were never queued. This passes only on that recorded
-          # decision with a nonempty classification, and only when every licensed
-          # job reports skipped: a run, failure or cancellation is still an error.
+          # decision over a nonzero file count, and only when every licensed job
+          # reports skipped: a run, failure or cancellation is still an error. The
+          # per-file list is informational and capped; its absence never fails.
           if [ "${UNITY_SKIPPED}" = "true" ]; then
             if [ "${MATRIX_CONFIG_RESULT}" != "success" ] || [ "${RUNNER_PREFLIGHT_RESULT}" != "success" ]; then
               echo "::error::Unity skip decision, but a hosted gate did not pass: matrix-config=${MATRIX_CONFIG_RESULT}, runner-preflight=${RUNNER_PREFLIGHT_RESULT}."
@@ -2822,20 +2827,24 @@ jobs:
                 exit 1
               fi
             done
-            if [ -z "${UNITY_INPUTS}" ] || ! printf '%s' "${UNITY_INPUTS}" | jq -e 'type == "array" and length > 0 and all(.[]; length == 2 and .[1] != "Unity input")' > /dev/null; then
-              echo "::error::The resolver skipped Unity without a classification that excludes every Unity input."
+            if ! printf '%s' "${UNITY_INPUTS_COUNT}" | grep -Eq '^[1-9][0-9]*$'; then
+              echo "::error::The resolver skipped Unity without counting the files it classified: '${UNITY_INPUTS_COUNT}'."
               exit 1
             fi
             echo "Licensed Unity jobs and package export smoke skipped. ${UNITY_REASON}."
-            printf '%s' "${UNITY_INPUTS}" | jq -r '.[] | "  \(.[1]): \(.[0])"'
+            listed="$(printf '%s' "${UNITY_INPUTS}" | jq -r '.[] | "- `\(.[0])`: \(.[1])"' 2> /dev/null || true)"
+            if [ -z "${listed}" ]; then
+              listed="Per-file classification unavailable; see the Resolve Unity test matrix summary."
+            fi
+            printf '%s\n' "${listed}"
             {
               echo "## Unity legs skipped"
               echo ""
               echo "No changed file is Unity-consumable, so the licensed Unity test legs and the package export smoke did not run. Main pushes still run full coverage."
               echo ""
-              echo "Resolver decision: ${UNITY_REASON}."
+              echo "Resolver decision for ${UNITY_INPUTS_COUNT} file(s): ${UNITY_REASON}."
               echo ""
-              printf '%s' "${UNITY_INPUTS}" | jq -r '.[] | "- `\(.[0])`: \(.[1])"'
+              printf '%s\n' "${listed}"
             } >> "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi

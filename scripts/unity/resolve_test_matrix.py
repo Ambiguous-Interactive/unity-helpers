@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import ast
-import functools
 import json
 import os
 import re
@@ -13,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence
+    from collections.abc import Mapping, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from agent_check import changed_files, select
@@ -34,8 +32,7 @@ SKIPPED_SUMMARY = (
     "Licensed Unity legs and package export smoke are skipped: every changed file is on the "
     "tested allowlist of inputs Unity cannot consume. Main pushes still run full coverage.\n"
 )
-# Unity never imports a dot folder, and npm pack excludes these, so only Unity
-# workflow references can make them inputs.
+# Unity never imports a dot folder, npm pack excludes them, and no Unity test reads them.
 HIDDEN_INERT_TREES = (
     (".llm/", "agent guidance (.llm)"),
     (".agents/", "agent skill stubs (.agents)"),
@@ -43,39 +40,10 @@ HIDDEN_INERT_TREES = (
     (".devcontainer/", "devcontainer"),
     (".github/ISSUE_TEMPLATE/", "issue templates"),
 )
-# The test project references the checkout as a `file:` package, so Unity imports
-# docs/, scripts/ and root files. Only text it imports as an inert TextAsset or
-# DefaultAsset qualifies, and only beside an existing, unchanged .meta.
-DOCUMENT_SUFFIXES = frozenset({".md", ".txt", ".csv", ".json"})
-SCRIPT_SUFFIXES = frozenset(
-    {
-        ".py",
-        ".pyi",
-        ".ps1",
-        ".psm1",
-        ".psd1",
-        ".sh",
-        ".js",
-        ".cjs",
-        ".mjs",
-        ".json",
-        ".md",
-        ".txt",
-        ".toml",
-        ".yml",
-        ".yaml",
-    }
-)
 UNITY_INPUT = "Unity input"
-UNITY_SCRIPT_TREES = ("scripts/unity/", "scripts/python~/")
-EXECUTABLE_SUFFIXES = frozenset(
-    {".yml", ".yaml", ".py", ".ps1", ".psm1", ".sh", ".js", ".cjs", ".mjs"}
-)
-SCANNED_TREES = ("scripts/", ".github/")
-PATH_TOKEN = re.compile(r"[A-Za-z0-9_.~$-]*(?:[/\\][A-Za-z0-9_.~-]+)+")
-# A whole-line comment cannot run, so the sources it names are kept but not followed.
-FULL_LINE_COMMENT = re.compile(r"^[ \t]*(?:#|//).*$", re.MULTILINE)
-SCRIPT_NAME = re.compile(r"[A-Za-z0-9_.~-]+\.(?:ps1|psm1|psd1|py|sh|js|cjs|mjs|json)\b")
+# The published per-file list is capped so a large change set cannot overflow job outputs.
+UNITY_INPUTS_LIMIT = 50
+REUSABLE_WORKFLOW = re.compile(r"uses:\s*\./\.github/workflows/([A-Za-z0-9_.-]+)")
 Exclusion = TypedDict("Exclusion", {"unity-version": str})
 Matrix = TypedDict(
     "Matrix",
@@ -87,6 +55,7 @@ Matrix = TypedDict(
         "reason": NotRequired[str],
         "unity-required": NotRequired[str],
         "unity-inputs": NotRequired[list[list[str]]],
+        "unity-inputs-count": NotRequired[int],
     },
 )
 
@@ -166,161 +135,55 @@ def resolve_compatibility_matrix(values: object) -> Matrix:
     return matrix
 
 
-def tree_files(directory: Path) -> Iterator[Path]:
-    for path in directory.rglob("*"):
-        if path.is_file() and not {"node_modules", "__pycache__"} & set(path.parts):
-            yield path
-
-
-def contained(path: Path, root: Path) -> str | None:
-    try:
-        return path.resolve().relative_to(root).as_posix()
-    except (OSError, ValueError):
-        return None
-
-
-def python_imports(text: str, path: Path, root: Path) -> Iterator[Path]:
-    """Yield repository modules a Python source imports from its own or a scripts directory."""
-    try:
-        tree = ast.parse(text, filename=str(path))
-    except SyntaxError as error:
-        raise ValueError(f"Cannot parse {path}: {error}") from error
-    names: list[tuple[str, Path]] = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            names.extend((alias.name, path.parent) for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            base = path.parent
-            for _ in range(max(node.level - 1, 0)):
-                base = base.parent
-            if node.module:
-                names.append((node.module, base))
-            names.extend(
-                (f"{node.module or ''}.{alias.name}".lstrip("."), base) for alias in node.names
-            )
-    for name, own in names:
-        relative = Path(*name.split("."))
-        for directory in (own, root / "scripts", root / "scripts/unity"):
-            for candidate in (
-                directory / f"{relative}.py",
-                directory / relative / "__init__.py",
-            ):
-                if candidate.is_file():
-                    yield candidate
-
-
-def referenced_paths(text: str, directory: Path, root: Path) -> Iterator[tuple[str, Path | None]]:
-    """Yield every repository path a source names, as text and, when it exists, as a file."""
-    tokens = [*PATH_TOKEN.findall(text), *SCRIPT_NAME.findall(text)]
-    for token in tokens:
-        parts = [part for part in token.replace("\\", "/").split("/") if part]
-        for start in range(len(parts)):
-            candidate = "/".join(parts[start:])
-            for base in (root, directory):
-                name = contained(base / candidate, root)
-                if name is None:
-                    continue
-                yield name, None
-                path = root / name
-                if path.is_file():
-                    yield name, path
-                elif path.is_dir():
-                    for action in ("action.yml", "action.yaml"):
-                        if (path / action).is_file():
-                            yield f"{name}/{action}", path / action
-                else:
-                    for suffix in EXECUTABLE_SUFFIXES:
-                        if path.with_name(path.name + suffix).is_file():
-                            yield name, path.with_name(path.name + suffix)
-
-
-@functools.cache
-def unity_workflow_inputs(root: Path = ROOT) -> frozenset[str]:
-    """Return every path the Unity workflows name or reach through the sources they execute.
-
-    Starting from `.github/workflows/unity-*.yml`, keep every repository path and script file
-    name a scanned source names, comments included and even when absent, so deleting or editing
-    anything the workflows mention is never skippable. Follow those named outside a whole-line
-    comment through workflow, composite action, PowerShell, shell and JavaScript sources, and each
-    module import through Python sources. A path a Python source names is kept but not followed,
-    because the module may never run it.
-    """
-    root = root.resolve()
+def reusable_unity_workflows(root: Path) -> frozenset[str]:
+    """Return the workflow files any Unity workflow calls through `uses: ./.github/workflows/`."""
     workflows = sorted((root / ".github/workflows").glob("unity-*.y*ml"))
     if not workflows:
-        raise ValueError("No Unity workflow was found to derive Unity inputs from.")
-    inputs: set[str] = set()
-    pending: list[Path] = list(workflows)
-    scanned: set[str] = set()
-    while pending:
-        path = pending.pop()
-        name = contained(path, root)
-        if name is None or name in scanned:
-            continue
-        scanned.add(name)
-        inputs.add(name)
-        if not name.startswith(SCANNED_TREES) or path.suffix not in EXECUTABLE_SUFFIXES:
-            continue
-        text = path.read_text(encoding="utf-8")
-        python = path.suffix == ".py"
-        if python:
-            pending.extend(python_imports(text, path, root))
-        inputs.update(name for name, _ in referenced_paths(text, path.parent, root))
-        if not python:
-            code = FULL_LINE_COMMENT.sub("", text)
-            pending.extend(file for _, file in referenced_paths(code, path.parent, root) if file)
-    return frozenset(inputs)
+        raise ValueError("No Unity workflow was found.")
+    return frozenset(
+        f".github/workflows/{name}"
+        for path in workflows
+        for name in REUSABLE_WORKFLOW.findall(path.read_text(encoding="utf-8"))
+    )
 
 
-def inert_category(file: str) -> str | None:
-    """Name the allowlisted category of a path Unity cannot consume, or None."""
+def unity_skip_category(file: str, root: Path, called: frozenset[str]) -> str | None:
+    """Name the allowlisted category of a changed file Unity cannot consume, or None."""
     if file.endswith(".meta") or file in REQUIRED_ENTRIES:
         return None
-    suffix = Path(file).suffix
     for prefix, label in HIDDEN_INERT_TREES:
         if file.startswith(prefix):
             return label
+    suffix = Path(file).suffix
+    if file.startswith(".github/") and suffix == ".md":
+        return "GitHub markdown"
     workflow = file.removeprefix(".github/workflows/")
     if (
         workflow != file
         and "/" not in workflow
         and suffix in {".yml", ".yaml"}
         and not workflow.startswith("unity-")
+        and file not in called
     ):
         return "non-Unity workflow"
-    if file.startswith(".github/") and suffix == ".md":
-        return "GitHub markdown"
-    if file.startswith("docs/") and suffix in DOCUMENT_SUFFIXES:
-        return "documentation (docs)"
+    # Unity imports the checkout as a package, so a root page needs its unchanged .meta.
     if (
-        file.startswith("scripts/")
-        and not file.startswith(UNITY_SCRIPT_TREES)
-        and suffix in SCRIPT_SUFFIXES
+        "/" not in file
+        and suffix == ".md"
+        and (root / file).is_file()
+        and (root / f"{file}.meta").is_file()
     ):
-        return "non-Unity script"
-    if "/" not in file and suffix == ".md":
         return "root markdown"
     return None
-
-
-def unity_skip_category(file: str, root: Path, unity_inputs: frozenset[str]) -> str | None:
-    """Return why Unity cannot consume a changed file, or None when it may."""
-    category = inert_category(file)
-    if category is None or file in unity_inputs:
-        return None
-    imported = not any(part.startswith(".") or part.endswith("~") for part in file.split("/")[:-1])
-    if imported and not ((root / file).is_file() and (root / f"{file}.meta").is_file()):
-        return None
-    return category
 
 
 def unity_input_classification(files: Sequence[str], root: Path) -> tuple[list[list[str]], str]:
     """Classify each file; any failure classifies every file as a Unity input."""
     try:
-        inputs = unity_workflow_inputs(root)
+        called = reusable_unity_workflows(root)
     except (OSError, ValueError) as error:
         return [[file, UNITY_INPUT] for file in files], f"Unity inputs unavailable: {error}"
-    return [[file, unity_skip_category(file, root, inputs) or UNITY_INPUT] for file in files], ""
+    return [[file, unity_skip_category(file, root, called) or UNITY_INPUT] for file in files], ""
 
 
 def resolve_pull_request_matrix(values: object, files: list[str], *, root: Path = ROOT) -> Matrix:
@@ -358,7 +221,8 @@ def resolve_pull_request_matrix(values: object, files: list[str], *, root: Path 
     if failure:
         matrix["reason"] = f"{matrix.get('reason')}; {failure}"
     matrix["unity-required"] = "true" if required else "false"
-    matrix["unity-inputs"] = classification
+    matrix["unity-inputs"] = classification[:UNITY_INPUTS_LIMIT]
+    matrix["unity-inputs-count"] = len(classification)
     return matrix
 
 

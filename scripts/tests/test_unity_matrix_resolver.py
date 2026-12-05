@@ -34,7 +34,7 @@ MATRIX_ENV = {
     "GITHUB_OUTPUT": "",
     "GITHUB_STEP_SUMMARY": "",
 }
-FIXTURE_HASH = "66b43eb58c8ff210a9d4018c66dd7a25a1d9ff283c2e07529375faa427c74f84"
+FIXTURE_HASH = "ead79f7d484dbd20db0b6635267c3946a74a0a2835655d7a73c9dd23497050b5"
 FAILURE = "[resolve-test-matrix] "
 
 
@@ -250,42 +250,38 @@ def pull_request_matrix(files: list[str], root: Path = ROOT) -> resolver.Matrix:
 @pytest.mark.parametrize(
     ("files", "required"),
     [
-        pytest.param(["docs/index.md"], "false", id="docs-only"),
         pytest.param([".llm/context.md", ".llm/skills/maintain-plan.md"], "false", id="llm-only"),
+        pytest.param([".llm/skills/removed-skill.md"], "false", id="deleted-llm-file"),
         pytest.param([".agents/skills/create-test/SKILL.md"], "false", id="agent-skill-stub"),
+        pytest.param([".claude/settings.json"], "false", id="claude-settings"),
         pytest.param([".devcontainer/devcontainer.json"], "false", id="devcontainer"),
+        pytest.param([".github/ISSUE_TEMPLATE/bug_report.yml"], "false", id="issue-template"),
+        pytest.param([".github/pull_request_template.md"], "false", id="github-markdown"),
         pytest.param([".github/workflows/local-gates.yml"], "false", id="non-unity-workflow"),
-        pytest.param(["scripts/lint_jsonutility.py"], "false", id="non-unity-script"),
-        pytest.param(["AGENTS.md", "docs/index.md"], "false", id="root-agent-markdown"),
-        pytest.param([".llm/skills/removed-skill.md"], "false", id="deleted-hidden-file"),
+        pytest.param(["AGENTS.md", "CLAUDE.md"], "false", id="root-markdown-with-meta"),
+        pytest.param([".llm/context.md", "AGENTS.md"], "false", id="guidance-and-root-markdown"),
         pytest.param(
-            ["docs/index.md", "Runtime/Core/Helper/ElapsedTime.cs"],
+            ["docs/images/documentation-image-manifest.md"],
             "true",
-            id="docs-and-runtime",
+            id="docs-manifest-read-by-tests",
         ),
+        pytest.param(["docs/index.md"], "true", id="docs-markdown"),
+        pytest.param([".llm/context.md", "docs/index.md"], "true", id="guidance-and-docs"),
+        pytest.param(["scripts/lint_jsonutility.py"], "true", id="non-unity-script"),
+        pytest.param(["scripts/tests/test_agent_check.py"], "true", id="script-test"),
         pytest.param(["scripts/unity/resolve_test_matrix.py"], "true", id="unity-script"),
-        pytest.param(["scripts/unity/new-helper.py"], "true", id="new-unity-script"),
         pytest.param(["scripts/python~/pyproject.toml"], "true", id="unity-python-project"),
         pytest.param([".github/workflows/unity-tests.yml"], "true", id="unity-workflow"),
         pytest.param([".github/workflows/unity-new.yml"], "true", id="new-unity-workflow"),
+        pytest.param([".github/workflows/nested/local.yml"], "true", id="nested-workflow-path"),
         pytest.param([".github/actions/setup-python-tools/action.yml"], "true", id="unity-action"),
-        pytest.param(["scripts/agent_check.py"], "true", id="resolver-import"),
-        pytest.param([".llm/skills/honest-gates.md"], "true", id="guidance-a-unity-source-names"),
-        pytest.param(
-            ["scripts/tests/test-native-fault-capture.ps1"],
-            "true",
-            id="action-invoked-script",
-        ),
-        pytest.param(["scripts/lint_unity_test_modules.py"], "true", id="workflow-invoked-script"),
+        pytest.param([".github/unity-versions.json"], "true", id="github-configuration"),
         pytest.param(["README.md"], "true", id="smoke-staged-readme"),
         pytest.param(["CHANGELOG.md"], "true", id="smoke-staged-changelog"),
-        pytest.param(["docs/new-page-without-meta.md"], "true", id="docs-without-meta"),
-        pytest.param(["docs/index.md.meta"], "true", id="docs-meta"),
-        pytest.param(["docs/images/unity-helpers-banner.svg"], "true", id="docs-image"),
+        pytest.param(["NEW-PAGE.md"], "true", id="root-markdown-without-meta"),
+        pytest.param(["AGENTS.md.meta"], "true", id="root-markdown-meta"),
         pytest.param(
-            ["scripts/tests/fixtures/should-pass/SingleMonoBehaviour.cs"],
-            "true",
-            id="imported-csharp-under-scripts",
+            ["docs/index.md", "Runtime/Core/Helper/ElapsedTime.cs"], "true", id="docs-and-runtime"
         ),
         pytest.param(["Runtime/Core/Helper/ElapsedTime.cs.meta"], "true", id="runtime-meta"),
         pytest.param(["Samples~/README.md"], "true", id="sample-markdown"),
@@ -300,6 +296,7 @@ def test_pull_request_skips_unity_only_for_allowlisted_files(
     assert matrix.get("unity-required") == required
     classification = matrix.get("unity-inputs", [])
     assert [file for file, _ in classification] == sorted(files)
+    assert matrix.get("unity-inputs-count") == len(files)
     if required == "false":
         assert matrix["test-modes"] == []
         assert matrix.get("coverage") == "none"
@@ -317,81 +314,22 @@ def write(root: Path, name: str, text: str = "content\n") -> None:
     path.write_text(text, encoding="utf-8")
 
 
-@pytest.fixture
-def synthetic_root(tmp_path: Path) -> Path:
+def test_workflows_a_unity_workflow_calls_are_never_skippable(tmp_path: Path) -> None:
     write(
         tmp_path,
         ".github/workflows/unity-tests.yml",
-        "jobs:\n  a:\n    steps:\n      - uses: ./.github/actions/probe\n"
-        "      # scripts/commented.ps1 is mentioned but never run\n"
-        "      - run: python scripts/unity/entry.py && pwsh scripts/runner.ps1\n",
+        "jobs:\n  shared:\n    uses: ./.github/workflows/shared-setup.yml\n",
     )
-    write(
-        tmp_path,
-        ".github/actions/probe/action.yml",
-        "runs:\n  steps:\n    - run: ./scripts/probe.sh\n",
-    )
-    write(
-        tmp_path,
-        "scripts/unity/entry.py",
-        "import shared\nPATH = 'docs/read-by-python.md'\n",
-    )
-    write(tmp_path, "scripts/shared.py", "import json\n")
-    write(tmp_path, "scripts/runner.ps1", ". (Join-Path $PSScriptRoot 'helper.ps1')\n")
-    write(tmp_path, "scripts/commented.ps1", "& scripts/never-followed.ps1\n")
-    for name in (
-        "scripts/helper.ps1",
-        "scripts/probe.sh",
-        "scripts/never-followed.ps1",
-        "scripts/lint_other.py",
-        "docs/read-by-python.md",
-        "docs/page.md",
-        "docs/no-meta.md",
-        "AGENTS.md",
-        ".llm/context.md",
-    ):
-        write(tmp_path, name)
-    for name in (
-        "scripts/helper.ps1",
-        "scripts/probe.sh",
-        "scripts/never-followed.ps1",
-        "scripts/lint_other.py",
-        "docs/read-by-python.md",
-        "docs/page.md",
-        "AGENTS.md",
-    ):
-        write(tmp_path, f"{name}.meta", "guid: 0\n")
-    return tmp_path
+    for name in ("shared-setup.yml", "other.yml"):
+        write(tmp_path, f".github/workflows/{name}")
+    files = [".github/workflows/other.yml", ".github/workflows/shared-setup.yml"]
+    assert pull_request_matrix(files, tmp_path).get("unity-inputs") == [
+        [files[0], "non-Unity workflow"],
+        [files[1], resolver.UNITY_INPUT],
+    ]
 
 
-@pytest.mark.parametrize(
-    ("file", "category"),
-    [
-        ("scripts/unity/entry.py", None),
-        ("scripts/shared.py", None),
-        ("scripts/runner.ps1", None),
-        ("scripts/helper.ps1", None),
-        ("scripts/probe.sh", None),
-        ("scripts/commented.ps1", None),
-        ("docs/read-by-python.md", None),
-        ("docs/no-meta.md", None),
-        ("docs/missing.md", None),
-        ("scripts/never-followed.ps1", "non-Unity script"),
-        ("scripts/lint_other.py", "non-Unity script"),
-        ("docs/page.md", "documentation (docs)"),
-        ("AGENTS.md", "root markdown"),
-        (".llm/context.md", "agent guidance (.llm)"),
-        (".llm/deleted.md", "agent guidance (.llm)"),
-    ],
-)
-def test_unity_inputs_follow_what_the_workflows_run(
-    synthetic_root: Path, file: str, category: str | None
-) -> None:
-    inputs = resolver.unity_workflow_inputs(synthetic_root)
-    assert resolver.unity_skip_category(file, synthetic_root, inputs) == category
-
-
-def test_unavailable_unity_inputs_run_full_coverage(tmp_path: Path) -> None:
+def test_unavailable_unity_workflows_run_unity(tmp_path: Path) -> None:
     write(tmp_path, ".llm/context.md")
     matrix = pull_request_matrix([".llm/context.md"], tmp_path)
     assert matrix.get("unity-required") == "true"
@@ -400,11 +338,12 @@ def test_unavailable_unity_inputs_run_full_coverage(tmp_path: Path) -> None:
     assert matrix.get("unity-inputs") == [[".llm/context.md", resolver.UNITY_INPUT]]
 
 
-def test_unparseable_unity_python_runs_full_coverage(synthetic_root: Path) -> None:
-    write(synthetic_root, "scripts/shared.py", "def broken(:\n")
-    matrix = pull_request_matrix([".llm/context.md"], synthetic_root)
-    assert matrix.get("unity-required") == "true"
-    assert "; Unity inputs unavailable: Cannot parse" in str(matrix.get("reason"))
+def test_published_classification_is_capped_but_counted() -> None:
+    files = [f".llm/generated/{index:04}.md" for index in range(resolver.UNITY_INPUTS_LIMIT + 7)]
+    matrix = pull_request_matrix(files)
+    assert matrix.get("unity-required") == "false"
+    assert matrix.get("unity-inputs-count") == len(files)
+    assert len(matrix.get("unity-inputs", [])) == resolver.UNITY_INPUTS_LIMIT
 
 
 @pytest.mark.parametrize("event", ["push", "workflow_dispatch", "schedule", "merge_group"])
@@ -423,31 +362,30 @@ def test_skip_decision_publishes_outputs_and_summary(tmp_path: Path) -> None:
     lines = out.read_text(encoding="utf-8").splitlines()
     assert "test-modes=[]" in lines
     assert "unity-required=false" in lines
+    assert "unity-inputs-count=1" in lines
     assert 'unity-inputs=[[".llm/context.md","agent guidance (.llm)"]]' in lines
     assert summary.read_text(encoding="utf-8").endswith(resolver.SKIPPED_SUMMARY)
 
 
-def unity_workflow_sources() -> dict[str, str]:
+def test_no_path_a_unity_workflow_or_its_actions_runs_is_skippable() -> None:
     workflows = sorted((ROOT / ".github/workflows").glob("unity-*.yml"))
     assert workflows
-    sources = {path.name: path.read_text(encoding="utf-8") for path in workflows}
+    sources = [path.read_text(encoding="utf-8") for path in workflows]
     actions = {
         action
-        for text in list(sources.values())
+        for text in sources
         for action in re.findall(r"uses: \./(\.github/actions/[\w.-]+)", text)
     }
     assert ".github/actions/print-self-hosted-runner-diagnostics" in actions
-    for action in actions:
-        sources[action] = (ROOT / action / "action.yml").read_text(encoding="utf-8")
-    return sources
-
-
-def test_no_script_a_unity_workflow_or_its_actions_names_is_skippable() -> None:
+    sources += [(ROOT / action / "action.yml").read_text(encoding="utf-8") for action in actions]
+    code = [re.sub(r"(?m)^[ \t]*#.*$", "", text) for text in sources]
     named = {
         match.removeprefix("./")
-        for text in unity_workflow_sources().values()
+        for text in code
         for match in re.findall(
-            r"(?:\./)?scripts/[\w./~-]+\.(?:py|ps1|psm1|sh|js|cjs|mjs|json)", text
+            r"(?:\./)?(?:scripts|docs|\.github|\.llm|\.agents|\.claude|"
+            r"\.devcontainer)/[\w./~-]+\.\w+",
+            text,
         )
     }
     existing = sorted(name for name in named if (ROOT / name).is_file())
@@ -456,13 +394,22 @@ def test_no_script_a_unity_workflow_or_its_actions_names_is_skippable() -> None:
         "scripts/tests/test-native-fault-capture.ps1",
         "scripts/unity/resolve_test_matrix.py",
     } <= set(existing)
-    inputs = resolver.unity_workflow_inputs(ROOT)
-    skippable = [
-        name for name in existing if resolver.unity_skip_category(name, ROOT, inputs) is not None
-    ]
-    assert skippable == []
     for name in existing:
-        assert pull_request_matrix([name, ".llm/context.md"]).get("unity-required") == "true", name
+        assert pull_request_matrix([name]).get("unity-required") == "true", name
+
+
+def test_unity_sources_read_no_allowlisted_tree() -> None:
+    hidden = re.compile(r"[\"/](?:\.llm|\.agents|\.claude|\.devcontainer|\.github)[/\"]")
+    readers = [
+        str(path.relative_to(ROOT))
+        for tree in ("Runtime", "Editor", "Tests")
+        for path in sorted((ROOT / tree).rglob("*.cs"))
+        if any(
+            hidden.search(line) and "///" not in line and "see " not in line
+            for line in path.read_text(encoding="utf-8").splitlines()
+        )
+    ]
+    assert readers == []
 
 
 def workflow_job(name: str) -> str:
@@ -484,7 +431,7 @@ def gate_program(job: str, step: str | None = None) -> str:
 SKIP_EXPRESSION = (
     "          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && "
     "needs.matrix-config.result == 'success' && "
-    "needs.matrix-config.outputs.unity-required == 'false' }}\n"
+    "needs.matrix-config.outputs.unity-skip == 'true' }}\n"
 )
 
 
@@ -499,11 +446,13 @@ def test_every_unity_gate_reads_the_same_resolver_decision() -> None:
     for job in ("unity-tests", "unitypackage-smoke"):
         assert (
             "        !(github.event_name == 'pull_request' && "
-            "needs.matrix-config.outputs.unity-required == 'false') &&\n"
+            "needs.matrix-config.outputs.unity-skip == 'true') &&\n"
         ) in workflow_job(job), job
-    assert "      unity-required: ${{ steps.resolve.outputs.unity-required }}\n" in workflow_job(
-        "matrix-config"
-    )
+    assert (
+        "        ${{ steps.resolve.outputs.unity-required == 'false' &&\n"
+        "          steps.resolve.outputs.unity-inputs-count != '' && "
+        "steps.resolve.outputs.unity-inputs-count != '0' }}\n"
+    ) in workflow_job("matrix-config")
 
 
 def run_gate(program: str, environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
@@ -562,10 +511,11 @@ INPUTS = json.dumps([[".llm/context.md", "agent guidance (.llm)"], ["docs/index.
         ({"SINGLE_THREADED_RESULT": "failure"}, False),
         ({"RUNNER_PREFLIGHT_RESULT": "failure"}, False),
         ({"MATRIX_CONFIG_RESULT": "failure"}, False),
-        ({"UNITY_INPUTS": ""}, False),
-        ({"UNITY_INPUTS": "[]"}, False),
-        ({"UNITY_INPUTS": "not json"}, False),
-        ({"UNITY_INPUTS": json.dumps([["Runtime/A.cs", "Unity input"]])}, False),
+        ({"UNITY_INPUTS": ""}, True),
+        ({"UNITY_INPUTS": "not json"}, True),
+        ({"UNITY_INPUTS_COUNT": ""}, False),
+        ({"UNITY_INPUTS_COUNT": "0"}, False),
+        ({"UNITY_INPUTS_COUNT": "two"}, False),
         ({"UNITY_SKIPPED": "false"}, False),
         ({"UNITY_SKIPPED": ""}, False),
     ],
@@ -591,6 +541,7 @@ def test_unity_ci_success_reports_an_explicit_skip(
         "UNITY_SKIPPED": "true",
         "UNITY_REASON": "no Unity-consumable file changed: agent guidance (.llm) (1); docs (1)",
         "UNITY_INPUTS": INPUTS,
+        "UNITY_INPUTS_COUNT": "2",
         "GITHUB_STEP_SUMMARY": str(summary),
         **overrides,
     }
@@ -600,10 +551,16 @@ def test_unity_ci_success_reports_an_explicit_skip(
     )
     assert (result.returncode == 0) == passes, result.stdout + result.stderr
     if passes:
-        assert "agent guidance (.llm): .llm/context.md" in result.stdout
         text = summary.read_text(encoding="utf-8")
         assert "## Unity legs skipped" in text
-        assert "- `docs/index.md`: docs" in text
+        assert "Resolver decision for 2 file(s)" in text
+        listing = (
+            "- `.llm/context.md`: agent guidance (.llm)"
+            if environment["UNITY_INPUTS"] == INPUTS
+            else "Per-file classification unavailable"
+        )
+        assert listing in result.stdout
+        assert listing in text
 
 
 def test_unity_ci_success_still_requires_a_full_run_without_a_skip(
@@ -628,6 +585,7 @@ def test_unity_ci_success_still_requires_a_full_run_without_a_skip(
             "UNITY_SKIPPED": "false",
             "UNITY_REASON": "",
             "UNITY_INPUTS": "",
+            "UNITY_INPUTS_COUNT": "",
             "GITHUB_STEP_SUMMARY": str(tmp_path / "summary.md"),
         },
     )
