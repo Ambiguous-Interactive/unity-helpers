@@ -62,6 +62,11 @@ Normal, Pretty, and Fast JSON preserve the numerator and denominator of a displa
 `refreshRate` restore that whole-hertz value. Unity 2021.3 uses the saved rounded
 integer rate when it loads JSON written by a newer editor.
 
+Normal, Pretty, and Fast JSON restore a `Plane` with its saved `normal` and `distance`.
+The saved normal keeps its original length, so loading a plane preserves which side
+of the plane a point is on. An omitted normal still defaults to `Vector3.up`, and
+an omitted distance defaults to zero.
+
 ### WProto-only builds
 
 Add `WALLSTOP_PROTO_ONLY` to the scripting define symbols for each player target when all

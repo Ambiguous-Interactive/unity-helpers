@@ -8,12 +8,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts planes to and from JSON without renormalizing their saved geometry.</summary>
     public sealed class PlaneConverter : JsonConverter<Plane>
     {
         public static readonly PlaneConverter Instance = new();
 
-        private static readonly JsonEncodedText NormalProp = JsonEncodedText.Encode("normal");
-        private static readonly JsonEncodedText DistanceProp = JsonEncodedText.Encode("distance");
+        private static readonly JsonEncodedText NormalProp = JsonEncodedText.Encode(
+            nameof(Plane.normal)
+        );
+        private static readonly JsonEncodedText DistanceProp = JsonEncodedText.Encode(
+            nameof(Plane.distance)
+        );
 
         private PlaneConverter() { }
 
@@ -30,31 +35,24 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
             Vector3 normal = Vector3.up;
             float distance = 0f;
-            bool haveNormal = false;
-            bool haveDistance = false;
 
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    return new Plane(
-                        haveNormal ? normal : Vector3.up,
-                        haveDistance ? distance : 0f
-                    );
+                    return new Plane { normal = normal, distance = distance };
                 }
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("normal"))
+                    if (reader.ValueTextEquals(NormalProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         normal = JsonSerializer.Deserialize<Vector3>(ref reader, options);
-                        haveNormal = true;
                     }
-                    else if (reader.ValueTextEquals("distance"))
+                    else if (reader.ValueTextEquals(DistanceProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         distance = reader.GetSingle();
-                        haveDistance = true;
                     }
                     else
                     {

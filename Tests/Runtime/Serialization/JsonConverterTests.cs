@@ -1130,6 +1130,55 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(original.distance, deserialized.distance);
         }
 
+        [TestCase(2f, -4f, true, TestName = "PlaneJson.ScaledNormal.RoundTripsAllProfiles")]
+        [TestCase(-2f, 4f, false, TestName = "PlaneJson.NegativeNormal.RoundTripsAllProfiles")]
+        [TestCase(0f, 0f, false, TestName = "PlaneJson.DefaultPlane.RoundTripsAllProfiles")]
+        public void PlaneJsonRoundTripsSavedGeometry(float normalY, float distance, bool side)
+        {
+            Plane original = new() { normal = new Vector3(0f, normalY, 0f), distance = distance };
+            Vector3 point = new(0f, 3f, 0f);
+            Assert.That(original.GetSide(point), Is.EqualTo(side));
+
+            string normal = Serializer.JsonStringify(original);
+            string pretty = Serializer.JsonStringify(original, pretty: true);
+            byte[] fast = Serializer.JsonSerializeFast(original);
+            Plane[] restored =
+            {
+                Serializer.JsonDeserialize<Plane>(normal),
+                Serializer.JsonDeserialize<Plane>(pretty),
+                Serializer.JsonDeserializeFast<Plane>(fast),
+            };
+
+            foreach (Plane plane in restored)
+            {
+                Assert.That(plane.normal, Is.EqualTo(original.normal));
+                Assert.That(plane.distance, Is.EqualTo(original.distance));
+                Assert.That(plane.GetSide(point), Is.EqualTo(side));
+            }
+        }
+
+        [TestCase(
+            "{\"normal\":{\"x\":0,\"y\":2,\"z\":0},\"distance\":-4}",
+            2f,
+            -4f,
+            TestName = "PlaneJson.Historical.ReadsSavedNormalAndDistance"
+        )]
+        [TestCase(
+            "{\"normal\":{\"x\":0,\"y\":2,\"z\":0}}",
+            2f,
+            0f,
+            TestName = "PlaneJson.OmittedDistance.KeepsZero"
+        )]
+        [TestCase("{\"distance\":-4}", 1f, -4f, TestName = "PlaneJson.OmittedNormal.KeepsUp")]
+        [TestCase("{}", 1f, 0f, TestName = "PlaneJson.OmittedProperties.KeepDefaults")]
+        public void PlaneJsonReadsExistingSavedPayload(string json, float normalY, float distance)
+        {
+            Plane plane = Serializer.JsonDeserialize<Plane>(json);
+            Vector3 expectedNormal = new(0f, normalY, 0f);
+            Assert.That(plane.normal, Is.EqualTo(expectedNormal));
+            Assert.That(plane.distance, Is.EqualTo(distance));
+        }
+
         [Test]
         public void RayConverterSerializeAndDeserializeSuccess()
         {
