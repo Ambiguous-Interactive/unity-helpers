@@ -1,7 +1,7 @@
 # Repository Guidelines
 
 See the [AI Agent Guidelines](./.llm/context.md) for all AI agent guidelines.
-Work the ignored session queue in `progress/tasks.json`, with up to three independent PRs in
+In a production goal session, work the ignored session queue in `progress/tasks.json`, with up to three independent PRs in
 flight. Follow the [task selection and delivery rules](./.llm/skills/maintain-plan.md#work-selection-and-delivery).
 
 Use the [production session plan](./.llm/PLAN.d/production-session.md) for the goal command below.

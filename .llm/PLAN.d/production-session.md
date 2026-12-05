@@ -36,8 +36,11 @@ tasks only during triage, and record why in the session log.
   and base branch from live evidence. Preserve existing changes, worktrees, and Unity MCP state.
 - Check canonical main's CI. A red main is the first task. Record the canonical main SHA and the
   open-issue and draft-inclusive open-PR counts for the metrics line.
-- Read the previous session log and `progress/tasks.json`. Recheck the live state of every task
-  with status `pr` or `red` and resume those first.
+- Read the previous session log and `progress/tasks.json`. In a fresh checkout, create an empty
+  queue and a new session log. Recheck the live state of every task with status `red`, `green`, or
+  `pr` and resume those first. A task is ready when its status is `todo` and it has no blocker.
+- Reconcile the queue with the open issues. Add any open issue missing from the queue, ranked by
+  priority, so a new high-priority issue is selected before older lower-priority tasks.
 - When fewer than five tasks are ready, triage the backlog: rank open issues by the work plan's
   priority order, group issues that share a failure class into one task, split umbrella issues into
   child issues with acceptance checks, and close issues that landed work fully proves, with an
@@ -48,10 +51,12 @@ tasks only during triage, and record why in the session log.
 - One PR closes a whole issue or failure class. Sweep every sibling type, serializer, platform,
   and entry point with the same defect in the same PR.
 - Keep at most three PRs in flight. Give each its own worktree and branch from updated canonical
-  main. Keep their changed files disjoint, and compare `git diff --name-only` before starting
-  another task and before each push. On overlap, stack the PRs or hold the later one. Use a native GitHub stack for dependent PRs; it counts as one delivery.
-- Start the next ready task while CI or review runs on another. Implementation subagents get their
-  own worktree, a written spec, and the acceptance command.
+  main. Keep their changed files disjoint. Before starting another task and before each push,
+  compare each branch's committed changes (`git diff --name-only origin/main...HEAD`) plus its
+  uncommitted ones (`git status --porcelain`). On overlap, stack the PRs or hold the later one. Use a native GitHub stack for dependent PRs; it counts as one delivery.
+- Start the next ready task while CI or review runs on another. The session lead owns
+  `progress/tasks.json` and hands each implementation subagent its task directly: its own
+  worktree, a written spec, and the acceptance command.
 - Read the canonical issue, comments, and retained evidence. Resume at the first unmet acceptance
   criterion. Record the expected failure and pass condition before editing. When a task needs a
   platform, fixture, or decision that is not available, mark it blocked, record the blocker on the
@@ -76,7 +81,8 @@ tasks only during triage, and record why in the session log.
 - Close an issue only when landed work proves its full acceptance. Record partial work and the
   precise remaining criteria on the canonical issue.
 - Stop taking new tasks when the time to deliver one no longer fits before the deadline. Estimate
-  it from this session's merges, or from the median in `progress/metrics.jsonl` before the first.
+  it from this session's merges, from the median in `progress/metrics.jsonl` before the first, or
+  as 60 minutes when neither exists.
   Use the remaining time to land in-flight PRs.
 - Before the deadline, append the metrics line, finish the session log and retrospective, and
   record each unfinished task's branch, head, base, pending gates, live job or merge handles, and

@@ -60,6 +60,8 @@ Resolve actionable feedback and verify required reviews on the current head befo
 merge. For a direct merge, record the PR test merge commit's tree and verify all applicable
 required checks passed on it. If CI tests only the head, integrate the current canonical base
 into the branch and qualify the updated head. Repeat qualification when the integration tree changes.
+Immediately before a direct merge, confirm canonical main still matches the base of the qualified
+test merge. If it moved, integrate the new base and qualify again.
 
 For a queued merge, let the queue enforce required checks on its merge group. Read the tested
 group's tree and check results when available, including after an automatic merge. For either
