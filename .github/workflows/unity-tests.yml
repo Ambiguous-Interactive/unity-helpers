@@ -270,6 +270,11 @@ jobs:
       unity-exclusions: ${{ steps.resolve.outputs.unity-exclusions }}
       release-unity-version: ${{ steps.release_version.outputs.version }}
       test-modes: ${{ steps.resolve.outputs.test-modes }}
+      # `false` only for a pull request whose every changed file the resolver's tested
+      # allowlist proves Unity cannot consume; anything else, absent included, runs Unity.
+      unity-required: ${{ steps.resolve.outputs.unity-required }}
+      unity-reason: ${{ steps.resolve.outputs.reason }}
+      unity-inputs: ${{ steps.resolve.outputs.unity-inputs }}
       combine-variants: >-
         ${{ contains(fromJSON(steps.resolve.outputs.unity-versions || '[]'), '6000.6.0f1') &&
           steps.resolve.outputs.test-modes != '' && steps.resolve.outputs.test-modes != '[]' &&
@@ -570,6 +575,7 @@ jobs:
         needs.matrix-config.result == 'success' &&
         needs.runner-preflight.result == 'success' &&
         needs.matrix-config.outputs.test-modes != '[]' &&
+        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-required == 'false') &&
         needs.matrix-config.outputs.superseded != 'true'
       }}
     runs-on: [self-hosted, Windows, RAM-64GB]
@@ -2321,6 +2327,7 @@ jobs:
         (github.event_name != 'push' || github.ref_protected) &&
         needs.matrix-config.result == 'success' &&
         needs.runner-preflight.result == 'success' &&
+        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-required == 'false') &&
         needs.matrix-config.outputs.superseded != 'true'
       }}
     runs-on: [self-hosted, Windows, RAM-64GB]
@@ -2538,6 +2545,7 @@ jobs:
     name: Unity CI aggregate gate (tests)
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') && (always()) }}
     needs:
+      - matrix-config
       - runner-preflight
       - unity-tests
     runs-on: ubuntu-latest
@@ -2548,6 +2556,7 @@ jobs:
         env:
           RUNNER_PREFLIGHT_RESULT: ${{ needs.runner-preflight.result }}
           UNITY_TESTS_RESULT: ${{ needs.unity-tests.result }}
+          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-required == 'false' }}
           FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
@@ -2555,6 +2564,10 @@ jobs:
           if [ "${FORK_PR}" = "true" ] || [ "${DEPENDABOT_PR}" = "true" ]; then
             test "${RUNNER_PREFLIGHT_RESULT}" = skipped
             test "${UNITY_TESTS_RESULT}" = skipped
+          elif [ "${UNITY_SKIPPED:-false}" = "true" ]; then
+            test "${RUNNER_PREFLIGHT_RESULT}" = success
+            test "${UNITY_TESTS_RESULT}" = skipped
+            echo "Skipped by the matrix resolver: no changed file is Unity-consumable."
           else
             test "${RUNNER_PREFLIGHT_RESULT}" = success
             test "${UNITY_TESTS_RESULT}" = success
@@ -2601,6 +2614,7 @@ jobs:
     name: Unity CI aggregate gate (package smoke)
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') && (always()) }}
     needs:
+      - matrix-config
       - runner-preflight
       - unitypackage-smoke
     runs-on: ubuntu-latest
@@ -2611,6 +2625,7 @@ jobs:
         env:
           RUNNER_PREFLIGHT_RESULT: ${{ needs.runner-preflight.result }}
           UNITY_TESTS_RESULT: ${{ needs.unitypackage-smoke.result }}
+          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-required == 'false' }}
           FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
@@ -2618,6 +2633,10 @@ jobs:
           if [ "${FORK_PR}" = "true" ] || [ "${DEPENDABOT_PR}" = "true" ]; then
             test "${RUNNER_PREFLIGHT_RESULT}" = skipped
             test "${UNITY_TESTS_RESULT}" = skipped
+          elif [ "${UNITY_SKIPPED:-false}" = "true" ]; then
+            test "${RUNNER_PREFLIGHT_RESULT}" = success
+            test "${UNITY_TESTS_RESULT}" = skipped
+            echo "Skipped by the matrix resolver: no changed file is Unity-consumable."
           else
             test "${RUNNER_PREFLIGHT_RESULT}" = success
             test "${UNITY_TESTS_RESULT}" = success
@@ -2696,6 +2715,9 @@ jobs:
           SINGLE_THREADED_RESULT: ${{ needs.unity-tests-single-threaded.result }}
           UH_COMBINED: ${{ needs.matrix-config.outputs.combine-variants == 'true' }}
           UNITYPACKAGE_SMOKE_RESULT: ${{ needs.unitypackage-smoke.result }}
+          UNITY_SKIPPED: ${{ github.event_name == 'pull_request' && needs.matrix-config.result == 'success' && needs.matrix-config.outputs.unity-required == 'false' }}
+          UNITY_REASON: ${{ needs.matrix-config.outputs.unity-reason }}
+          UNITY_INPUTS: ${{ needs.matrix-config.outputs.unity-required == 'false' && needs.matrix-config.outputs.unity-inputs || '' }}
         run: |
           set -euo pipefail
 
@@ -2780,6 +2802,40 @@ jobs:
               echo "## Superseded Unity run"
               echo ""
               echo "This run was queued for a head the pull request has since moved past, so its result cannot gate or authorize the current head. Reported as a no-op."
+            } >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          # The resolver proved every changed file is on its tested allowlist of
+          # inputs Unity cannot consume (scripts/unity/resolve_test_matrix.py), so
+          # the licensed jobs were never queued. This passes only on that recorded
+          # decision with a nonempty classification, and only when every licensed
+          # job reports skipped: a run, failure or cancellation is still an error.
+          if [ "${UNITY_SKIPPED}" = "true" ]; then
+            if [ "${MATRIX_CONFIG_RESULT}" != "success" ] || [ "${RUNNER_PREFLIGHT_RESULT}" != "success" ]; then
+              echo "::error::Unity skip decision, but a hosted gate did not pass: matrix-config=${MATRIX_CONFIG_RESULT}, runner-preflight=${RUNNER_PREFLIGHT_RESULT}."
+              exit 1
+            fi
+            for result in "${UNITY_TESTS_RESULT}" "${SINGLE_THREADED_RESULT}" "${UNITYPACKAGE_SMOKE_RESULT}"; do
+              if [ "${result}" != "skipped" ]; then
+                echo "::error::The resolver skipped Unity for this pull request, but a licensed job reported ${result}."
+                exit 1
+              fi
+            done
+            if [ -z "${UNITY_INPUTS}" ] || ! printf '%s' "${UNITY_INPUTS}" | jq -e 'type == "array" and length > 0 and all(.[]; length == 2 and .[1] != "Unity input")' > /dev/null; then
+              echo "::error::The resolver skipped Unity without a classification that excludes every Unity input."
+              exit 1
+            fi
+            echo "Licensed Unity jobs and package export smoke skipped. ${UNITY_REASON}."
+            printf '%s' "${UNITY_INPUTS}" | jq -r '.[] | "  \(.[1]): \(.[0])"'
+            {
+              echo "## Unity legs skipped"
+              echo ""
+              echo "No changed file is Unity-consumable, so the licensed Unity test legs and the package export smoke did not run. Main pushes still run full coverage."
+              echo ""
+              echo "Resolver decision: ${UNITY_REASON}."
+              echo ""
+              printf '%s' "${UNITY_INPUTS}" | jq -r '.[] | "- `\(.[0])`: \(.[1])"'
             } >> "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi

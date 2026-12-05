@@ -1306,3 +1306,49 @@ for (const name of [
 console.log(
   `${historicalAggregateControls} diagnostic exclusion and executed qualification result controls passed.`
 );
+let unitySkipControls = 0;
+for (const name of ["unity-tests", "unitypackage-smoke"]) {
+  const block = workflow.match(
+    new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [\\w-]+:\\n)`, "m")
+  )?.[1];
+  assert.ok(block, name);
+  const gate = jobGate(block);
+  for (const event of ["pull_request", "push", "workflow_dispatch"]) {
+    for (const required of ["false", "true", "", undefined]) {
+      const context = {
+        github: {
+          event_name: event,
+          repository: "Org/Repo",
+          ref_protected: true,
+          event: {
+            pull_request: {
+              head: { repo: { full_name: "Org/Repo" } },
+              user: { login: "developer" }
+            }
+          }
+        },
+        inputs: { "native-readback-run-id": "" },
+        cancelled: false,
+        steps: {},
+        needs: {
+          "matrix-config": {
+            result: "success",
+            outputs: {
+              "test-modes": '["editmode","playmode"]',
+              superseded: "false",
+              "unity-required": required
+            }
+          },
+          "runner-preflight": { result: "success" }
+        }
+      };
+      assert.equal(
+        Boolean(gate(context)),
+        !(event === "pull_request" && required === "false"),
+        `${name} queues unless a pull request's resolver proved no Unity input: ${event}/${required}`
+      );
+      unitySkipControls++;
+    }
+  }
+}
+console.log(`${unitySkipControls} resolver skip job-gate controls passed.`);
