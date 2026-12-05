@@ -153,6 +153,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(extents.z, actual.extents.z, path + " extents.z");
         }
 
+        private static byte[] ConcatenateOverflowThenOrdinaryVolumes()
+        {
+            BoundsProtobufVolume overflow = new()
+            {
+                bounds = CreateBounds(WitnessCenter, WitnessExtents),
+            };
+            BoundsProtobufVolume ordinary = new()
+            {
+                bounds = CreateBounds(WitnessCenter, OrdinaryExtents),
+            };
+            Assert.IsTrue(WProtoFacade.TrySerialize(overflow, out byte[] first));
+            Assert.IsTrue(WProtoFacade.TrySerialize(ordinary, out byte[] second));
+            return Concatenate(first, second);
+        }
+
+        private static byte[] Concatenate(byte[] first, byte[] second)
+        {
+            byte[] combined = new byte[first.Length + second.Length];
+            System.Buffer.BlockCopy(first, 0, combined, 0, first.Length);
+            System.Buffer.BlockCopy(second, 0, combined, first.Length, second.Length);
+            return combined;
+        }
+
         [TestCaseSource(nameof(ExtentCases))]
         public void ExtentsRoundTripThroughWProtoAndHybridRoots(Vector3 center, Vector3 extents)
         {
@@ -393,29 +416,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 ProtoBuf.Serializer.Deserialize<Bounds>(inconsistent),
                 "protobuf-net inconsistent"
             );
-        }
-
-        private static byte[] ConcatenateOverflowThenOrdinaryVolumes()
-        {
-            BoundsProtobufVolume overflow = new()
-            {
-                bounds = CreateBounds(WitnessCenter, WitnessExtents),
-            };
-            BoundsProtobufVolume ordinary = new()
-            {
-                bounds = CreateBounds(WitnessCenter, OrdinaryExtents),
-            };
-            Assert.IsTrue(WProtoFacade.TrySerialize(overflow, out byte[] first));
-            Assert.IsTrue(WProtoFacade.TrySerialize(ordinary, out byte[] second));
-            return Concatenate(first, second);
-        }
-
-        private static byte[] Concatenate(byte[] first, byte[] second)
-        {
-            byte[] combined = new byte[first.Length + second.Length];
-            System.Buffer.BlockCopy(first, 0, combined, 0, first.Length);
-            System.Buffer.BlockCopy(second, 0, combined, first.Length, second.Length);
-            return combined;
         }
 
         [ProtoBuf.ProtoContract]
