@@ -535,13 +535,18 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         }
 
         /*
-            Mirror the writer: an extent tag only means something beside an infinite size. Merges keep
-            a stale extent from the seed or an earlier payload, and the size it no longer matches wins.
+            Mirror the writer: an extent tag only means something as a finite nonzero value beside an
+            infinite size. Merges keep a stale extent from the seed or an earlier payload, and the size
+            it no longer matches wins; a NaN tag is never finite, so it yields to the size too.
             Doubling is exact below overflow, so halving the size recovers every other extent.
         */
         private static float RestoreExtent(float extent, float size)
         {
-            return float.IsInfinity(size) && extent != 0f && !float.IsInfinity(extent)
+            return
+                float.IsInfinity(size)
+                && extent != 0f
+                && !float.IsNaN(extent)
+                && !float.IsInfinity(extent)
                 ? extent
                 : size * 0.5f;
         }

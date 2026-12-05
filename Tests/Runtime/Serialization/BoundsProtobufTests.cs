@@ -97,6 +97,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         /* Tag 7 carrying float.MaxValue: valid only beside an infinite X size. */
         private static readonly byte[] StaleExtentTag = { 0x3D, 0xFF, 0xFF, 0x7F, 0x7F };
 
+        /* Tag 7 carrying a quiet NaN: never a finite extent, so the infinite size must win. */
+        private static readonly byte[] NaNExtentTag = { 0x3D, 0x00, 0x00, 0xC0, 0x7F };
+
+        private static readonly Vector3 NaNTagExtents = new(float.PositiveInfinity, 2f, 3f);
+
         private static readonly Vector3 WitnessCenter = new(1f, 2f, 3f);
 
         private static readonly Vector3 WitnessExtents = new(float.MaxValue, 2f, 3f);
@@ -381,6 +386,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 Serializer.ProtoDeserialize<Bounds>(inconsistent),
                 "hybrid inconsistent"
             );
+
+            byte[] nanTag = Concatenate(OverflowSave, NaNExtentTag);
+            Assert.IsTrue(WProtoFacade.TryDeserialize(nanTag, out Bounds nanDirect));
+            AssertBounds(WitnessCenter, NaNTagExtents, nanDirect, "WallstopProto NaN tag");
+            AssertBounds(
+                WitnessCenter,
+                NaNTagExtents,
+                Serializer.ProtoDeserialize<Bounds>(nanTag),
+                "hybrid NaN tag"
+            );
         }
 
         [Test]
@@ -415,6 +430,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 OrdinaryExtents,
                 ProtoBuf.Serializer.Deserialize<Bounds>(inconsistent),
                 "protobuf-net inconsistent"
+            );
+
+            using MemoryStream nanTag = new(Concatenate(OverflowSave, NaNExtentTag));
+            AssertBounds(
+                WitnessCenter,
+                NaNTagExtents,
+                ProtoBuf.Serializer.Deserialize<Bounds>(nanTag),
+                "protobuf-net NaN tag"
             );
         }
 
