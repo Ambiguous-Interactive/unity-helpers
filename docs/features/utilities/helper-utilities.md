@@ -113,7 +113,7 @@ is neither a component class nor an interface produces empty results.
 
 ## Coroutine Wait Pools
 
-Unity allocates a new `WaitForSeconds`/`WaitForSecondsRealtime` every time you yield with a literal. `Buffers.GetWaitForSeconds(...)` and `Buffers.GetWaitForSecondsRealTime(...)` pool those instructions to reduce coroutine allocations, but each distinct duration used to stick around forever. Large ranges (randomized cooldowns, tweens, etc.) could leak thousands of instances.
+Unity allocates a new `WaitForSeconds`/`WaitForSecondsRealtime` every time you yield with a literal. `Buffers.GetWaitForSeconds(...)` and `Buffers.GetWaitForSecondsRealTime(...)` pool those instructions to reduce coroutine allocations. The cache is bounded, so large ranges of durations (randomized cooldowns, tweens, etc.) cannot accumulate thousands of cached instances.
 
 Constant, computed, and random finite durations are supported. With the default settings, the cache
 uses the exact float value and retains at most 512 distinct durations; further values allocate a
@@ -179,7 +179,7 @@ void OnGUI()
 
 > ⚠️ **Limit warnings:** In Editor and Development builds the first limit hit (and every 25th after) emits a warning so you can spot misuses quickly. Production builds skip the log to avoid noise.
 >
-> ✅ **Deterministic fallback:** When the cache refuses a duration, `Buffers.GetWaitForSeconds*` still returns a valid instruction; it just isn’t cached, so highly variable waits no longer lead to unbounded memory growth.
+> ✅ **Deterministic fallback:** When the cache refuses a duration, `Buffers.GetWaitForSeconds*` returns a valid instruction that isn’t cached, so highly variable waits do not grow memory without bound.
 
 ---
 
@@ -2301,9 +2301,9 @@ with fixed margins. Sorting for median and percentile happens on a pooled intern
 list is never reordered.
 
 `Mean` and `StandardDeviation` snapshot numeric `List<T>` inputs into privately owned pooled
-arrays and return them before the call exits. No disposable handle escapes. Array inputs retain
-their direct path, and other `IReadOnlyList<T>` implementations retain their indexed reads.
-Population/sample behavior, accumulation order and caller contents remain unchanged.
+arrays and return them before the call exits. No disposable handle escapes. Array inputs are read
+directly, and other `IReadOnlyList<T>` implementations through their indexer. Neither method
+modifies the caller's contents.
 
 <!-- doc-sample: compiles -->
 
@@ -2335,18 +2335,17 @@ Conventions, chosen once so callers do not have to guess:
 
 For unsorted byte channels, `WallMath.TryMedian` accepts arrays, read-only spans, and
 `IReadOnlyList<byte>`. Arrays and exact `List<byte>` instances use concrete loops even through the read-only
-interface. Derived lists and other implementations retain interface indexing. It counts values in a fixed 256-bin
+interface. Derived lists and other implementations use interface indexing. It counts values in a fixed 256-bin
 stack histogram, taking O(n + 256)
 time without copying, sorting, or mutating the input. Even counts return the average of both middle
-values as a `double`. Null or empty byte input returns false and NaN. The existing double-span
-overload still requires ascending sorted input.
+values as a `double`. Null or empty byte input returns false and NaN. The double-span
+overload requires ascending sorted input.
 
-A three-process .NET 9 Linux helper comparison at 8, 256 and 4,096 elements supports this dispatch:
-paired median candidate/baseline ratios for interface arrays were 0.886, 0.403 and 0.262; list ratios
-were 0.937, 0.496 and 0.356. The smallest unchanged-array and wrapped-list controls regressed about
-3%. These observations do not qualify Unity or player throughput. All timed calls allocated zero
-bytes under a working 4,120-byte positive control. See the [raw samples](../../performance/byte-median-20261114.csv)
-and [method, sources and process records](../../performance/byte-median-20261114.json).
+On .NET 9 Linux at 8, 256 and 4,096 elements, the concrete loops take 0.886, 0.403 and 0.262 of
+the interface-indexing time for arrays, and 0.937, 0.496 and 0.356 for lists. Timed calls allocate
+zero bytes. These host results do not qualify Unity or player throughput. See the
+[raw samples](../../performance/byte-median-20261114.csv) and
+[method](../../performance/byte-median-20261114.json).
 
 For a binary outcome, use an exact Clopper-Pearson interval when the sample is small or the observed
 rate is close to zero or one:

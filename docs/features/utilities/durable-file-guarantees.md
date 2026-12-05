@@ -1,8 +1,7 @@
 # Durable File Guarantees
 
-This page defines what `DurableFile` promises today, what it does not promise, and the design
-options for a stronger multi-file transaction API. It is the design record for
-[#1354](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1354).
+This page defines what `DurableFile` promises, what it does not promise, and the design options
+for a stronger multi-file transaction API.
 
 ## Contents
 
@@ -15,7 +14,6 @@ options for a stronger multi-file transaction API. It is the design record for
 - [Recommendation](./durable-file-guarantees.md#recommendation)
 - [Prototype plan](./durable-file-guarantees.md#prototype-plan)
 - [Prototype evidence](./durable-file-guarantees.md#prototype-evidence)
-- [Remaining acceptance](./durable-file-guarantees.md#remaining-acceptance)
 
 ## Scope
 
@@ -252,15 +250,13 @@ set after interruption before the commit marker.
 | 48 files of 4 KiB |      88.43 ms |      229.01 ms |        99.05 ms |      398,216 |
 | One file of 8 MiB |       8.81 ms |       52.53 ms |        31.58 ms |   16,777,384 |
 
-Managed allocation medians compare the original prototype with the current build on the same
-host and save sets. The current build reuses a payload hash, hashes while copying, and reuses pooled
-buffers. Record digests use the package's span-based SHA-256 helper. File-system timings varied
-between runs.
+Managed allocation medians on the same host and save sets follow. The prototype hashes while
+copying and reuses pooled buffers. File-system timings varied between runs.
 
-| Save set          | Publication before | Publication current | Recovery before | Recovery current |
-| ----------------- | -----------------: | ------------------: | --------------: | ---------------: |
-| 48 files of 4 KiB |          331,712 B |           261,968 B |       373,064 B |        278,272 B |
-| One file of 8 MiB |           32,640 B |            31,144 B |        27,520 B |         16,864 B |
+| Save set          | Publication |  Recovery |
+| ----------------- | ----------: | --------: |
+| 48 files of 4 KiB |   261,968 B | 278,272 B |
+| One file of 8 MiB |    31,144 B |  16,864 B |
 
 For a successful replacement of `N` files in these samples, the prototype writes `N` new files,
 `N` before-images, the manifest, its checksum, and the commit marker. It moves staged payloads
@@ -278,11 +274,3 @@ The fixture creates its test directories under `Path.GetTempPath()`.
 TMPDIR=/path/to/existing/temp npm run test:durable-file -- \
   --filter Name~MeasurePublicationAndRecovery --logger "console;verbosity=detailed"
 ```
-
-## Remaining acceptance
-
-- [x] Publish the guarantee matrix, failure model and recommendation (this page).
-- [x] Build the internal journal prototype and its kill-process controls.
-- [x] State the unsupported macOS, Android, iOS and WebGL boundary for this prototype.
-- [x] Measure transaction cost and recovery time on representative save sets.
-- [ ] Review the public API shape before promoting the journal.

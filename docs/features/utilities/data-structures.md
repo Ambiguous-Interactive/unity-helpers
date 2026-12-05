@@ -486,8 +486,7 @@ lookups, misses, replacement and removal can have different costs.
 A Unity 6000.4.6f1 Release Windows Mono comparison observed 2.34x and 2.90x Dictionary throughput
 for hit-only lookups at 1,000 and 10,000 keys, and 1.53x and 1.83x with 50% misses. Those observations
 used an Intel Core Ultra 9 285K with fixed CPU affinity, elevated priority and High QoS. They do not
-establish the same benefit for ordinary scheduling, IL2CPP or a different device. Earlier Editor
-measurements used a previous hash layout and do not describe the current implementation.
+establish the same benefit for ordinary scheduling, IL2CPP or a different device.
 
 ### Enumeration storage
 
@@ -503,10 +502,10 @@ walk, since they cache references to the integer indexing arrays.
 
 ### Sparse clear measurements
 
-On Unity 6000.6.7f1 Windows x64, the following full clear/refill cycles compare the
-previous bulk clear with the adaptive clear. Times are nanoseconds per cycle:
-median of seven rounds per process, then median of three processes. Each pair is
-baseline → current; compare arms within one runtime. The player uses IL2CPP
+On Unity 6000.6.7f1 Windows x64, the following full clear/refill cycles compare
+bulk clearing of every slot with the adaptive clear `IntMap` uses. Times are nanoseconds
+per cycle: median of seven rounds per process, then median of three processes. Each pair
+is bulk → adaptive; compare arms within one runtime. The player uses IL2CPP
 Release, with development mode disabled. The editor uses Mono.
 
 | Capacity hint | Live keys | Actual slots |   Editor Mono ns | Release IL2CPP ns |
@@ -523,15 +522,12 @@ Release, with development mode disabled. The editor uses Mono.
 |        16,384 |     1,024 |      131,072 | 25833.7 → 9102.4 |  18010.9 → 7558.3 |
 
 Sparse clears avoid touching unused slots; the dense boundary and full-map cases
-retain bulk clearing. The table measures fixed integer-key clear/refill cycles,
-not arbitrary application work or reference-valued clearing. Correctness tests
-separately check released references, zero keys, capacity, cached views, mutation
-invalidation and refill after clear.
+use bulk clearing. The table measures fixed integer-key clear/refill cycles,
+not arbitrary application work or reference-valued clearing.
 
-[Raw samples and process/source identities](../../performance/relational-collection-evidence.json)
+[Raw samples](../../performance/relational-collection-evidence.json)
 and [player replay instructions](../../performance/relational-components-performance.md#replaying-collection-comparisons-in-a-player)
-are available. These results do not replace the original consumer harness or
-establish its remaining iteration/lookup margins; #1131 remains open.
+are available.
 
 ### Iteration measurements and costs
 
@@ -548,104 +544,32 @@ and shared-low-bit keys each used 64 and 1,024 entries.
 
 The extra index array improves iteration while increasing memory and construction costs.
 At 1,024 entries, fresh construction and fill on Mono took 24–29% longer; the shared-low-bit
-miss case took 10.3% longer. This does not meet every target in
-[#1131](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1131), which remains open.
+miss case took 10.3% longer.
 Choose this map for repeated lookup and iteration only after measuring your workload.
 These measurements do not qualify IL2CPP, Unity editor timings, arbitrary value sizes, or
 large-table cache behavior. Runtime results used different operating systems and must not
 be compared as a cross-runtime speed claim.
 
-The [growth-hardening recheck](../../performance/intmap-growth-evidence.json) retains all six
-completed processes and their exact source identities. The
-[earlier iteration capture](../../performance/intmap-iteration-evidence.json) remains available
-with its original source identity. The hash-code shim is outside the measured operations.
-Native Unity correctness tests also cover index-width transitions, zero-key storage, mutation
-checks, removal and refill, and allocation events with positive and negative controls.
+### Lookup and insertion compared with 3.7.1
 
-### Original consumer harness replay
-
-The recovered DoxReloaded harness was replayed on Linux x64 with SDK 10.0.403 and Mono 6.14.1.
-It compares `Dictionary`, release 3.7.1, and the map on main `99e54b1e`. Three fresh processes per runtime
-use the original one warm-up and 21 rotating rounds. Dense, seeded sparse, and `i * 1024` keys
-use 8, 64, and 1,024 entries. The following ranges cover 64 and 1,024 entries; ratios compare
-median process medians, and lower is faster.
+A replay of a consumer's iteration-heavy harness on Linux x64 (.NET 10 and Mono 6.14.1) compares
+`Dictionary`, release 3.7.1, and the current map. Each runtime ran three fresh processes with one
+warm-up and 21 rotating rounds over dense, seeded sparse, and `i * 1024` keys. The ranges cover 64,
+1,024 and 16,384 entries; ratios compare median process medians, and lower is faster.
 
 | Runtime     | Pair iteration / Dictionary | Hits / 3.7.1 | Misses / 3.7.1 | Fresh insert / 3.7.1 |
 | ----------- | --------------------------- | ------------ | -------------- | -------------------- |
-| .NET 10     | 0.821–0.979                 | 0.980–1.084  | 1.089–1.436    | 1.077–1.155          |
-| Mono 6.14.1 | 1.059–1.107                 | 0.996–1.224  | 1.016–1.120    | 1.068–1.272          |
+| .NET 10     | 0.822–0.977                 | 0.987–1.093  | 1.031–1.314    | 1.014–1.195          |
+| Mono 6.14.1 | 1.056–1.091                 | 0.999–1.256  | 1.018–1.169    | 1.044–1.219          |
 
-Iteration meets the consumer's 1.5x target in every tested shape at these sizes. Process minima
-also meet that bound. Lookup and insert costs exceed the allowed 10% increase in several cells,
-so [#1131](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1131) remains open. At eight dense keys,
-.NET misses take about twice 3.7.1's time. Churn keeps the current map at 64 slots in every process.
+Iteration stays within 1.5x of `Dictionary` in every tested shape. Lookups and fresh inserts can
+cost up to about 31% more than 3.7.1 in some cells.
+These host results do not qualify Unity players, IL2CPP, large values or arbitrary application
+work.
 
-The [source and result archive](https://raw.githubusercontent.com/Ambiguous-Interactive/unity-helpers/587d3de6fde16c76a0ba256872cfe8c800bf1287/docs/performance/intmap-consumer-harness.zip) preserves the
-original harness and historical outputs, plus the separately built replay, stream captures,
-source hashes, and process receipts. The [evidence record](../../performance/intmap-consumer-evidence.json)
-contains all 666 replay summaries. Each process exits zero and reaches both stream ends with
-unchanged inputs and payloads. The original harness retains minima and medians rather than raw
-round samples; its short intervals and one warm-up limit broader conclusions. These results
-qualify this consumer protocol, not Unity player performance or arbitrary value types.
-
-### Index-write comparison (2026-11-09)
-
-Insertion and rebuild now write the dense slot and reverse position together. Raw-key
-comparison, separate zero-key storage, lookup and iteration code retain their previous paths.
-A paired host comparison with main `99e54b1e` measures integer values on Linux x64,
-SDK 10.0.403/.NET 10.0.14 and Mono 6.14.1. Each insert and repeated-zero cell uses
-64 warm calls, at least 20 ms calibration, rotating arm order and 21 raw rounds in each
-of three fresh processes. The table gives candidate/baseline time, using medians of process
-medians across dense, sparse and shifted keys at 8, 64, 1,024 and 16,384 entries.
-
-| Runtime     |      Insert | Repeated zero-key reads |
-| :---------- | ----------: | ----------------------: |
-| .NET 10     | 0.918–1.004 |             0.955–1.019 |
-| Mono 6.14.1 | 0.936–1.041 |             0.997–1.004 |
-
-This is a modest insertion improvement with a 4% regression in one Mono cell; it does not
-establish a general lookup or iteration speedup. The fixed-work churn control retains 64 slots.
-Per-call checksums, Dictionary comparisons, timer controls and healthy process/stream completion
-are recorded in [#1131](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1131).
-Raw captures, summaries and source/process receipts remain in ignored local storage. The measured
-candidate source SHA256 is `5913fe429dc86bef53d200cbbb4d365d4c8ad424eeb336a7db66ae341bc2d819`.
-These host measurements do not qualify Unity players, large values or arbitrary application work.
-
-The unchanged consumer protocol was also replayed against the source from release 3.7.1,
-verified after namespace and newline normalization. At 64, 1,024 and 16,384 entries, the
-candidate's hit/miss/insert ratios versus 3.7.1 span 0.987–1.093 / 1.031–1.314 / 1.014–1.195
-on .NET and 0.999–1.256 / 1.018–1.169 / 1.044–1.219 on Mono. Iteration versus Dictionary spans
-0.822–0.977 and 1.056–1.091 respectively. Iteration meets the target; lookup and insertion still
-exceed its 10% budget in some cells. The local capture maps original arm labels to actual source
-identities; its initial 3.6.2 control is preserved separately and excluded from this comparison.
-
-An earlier encoded-key candidate was rejected. Two complete calibrated .NET processes exposed
-lookup regressions up to 14%, iteration regressions up to 15% and repeated-zero costs of
-1.47–1.81 times main. Its third process was stopped after rejection and excluded from the results;
-the partial capture remains local. Short consumer-protocol runs had hidden these costs.
-The accepted change keeps the existing key representation. Issue
-[#1131](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1131) remains open.
-
-### Small-map lookup comparison (2026-11-11)
-
-`TryGet` now probes reserved keys through the existing lookup path; insertion still refuses them.
-Three fresh processes per runtime compared main `a86ec34b` with this change on Linux x64,
-.NET 10.0.14 and Mono 6.14.1. Each process covered 159 cells with independent checksums,
-64 warm calls, at least 20 ms calibration, and 21 rotating-order raw rounds.
-The table gives the range of median paired process ratios across the tested cells; lower is faster.
-
-| Runtime     |        Hits |      Misses | Fresh insert | Pair iteration |
-| :---------- | ----------: | ----------: | -----------: | -------------: |
-| .NET 10     | 0.904–1.024 | 0.874–1.013 |  0.981–1.036 |    0.983–1.012 |
-| Mono 6.14.1 | 0.801–1.007 | 0.961–1.026 |  0.983–1.032 |    0.992–1.009 |
-
-Eight-entry dense hits improved in every process: 9–17% on .NET and 11–21% on Mono.
-Other cells include small regressions, so this is no universal speed guarantee.
-All six processes exited zero, ended both streams, and retained stable source and binary hashes.
-The [replay archive](https://raw.githubusercontent.com/Ambiguous-Interactive/unity-helpers/587d3de6fde16c76a0ba256872cfe8c800bf1287/docs/performance/intmap-lookup-guard.zip) includes the harness, source variants,
-raw rounds and receipts. These current-main comparisons do not establish the original 3.7.1
-consumer budget; [#1131](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1131) remains open.
-Unity players and arbitrary value types still require separate measurement.
+Raw data: [iteration](../../performance/intmap-iteration-evidence.json),
+[growth](../../performance/intmap-growth-evidence.json) and
+[consumer replay](../../performance/intmap-consumer-evidence.json).
 
 ### Capacity and key limits
 
@@ -667,43 +591,6 @@ Keep a regular dictionary when its key range, interfaces or integration requirem
 application better. A faster lookup does not by itself offset greater retained storage or a costly
 conversion at an API boundary.
 
-### Rejected Raw-Sentinel Experiment
-
-The [raw-sentinel triage capture](https://raw.githubusercontent.com/Ambiguous-Interactive/unity-helpers/587d3de6fde16c76a0ba256872cfe8c800bf1287/docs/performance/intmap-raw-sentinel-rejected.zip) tests storing zero
-in the table with a reserved empty marker. Two complete Linux .NET 10 processes retain raw rounds,
-independent value checks, source and binary hashes, clean exits and both stream ends. Repeated-zero
-lookup medians take 1.56–2.00 times current main; small-map insertion medians take 1.12–1.18 times
-main. The candidate is rejected and `IntMap` is unchanged. This is neither a Mono/Unity result nor
-qualification against the original consumer budget. The archive contains source inputs, replay code and receipts. Copy `src/`, `IntMapAb.csproj`,
-`global.json` and `measure.py` into a fresh directory, then run
-`python3 measure.py --runtime net10 --processes 2` with SDK 10.0.403 installed.
-
-### Rejected Empty-Count-Guard Experiment
-
-The [empty-count-guard capture](https://raw.githubusercontent.com/Ambiguous-Interactive/unity-helpers/587d3de6fde16c76a0ba256872cfe8c800bf1287/docs/performance/intmap-empty-guard-rejected.zip) removes only
-`TryGet`'s early empty-count check from main `af80061e`. Three fresh Linux x64 processes per runtime
-use the same 159-cell calibrated harness and independent value checks. Mono lookup cells improve,
-but 16,384-entry .NET 10 hit medians regress in every process for dense, sparse and shifted keys;
-median paired ratios are 1.230, 1.175 and 1.246. The candidate is rejected and production remains
-unchanged. All six processes exit zero, reach both stream ends and retain stable input and binary
-hashes. The archive preserves raw rounds, sources, checksums and replay commands. This expanded
-main comparison does not satisfy the recovered original consumer's 3.7.1 budget or qualify Unity players.
-
-### Rejected Empty-Slot-Loop Experiment
-
-The [empty-slot-loop capture](https://raw.githubusercontent.com/Ambiguous-Interactive/unity-helpers/587d3de6fde16c76a0ba256872cfe8c800bf1287/docs/performance/intmap-empty-slot-rejected.zip) moves the
-insertion loop's empty-slot test to its boundary. It preserves lookup statements, indexing and
-resize policy. Three fresh processes each on Linux x64 .NET 10.0.14 and Mono 6.14.1 cover 195
-cells, including replacements, with 64 warm calls, at least 20 ms calibration and 21 rotating
-rounds. All six exit zero with both streams complete and stable source and binary hashes.
-
-Some fresh fills improve, but replacement medians regress in every process: the eight-entry
-dense .NET case takes 1.144 times main, and the 64-entry sparse Mono case takes 1.173 times
-main. The candidate is rejected; production code is unchanged. Unchanged lookup bodies also
-show differences between the compiled arms, so these observations do not attribute every timing
-difference to the edited branch. This is host triage against main `0245efa3`, not the original
-consumer harness, the 3.7.1 acceptance budget or Unity player qualification.
-
 ## String Wrapper (Interned Flyweight)
 
 - What it is: `StringWrapper`, a shared wrapper around a string, so a key you look up repeatedly costs one reference comparison in the common case instead of a character-by-character compare.
@@ -724,7 +611,7 @@ StringWrapper.Remove("Enemy/State/Alert");
 
 Tips and pitfalls
 
-- **The cache is bounded and eviction is silent.** It holds at most `StringWrapper.MaxCachedWrappers` strings and evicts the least recently requested one to stay there. Without that bound, wrapping a value derived from gameplay -- an entity id, a save slot name, a `$"{prefix}:{index}"` -- kept every string a session ever built alive for the process ([#694](https://github.com/Ambiguous-Interactive/unity-helpers/issues/694)).
+- **The cache is bounded and eviction is silent.** It holds at most `StringWrapper.MaxCachedWrappers` strings and evicts the least recently requested one to stay there. The bound keeps a value derived from gameplay -- an entity id, a save slot name, a `$"{prefix}:{index}"` -- from keeping every string a session ever built alive for the process.
 - Eviction is safe because nothing in the contract depends on reference identity: equality and hashing are by ordinal value, so a wrapper handed out after an eviction still equals one handed out before it, and a dictionary keyed on the old instance still finds its entry with the new one. It costs one allocation on the next `Get` for that string.
 - **Do not wrap unbounded keys.** The bound stops the leak; it does not make an unbounded key set fast, because every `Get` then misses and allocates. Wrap the fixed vocabulary, not the values flowing through it.
 - `Dispose` is an obsolete no-op. The wrapper is shared, so one borrower's `using` block must not evict what every other borrower is reading; use `Remove` or `Clear` to administer the cache deliberately.
@@ -783,7 +670,7 @@ supplied, disabling both write and access expiration leaves entries without a de
 An explicit positive lifetime overrides the custom lifetime function, which overrides write
 expiration. Access expiration also bounds the first read; a successful read resets the lifetime to
 the sliding access interval. Moving a finite clock backward does not expire an entry with a
-positive lifetime. Custom `NaN` and infinite lifetimes retain their existing comparison behavior.
+positive lifetime. Custom `NaN` and infinite lifetimes follow ordinary floating-point comparison.
 If a custom lifetime function throws, its exception propagates before values, expiry schedules,
 storage slots, or capacity evictions change.
 
