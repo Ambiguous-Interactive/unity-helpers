@@ -8,12 +8,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts Unity poses to and from JSON.</summary>
     public sealed class PoseConverter : JsonConverter<Pose>
     {
         public static readonly PoseConverter Instance = new();
 
-        private static readonly JsonEncodedText PositionProp = JsonEncodedText.Encode("position");
-        private static readonly JsonEncodedText RotationProp = JsonEncodedText.Encode("rotation");
+        private static readonly JsonEncodedText PositionProp = JsonEncodedText.Encode(
+            nameof(Pose.position)
+        );
+        private static readonly JsonEncodedText RotationProp = JsonEncodedText.Encode(
+            nameof(Pose.rotation)
+        );
 
         private PoseConverter() { }
 
@@ -28,33 +33,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 throw new JsonException($"Invalid token type {reader.TokenType}");
             }
 
-            Vector3 position = default;
-            Quaternion rotation = Quaternion.identity;
-            bool havePos = false;
-            bool haveRot = false;
+            Pose pose = new();
 
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    return new Pose(
-                        havePos ? position : default,
-                        haveRot ? rotation : Quaternion.identity
-                    );
+                    return pose;
                 }
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("position"))
+                    if (reader.ValueTextEquals(PositionProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        position = JsonSerializer.Deserialize<Vector3>(ref reader, options);
-                        havePos = true;
+                        pose.position = JsonSerializer.Deserialize<Vector3>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("rotation"))
+                    else if (reader.ValueTextEquals(RotationProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        rotation = JsonSerializer.Deserialize<Quaternion>(ref reader, options);
-                        haveRot = true;
+                        pose.rotation = JsonSerializer.Deserialize<Quaternion>(ref reader, options);
                     }
                     else
                     {

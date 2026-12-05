@@ -9,27 +9,32 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using UnityEngine;
     using UnityEngine.UI;
 
+    /// <summary>Converts UI color blocks to and from JSON.</summary>
     public sealed class ColorBlockConverter : JsonConverter<ColorBlock>
     {
         public static readonly ColorBlockConverter Instance = new();
 
-        private static readonly JsonEncodedText NormalProp = JsonEncodedText.Encode("normalColor");
+        private static readonly JsonEncodedText NormalProp = JsonEncodedText.Encode(
+            nameof(ColorBlock.normalColor)
+        );
         private static readonly JsonEncodedText HighlightedProp = JsonEncodedText.Encode(
-            "highlightedColor"
+            nameof(ColorBlock.highlightedColor)
         );
         private static readonly JsonEncodedText PressedProp = JsonEncodedText.Encode(
-            "pressedColor"
+            nameof(ColorBlock.pressedColor)
         );
         private static readonly JsonEncodedText SelectedProp = JsonEncodedText.Encode(
-            "selectedColor"
+            nameof(ColorBlock.selectedColor)
         );
         private static readonly JsonEncodedText DisabledProp = JsonEncodedText.Encode(
-            "disabledColor"
+            nameof(ColorBlock.disabledColor)
         );
         private static readonly JsonEncodedText MultiplierProp = JsonEncodedText.Encode(
-            "colorMultiplier"
+            nameof(ColorBlock.colorMultiplier)
         );
-        private static readonly JsonEncodedText FadeProp = JsonEncodedText.Encode("fadeDuration");
+        private static readonly JsonEncodedText FadeProp = JsonEncodedText.Encode(
+            nameof(ColorBlock.fadeDuration)
+        );
 
         private ColorBlockConverter() { }
 
@@ -44,7 +49,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 throw new JsonException($"Invalid token type {reader.TokenType}");
             }
 
-            ColorBlock b = ColorBlock.defaultColorBlock;
+            ColorBlock b = new();
 
             while (reader.Read())
             {
@@ -54,37 +59,37 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 }
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("normalColor"))
+                    if (reader.ValueTextEquals(NormalProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         b.normalColor = JsonSerializer.Deserialize<Color>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("highlightedColor"))
+                    else if (reader.ValueTextEquals(HighlightedProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         b.highlightedColor = JsonSerializer.Deserialize<Color>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("pressedColor"))
+                    else if (reader.ValueTextEquals(PressedProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         b.pressedColor = JsonSerializer.Deserialize<Color>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("selectedColor"))
+                    else if (reader.ValueTextEquals(SelectedProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         b.selectedColor = JsonSerializer.Deserialize<Color>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("disabledColor"))
+                    else if (reader.ValueTextEquals(DisabledProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         b.disabledColor = JsonSerializer.Deserialize<Color>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("colorMultiplier"))
+                    else if (reader.ValueTextEquals(MultiplierProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         b.colorMultiplier = reader.GetSingle();
                     }
-                    else if (reader.ValueTextEquals("fadeDuration"))
+                    else if (reader.ValueTextEquals(FadeProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
                         b.fadeDuration = reader.GetSingle();

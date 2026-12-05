@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts particle gradients to and from JSON.</summary>
     public sealed class MinMaxGradientConverter : JsonConverter<ParticleSystem.MinMaxGradient>
     {
         public static readonly MinMaxGradientConverter Instance = new();
@@ -37,69 +38,62 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 throw new JsonException($"Invalid token type {reader.TokenType}");
             }
 
-            ParticleSystemGradientMode mode = ParticleSystemGradientMode.Color;
-            Color color = default;
-            Color colorMin = default;
-            Color colorMax = default;
-            Gradient gradient = null;
-            Gradient gradientMin = null;
-            Gradient gradientMax = null;
+            ParticleSystem.MinMaxGradient gradient = new();
 
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    ParticleSystem.MinMaxGradient mmg = new(color)
-                    {
-                        mode = mode,
-                        color = color,
-                        colorMin = colorMin,
-                        colorMax = colorMax,
-                        gradient = gradient,
-                        gradientMin = gradientMin,
-                        gradientMax = gradientMax,
-                    };
-                    return mmg;
+                    return gradient;
                 }
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("mode"))
+                    if (reader.ValueTextEquals(ModeProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        mode = JsonSerializer.Deserialize<ParticleSystemGradientMode>(
+                        gradient.mode = JsonSerializer.Deserialize<ParticleSystemGradientMode>(
                             ref reader,
                             options
                         );
                     }
-                    else if (reader.ValueTextEquals("color"))
+                    else if (reader.ValueTextEquals(ColorProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        color = JsonSerializer.Deserialize<Color>(ref reader, options);
+                        gradient.color = JsonSerializer.Deserialize<Color>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("colorMin"))
+                    else if (reader.ValueTextEquals(ColorMinProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        colorMin = JsonSerializer.Deserialize<Color>(ref reader, options);
+                        gradient.colorMin = JsonSerializer.Deserialize<Color>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("colorMax"))
+                    else if (reader.ValueTextEquals(ColorMaxProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        colorMax = JsonSerializer.Deserialize<Color>(ref reader, options);
+                        gradient.colorMax = JsonSerializer.Deserialize<Color>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("gradient"))
+                    else if (reader.ValueTextEquals(GradientProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        gradient = JsonSerializer.Deserialize<Gradient>(ref reader, options);
+                        gradient.gradient = JsonSerializer.Deserialize<Gradient>(
+                            ref reader,
+                            options
+                        );
                     }
-                    else if (reader.ValueTextEquals("gradientMin"))
+                    else if (reader.ValueTextEquals(GradientMinProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        gradientMin = JsonSerializer.Deserialize<Gradient>(ref reader, options);
+                        gradient.gradientMin = JsonSerializer.Deserialize<Gradient>(
+                            ref reader,
+                            options
+                        );
                     }
-                    else if (reader.ValueTextEquals("gradientMax"))
+                    else if (reader.ValueTextEquals(GradientMaxProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        gradientMax = JsonSerializer.Deserialize<Gradient>(ref reader, options);
+                        gradient.gradientMax = JsonSerializer.Deserialize<Gradient>(
+                            ref reader,
+                            options
+                        );
                     }
                     else
                     {

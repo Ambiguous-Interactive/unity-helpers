@@ -8,12 +8,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
+    /// <summary>Converts Unity 2D rays to and from JSON.</summary>
     public sealed class Ray2DConverter : JsonConverter<Ray2D>
     {
         public static readonly Ray2DConverter Instance = new();
 
-        private static readonly JsonEncodedText OriginProp = JsonEncodedText.Encode("origin");
-        private static readonly JsonEncodedText DirectionProp = JsonEncodedText.Encode("direction");
+        private static readonly JsonEncodedText OriginProp = JsonEncodedText.Encode(
+            nameof(Ray2D.origin)
+        );
+        private static readonly JsonEncodedText DirectionProp = JsonEncodedText.Encode(
+            nameof(Ray2D.direction)
+        );
 
         private Ray2DConverter() { }
 
@@ -28,33 +33,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 throw new JsonException($"Invalid token type {reader.TokenType}");
             }
 
-            Vector2 origin = default;
-            Vector2 direction = Vector2.right;
-            bool haveOrigin = false;
-            bool haveDirection = false;
+            Ray2D ray = new();
 
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    return new Ray2D(
-                        haveOrigin ? origin : default,
-                        haveDirection ? direction : Vector2.right
-                    );
+                    return ray;
                 }
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
-                    if (reader.ValueTextEquals("origin"))
+                    if (reader.ValueTextEquals(OriginProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        origin = JsonSerializer.Deserialize<Vector2>(ref reader, options);
-                        haveOrigin = true;
+                        ray.origin = JsonSerializer.Deserialize<Vector2>(ref reader, options);
                     }
-                    else if (reader.ValueTextEquals("direction"))
+                    else if (reader.ValueTextEquals(DirectionProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        direction = JsonSerializer.Deserialize<Vector2>(ref reader, options);
-                        haveDirection = true;
+                        ray.direction = JsonSerializer.Deserialize<Vector2>(ref reader, options);
                     }
                     else
                     {

@@ -17,6 +17,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     [NUnit.Framework.Category("Fast")]
     public sealed class JsonConverterTests : CommonTestBase
     {
+        private static readonly string[] JsonProfileNames = { "Normal", "Pretty", "Fast" };
+
         private static void AssertNamedVectorRoundTrip<T>(T value, string literal)
         {
             string normal = Serializer.JsonStringify(value);
@@ -29,6 +31,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.Throws<SerializationCorruptDataException>(() =>
                 Serializer.JsonDeserializeFast<T>(Encoding.UTF8.GetBytes(normal))
             );
+        }
+
+        private static T[] ReadEveryJsonProfile<T>(string json)
+        {
+            return new[]
+            {
+                Serializer.JsonDeserialize<T>(json),
+                Serializer.JsonDeserialize<T>(json, null, Serializer.CreatePrettyJsonOptions()),
+                Serializer.JsonDeserializeFast<T>(Encoding.UTF8.GetBytes(json)),
+            };
+        }
+
+        private static T[] RoundTripEveryJsonProfile<T>(T value)
+        {
+            string normal = Serializer.JsonStringify(value);
+            string pretty = Serializer.JsonStringify(value, pretty: true);
+            byte[] fast = Serializer.JsonSerializeFast(value);
+            return new[]
+            {
+                Serializer.JsonDeserialize<T>(normal),
+                Serializer.JsonDeserialize<T>(pretty),
+                Serializer.JsonDeserializeFast<T>(fast),
+            };
         }
 
 #if UNITY_2022_2_OR_NEWER
@@ -216,7 +241,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        public void QuaternionConverterIdentityDefaultWSuccess()
+        public void QuaternionConverterOmittedWUsesUnityDefault()
         {
             string json = "{\"x\":0.0,\"y\":0.0,\"z\":0.0}";
             Quaternion deserialized = Serializer.JsonDeserialize<Quaternion>(json);
@@ -224,7 +249,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(0f, deserialized.x);
             Assert.AreEqual(0f, deserialized.y);
             Assert.AreEqual(0f, deserialized.z);
-            Assert.AreEqual(1f, deserialized.w);
+            Assert.AreEqual(0f, deserialized.w);
         }
 
         [Test]
@@ -281,7 +306,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        public void Color32ConverterDefaultAlphaValueSuccess()
+        public void Color32ConverterOmittedAlphaUsesUnityDefault()
         {
             string json = "{\"r\":128,\"g\":64,\"b\":32}";
             Color32 deserialized = Serializer.JsonDeserialize<Color32>(json);
@@ -289,7 +314,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(128, deserialized.r);
             Assert.AreEqual(64, deserialized.g);
             Assert.AreEqual(32, deserialized.b);
-            Assert.AreEqual(255, deserialized.a);
+            Assert.AreEqual(0, deserialized.a);
         }
 
         [Test]
@@ -1182,6 +1207,606 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Vector3 expectedNormal = new(0f, normalY, 0f);
             Assert.That(plane.normal, Is.EqualTo(expectedNormal));
             Assert.That(plane.distance, Is.EqualTo(distance));
+        }
+
+        [TestCase("{}", 0f, 0f, 0f, 0f, TestName = "RayJson.OmittedProperties.UseUnityDefaults")]
+        [TestCase(
+            "{\"origin\":{\"x\":1,\"y\":2,\"z\":3}}",
+            1f,
+            0f,
+            0f,
+            0f,
+            TestName = "RayJson.OmittedDirection.UsesUnityDefault"
+        )]
+        [TestCase(
+            "{\"direction\":{\"x\":0,\"y\":1,\"z\":0}}",
+            0f,
+            0f,
+            1f,
+            0f,
+            TestName = "RayJson.OmittedOrigin.UsesUnityDefault"
+        )]
+        [TestCase(
+            "{\"origin\":{\"x\":0,\"y\":0,\"z\":0},\"direction\":{\"x\":0,\"y\":0,\"z\":0}}",
+            0f,
+            0f,
+            0f,
+            0f,
+            TestName = "RayJson.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"origin\":{\"x\":1,\"y\":2,\"z\":3},\"direction\":{\"x\":0,\"y\":1,\"z\":0}}",
+            1f,
+            0f,
+            1f,
+            0f,
+            TestName = "RayJson.Historical.ReadsSavedOriginAndDirection"
+        )]
+        public void RayJsonReadsExistingSavedPayload(
+            string json,
+            float originScale,
+            float directionX,
+            float directionY,
+            float directionZ
+        )
+        {
+            Vector3 expectedOrigin = new Vector3(1f, 2f, 3f) * originScale;
+            Vector3 expectedDirection = new(directionX, directionY, directionZ);
+            Ray[] restored = ReadEveryJsonProfile<Ray>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Ray ray = restored[profile];
+                Assert.That(ray.origin, Is.EqualTo(expectedOrigin), JsonProfileNames[profile]);
+                Assert.That(
+                    ray.direction,
+                    Is.EqualTo(expectedDirection),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [TestCase(0f, 0f, 1f, TestName = "RayJson.Forward.RoundTripsAllProfiles")]
+        [TestCase(-1f, 0f, 0f, TestName = "RayJson.NegativeAxis.RoundTripsAllProfiles")]
+        [TestCase(0.6f, -0.8f, 0f, TestName = "RayJson.Diagonal.RoundTripsAllProfiles")]
+        [TestCase(0f, 0f, 0f, TestName = "RayJson.DefaultRay.RoundTripsAllProfiles")]
+        public void RayJsonRoundTripsSavedRay(float directionX, float directionY, float directionZ)
+        {
+            Ray original = new(
+                new Vector3(1f, -2f, 3f),
+                new Vector3(directionX, directionY, directionZ)
+            );
+            Ray[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Ray ray = restored[profile];
+                Assert.That(ray.origin, Is.EqualTo(original.origin), JsonProfileNames[profile]);
+                Assert.That(
+                    ray.direction,
+                    Is.EqualTo(original.direction),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [TestCase("{}", 0f, 0f, 0f, TestName = "Ray2DJson.OmittedProperties.UseUnityDefaults")]
+        [TestCase(
+            "{\"origin\":{\"x\":1,\"y\":2}}",
+            1f,
+            0f,
+            0f,
+            TestName = "Ray2DJson.OmittedDirection.UsesUnityDefault"
+        )]
+        [TestCase(
+            "{\"direction\":{\"x\":0,\"y\":1}}",
+            0f,
+            0f,
+            1f,
+            TestName = "Ray2DJson.OmittedOrigin.UsesUnityDefault"
+        )]
+        [TestCase(
+            "{\"origin\":{\"x\":0,\"y\":0},\"direction\":{\"x\":0,\"y\":0}}",
+            0f,
+            0f,
+            0f,
+            TestName = "Ray2DJson.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"origin\":{\"x\":1,\"y\":2},\"direction\":{\"x\":0,\"y\":1}}",
+            1f,
+            0f,
+            1f,
+            TestName = "Ray2DJson.Historical.ReadsSavedOriginAndDirection"
+        )]
+        public void Ray2DJsonReadsExistingSavedPayload(
+            string json,
+            float originScale,
+            float directionX,
+            float directionY
+        )
+        {
+            Vector2 expectedOrigin = new Vector2(1f, 2f) * originScale;
+            Vector2 expectedDirection = new(directionX, directionY);
+            Ray2D[] restored = ReadEveryJsonProfile<Ray2D>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Ray2D ray = restored[profile];
+                Assert.That(ray.origin, Is.EqualTo(expectedOrigin), JsonProfileNames[profile]);
+                Assert.That(
+                    ray.direction,
+                    Is.EqualTo(expectedDirection),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [TestCase(1f, 0f, TestName = "Ray2DJson.Right.RoundTripsAllProfiles")]
+        [TestCase(0f, -1f, TestName = "Ray2DJson.NegativeAxis.RoundTripsAllProfiles")]
+        [TestCase(0.6f, -0.8f, TestName = "Ray2DJson.Diagonal.RoundTripsAllProfiles")]
+        [TestCase(0f, 0f, TestName = "Ray2DJson.DefaultRay.RoundTripsAllProfiles")]
+        public void Ray2DJsonRoundTripsSavedRay(float directionX, float directionY)
+        {
+            Ray2D original = new(new Vector2(1f, -2f), new Vector2(directionX, directionY));
+            Ray2D[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Ray2D ray = restored[profile];
+                Assert.That(ray.origin, Is.EqualTo(original.origin), JsonProfileNames[profile]);
+                Assert.That(
+                    ray.direction,
+                    Is.EqualTo(original.direction),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [TestCase("{}", 0f, 0f, 0f, TestName = "PoseJson.OmittedProperties.UseUnityDefaults")]
+        [TestCase(
+            "{\"position\":{\"x\":1,\"y\":2,\"z\":3}}",
+            1f,
+            0f,
+            0f,
+            TestName = "PoseJson.OmittedRotation.UsesUnityDefault"
+        )]
+        [TestCase(
+            "{\"rotation\":{\"x\":0,\"y\":1,\"z\":0,\"w\":0}}",
+            0f,
+            1f,
+            0f,
+            TestName = "PoseJson.OmittedPosition.UsesUnityDefault"
+        )]
+        [TestCase(
+            "{\"rotation\":{\"y\":1}}",
+            0f,
+            1f,
+            0f,
+            TestName = "PoseJson.PartialRotation.UsesUnityDefaults"
+        )]
+        [TestCase(
+            "{\"position\":{\"x\":0,\"y\":0,\"z\":0},\"rotation\":{\"x\":0,\"y\":0,\"z\":0,\"w\":0}}",
+            0f,
+            0f,
+            0f,
+            TestName = "PoseJson.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"position\":{\"x\":1,\"y\":2,\"z\":3},\"rotation\":{\"x\":0,\"y\":0,\"z\":0,\"w\":1}}",
+            1f,
+            0f,
+            1f,
+            TestName = "PoseJson.Historical.ReadsSavedPositionAndRotation"
+        )]
+        public void PoseJsonReadsExistingSavedPayload(
+            string json,
+            float positionScale,
+            float rotationY,
+            float rotationW
+        )
+        {
+            Vector3 expectedPosition = new Vector3(1f, 2f, 3f) * positionScale;
+            Quaternion expectedRotation = new(0f, rotationY, 0f, rotationW);
+            Pose[] restored = ReadEveryJsonProfile<Pose>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Pose pose = restored[profile];
+                Assert.That(pose.position, Is.EqualTo(expectedPosition), JsonProfileNames[profile]);
+                Assert.That(pose.rotation, Is.EqualTo(expectedRotation), JsonProfileNames[profile]);
+            }
+        }
+
+        [TestCase(0f, 0f, 0f, 1f, TestName = "PoseJson.Identity.RoundTripsAllProfiles")]
+        [TestCase(0f, 0.6f, 0f, 0.8f, TestName = "PoseJson.Rotated.RoundTripsAllProfiles")]
+        [TestCase(0f, 0f, 0f, 0f, TestName = "PoseJson.DefaultPose.RoundTripsAllProfiles")]
+        public void PoseJsonRoundTripsSavedPose(float x, float y, float z, float w)
+        {
+            Pose original = new(new Vector3(1f, -2f, 3f), new Quaternion(x, y, z, w));
+            Pose[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Pose pose = restored[profile];
+                Assert.That(
+                    pose.position,
+                    Is.EqualTo(original.position),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    pose.rotation,
+                    Is.EqualTo(original.rotation),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [TestCase(
+            "{}",
+            0f,
+            0f,
+            0f,
+            0f,
+            TestName = "QuaternionJson.OmittedProperties.UseUnityDefaults"
+        )]
+        [TestCase(
+            "{\"y\":1}",
+            0f,
+            1f,
+            0f,
+            0f,
+            TestName = "QuaternionJson.OmittedComponents.UseUnityDefaults"
+        )]
+        [TestCase(
+            "{\"x\":0,\"y\":0,\"z\":0,\"w\":0}",
+            0f,
+            0f,
+            0f,
+            0f,
+            TestName = "QuaternionJson.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"x\":0,\"y\":0,\"z\":0,\"w\":1}",
+            0f,
+            0f,
+            0f,
+            1f,
+            TestName = "QuaternionJson.Historical.ReadsSavedIdentity"
+        )]
+        public void QuaternionJsonReadsExistingSavedPayload(
+            string json,
+            float x,
+            float y,
+            float z,
+            float w
+        )
+        {
+            Quaternion expected = new(x, y, z, w);
+            Quaternion[] restored = ReadEveryJsonProfile<Quaternion>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Quaternion rotation = restored[profile];
+                Assert.That(rotation, Is.EqualTo(expected), JsonProfileNames[profile]);
+            }
+        }
+
+        [TestCase("{}", 0f, 0f, TestName = "ColorJson.OmittedProperties.UseUnityDefaults")]
+        [TestCase(
+            "{\"r\":1,\"g\":0.5,\"b\":0.25}",
+            1f,
+            0f,
+            TestName = "ColorJson.OmittedAlpha.UsesUnityDefault"
+        )]
+        [TestCase(
+            "{\"r\":0,\"g\":0,\"b\":0,\"a\":0}",
+            0f,
+            0f,
+            TestName = "ColorJson.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"r\":1,\"g\":0.5,\"b\":0.25,\"a\":0.75}",
+            1f,
+            0.75f,
+            TestName = "ColorJson.Historical.ReadsSavedChannels"
+        )]
+        public void ColorJsonReadsExistingSavedPayload(string json, float colorScale, float alpha)
+        {
+            Color expected = new(1f * colorScale, 0.5f * colorScale, 0.25f * colorScale, alpha);
+            Color[] restored = ReadEveryJsonProfile<Color>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Color color = restored[profile];
+                Assert.That(color, Is.EqualTo(expected), JsonProfileNames[profile]);
+            }
+        }
+
+        [TestCase("{}", 0, 0, TestName = "Color32Json.OmittedProperties.UseUnityDefaults")]
+        [TestCase(
+            "{\"r\":1,\"g\":2,\"b\":3}",
+            1,
+            0,
+            TestName = "Color32Json.OmittedAlpha.UsesUnityDefault"
+        )]
+        [TestCase(
+            "{\"r\":0,\"g\":0,\"b\":0,\"a\":0}",
+            0,
+            0,
+            TestName = "Color32Json.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"r\":1,\"g\":2,\"b\":3,\"a\":4}",
+            1,
+            4,
+            TestName = "Color32Json.Historical.ReadsSavedChannels"
+        )]
+        public void Color32JsonReadsExistingSavedPayload(string json, int colorScale, int alpha)
+        {
+            Color32[] restored = ReadEveryJsonProfile<Color32>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Color32 color = restored[profile];
+                Assert.That(color.r, Is.EqualTo(1 * colorScale), JsonProfileNames[profile]);
+                Assert.That(color.g, Is.EqualTo(2 * colorScale), JsonProfileNames[profile]);
+                Assert.That(color.b, Is.EqualTo(3 * colorScale), JsonProfileNames[profile]);
+                Assert.That(color.a, Is.EqualTo(alpha), JsonProfileNames[profile]);
+            }
+        }
+
+        [TestCase(
+            "{}",
+            0f,
+            0f,
+            0f,
+            0f,
+            TestName = "ColorBlockJson.OmittedProperties.UseUnityDefaults"
+        )]
+        [TestCase(
+            "{\"colorMultiplier\":2}",
+            0f,
+            0f,
+            2f,
+            0f,
+            TestName = "ColorBlockJson.OmittedColors.UseUnityDefaults"
+        )]
+        [TestCase(
+            "{\"normalColor\":{\"r\":1,\"g\":1,\"b\":1}}",
+            1f,
+            0f,
+            0f,
+            0f,
+            TestName = "ColorBlockJson.PartialNormalColor.UsesUnityDefaults"
+        )]
+        [TestCase(
+            "{\"normalColor\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0},\"colorMultiplier\":0,\"fadeDuration\":0}",
+            0f,
+            0f,
+            0f,
+            0f,
+            TestName = "ColorBlockJson.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"normalColor\":{\"r\":1,\"g\":1,\"b\":1,\"a\":1},"
+                + "\"highlightedColor\":{\"r\":0.960784316,\"g\":0.960784316,\"b\":0.960784316,\"a\":1},"
+                + "\"pressedColor\":{\"r\":0.784313738,\"g\":0.784313738,\"b\":0.784313738,\"a\":1},"
+                + "\"selectedColor\":{\"r\":0.960784316,\"g\":0.960784316,\"b\":0.960784316,\"a\":1},"
+                + "\"disabledColor\":{\"r\":0.784313738,\"g\":0.784313738,\"b\":0.784313738,\"a\":0.501960814},"
+                + "\"colorMultiplier\":1,\"fadeDuration\":0.100000001}",
+            1f,
+            1f,
+            1f,
+            0.1f,
+            TestName = "ColorBlockJson.Historical.ReadsSavedDefaultColorBlock"
+        )]
+        public void ColorBlockJsonReadsExistingSavedPayload(
+            string json,
+            float normalRed,
+            float stateAlpha,
+            float colorMultiplier,
+            float fadeDuration
+        )
+        {
+            UnityEngine.UI.ColorBlock[] restored = ReadEveryJsonProfile<UnityEngine.UI.ColorBlock>(
+                json
+            );
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                UnityEngine.UI.ColorBlock block = restored[profile];
+                Assert.That(block.normalColor.r, Is.EqualTo(normalRed), JsonProfileNames[profile]);
+                Assert.That(block.normalColor.a, Is.EqualTo(stateAlpha), JsonProfileNames[profile]);
+                Assert.That(
+                    block.highlightedColor.a,
+                    Is.EqualTo(stateAlpha),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    block.colorMultiplier,
+                    Is.EqualTo(colorMultiplier),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    block.fadeDuration,
+                    Is.EqualTo(fadeDuration),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [TestCase(true, TestName = "ColorBlockJson.DefaultColorBlock.RoundTripsAllProfiles")]
+        [TestCase(false, TestName = "ColorBlockJson.ZeroColorBlock.RoundTripsAllProfiles")]
+        public void ColorBlockJsonRoundTripsSavedColorBlock(bool useDefaultColorBlock)
+        {
+            UnityEngine.UI.ColorBlock original = useDefaultColorBlock
+                ? UnityEngine.UI.ColorBlock.defaultColorBlock
+                : default;
+            UnityEngine.UI.ColorBlock[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                UnityEngine.UI.ColorBlock block = restored[profile];
+                Assert.That(block, Is.EqualTo(original), JsonProfileNames[profile]);
+            }
+        }
+
+        [TestCase(
+            "{}",
+            0f,
+            0f,
+            0f,
+            TestName = "MinMaxCurveJson.OmittedProperties.UseUnityDefaults"
+        )]
+        [TestCase(
+            "{\"constant\":5}",
+            0f,
+            5f,
+            0f,
+            TestName = "MinMaxCurveJson.ConstantOnly.KeepsConstant"
+        )]
+        [TestCase(
+            "{\"constantMax\":5}",
+            0f,
+            5f,
+            0f,
+            TestName = "MinMaxCurveJson.ConstantMaxOnly.KeepsConstant"
+        )]
+        [TestCase(
+            "{\"mode\":3,\"constantMin\":0,\"constantMax\":0,\"multiplier\":0}",
+            0f,
+            0f,
+            0f,
+            TestName = "MinMaxCurveJson.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"mode\":3,\"constant\":3,\"constantMin\":1,\"constantMax\":3,"
+                + "\"curve\":null,\"curveMin\":null,\"curveMax\":null,\"multiplier\":2}",
+            1f,
+            3f,
+            2f,
+            TestName = "MinMaxCurveJson.Historical.ReadsSavedConstants"
+        )]
+        public void MinMaxCurveJsonReadsExistingSavedPayload(
+            string json,
+            float constantMin,
+            float constantMax,
+            float multiplier
+        )
+        {
+            ParticleSystem.MinMaxCurve[] restored =
+                ReadEveryJsonProfile<ParticleSystem.MinMaxCurve>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                ParticleSystem.MinMaxCurve curve = restored[profile];
+                Assert.That(curve.constantMin, Is.EqualTo(constantMin), JsonProfileNames[profile]);
+                Assert.That(curve.constantMax, Is.EqualTo(constantMax), JsonProfileNames[profile]);
+                Assert.That(curve.constant, Is.EqualTo(constantMax), JsonProfileNames[profile]);
+                Assert.That(
+                    curve.curveMultiplier,
+                    Is.EqualTo(multiplier),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [SkipUnderIL2CPP]
+        [TestCase(0f, TestName = "MinMaxCurveJson.ZeroMultiplier.RoundTripsAllProfiles")]
+        [TestCase(2.5f, TestName = "MinMaxCurveJson.ScaledCurve.RoundTripsAllProfiles")]
+        public void MinMaxCurveJsonRoundTripsSavedCurve(float multiplier)
+        {
+            ParticleSystem.MinMaxCurve original = new(
+                multiplier,
+                AnimationCurve.Linear(0f, 0f, 1f, 1f)
+            );
+            ParticleSystem.MinMaxCurve[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                ParticleSystem.MinMaxCurve curve = restored[profile];
+                Assert.That(curve.mode, Is.EqualTo(original.mode), JsonProfileNames[profile]);
+                Assert.That(
+                    curve.curveMultiplier,
+                    Is.EqualTo(original.curveMultiplier),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    curve.curve.Evaluate(0.5f),
+                    Is.EqualTo(original.curve.Evaluate(0.5f)),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [TestCase("{}", 0f, 0f, TestName = "MinMaxGradientJson.OmittedProperties.UseUnityDefaults")]
+        [TestCase(
+            "{\"color\":{\"r\":1,\"g\":0,\"b\":0,\"a\":1}}",
+            0f,
+            1f,
+            TestName = "MinMaxGradientJson.ColorOnly.KeepsColor"
+        )]
+        [TestCase(
+            "{\"colorMax\":{\"r\":1,\"g\":0,\"b\":0,\"a\":1}}",
+            0f,
+            1f,
+            TestName = "MinMaxGradientJson.ColorMaxOnly.KeepsColor"
+        )]
+        [TestCase(
+            "{\"mode\":2,\"color\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0},"
+                + "\"colorMin\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0},\"colorMax\":{\"r\":0,\"g\":0,\"b\":0,\"a\":0}}",
+            0f,
+            0f,
+            TestName = "MinMaxGradientJson.ExplicitZero.KeepsZero"
+        )]
+        [TestCase(
+            "{\"mode\":2,\"color\":{\"r\":1,\"g\":0,\"b\":0,\"a\":1},"
+                + "\"colorMin\":{\"r\":1,\"g\":0,\"b\":0,\"a\":1},\"colorMax\":{\"r\":1,\"g\":0,\"b\":0,\"a\":1},"
+                + "\"gradient\":null,\"gradientMin\":null,\"gradientMax\":null}",
+            1f,
+            1f,
+            TestName = "MinMaxGradientJson.Historical.ReadsSavedColors"
+        )]
+        public void MinMaxGradientJsonReadsExistingSavedPayload(
+            string json,
+            float colorMinRed,
+            float colorMaxRed
+        )
+        {
+            ParticleSystem.MinMaxGradient[] restored =
+                ReadEveryJsonProfile<ParticleSystem.MinMaxGradient>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                ParticleSystem.MinMaxGradient gradient = restored[profile];
+                Assert.That(
+                    gradient.colorMin.r,
+                    Is.EqualTo(colorMinRed),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    gradient.colorMax.r,
+                    Is.EqualTo(colorMaxRed),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    gradient.color,
+                    Is.EqualTo(gradient.colorMax),
+                    JsonProfileNames[profile]
+                );
+            }
+        }
+
+        [TestCase(true, TestName = "MinMaxGradientJson.TwoColors.RoundTripsAllProfiles")]
+        [TestCase(false, TestName = "MinMaxGradientJson.DefaultGradient.RoundTripsAllProfiles")]
+        public void MinMaxGradientJsonRoundTripsSavedGradient(bool twoColors)
+        {
+            ParticleSystem.MinMaxGradient original = twoColors
+                ? new ParticleSystem.MinMaxGradient(Color.red, Color.blue)
+                : default;
+            ParticleSystem.MinMaxGradient[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                ParticleSystem.MinMaxGradient gradient = restored[profile];
+                Assert.That(gradient.mode, Is.EqualTo(original.mode), JsonProfileNames[profile]);
+                Assert.That(
+                    gradient.colorMin,
+                    Is.EqualTo(original.colorMin),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    gradient.colorMax,
+                    Is.EqualTo(original.colorMax),
+                    JsonProfileNames[profile]
+                );
+            }
         }
 
         [Test]

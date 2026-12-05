@@ -62,6 +62,11 @@ Normal, Pretty, and Fast JSON preserve the numerator and denominator of a displa
 `refreshRate` restore that whole-hertz value. Unity 2021.3 uses the saved rounded
 integer rate when it loads JSON written by a newer editor.
 
+A JSON load fills an omitted Unity field with the value Unity itself starts from: zero for
+`Ray` and `Ray2D` directions, `Pose` and `Quaternion` components, `Color` and `Color32` alpha,
+every `ColorBlock` field, and the particle curve `multiplier`. Saves written by the package carry every field, so they load
+unchanged. A particle curve or gradient payload with only `constant` or `color` keeps that value.
+
 ### WProto-only builds
 
 Add `WALLSTOP_PROTO_ONLY` to the scripting define symbols for each player target when all

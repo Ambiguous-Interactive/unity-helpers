@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix JSON loads of partial rays, poses, quaternions, colors, UI color blocks and particle curve multipliers filling omitted fields with nonzero values; they now use Unity's defaults. Particle curves and gradients keep a lone `constant` or `color` ([#1439](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1439)).
 - Fix JSON loading changing saved plane geometry. Omitted fields use Unity's defaults ([#1434](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1434)).
 - Fix protobuf saves losing display refresh rates, including fractional rates ([#1432](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1432)).
 - Fix JSON saves losing display refresh rates, including fractional rates ([#1430](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1430)).
@@ -66,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Change JSON loads of colors, `Color32` and quaternions that omit `a` or `w` to read 0, matching Unity. A hand-written `{"r":1,"g":0,"b":0}` now loads transparent; write `"a":1` (`Color`) or `"a":255` (`Color32`) for opaque ([#1439](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1439)).
 - Move validation workspace mutation snapshots onto typed deep copies, preserving rollback, persistence failure handling and Undo behavior ([#870](https://github.com/Ambiguous-Interactive/unity-helpers/issues/870)).
 - Move dictionary apply recovery records onto the package JSON serializer, preserving numeric enums, field names, recovery hashes and legacy v1/v2 payload reads ([#870](https://github.com/Ambiguous-Interactive/unity-helpers/issues/870)).
 - Report multi-dimensional arrays, raw dictionaries and sets, delegates and `Nullable<T>` fields in `WUH002`, including inside nested `[Serializable]` types, `[field: SerializeField]` auto-properties, and supported dictionary values, with version-aware dictionary reporting and shape-specific fixes ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).

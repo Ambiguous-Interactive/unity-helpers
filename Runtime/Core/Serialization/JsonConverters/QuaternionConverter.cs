@@ -33,7 +33,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             float x = 0f;
             float y = 0f;
             float z = 0f;
-            float w = 1f;
+            float w = 0f;
 
             while (reader.Read())
             {
