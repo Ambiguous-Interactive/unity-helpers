@@ -1,0 +1,82 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Core.Helper
+{
+    using System.Runtime.CompilerServices;
+
+    /// <summary>
+    /// Checks whether a duration has passed between two caller-supplied clock samples, such as
+    /// <c>Time.unscaledTimeAsDouble</c> readings, without rounding error from the subtraction.
+    /// </summary>
+    /// <remarks>
+    /// The result is the exact comparison <c>currentTime - startedAt &gt;= duration</c> over the real
+    /// numbers, so an elapsed time exactly equal to the duration counts as elapsed. Any NaN returns
+    /// <see langword="false"/>. Infinities follow the extended real comparison:
+    /// <c>+inf - finite &gt;= finite</c> and any defined elapsed time against a duration of
+    /// <c>-inf</c> return <see langword="true"/>, a finite elapsed time against a duration of
+    /// <c>+inf</c> returns <see langword="false"/>, and undefined forms such as <c>+inf - +inf</c>
+    /// return <see langword="false"/>. A negative elapsed time, from a clock that went backwards,
+    /// compares like any other value.
+    /// </remarks>
+    public static class ElapsedTime
+    {
+        /// <summary>Reports whether at least <paramref name="duration"/> separates two double-precision clock samples.</summary>
+        /// <param name="startedAt">The clock sample taken when the wait began.</param>
+        /// <param name="currentTime">The clock sample to test.</param>
+        /// <param name="duration">The wait duration, in the same units as the samples.</param>
+        /// <returns><see langword="true"/> when the exact elapsed time is at least <paramref name="duration"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool HasElapsed(double startedAt, double currentTime, double duration)
+        {
+            double negatedStart = -startedAt;
+            CompensatedTime.Sum(
+                currentTime,
+                negatedStart,
+                out double elapsed,
+                out double elapsedRemainder
+            );
+            if (double.IsNaN(duration) || double.IsNaN(elapsed))
+            {
+                return false;
+            }
+            if (!elapsed.IsFinite() && startedAt.IsFinite() && currentTime.IsFinite())
+            {
+                return OutOfRangeElapsedReaches(elapsed, duration);
+            }
+            if (duration < elapsed)
+            {
+                return true;
+            }
+            if (elapsed < duration)
+            {
+                return false;
+            }
+            return 0d <= elapsedRemainder;
+        }
+
+        /// <summary>Reports whether at least <paramref name="duration"/> separates two single-precision clock samples.</summary>
+        /// <param name="startedAt">The clock sample taken when the wait began, such as <c>Time.unscaledTime</c>.</param>
+        /// <param name="currentTime">The clock sample to test.</param>
+        /// <param name="duration">The wait duration, in the same units as the samples.</param>
+        /// <returns><see langword="true"/> when the exact elapsed time is at least <paramref name="duration"/>.</returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool HasElapsed(float startedAt, float currentTime, float duration)
+        {
+            return CompensatedTime.HasElapsed(
+                startedAt,
+                currentTime,
+                duration,
+                durationRemainder: 0d,
+                inclusive: true
+            );
+        }
+
+        private static bool OutOfRangeElapsedReaches(double overflowedElapsed, double duration)
+        {
+            return double.IsPositiveInfinity(overflowedElapsed)
+                ? !double.IsPositiveInfinity(duration)
+                : double.IsNegativeInfinity(duration);
+        }
+    }
+}
