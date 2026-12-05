@@ -187,8 +187,8 @@ A pull request that changes only files Unity cannot consume skips the licensed l
 export smoke. The matrix resolver (`scripts/unity/resolve_test_matrix.py`) holds a fixed
 allowlist: `.llm/`, `.agents/`, `.claude/`, `.devcontainer/`, issue templates, GitHub markdown,
 top-level workflows not named `unity-*` that no Unity workflow calls, and root markdown beside an
-existing, unchanged `.meta` other than the [README](../../README.md), the
-[changelog](../../CHANGELOG.md) and other export-smoke entries. Documentation and scripts always run
+existing, unchanged `.meta` other than the root `README.md`, the
+`CHANGELOG.md` and other export-smoke entries. Documentation and scripts always run
 Unity, because editor tests read files such as the documentation image manifest from disk. Any
 other file, an empty change list, or a failure to read the Unity workflows runs Unity.
 `Unity CI Success` and the test and package smoke aggregates pass a skip only on that recorded
