@@ -4,9 +4,12 @@
 
 Every push starts CI. All PRs and main pushes block only on the configured latest 6.x editor.
 Ordinary PRs select EditMode and PlayMode; compatibility-sensitive or unknown inputs add IL2CPP.
-Main runs all modes on that latest editor. A separate workflow runs older supported editors asynchronously on each main commit,
+Main runs all modes on that latest editor. A separate workflow runs older supported editors asynchronously after main pushes,
 one version at a time on the background runner, under
-`Unity Compatibility Success`. Release publication waits for both exact-source results. Default
+`Unity Compatibility Success`. Back-to-back merges coalesce: one run plus at most one pending run for
+the newest tip, so an intermediate commit's pending run is cancelled. Release commits (`release: X`)
+and manual dispatches keep a run on their exact commit. Release publication waits for both
+exact-source results; if a release source lacks one, dispatch Unity Compatibility on that commit. Default
 manual Unity Tests dispatch retains full qualification. Local iteration checks do not
 run native tests. See [task validation](../../docs/performance/agent-iteration.md) for coverage rules.
 Batch verified changes before pushing: a new push supersedes the prior native run and spends

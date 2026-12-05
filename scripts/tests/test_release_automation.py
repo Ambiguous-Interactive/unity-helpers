@@ -779,8 +779,15 @@ def test_workflow_permissions_checkout_concurrency_and_all_push_wakeups() -> Non
             else "github.event_name == 'push' && github.sha"
         ) in group
         native = file.name in {"unity-tests.yml", "unity-compatibility.yml"}
+        # Compatibility coalesces ordinary merges but keeps a per-commit run for releases;
+        # scripts/tests/test_compatibility_concurrency.py pins that decision table.
         assert release.field(current, "concurrency", "cancel-in-progress") == (
-            "true" if native else "${{ github.event_name == 'pull_request' }}"
+            "${{ github.event_name != 'push' || "
+            "startsWith(github.event.head_commit.message, 'release: ') }}"
+            if file.name == "unity-compatibility.yml"
+            else "true"
+            if native
+            else "${{ github.event_name == 'pull_request' }}"
         )
         if native:
             preflight = release.field(current, "jobs", "runner-preflight", "concurrency")

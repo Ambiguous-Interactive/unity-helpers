@@ -11,9 +11,15 @@ permissions:
   checks: write
   pull-requests: read
 
+# Ordinary main pushes share one group without cancellation, so a burst of merges runs at
+# most one compatibility pass plus one for the newest pending tip. Release commits and
+# dispatches keep a per-commit group: release automation needs a run on that exact SHA.
 concurrency:
-  group: unity-compatibility-${{ github.sha }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'release: ') &&
+      'unity-compatibility-main' || format('unity-compatibility-{0}', github.sha) }}
+  cancel-in-progress: >-
+    ${{ github.event_name != 'push' || startsWith(github.event.head_commit.message, 'release: ') }}
 
 jobs:
   matrix-config:
