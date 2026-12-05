@@ -54,7 +54,7 @@ At session start, check canonical main's CI and inventory open PRs (including dr
 unfinished local work, and the ignored session queue in `progress/tasks.json`. Resume tasks that
 already have a PR or a failing witness. Keep one PR on the remote at a time, because draft PRs also run the
 shared CI. While its CI or review is pending, prepare up to three other tasks as reviewed `local-ready`
-branches in separate worktrees, not yet pushed. Push the next one only after the remote PR merges.
+branches in separate worktrees, not yet pushed. Push the next one only when no PR is open on the remote.
 Make each PR close a whole issue or failure class.
 
 Resolve actionable feedback and verify required reviews on the current head before requesting

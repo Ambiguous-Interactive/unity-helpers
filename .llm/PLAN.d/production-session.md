@@ -36,10 +36,12 @@ tasks only during triage, and record why in the session log.
   and base branch from live evidence. Preserve existing changes, worktrees, and Unity MCP state.
 - Check canonical main's CI. A red main is the first task. Record the canonical main SHA and the
   open-issue and draft-inclusive open-PR counts for the metrics line.
-- Read the previous session log and `progress/tasks.json`. In a fresh checkout, create an empty
-  queue and a new session log. Recheck the live state of every task with status `red`, `green`,
-  `local-ready`, or `pr` and resume those first. Recheck each `blocked` task's blocker and return it
-  to `todo` when the blocker has cleared. A task is ready when its status is `todo` and it has no
+- Read the previous session log and `progress/tasks.json`. In a fresh checkout, copy `progress/`
+  from the previous checkout when it is reachable, and restore each bundled branch it records
+  with `git fetch <bundle> <branch>:<branch>`. Otherwise create an empty queue and a new session
+  log. Recheck the live state of every task with status `red`, `green`,
+  `local-ready`, or `pr` and resume those first. Recheck each `blocked` task's blocker. When it has
+  cleared, clear the task's `blocker` field and return the task to `todo`. A task is ready when its status is `todo` and it has no
   blocker.
 - Reconcile the queue with the open issues. Add any open issue in the session scope (no
   cybersecurity work) that is missing from the queue, ranked by priority, so a new high-priority
@@ -54,7 +56,7 @@ tasks only during triage, and record why in the session log.
 - One PR closes a whole issue or failure class. Sweep every sibling type, serializer, platform,
   and entry point with the same defect in the same PR.
 - CI runners are shared, and draft PRs run the full CI too. Keep only one PR on the remote at a
-  time; a native GitHub stack of dependent PRs counts as one. Push nothing else until it merges.
+  time; a native GitHub stack of dependent PRs counts as one. Push nothing else while it is open.
 - Work up to three tasks in parallel locally. Give each its own worktree and branch from updated
   canonical main. Take each through red, green, local checks, and adversarial review to
   `local-ready`, then hold it as a branch that is not yet pushed.
@@ -100,8 +102,8 @@ tasks only during triage, and record why in the session log.
 - Before the deadline, append the metrics line, finish the session log and retrospective, and
   record each unfinished task's branch, head, base, pending gates, live job or merge handles, and
   first resume action in `progress/tasks.json`. Commit unfinished edits to the task branch as a
-  work-in-progress commit and keep the branch local unless no PR is on the remote. Write a
-  `git bundle` of each unpublished branch to `progress/` and record its path, so a fresh checkout
-  can recover it.
+  work-in-progress commit, keep the branch local, and record the branch head after that commit.
+  Write a `git bundle` of each unpublished branch to `progress/` and record its path, so a fresh
+  checkout can recover it.
 - At the deadline, stop implementation, polling, pushes, and merges. Let running workflows finish
   their configured cleanup. Start a fresh clock only when the user authorizes another session.
