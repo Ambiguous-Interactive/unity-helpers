@@ -64,7 +64,7 @@ integer rate when it loads JSON written by a newer editor.
 
 A JSON load fills an omitted Unity field with the value Unity itself starts from: zero for
 `Ray` and `Ray2D` directions, `Pose` and `Quaternion` components, `Color` and `Color32` alpha,
-and every `ColorBlock` field. Saves written by the package carry every field, so they load
+every `ColorBlock` field, and the particle curve `multiplier`. Saves written by the package carry every field, so they load
 unchanged. A particle curve or gradient payload with only `constant` or `color` keeps that value.
 
 ### WProto-only builds

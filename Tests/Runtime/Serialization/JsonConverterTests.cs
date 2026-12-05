@@ -17,6 +17,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     [NUnit.Framework.Category("Fast")]
     public sealed class JsonConverterTests : CommonTestBase
     {
+        private static readonly string[] JsonProfileNames = { "Normal", "Pretty", "Fast" };
+
         private static void AssertNamedVectorRoundTrip<T>(T value, string literal)
         {
             string normal = Serializer.JsonStringify(value);
@@ -1250,10 +1252,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             Vector3 expectedOrigin = new Vector3(1f, 2f, 3f) * originScale;
             Vector3 expectedDirection = new(directionX, directionY, directionZ);
-            foreach (Ray ray in ReadEveryJsonProfile<Ray>(json))
+            Ray[] restored = ReadEveryJsonProfile<Ray>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(ray.origin, Is.EqualTo(expectedOrigin));
-                Assert.That(ray.direction, Is.EqualTo(expectedDirection));
+                Ray ray = restored[profile];
+                Assert.That(ray.origin, Is.EqualTo(expectedOrigin), JsonProfileNames[profile]);
+                Assert.That(
+                    ray.direction,
+                    Is.EqualTo(expectedDirection),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1267,10 +1275,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 new Vector3(1f, -2f, 3f),
                 new Vector3(directionX, directionY, directionZ)
             );
-            foreach (Ray ray in RoundTripEveryJsonProfile(original))
+            Ray[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(ray.origin, Is.EqualTo(original.origin));
-                Assert.That(ray.direction, Is.EqualTo(original.direction));
+                Ray ray = restored[profile];
+                Assert.That(ray.origin, Is.EqualTo(original.origin), JsonProfileNames[profile]);
+                Assert.That(
+                    ray.direction,
+                    Is.EqualTo(original.direction),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1312,10 +1326,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             Vector2 expectedOrigin = new Vector2(1f, 2f) * originScale;
             Vector2 expectedDirection = new(directionX, directionY);
-            foreach (Ray2D ray in ReadEveryJsonProfile<Ray2D>(json))
+            Ray2D[] restored = ReadEveryJsonProfile<Ray2D>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(ray.origin, Is.EqualTo(expectedOrigin));
-                Assert.That(ray.direction, Is.EqualTo(expectedDirection));
+                Ray2D ray = restored[profile];
+                Assert.That(ray.origin, Is.EqualTo(expectedOrigin), JsonProfileNames[profile]);
+                Assert.That(
+                    ray.direction,
+                    Is.EqualTo(expectedDirection),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1326,10 +1346,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void Ray2DJsonRoundTripsSavedRay(float directionX, float directionY)
         {
             Ray2D original = new(new Vector2(1f, -2f), new Vector2(directionX, directionY));
-            foreach (Ray2D ray in RoundTripEveryJsonProfile(original))
+            Ray2D[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(ray.origin, Is.EqualTo(original.origin));
-                Assert.That(ray.direction, Is.EqualTo(original.direction));
+                Ray2D ray = restored[profile];
+                Assert.That(ray.origin, Is.EqualTo(original.origin), JsonProfileNames[profile]);
+                Assert.That(
+                    ray.direction,
+                    Is.EqualTo(original.direction),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1378,10 +1404,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             Vector3 expectedPosition = new Vector3(1f, 2f, 3f) * positionScale;
             Quaternion expectedRotation = new(0f, rotationY, 0f, rotationW);
-            foreach (Pose pose in ReadEveryJsonProfile<Pose>(json))
+            Pose[] restored = ReadEveryJsonProfile<Pose>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(pose.position, Is.EqualTo(expectedPosition));
-                Assert.That(pose.rotation, Is.EqualTo(expectedRotation));
+                Pose pose = restored[profile];
+                Assert.That(pose.position, Is.EqualTo(expectedPosition), JsonProfileNames[profile]);
+                Assert.That(pose.rotation, Is.EqualTo(expectedRotation), JsonProfileNames[profile]);
             }
         }
 
@@ -1391,10 +1419,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void PoseJsonRoundTripsSavedPose(float x, float y, float z, float w)
         {
             Pose original = new(new Vector3(1f, -2f, 3f), new Quaternion(x, y, z, w));
-            foreach (Pose pose in RoundTripEveryJsonProfile(original))
+            Pose[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(pose.position, Is.EqualTo(original.position));
-                Assert.That(pose.rotation, Is.EqualTo(original.rotation));
+                Pose pose = restored[profile];
+                Assert.That(
+                    pose.position,
+                    Is.EqualTo(original.position),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    pose.rotation,
+                    Is.EqualTo(original.rotation),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1439,9 +1477,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         )
         {
             Quaternion expected = new(x, y, z, w);
-            foreach (Quaternion rotation in ReadEveryJsonProfile<Quaternion>(json))
+            Quaternion[] restored = ReadEveryJsonProfile<Quaternion>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(rotation, Is.EqualTo(expected));
+                Quaternion rotation = restored[profile];
+                Assert.That(rotation, Is.EqualTo(expected), JsonProfileNames[profile]);
             }
         }
 
@@ -1467,9 +1507,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void ColorJsonReadsExistingSavedPayload(string json, float colorScale, float alpha)
         {
             Color expected = new(1f * colorScale, 0.5f * colorScale, 0.25f * colorScale, alpha);
-            foreach (Color color in ReadEveryJsonProfile<Color>(json))
+            Color[] restored = ReadEveryJsonProfile<Color>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(color, Is.EqualTo(expected));
+                Color color = restored[profile];
+                Assert.That(color, Is.EqualTo(expected), JsonProfileNames[profile]);
             }
         }
 
@@ -1494,12 +1536,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         )]
         public void Color32JsonReadsExistingSavedPayload(string json, int colorScale, int alpha)
         {
-            foreach (Color32 color in ReadEveryJsonProfile<Color32>(json))
+            Color32[] restored = ReadEveryJsonProfile<Color32>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(color.r, Is.EqualTo(1 * colorScale));
-                Assert.That(color.g, Is.EqualTo(2 * colorScale));
-                Assert.That(color.b, Is.EqualTo(3 * colorScale));
-                Assert.That(color.a, Is.EqualTo(alpha));
+                Color32 color = restored[profile];
+                Assert.That(color.r, Is.EqualTo(1 * colorScale), JsonProfileNames[profile]);
+                Assert.That(color.g, Is.EqualTo(2 * colorScale), JsonProfileNames[profile]);
+                Assert.That(color.b, Is.EqualTo(3 * colorScale), JsonProfileNames[profile]);
+                Assert.That(color.a, Is.EqualTo(alpha), JsonProfileNames[profile]);
             }
         }
 
@@ -1556,17 +1600,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             float fadeDuration
         )
         {
-            foreach (
-                UnityEngine.UI.ColorBlock block in ReadEveryJsonProfile<UnityEngine.UI.ColorBlock>(
-                    json
-                )
-            )
+            UnityEngine.UI.ColorBlock[] restored = ReadEveryJsonProfile<UnityEngine.UI.ColorBlock>(
+                json
+            );
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(block.normalColor.r, Is.EqualTo(normalRed));
-                Assert.That(block.normalColor.a, Is.EqualTo(stateAlpha));
-                Assert.That(block.highlightedColor.a, Is.EqualTo(stateAlpha));
-                Assert.That(block.colorMultiplier, Is.EqualTo(colorMultiplier));
-                Assert.That(block.fadeDuration, Is.EqualTo(fadeDuration));
+                UnityEngine.UI.ColorBlock block = restored[profile];
+                Assert.That(block.normalColor.r, Is.EqualTo(normalRed), JsonProfileNames[profile]);
+                Assert.That(block.normalColor.a, Is.EqualTo(stateAlpha), JsonProfileNames[profile]);
+                Assert.That(
+                    block.highlightedColor.a,
+                    Is.EqualTo(stateAlpha),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    block.colorMultiplier,
+                    Is.EqualTo(colorMultiplier),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    block.fadeDuration,
+                    Is.EqualTo(fadeDuration),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1577,9 +1633,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             UnityEngine.UI.ColorBlock original = useDefaultColorBlock
                 ? UnityEngine.UI.ColorBlock.defaultColorBlock
                 : default;
-            foreach (UnityEngine.UI.ColorBlock block in RoundTripEveryJsonProfile(original))
+            UnityEngine.UI.ColorBlock[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(block, Is.EqualTo(original));
+                UnityEngine.UI.ColorBlock block = restored[profile];
+                Assert.That(block, Is.EqualTo(original), JsonProfileNames[profile]);
             }
         }
 
@@ -1626,16 +1684,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             float multiplier
         )
         {
-            foreach (
-                ParticleSystem.MinMaxCurve curve in ReadEveryJsonProfile<ParticleSystem.MinMaxCurve>(
-                    json
-                )
-            )
+            ParticleSystem.MinMaxCurve[] restored =
+                ReadEveryJsonProfile<ParticleSystem.MinMaxCurve>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(curve.constantMin, Is.EqualTo(constantMin));
-                Assert.That(curve.constantMax, Is.EqualTo(constantMax));
-                Assert.That(curve.constant, Is.EqualTo(constantMax));
-                Assert.That(curve.curveMultiplier, Is.EqualTo(multiplier));
+                ParticleSystem.MinMaxCurve curve = restored[profile];
+                Assert.That(curve.constantMin, Is.EqualTo(constantMin), JsonProfileNames[profile]);
+                Assert.That(curve.constantMax, Is.EqualTo(constantMax), JsonProfileNames[profile]);
+                Assert.That(curve.constant, Is.EqualTo(constantMax), JsonProfileNames[profile]);
+                Assert.That(
+                    curve.curveMultiplier,
+                    Is.EqualTo(multiplier),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1647,11 +1708,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 multiplier,
                 AnimationCurve.Linear(0f, 0f, 1f, 1f)
             );
-            foreach (ParticleSystem.MinMaxCurve curve in RoundTripEveryJsonProfile(original))
+            ParticleSystem.MinMaxCurve[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(curve.mode, Is.EqualTo(original.mode));
-                Assert.That(curve.curveMultiplier, Is.EqualTo(original.curveMultiplier));
-                Assert.That(curve.curve.Evaluate(0.5f), Is.EqualTo(original.curve.Evaluate(0.5f)));
+                ParticleSystem.MinMaxCurve curve = restored[profile];
+                Assert.That(curve.mode, Is.EqualTo(original.mode), JsonProfileNames[profile]);
+                Assert.That(
+                    curve.curveMultiplier,
+                    Is.EqualTo(original.curveMultiplier),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    curve.curve.Evaluate(0.5f),
+                    Is.EqualTo(original.curve.Evaluate(0.5f)),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1689,15 +1760,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             float colorMaxRed
         )
         {
-            foreach (
-                ParticleSystem.MinMaxGradient gradient in ReadEveryJsonProfile<ParticleSystem.MinMaxGradient>(
-                    json
-                )
-            )
+            ParticleSystem.MinMaxGradient[] restored =
+                ReadEveryJsonProfile<ParticleSystem.MinMaxGradient>(json);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(gradient.colorMin.r, Is.EqualTo(colorMinRed));
-                Assert.That(gradient.colorMax.r, Is.EqualTo(colorMaxRed));
-                Assert.That(gradient.color, Is.EqualTo(gradient.colorMax));
+                ParticleSystem.MinMaxGradient gradient = restored[profile];
+                Assert.That(
+                    gradient.colorMin.r,
+                    Is.EqualTo(colorMinRed),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    gradient.colorMax.r,
+                    Is.EqualTo(colorMaxRed),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    gradient.color,
+                    Is.EqualTo(gradient.colorMax),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
@@ -1708,11 +1790,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             ParticleSystem.MinMaxGradient original = twoColors
                 ? new ParticleSystem.MinMaxGradient(Color.red, Color.blue)
                 : default;
-            foreach (ParticleSystem.MinMaxGradient gradient in RoundTripEveryJsonProfile(original))
+            ParticleSystem.MinMaxGradient[] restored = RoundTripEveryJsonProfile(original);
+            for (int profile = 0; profile < restored.Length; ++profile)
             {
-                Assert.That(gradient.mode, Is.EqualTo(original.mode));
-                Assert.That(gradient.colorMin, Is.EqualTo(original.colorMin));
-                Assert.That(gradient.colorMax, Is.EqualTo(original.colorMax));
+                ParticleSystem.MinMaxGradient gradient = restored[profile];
+                Assert.That(gradient.mode, Is.EqualTo(original.mode), JsonProfileNames[profile]);
+                Assert.That(
+                    gradient.colorMin,
+                    Is.EqualTo(original.colorMin),
+                    JsonProfileNames[profile]
+                );
+                Assert.That(
+                    gradient.colorMax,
+                    Is.EqualTo(original.colorMax),
+                    JsonProfileNames[profile]
+                );
             }
         }
 
