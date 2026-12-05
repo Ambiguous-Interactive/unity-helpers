@@ -188,7 +188,8 @@ Keep the root goal limited to the general objective of advancing the root plan a
 keep the root plan a general strategy to drive open issues toward zero, ordered by priority. Never store
 specific issue selections, PR state, session logs, progress tracking, status updates, validation
 results, or retrospectives in either file; follow [maintain-plan](./skills/maintain-plan.md).
-Route session records and temporary next actions to ignored `progress/` files, scope and remaining
+Route the session queue (`progress/tasks.json`), throughput (`progress/metrics.jsonl`), session
+records, and temporary next actions to ignored `progress/` files, scope and remaining
 acceptance to canonical issues, durable evidence to issues or commit bodies, and reusable guidance
 to context, skills, or references. A cleanup does not complete or cancel the underlying work.
 
