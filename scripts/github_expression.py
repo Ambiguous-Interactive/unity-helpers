@@ -1,7 +1,8 @@
 """Evaluate the subset of GitHub Actions expressions that workflow decision tests pin.
 
-Supported: string literals, `true`/`false`/`null`, dotted context paths, `==`, `!=`, `!`,
-`&&`, `||`, parentheses, and the `startsWith` and `format` functions. Semantics follow
+Supported: string literals, `true`/`false`/`null`, dotted context paths (strings, string lists,
+booleans, null), `==`/`!=` between values of one type, `!`, `&&`, `||`, parentheses, and the
+`startsWith`, `contains` and `format` functions over strings (null reads as the empty string). Semantics follow
 https://docs.github.com/actions/reference/workflows-and-actions/expressions: `&&` and `||`
 return an operand, string comparison and `startsWith` ignore case, and a missing property is
 null. Anything else raises ValueError, so a test can never pass on an expression it did not
@@ -12,9 +13,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from typing import TypeGuard
+from typing import TypeGuard, cast
 
-Value = str | bool | None
+Value = str | bool | None | tuple[str, ...]
 LEXEME = re.compile(r"\s*(?:('(?:[^']|'')*')|(&&|\|\||==|!=|[!(),])|([A-Za-z_][\w.-]*))")
 
 
@@ -36,13 +37,25 @@ def is_mapping(value: object) -> TypeGuard[Mapping[str, object]]:
 
 
 def truthy(value: Value) -> bool:
-    return bool(value)
+    # GitHub treats every array as true, even an empty one.
+    return isinstance(value, tuple) or bool(value)
 
 
 def equal(left: Value, right: Value) -> bool:
+    if type(left) is not type(right) or isinstance(left, tuple):
+        raise ValueError(f"Unsupported comparison of {left!r} with {right!r}.")
     if isinstance(left, str) and isinstance(right, str):
         return left.casefold() == right.casefold()
     return left == right
+
+
+def text(value: Value) -> str:
+    """Return a string argument; null reads as the empty string, as in GitHub."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValueError(f"Unsupported non-string argument {value!r}.")
+    return value
 
 
 class Parser:
@@ -121,15 +134,22 @@ class Parser:
             arguments.append(self.disjunction())
         self.take(")")
         if name == "startsWith" and len(arguments) == 2:
-            text, prefix = (str(argument or "").casefold() for argument in arguments)
-            return text.startswith(prefix)
+            return text(arguments[0]).casefold().startswith(text(arguments[1]).casefold())
+        if name == "contains" and len(arguments) == 2:
+            item = text(arguments[1]).casefold()
+            if isinstance(arguments[0], tuple):
+                return any(element.casefold() == item for element in arguments[0])
+            return item in text(arguments[0]).casefold()
         if name == "format" and len(arguments) >= 1:
-            template = str(arguments[0])
-            return re.sub(
-                r"\{(\d+)\}",
-                lambda match: str(arguments[int(match[1]) + 1] or ""),
-                template,
-            )
+            template = text(arguments[0])
+            if "{{" in template or "}}" in template:
+                raise ValueError("Unsupported escaped braces in format().")
+            values = [text(argument) for argument in arguments[1:]]
+            placeholders = [int(index) for index in re.findall(r"\{(\d+)\}", template)]
+            remainder = re.sub(r"\{\d+\}", "", template)
+            if "{" in remainder or "}" in remainder or any(i >= len(values) for i in placeholders):
+                raise ValueError(f"Unsupported format string {template!r}.")
+            return re.sub(r"\{(\d+)\}", lambda match: values[int(match[1])], template)
         raise ValueError(f"Unsupported function {name} with {len(arguments)} argument(s).")
 
     def lookup(self, path: str) -> Value:
@@ -138,7 +158,11 @@ class Parser:
             current = current.get(part) if is_mapping(current) else None
         if current is None or isinstance(current, (str, bool)):
             return current
-        raise ValueError(f"Context path {path} is not a string, boolean or null.")
+        if isinstance(current, (list, tuple)) and all(
+            isinstance(element, str) for element in cast("list[object]", current)
+        ):
+            return tuple(cast("list[str]", current))
+        raise ValueError(f"Context path {path} is not a string, string list, boolean or null.")
 
 
 def evaluate(expression: str, context: Mapping[str, object]) -> Value:

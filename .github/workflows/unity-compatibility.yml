@@ -12,14 +12,18 @@ permissions:
   pull-requests: read
 
 # Ordinary main pushes share one group without cancellation, so a burst of merges runs at
-# most one compatibility pass plus one for the newest pending tip. Release commits and
-# dispatches keep a per-commit group: release automation needs a run on that exact SHA.
+# most one compatibility pass plus one for the newest pending tip. Release commits (titled
+# `release: X`, and always bumping package.json) and dispatches keep a per-commit group:
+# release automation needs a run on that exact SHA.
 concurrency:
   group: >-
-    ${{ github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'release: ') &&
+    ${{ github.event_name == 'push' &&
+      !(startsWith(github.event.head_commit.message, 'release: ') ||
+        contains(github.event.head_commit.modified, 'package.json')) &&
       'unity-compatibility-main' || format('unity-compatibility-{0}', github.sha) }}
   cancel-in-progress: >-
-    ${{ github.event_name != 'push' || startsWith(github.event.head_commit.message, 'release: ') }}
+    ${{ github.event_name != 'push' || startsWith(github.event.head_commit.message, 'release: ') ||
+      contains(github.event.head_commit.modified, 'package.json') }}
 
 jobs:
   matrix-config:

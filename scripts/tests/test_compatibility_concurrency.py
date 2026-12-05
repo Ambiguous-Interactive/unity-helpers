@@ -23,40 +23,36 @@ def concurrency() -> dict[str, str]:
     return cast("dict[str, str]", workflow["concurrency"])
 
 
-def context(event: str, message: str | None) -> dict[str, object]:
-    return {
-        "github": {
-            "event_name": event,
-            "sha": SHA,
-            "event": {"head_commit": None if message is None else {"message": message}},
-        }
-    }
+def context(event: str, message: str | None, modified: list[str]) -> dict[str, object]:
+    head = None if message is None else {"message": message, "modified": modified}
+    return {"github": {"event_name": event, "sha": SHA, "event": {"head_commit": head}}}
+
+
+PER_COMMIT = f"unity-compatibility-{SHA}"
+SHARED = "unity-compatibility-main"
+SOURCE = ["Runtime/Core/Helper/ElapsedTime.cs"]
+BUMP = ["package.json", "CHANGELOG.md"]
 
 
 @pytest.mark.parametrize(
-    ("event", "message", "group", "cancel"),
+    ("event", "message", "modified", "group", "cancel"),
     [
-        pytest.param("push", "Fix a drawer (#1450)", "unity-compatibility-main", False, id="merge"),
-        pytest.param("push", None, "unity-compatibility-main", False, id="push-no-head-commit"),
-        pytest.param(
-            "push", "Mention release: notes (#1451)", "unity-compatibility-main", False, id="infix"
-        ),
-        pytest.param(
-            "push", "release: 3.7.3 (#1452)\n\nbody", f"unity-compatibility-{SHA}", True, id="rel"
-        ),
-        pytest.param(
-            "push", "Release: 3.7.3 (#1452)", f"unity-compatibility-{SHA}", True, id="rel-case"
-        ),
-        pytest.param("workflow_dispatch", None, f"unity-compatibility-{SHA}", True, id="dispatch"),
-        pytest.param(
-            "workflow_dispatch", "Fix (#1)", f"unity-compatibility-{SHA}", True, id="dispatch-msg"
-        ),
+        pytest.param("push", "Fix a drawer (#1450)", SOURCE, SHARED, False, id="merge"),
+        pytest.param("push", None, [], SHARED, False, id="push-no-head-commit"),
+        pytest.param("push", "Mention release: notes (#1)", SOURCE, SHARED, False, id="infix"),
+        pytest.param("push", "release: 3.7.3 (#1452)\n\nbody", BUMP, PER_COMMIT, True, id="rel"),
+        pytest.param("push", "Release: 3.7.3 (#1452)", BUMP, PER_COMMIT, True, id="rel-case"),
+        pytest.param("push", "Release 3.7.3 (#1452)", BUMP, PER_COMMIT, True, id="rel-edited"),
+        pytest.param("push", "release: 3.7.3", SOURCE, PER_COMMIT, True, id="rel-title-only"),
+        pytest.param("push", "Add npm script (#1)", ["package.json"], PER_COMMIT, True, id="pkg"),
+        pytest.param("workflow_dispatch", None, [], PER_COMMIT, True, id="dispatch"),
+        pytest.param("workflow_dispatch", "Fix (#1)", SOURCE, PER_COMMIT, True, id="dispatch-msg"),
     ],
 )
 def test_merges_coalesce_while_releases_and_dispatches_keep_their_commit(
-    event: str, message: str | None, group: str, cancel: bool
+    event: str, message: str | None, modified: list[str], group: str, cancel: bool
 ) -> None:
-    current = context(event, message)
+    current = context(event, message, modified)
     assert evaluate(concurrency()["group"], current) == group
     assert evaluate(concurrency()["cancel-in-progress"], current) is cancel
 
@@ -71,15 +67,34 @@ def test_merges_coalesce_while_releases_and_dispatches_keep_their_commit(
         pytest.param("format('x-{0}-{1}', 'a', 'b')", "x-a-b", id="format"),
         pytest.param("github.missing.path == null", True, id="missing-is-null"),
         pytest.param("'it''s'", "it's", id="escaped-quote"),
+        pytest.param("startsWith(github.missing, '')", True, id="null-reads-as-empty"),
+        pytest.param("contains(github.files, 'PACKAGE.json')", True, id="contains-list"),
+        pytest.param("contains(github.files, 'package')", False, id="contains-list-exact"),
+        pytest.param("contains('package.json', 'AGE.j')", True, id="contains-substring"),
+        pytest.param("!github.empty", False, id="empty-array-is-true"),
     ],
 )
 def test_evaluator_follows_github_semantics(expression: str, expected: object) -> None:
-    assert evaluate(expression, {"github": {}}) == expected
+    assert evaluate(expression, {"github": {"files": ["package.json"], "empty": []}}) == expected
 
 
 @pytest.mark.parametrize(
     "expression",
-    ["contains('a', 'b')", "1 == 1", "'a' <= 'b'", "('a'", "github.sha github.sha"],
+    [
+        "fromJSON('[]')",
+        "1 == 1",
+        "'a' <= 'b'",
+        "('a'",
+        "github.sha github.sha",
+        "github.missing == false",
+        "'' == github.missing",
+        "format('{0}', false)",
+        "startsWith(false, 'f')",
+        "format('{{0}}', 'x')",
+        "format('a{b}')",
+        "format('a}b')",
+        "format('{1}', 'a')",
+    ],
 )
 def test_evaluator_rejects_what_it_does_not_understand(expression: str) -> None:
     with pytest.raises(ValueError, match=r"."):
