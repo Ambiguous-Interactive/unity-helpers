@@ -37,10 +37,10 @@ tasks only during triage, and record why in the session log.
 - Check canonical main's CI. A red main is the first task. Record the canonical main SHA and the
   open-issue and draft-inclusive open-PR counts for the metrics line.
 - Read the previous session log and `progress/tasks.json`. In a fresh checkout, copy `progress/`
-  from the previous checkout when it is reachable, and restore each bundled branch it records
-  with `git fetch <bundle> <branch>:<branch>`. Create a worktree from each restored branch and
-  record its new path in place of the copied one before resuming the task. Otherwise create an empty queue and a new session
-  log. Recheck the live state of every task with status `red`, `green`,
+  from the previous checkout when it is reachable, restore every task branch with
+  `git fetch progress/handoff.bundle 'refs/heads/*:refs/heads/*'`, and create a new worktree for
+  each task that names a branch, recording its path in place of the copied one. Otherwise create
+  an empty queue and a new session log. Recheck the live state of every task with status `red`, `green`,
   `local-ready`, or `pr` and resume those first. Recheck each `blocked` task's blocker. When it has
   cleared, clear the task's `blocker` field and return the task to `todo`. A task is ready when its status is `todo` and it has no
   blocker.
@@ -104,8 +104,9 @@ tasks only during triage, and record why in the session log.
   record each unfinished task's branch, head, base, pending gates, live job or merge handles, and
   first resume action in `progress/tasks.json`. Commit unfinished edits to the task branch as a
   work-in-progress commit, keep the branch local, and record the branch head after that commit.
-  Write a `git bundle` of each branch with commits that are not on its remote, including open PR
-  branches, to `progress/` and record its path, so a fresh
-  checkout can recover it.
+- Keep one self-contained bundle of every task branch, published or not, at
+  `progress/handoff.bundle`: rewrite it with `git bundle create progress/handoff.bundle <branches>`
+  whenever a task reaches `local-ready` and again at closeout, so a fresh checkout can restore all
+  of them even after an abrupt stop.
 - At the deadline, stop implementation, polling, pushes, and merges. Let running workflows finish
   their configured cleanup. Start a fresh clock only when the user authorizes another session.
