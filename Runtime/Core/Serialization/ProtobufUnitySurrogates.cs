@@ -534,10 +534,16 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return float.IsInfinity(size) && !float.IsInfinity(extent) ? extent : 0f;
         }
 
-        /* Doubling is exact below overflow, so halving the size field recovers every other extent. */
+        /*
+            Mirror the writer: an extent tag only means something beside an infinite size. Merges keep
+            a stale extent from the seed or an earlier payload, and the size it no longer matches wins.
+            Doubling is exact below overflow, so halving the size recovers every other extent.
+        */
         private static float RestoreExtent(float extent, float size)
         {
-            return extent != 0f ? extent : size * 0.5f;
+            return float.IsInfinity(size) && extent != 0f && !float.IsInfinity(extent)
+                ? extent
+                : size * 0.5f;
         }
 
         /// <summary>Compares the stored fields with another value.</summary>

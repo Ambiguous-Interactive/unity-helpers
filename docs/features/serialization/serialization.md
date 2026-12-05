@@ -592,8 +592,9 @@ and current readers can still read the whole-hertz value from tag 3.
 size by doubling the extents, so a finite extent above half of `float.MaxValue`
 writes an infinite size. In that case only, current writers also store the exact
 extent at tag 7, 8 or 9 for X, Y or Z. Other payloads are byte-identical to older
-saves. Current readers prefer a nonzero extent tag and otherwise halve the size.
-Older readers ignore tags 7–9 and still read the infinite size.
+saves. Current readers use an extent tag only when that axis's size is infinite,
+and otherwise halve the size, so a stale tag kept by a merge cannot override a
+finite size. Older readers ignore tags 7–9 and still read the infinite size.
 
 ### Checking the surrogates took effect
 

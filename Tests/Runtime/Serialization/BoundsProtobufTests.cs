@@ -94,9 +94,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             0x7F,
         };
 
+        /* Tag 7 carrying float.MaxValue: valid only beside an infinite X size. */
+        private static readonly byte[] StaleExtentTag = { 0x3D, 0xFF, 0xFF, 0x7F, 0x7F };
+
         private static readonly Vector3 WitnessCenter = new(1f, 2f, 3f);
 
         private static readonly Vector3 WitnessExtents = new(float.MaxValue, 2f, 3f);
+
+        private static readonly Vector3 OrdinaryExtents = new(2f, 2.5f, 3f);
 
         private static IEnumerable<TestCaseData> ExtentCases()
         {
@@ -293,6 +298,126 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(6f, legacy.sz);
         }
 
+        [Test]
+        public void OverflowSampleReadsAsTheReleasedLayoutThroughWProto()
+        {
+            Assert.IsTrue(
+                WProtoFacade.TryDeserialize(OverflowSave, out BoundsProtobufReleasedLayout legacy)
+            );
+            Assert.AreEqual(1f, legacy.cx);
+            Assert.AreEqual(2f, legacy.cy);
+            Assert.AreEqual(3f, legacy.cz);
+            Assert.AreEqual(float.PositiveInfinity, legacy.sx);
+            Assert.AreEqual(4f, legacy.sy);
+            Assert.AreEqual(6f, legacy.sz);
+        }
+
+        [Test]
+        public void OrdinarySaveLoadsOverAnOverflowSeedThroughWProtoAndHybrid()
+        {
+            BoundsProtobufVolume saved = new()
+            {
+                bounds = CreateBounds(WitnessCenter, OrdinaryExtents),
+            };
+            Assert.IsTrue(WProtoFacade.TrySerialize(saved, out byte[] bytes));
+            Assert.IsTrue(
+                WProtoFacade.TryDeserialize(bytes, out BoundsProtobufSeededVolume direct)
+            );
+            AssertBounds(WitnessCenter, OrdinaryExtents, direct.bounds, "WallstopProto seed");
+            AssertBounds(
+                WitnessCenter,
+                OrdinaryExtents,
+                Serializer.ProtoDeserialize<BoundsProtobufSeededVolume>(bytes).bounds,
+                "hybrid seed"
+            );
+        }
+
+        [Test]
+        public void ConcatenatedSavesMergeToTheLastBoundsThroughWProtoAndHybrid()
+        {
+            byte[] merged = ConcatenateOverflowThenOrdinaryVolumes();
+            Assert.IsTrue(WProtoFacade.TryDeserialize(merged, out BoundsProtobufVolume direct));
+            AssertBounds(WitnessCenter, OrdinaryExtents, direct.bounds, "WallstopProto merge");
+            AssertBounds(
+                WitnessCenter,
+                OrdinaryExtents,
+                Serializer.ProtoDeserialize<BoundsProtobufVolume>(merged).bounds,
+                "hybrid merge"
+            );
+        }
+
+        [Test]
+        public void StaleExtentBesideAFiniteSizeYieldsToTheSizeThroughWProtoAndHybrid()
+        {
+            byte[] inconsistent = Concatenate(HistoricalSave, StaleExtentTag);
+            Assert.IsTrue(WProtoFacade.TryDeserialize(inconsistent, out Bounds direct));
+            AssertBounds(WitnessCenter, OrdinaryExtents, direct, "WallstopProto inconsistent");
+            AssertBounds(
+                WitnessCenter,
+                OrdinaryExtents,
+                Serializer.ProtoDeserialize<Bounds>(inconsistent),
+                "hybrid inconsistent"
+            );
+        }
+
+        [Test]
+        [SkipUnderIL2CPP]
+        public void MergedAndInconsistentPayloadsFollowTheSizeThroughProtobufNet()
+        {
+            ProtobufUnityModel.EnsureInitialized();
+            using MemoryStream ordinary = new();
+            ProtoBuf.Serializer.Serialize(
+                ordinary,
+                new ProtobufBoundsVolume { bounds = CreateBounds(WitnessCenter, OrdinaryExtents) }
+            );
+            ordinary.Position = 0;
+            AssertBounds(
+                WitnessCenter,
+                OrdinaryExtents,
+                ProtoBuf.Serializer.Deserialize<ProtobufSeededBoundsVolume>(ordinary).bounds,
+                "protobuf-net seed"
+            );
+
+            using MemoryStream merged = new(ConcatenateOverflowThenOrdinaryVolumes());
+            AssertBounds(
+                WitnessCenter,
+                OrdinaryExtents,
+                ProtoBuf.Serializer.Deserialize<ProtobufBoundsVolume>(merged).bounds,
+                "protobuf-net merge"
+            );
+
+            using MemoryStream inconsistent = new(Concatenate(HistoricalSave, StaleExtentTag));
+            AssertBounds(
+                WitnessCenter,
+                OrdinaryExtents,
+                ProtoBuf.Serializer.Deserialize<Bounds>(inconsistent),
+                "protobuf-net inconsistent"
+            );
+        }
+
+        private static byte[] ConcatenateOverflowThenOrdinaryVolumes()
+        {
+            BoundsProtobufVolume overflow = new()
+            {
+                bounds = CreateBounds(WitnessCenter, WitnessExtents),
+            };
+            BoundsProtobufVolume ordinary = new()
+            {
+                bounds = CreateBounds(WitnessCenter, OrdinaryExtents),
+            };
+            Assert.IsTrue(WProtoFacade.TrySerialize(overflow, out byte[] first));
+            Assert.IsTrue(WProtoFacade.TrySerialize(ordinary, out byte[] second));
+            return Concatenate(first, second);
+        }
+
+        private static byte[] Concatenate(byte[] first, byte[] second)
+        {
+            byte[] combined = new byte[first.Length + second.Length];
+            System.Buffer.BlockCopy(first, 0, combined, 0, first.Length);
+            System.Buffer.BlockCopy(second, 0, combined, first.Length, second.Length);
+            return combined;
+        }
+
         [ProtoBuf.ProtoContract]
         private sealed class ReleasedBounds
         {
@@ -320,6 +445,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             [ProtoBuf.ProtoMember(1)]
             public Bounds bounds;
+        }
+
+        [ProtoBuf.ProtoContract]
+        private sealed class ProtobufSeededBoundsVolume
+        {
+            [ProtoBuf.ProtoMember(1)]
+            public Bounds bounds = new(Vector3.zero, Vector3.zero)
+            {
+                extents = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue),
+            };
         }
     }
 }
