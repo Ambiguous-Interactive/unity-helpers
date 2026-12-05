@@ -8,7 +8,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using System.Text.Json.Serialization;
     using UnityEngine;
 
-    /// <summary>Converts planes to and from JSON without renormalizing their saved geometry.</summary>
+    /// <summary>Converts Unity planes to and from JSON.</summary>
     public sealed class PlaneConverter : JsonConverter<Plane>
     {
         public static readonly PlaneConverter Instance = new();
