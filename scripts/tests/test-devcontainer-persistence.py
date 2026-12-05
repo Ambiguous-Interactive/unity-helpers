@@ -557,11 +557,16 @@ case "$0" in
         ;;
     */opencode.sh)
         test "$1" = --no-modify-path
+        test "${TMPDIR%/*}" = "$HOME/.opencode/bin"
         target="$HOME/.opencode/bin/opencode"
         ;;
 esac
 mkdir -p "$(dirname "$target")"
-printf '#!/bin/sh\necho %s\n' "$TEST_VERSION" > "$target"
+if test "${TEST_INVALID_RELEASE:-}" = "${0##*/}"; then
+    printf '#!/bin/sh\nexit 1\n' > "$target"
+else
+    printf '#!/bin/sh\necho %s\n' "$TEST_VERSION" > "$target"
+fi
 chmod +x "$target"
 case "$0" in
     */claude.sh)
@@ -588,6 +593,7 @@ EOF
             PATH=os.pathsep.join((str(self.home), str(self.binaries), os.environ["PATH"])),
             TEST_VERSION="2.0.0",
         )
+        self.environment.pop("NPM_CONFIG_PREFIX", None)
 
     def legacy(self, cli: str, package: str, version: str) -> Path:
         launcher = self.binaries / cli
@@ -648,6 +654,20 @@ EOF
         assert (self.binaries / "claude").resolve() == original
         assert self.version("codex") == self.version("opencode") == "2.0.0"
 
+    def test_failed_native_verification_restores_a_working_claude_launcher(self) -> None:
+        original = self.legacy("claude", "@anthropic-ai/claude-code", "echo 1.0.0")
+        self.environment["TEST_INVALID_RELEASE"] = "claude.sh"
+        self.run_installer("claude", success=False)
+        assert (self.binaries / "claude").resolve() == original
+        assert self.version("claude") == "1.0.0"
+
+    def test_failed_native_update_restores_previous_claude_release(self) -> None:
+        self.run_installer("claude")
+        self.environment["TEST_VERSION"] = "3.0.0"
+        self.environment["TEST_INVALID_RELEASE"] = "claude.sh"
+        self.run_installer("claude", success=False)
+        assert self.version("claude") == "2.0.0"
+
     def test_claude_migration_repairs_missing_native_launcher(self) -> None:
         self.legacy("claude", "@anthropic-ai/claude-code", "exit 1")
         self.environment["TEST_MISSING_LAUNCHER"] = "claude"
@@ -677,7 +697,6 @@ EOF
             launcher = prefix / "bin" / cli
             launcher.write_text("#!/bin/sh\necho 2.0.0\n")
             launcher.chmod(0o755)
-        self.environment.pop("NPM_CONFIG_PREFIX", None)
         self.environment["TMPDIR"] = str(self.home)
         result = subprocess.run(
             [require_tool("bash"), str(ROOT / ".devcontainer/install-agent-clis.sh")],

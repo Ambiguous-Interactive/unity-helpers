@@ -989,8 +989,8 @@ Claude's npm package can leave a nonfunctional launcher when npm 12 blocks its
 postinstall script. Native installation removes that dependency and lets the vendors
 manage updates. The devcontainer keeps global npm tools in `~/.local/npm` so an npm
 update cannot reclaim the standalone commands in `~/.local/bin`. Installer downloads
-and extraction use disk-backed user cache space because the small `/tmp` can fill
-during an update.
+and extraction use disk-backed storage because the small `/tmp` can fill during
+an update.
 
 ### Required Tools (All Environments)
 

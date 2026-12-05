@@ -82,7 +82,7 @@ repair_claude_launcher() {
 }
 
 install_agent() (
-    local agent="$1" launcher="$bin_dir/$1" target url cache scratch='' previous_claude_link=''
+    local agent="$1" launcher="$bin_dir/$1" target url scratch_parent scratch='' previous_claude_link=''
     target="$(readlink -m -- "$launcher")" || return 1
     if [[ -e "$launcher" || -L "$launcher" ]] &&
         ! native_target "$target" "$agent" &&
@@ -105,20 +105,27 @@ install_agent() (
         esac
     fi
 
+    # Vendor archives can fill the devcontainer's /tmp filesystem during extraction.
+    scratch_parent="${XDG_CACHE_HOME:-$HOME/.cache}"
     case "$agent" in
         claude) url=https://claude.ai/install.sh ;;
         codex) url=https://chatgpt.com/codex/install.sh ;;
-        opencode) url=https://opencode.ai/v2/install ;;
+        opencode)
+            url=https://opencode.ai/v2/install
+            # OpenCode publishes with mv, which needs one filesystem for atomic replacement.
+            scratch_parent="${opencode_bin%/*}"
+            ;;
     esac
-
-    # Vendor archives can fill the devcontainer's /tmp filesystem during extraction.
-    cache="${XDG_CACHE_HOME:-$HOME/.cache}"
-    mkdir -p "$cache" || return 1
-    scratch="$(mktemp -d "$cache/agent-cli-install.XXXXXX")" || return 1
+    mkdir -p "$scratch_parent" || return 1
+    scratch="$(mktemp -d "$scratch_parent/agent-cli-install.XXXXXX")" || return 1
     # shellcheck disable=SC2317 # Invoked by the EXIT trap.
     cleanup() {
-        if [[ -n "$previous_claude_link" && ! -e "$launcher" && ! -L "$launcher" ]]; then
-            ln -sT -- "$previous_claude_link" "$launcher"
+        local result=$?
+        if (( result != 0 )) && [[ -n "$previous_claude_link" ]]; then
+            if [[ ! -e "$launcher" && ! -L "$launcher" ]] ||
+                native_target "$(readlink -m -- "$launcher")" claude; then
+                ln -sfnT -- "$previous_claude_link" "$launcher"
+            fi
         fi
         rm -rf -- "$scratch"
     }
@@ -132,9 +139,11 @@ install_agent() (
     case "$agent" in
         claude)
             # The native installer refuses to replace a launcher it does not own.
-            if [[ -L "$launcher" ]] && legacy_launcher "$target" "$agent"; then
+            if [[ -L "$launcher" ]]; then
                 previous_claude_link="$(readlink -- "$launcher")" || return 1
-                unlink -- "$launcher" || return 1
+                if legacy_launcher "$target" "$agent"; then
+                    unlink -- "$launcher" || return 1
+                fi
             fi
             timeout "$install_timeout" bash "$scratch/claude.sh" latest </dev/null || return 1
             # npm cleanup can remove the launcher after Claude reports a successful install.
