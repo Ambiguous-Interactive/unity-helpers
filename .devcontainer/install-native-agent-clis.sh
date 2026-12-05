@@ -149,6 +149,17 @@ install_agent() (
 )
 
 status=0
+# A global npm update can reclaim a command link while an old package still owns its name.
+if command -v npm >/dev/null 2>&1 &&
+    [[ "$(timeout "$version_timeout" npm config get prefix 2>/dev/null)" == "$HOME/.local" ]]; then
+    if timeout "$version_timeout" npm config set prefix "$HOME/.local/npm" --location=user; then
+        printf '%s\n' '[native-agents] Moved future global npm installs to ~/.local/npm.'
+    else
+        printf '%s\n' '[native-agents] Could not separate the global npm prefix from native CLI links.' >&2
+        status=1
+    fi
+fi
+
 for agent in "${agents[@]}"; do
     if version="$(install_agent "$agent")"; then
         printf '[native-agents] %s ready (%s)\n' "$agent" "${version##*$'\n'}"

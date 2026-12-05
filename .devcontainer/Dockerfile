@@ -375,7 +375,7 @@ RUN dotnet tool install -g csharpier --version 1.4.2
 # errors when installing packages globally"). The system prefix (/usr, root-owned)
 # is what forced `sudo npm install` before. PATH entries for ~/.local/bin are
 # added below (ENV for processes, profile.d for login shells).
-RUN npm config set prefix "${HOME}/.local"
+RUN npm config set prefix "${HOME}/.local/npm" --location=user
 
 # Keep an image baseline for the npm-managed tools. The lifecycle scripts
 # bootstrap the standalone coding agents into user-owned volumes.
@@ -393,8 +393,8 @@ USER root
 # Put user-installed npm binaries on PATH for login shells (ENV PATH below covers
 # non-login processes). $HOME expands per-user, so root keeps a working PATH too.
 RUN printf '%s\n' \
-    '# User-global npm/bin tools (npm prefix ~/.local, dotnet tools, pip --user)' \
-    'export PATH="$HOME/.local/bin:$HOME/.dotnet/tools:$PATH"' \
+    '# User-global native tools, npm tools, and .NET tools' \
+    'export PATH="$HOME/.local/bin:$HOME/.local/npm/bin:$HOME/.dotnet/tools:$PATH"' \
     > /etc/profile.d/90-user-binaries.sh \
     && chmod 0644 /etc/profile.d/90-user-binaries.sh
 
@@ -481,7 +481,7 @@ RUN mkdir -p /opt/microsoft/powershell/7 \
     } >> /opt/microsoft/powershell/7/profile.ps1
 
 # Ensure dotnet tools and user-global npm binaries are on the PATH
-ENV PATH="${PATH}:/root/.dotnet/tools:/home/vscode/.dotnet/tools:/home/vscode/.local/bin"
+ENV PATH="${PATH}:/root/.dotnet/tools:/home/vscode/.dotnet/tools:/home/vscode/.local/bin:/home/vscode/.local/npm/bin"
 
 # Reset to non-root user
 USER vscode

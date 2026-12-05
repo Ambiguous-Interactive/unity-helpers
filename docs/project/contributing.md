@@ -977,7 +977,8 @@ bash .devcontainer/install-native-agent-clis.sh
 bash .devcontainer/install-native-agent-clis.sh claude
 ```
 
-Claude Code also supports `claude update`, and OpenCode supports `opencode upgrade`.
+The native update commands are `claude update`, `opencode upgrade`, and `codex update`.
+Run `codex update` from a fresh terminal after migrating from npm.
 The script uses each vendor's latest standalone release channel, including OpenCode 2.
 It reruns OpenAI's standalone installer for Codex updates. See the
 [Claude Code setup guide](https://code.claude.com/docs/en/setup#update-claude-code),
@@ -986,8 +987,10 @@ It reruns OpenAI's standalone installer for Codex updates. See the
 
 Claude's npm package can leave a nonfunctional launcher when npm 12 blocks its
 postinstall script. Native installation removes that dependency and lets the vendors
-manage updates. The devcontainer uses disk-backed user cache space for installer
-downloads and extraction because its small `/tmp` can fill during an update.
+manage updates. The devcontainer keeps global npm tools in `~/.local/npm` so an npm
+update cannot reclaim the standalone commands in `~/.local/bin`. Installer downloads
+and extraction use disk-backed user cache space because the small `/tmp` can fill
+during an update.
 
 ### Required Tools (All Environments)
 

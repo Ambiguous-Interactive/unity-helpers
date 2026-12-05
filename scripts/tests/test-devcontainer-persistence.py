@@ -508,6 +508,18 @@ class InstallerTests(unittest.TestCase):
         self.binaries = self.home / ".local/bin"
         self.binaries.mkdir(parents=True)
         self.downloads = self.home / "downloads"
+        self.npm_prefix = self.home / "npm-prefix"
+        self.npm_prefix.write_text(str(self.home / ".local/npm"))
+        npm = self.home / "npm"
+        npm.write_text("""#!/usr/bin/env bash
+case "$*" in
+    'config get prefix') cat "$HOME/npm-prefix" ;;
+    'config set prefix '*" --location=user") printf '%s' "$4" > "$HOME/npm-prefix" ;;
+    'view '*) echo 2.0.0 ;;
+    *) exit 98 ;;
+esac
+""")
+        npm.chmod(0o755)
         curl = self.home / "curl"
         curl.write_text("""#!/usr/bin/env bash
 set -eu
@@ -602,10 +614,12 @@ EOF
         ).strip()
 
     def test_bootstrap_replaces_npm_launchers_and_restart_skips_downloads(self) -> None:
+        self.npm_prefix.write_text(str(self.home / ".local"))
         self.legacy("claude", "@anthropic-ai/claude-code", "exit 1")
         self.legacy("codex", "@openai/codex", "echo 1.0.0")
         self.legacy("opencode", "@opencode/cli", "echo 1.0.0")
         self.run_installer("--ensure")
+        assert self.npm_prefix.read_text() == str(self.home / ".local/npm")
         assert set(self.downloads.read_text().splitlines()) == {"claude", "codex", "opencode"}
         for cli in ("claude", "codex", "opencode"):
             assert self.version(cli) == "2.0.0"
@@ -636,6 +650,39 @@ EOF
         self.environment["TEST_OFFLINE"] = "opencode"
         self.run_installer("opencode", success=False)
         assert self.version("opencode") == "2.0.0"
+
+    def test_npm_tools_retain_legacy_commands_with_the_isolated_prefix(self) -> None:
+        self.run_installer("--ensure")
+        self.downloads.unlink()
+        prefix = self.home / ".local/npm"
+        (prefix / "bin").mkdir(parents=True)
+        for package, cli in (
+            ("@nanocollective/nanocoder", "nanocoder"),
+            ("@z_ai/mcp-server", "zai-mcp-server"),
+            ("mcp-remote", "mcp-remote"),
+        ):
+            self.legacy(cli, package, "echo 1.0.0")
+            package_dir = prefix / "lib/node_modules" / package
+            package_dir.mkdir(parents=True)
+            (package_dir / "package.json").write_text('{"version":"2.0.0"}')
+            launcher = prefix / "bin" / cli
+            launcher.write_text("#!/bin/sh\necho 2.0.0\n")
+            launcher.chmod(0o755)
+        self.environment.pop("NPM_CONFIG_PREFIX", None)
+        self.environment["TMPDIR"] = str(self.home)
+        result = subprocess.run(
+            [require_tool("bash"), str(ROOT / ".devcontainer/install-agent-clis.sh")],
+            env=self.environment,
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert not self.downloads.exists()
+        for cli in ("nanocoder", "zai-mcp-server", "mcp-remote"):
+            assert (self.binaries / cli).resolve() == prefix / "bin" / cli
+            assert self.version(cli) == "2.0.0"
 
     def test_native_launchers_are_repaired_without_a_download(self) -> None:
         self.run_installer("--ensure")

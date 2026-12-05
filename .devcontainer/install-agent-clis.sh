@@ -10,7 +10,7 @@ PACKAGES=(
     "@z_ai/mcp-server|zai-mcp-server"
     "mcp-remote|mcp-remote"
 )
-NPM_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.local}"
+NPM_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.local/npm}"
 VIEW_TIMEOUT_SECONDS="${CODEX_NPM_VIEW_TIMEOUT_SECONDS:-20}"
 INSTALL_TIMEOUT_SECONDS="${CODEX_NPM_INSTALL_TIMEOUT_SECONDS:-300}"
 LOG_PREFIX="[install-agent-clis]"
@@ -107,9 +107,14 @@ resolve_latest_versions() {
     wait
 }
 
-verify_package() {
-    local bin="$1"
-    test -x "${NPM_PREFIX}/bin/${bin}"
+ensure_package_launcher() {
+    local pkg="$1" bin="$2" legacy_launcher="${HOME}/.local/bin/$2"
+    local installed_launcher="${NPM_PREFIX}/bin/${bin}"
+    [[ -x "$installed_launcher" ]] || return 1
+    if [[ -L "$legacy_launcher" && ! "$legacy_launcher" -ef "$installed_launcher" &&
+        "$(readlink -m -- "$legacy_launcher")" == "${HOME}/.local/lib/node_modules/${pkg}/"* ]]; then
+        ln -sfnT -- "$installed_launcher" "$legacy_launcher"
+    fi
 }
 
 install_package() {
@@ -118,7 +123,7 @@ install_package() {
     for attempt in 1 2 3; do
         if timeout "${INSTALL_TIMEOUT_SECONDS}" npm install -g "${pkg}@${latest}" --silent --no-fund --no-audit; then
             hash -r 2>/dev/null || true
-            if verify_package "${bin}"; then
+            if ensure_package_launcher "${pkg}" "${bin}"; then
                 log "${pkg} ready: $(${bin} --version 2>/dev/null | head -1 || echo "${latest}")"
                 return 0
             fi
@@ -145,7 +150,7 @@ for package in "${PACKAGES[@]}"; do
     latest="$(tr -d '[:space:]' <"${VIEW_DIR}/$(view_key "${pkg}").txt" 2>/dev/null || true)"
 
     if [[ -z "${latest}" ]]; then
-        if [[ -n "${installed}" ]] && verify_package "${bin}"; then
+        if [[ -n "${installed}" ]] && ensure_package_launcher "${pkg}" "${bin}"; then
             log "Registry unreachable; keeping installed ${pkg}@${installed}."
         else
             warn "Registry unreachable and ${bin} is not installed; will retry later."
@@ -155,7 +160,7 @@ for package in "${PACKAGES[@]}"; do
     fi
 
     if [[ "${installed}" == "${latest}" ]]; then
-        if verify_package "${bin}"; then
+        if ensure_package_launcher "${pkg}" "${bin}"; then
             log "${pkg}@${installed} already up-to-date."
             continue
         fi

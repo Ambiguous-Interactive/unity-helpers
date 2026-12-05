@@ -60,7 +60,7 @@
   "remoteEnv": {
     // User-global npm/bin tools on PATH for VS Code-launched processes; the image ENV covers
     // container processes, but the Dev Containers server resolves its own PATH (#remoteEnv).
-    "PATH": "/home/vscode/.local/bin:${containerEnv:PATH}",
+    "PATH": "/home/vscode/.local/bin:/home/vscode/.local/npm/bin:${containerEnv:PATH}",
     "GITHUB_TOKEN": "${localEnv:GITHUB_TOKEN}",
     "GH_TOKEN": "${localEnv:GH_TOKEN}",
     "GITHUB_PERSONAL_ACCESS_TOKEN": "${localEnv:GITHUB_PERSONAL_ACCESS_TOKEN}",

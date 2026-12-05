@@ -9,7 +9,7 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-NPM_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.local}"
+NPM_PREFIX="${NPM_CONFIG_PREFIX:-${HOME}/.local/npm}"
 STATE_DIR="${HOME}/.cache/unity-helpers-devcontainer"
 FAIL_STATE_FILE="${STATE_DIR}/agent-clis-install-failure-state"
 BASE_BACKOFF_SECONDS="${CODEX_RETRY_BASE_BACKOFF_SECONDS:-60}"
