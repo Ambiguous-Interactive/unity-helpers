@@ -43,7 +43,10 @@ HIDDEN_INERT_TREES = (
 UNITY_INPUT = "Unity input"
 # A skip lists every file; a larger change set runs Unity instead of overflowing job outputs.
 UNITY_INPUTS_LIMIT = 50
-REUSABLE_WORKFLOW = re.compile(r"uses:\s*\./\.github/workflows/([A-Za-z0-9_.-]+)")
+# Matches plain, single- and double-quoted keys and values alike.
+REUSABLE_WORKFLOW = re.compile(
+    r"""["']?uses["']?\s*:\s*["']?\./\.github/workflows/([A-Za-z0-9_.-]+)"""
+)
 Exclusion = TypedDict("Exclusion", {"unity-version": str})
 Matrix = TypedDict(
     "Matrix",

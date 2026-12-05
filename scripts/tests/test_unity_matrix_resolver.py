@@ -367,13 +367,20 @@ def test_only_a_fully_listed_change_set_can_skip(extra: int, required: str) -> N
     assert len(matrix.get("unity-inputs", [])) == resolver.UNITY_INPUTS_LIMIT
 
 
-@pytest.mark.parametrize("missing", [False, True], ids=["nested-call", "unreadable-call"])
-def test_transitively_called_workflows_are_never_skippable(tmp_path: Path, missing: bool) -> None:
-    write(
-        tmp_path,
-        ".github/workflows/unity-tests.yml",
-        "jobs:\n  shared:\n    uses: ./.github/workflows/shared.yml\n",
-    )
+@pytest.mark.parametrize(
+    ("call", "missing"),
+    [
+        pytest.param("uses: ./.github/workflows/shared.yml", False, id="nested-call"),
+        pytest.param("uses: ./.github/workflows/shared.yml", True, id="unreadable-call"),
+        pytest.param('uses: "./.github/workflows/shared.yml"', False, id="double-quoted"),
+        pytest.param("'uses': './.github/workflows/shared.yml'", False, id="single-quoted"),
+        pytest.param('"uses": "./.github/workflows/shared.yml"', False, id="quoted-key"),
+    ],
+)
+def test_transitively_called_workflows_are_never_skippable(
+    tmp_path: Path, call: str, missing: bool
+) -> None:
+    write(tmp_path, ".github/workflows/unity-tests.yml", f"jobs:\n  shared:\n    {call}\n")
     write(
         tmp_path,
         ".github/workflows/shared.yml",

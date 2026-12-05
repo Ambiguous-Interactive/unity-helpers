@@ -196,9 +196,11 @@ more than 50 changed files, or a failure to read the Unity workflows runs Unity.
 decision, and still fail on a run, failure or cancellation. `Unity CI Success` lists each file's
 classification; the other two aggregates print only a generic skip message. Fork and Dependabot
 pull requests are separate: they never queue licensed jobs, whatever they change, and the gates
-pass them on that basis. Pushes and Unity Compatibility keep full coverage. A manual dispatch keeps
-full coverage with default inputs; setting `test-mode` runs only that mode, and setting
-`native-readback-run-id` runs no licensed Unity test job.
+accept those skips; for Dependabot, `Unity CI Success` also requires the hosted matrix job to
+pass. Pushes and Unity
+Compatibility keep full coverage. A manual dispatch keeps full coverage with default inputs.
+Setting `test-mode` limits the parallel test jobs to that mode, while the single-threaded variant
+still runs every mode. Setting `native-readback-run-id` runs no licensed Unity test job.
 
 Repository check processes disable automatic Python bytecode cache writes. This keeps parallel checks
 from changing inputs while the acceptance runner records its strict source census.
