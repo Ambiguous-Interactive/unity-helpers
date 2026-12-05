@@ -40,32 +40,30 @@ Human-readable; ideal for settings, debug, modding, and Git diffs.
   - System.Type (type metadata)
 - Profiles: Normal, Pretty, Fast, FastPOCO (see below)
 
-Normal and Pretty JSON preserve `"Infinity"` and `"-Infinity"` in `Vector2`, `Vector3`, and
+Normal and Pretty JSON write and read `"Infinity"` and `"-Infinity"` in `Vector2`, `Vector3`, and
 `Vector4` components, including those in `Bounds`. A `Rect` can use either sign for its width
-or height. Its origin must be finite. Finite components and dimensions stay JSON numbers,
-including zero. These fields reject `"NaN"` and quoted numbers. Fast JSON requires finite
-numbers in these fields. Custom options can allow signed infinity by setting
-`JsonNumberHandling.AllowNamedFloatingPointLiterals`.
+or height. Its origin must be finite. Finite values are JSON numbers. These fields reject
+`"NaN"` and quoted numbers. Fast JSON requires finite numbers in these fields. Custom options
+can allow signed infinity by setting `JsonNumberHandling.AllowNamedFloatingPointLiterals`.
 
-The animation curve converter stores finite keyframe tangents as JSON numbers. For stepped
-segments it stores infinite tangents as `"Infinity"` or `"-Infinity"` strings and restores
-their signs when loading. `ParticleSystem.MinMaxCurve` uses the same tangent format for nested
-curves and restores the saved multiplier.
+Animation curve keyframe tangents are JSON numbers, except the infinite tangents of stepped
+segments, which are the strings `"Infinity"` and `"-Infinity"`. Nested curves in
+`ParticleSystem.MinMaxCurve` use the same tangent format.
 
-On Unity 2022.2 and later, Normal, Pretty, and Fast JSON preserve an explicitly set
-`Gradient.colorSpace`, including gradients stored in `ParticleSystem.MinMaxGradient`.
-A saved gradient without the field keeps Unity's default color space. Unity 2021.3 can
-read the new field for otherwise supported gradients and uses its own gradient behavior.
+On Unity 2022.2 and later, gradients, including those in `ParticleSystem.MinMaxGradient`,
+carry a `Gradient.colorSpace` other than `Uninitialized` in Normal, Pretty, and Fast JSON. A gradient without the field
+loads with Unity's default color space. Unity 2021.3 accepts the field for otherwise
+supported gradients and keeps its own gradient behavior.
 
-Normal, Pretty, and Fast JSON preserve the numerator and denominator of a display
-`Resolution` on Unity 2022.2 and later. Saves with only a positive integer
-`refreshRate` restore that whole-hertz value. Unity 2021.3 uses the saved rounded
-integer rate when it loads JSON written by a newer editor.
+On Unity 2022.2 and later, a display `Resolution` carries its exact refresh rate as a
+`refreshRateRatio` numerator and denominator in Normal, Pretty, and Fast JSON. A payload with
+only a positive integer `refreshRate` loads as that whole-hertz value. Unity 2021.3 reads the
+rounded integer rate.
 
 A JSON load fills an omitted Unity field with the value Unity itself starts from: zero for
 `Ray` and `Ray2D` directions, `Pose` and `Quaternion` components, `Color` and `Color32` alpha,
-every `ColorBlock` field, and the particle curve `multiplier`. Saves written by the package carry every field, so they load
-unchanged. A particle curve or gradient payload with only `constant` or `color` keeps that value.
+every `ColorBlock` field, and the particle curve `multiplier`. A particle curve or gradient
+payload with only `constant` or `color` keeps that value.
 
 ### WProto-only builds
 
@@ -73,7 +71,7 @@ Add `WALLSTOP_PROTO_ONLY` to the scripting define symbols for each player target
 protobuf models have moved to WallstopProto. Package protobuf-net attributes, reflection-model
 initialization and fallback serialization are excluded. The two protobuf-net plugins are disabled
 by their import constraints, and their linker entries allow those assemblies to be absent.
-JSON and trusted legacy SystemBinary APIs retain their existing behavior.
+JSON and trusted legacy SystemBinary APIs behave the same with or without the symbol.
 Remove or conditionally exclude consumer `ProtoBuf` imports, attributes and explicit assembly
 references before enabling the symbol. A legacy consumer script still requires its backend even
 when the package has generated formatters for every shipped model.
@@ -103,8 +101,8 @@ The bundled protobuf-net serializers return `Deque<T>` and `CyclicBuffer<T>` scr
 buffers when a write succeeds or throws, including direct protobuf-net calls and legacy
 facade fallback. Nested serialization of the same instance restores the outer write
 scratch state. Consumer callbacks retain protobuf-net's original success and exception behavior;
-cleanup does not turn a failed write into an after-serialization callback. Field numbers,
-item order, and serialized bytes remain unchanged.
+cleanup does not turn a failed write into an after-serialization callback. Cleanup does
+not affect field numbers, item order, or serialized bytes.
 
 These collections are not thread safe, and serialization does not provide an immutable
 snapshot against consumer mutations. The ownership scope does not remove protobuf-net's
@@ -131,10 +129,10 @@ sorted dictionaries retain their `IComparable<TKey>` constraint, which excludes 
 Consumer-supplied nullable serializers retain precedence over underlying-value serializers.
 
 Present nullable defaults require a value field. For a root `Dictionary<int, int?>` containing
-key `3` with value `0`, the new bytes are `0A 04 08 03 10 00`; a null value retains
+key `3` with value `0`, the bytes are `0A 04 08 03 10 00`; a null value retains
 `0A 02 08 03`. A present default contract struct uses an empty message, such as
-`0A 04 08 03 12 00`. Field numbers, nonnullable default omission and explicitly wrapped
-reference encodings keep their existing behavior.
+`0A 04 08 03 12 00`. Presence tracking does not affect field numbers, nonnullable default omission, or explicitly
+wrapped reference encodings.
 
 Public root calls for `SerializableDictionary<TKey, TValue>` and
 `SerializableSortedDictionary<TKey, TValue>` use parallel-array wrappers. Null-free values
@@ -584,17 +582,17 @@ float bit patterns, including NaN payloads and infinities, retain their bits.
 
 `Resolution` uses tags 1 and 2 for dimensions and tag 3 for rounded whole hertz.
 Unity 2022.2 and later also write the exact unsigned numerator and denominator at
-tags 4 and 5. Current readers on modern Unity restore a positive tag 3 as a ratio
-with denominator 1 when the exact fields are absent. On Unity 2021.3, both older
-and current readers can still read the whole-hertz value from tag 3.
+tags 4 and 5. When those fields are absent, readers on Unity 2022.2 and later treat
+a positive tag 3 as a ratio with denominator 1. On Unity 2021.3, readers use the
+whole-hertz value from tag 3.
 
 `Bounds` uses tags 1–3 for the center and tags 4–6 for the size. Unity derives the
 size by doubling the extents, so a finite extent above half of `float.MaxValue`
-writes an infinite size. In that case only, current writers also store the exact
-extent at tag 7, 8 or 9 for X, Y or Z. Other payloads are byte-identical to older
-saves. Current readers use an extent tag only when that axis's size is infinite,
-and otherwise halve the size, so a stale tag kept by a merge cannot override a
-finite size. Older readers ignore tags 7–9 and still read the infinite size.
+writes an infinite size. In that case only, writers also store the exact extent at
+tag 7, 8 or 9 for X, Y or Z; every other `Bounds` payload uses only tags 1–6.
+Readers use an extent tag only when that axis's size is infinite, and otherwise
+halve the size, so a stale tag kept by a merge cannot override a finite size.
+Readers from 3.7.2 and earlier ignore tags 7–9 and read the infinite size.
 
 ### Checking the surrogates took effect
 
@@ -1155,18 +1153,18 @@ Two boundaries are worth knowing:
   type its own converter, or serialize it with WallstopProto, which generates a formatter per
   closure for exactly this reason.
 
-Registering the container's converter is necessary and was not sufficient. Every collection converter
-here used to read its payload with `JsonSerializer.Deserialize<List<T>>`, and System.Text.Json
-resolves _that_ through its own factory, so a player got as far as calling the registered converter
-and then threw on `ListOfTConverter<List<sbyte>, sbyte>::.ctor`. Measured on a 2021.3 IL2CPP
-standalone player. They now read and write elements one at a time, which asks only for `T`'s
-converter: a built-in for every primitive and enum, and a registered instance for anything declared.
+Registering the container's converter is necessary but not sufficient on its own. A converter that
+delegates to `JsonSerializer.Deserialize<List<T>>` makes System.Text.Json resolve that list through
+its own factory, which throws on `ListOfTConverter<List<sbyte>, sbyte>::.ctor` in a 2021.3 IL2CPP
+standalone player. The package's collection converters read and write elements one at a time, which
+asks only for `T`'s converter: a built-in for every primitive and enum, and a registered instance for
+anything declared. Custom collection converters should follow the same pattern.
 
 ## WallstopProto: the reflection-free wire layer (preview)
 
 Enum scalar formatters use bounded value copies and validate their underlying width and signedness
-before use. All eight integer underlyings retain their existing protobuf bytes, including undefined
-enum values and negative values. Reads and writes do not use unchecked memory-access helpers.
+before use. These checks do not affect the protobuf bytes of any of the eight integer underlyings,
+including undefined enum values and negative values. Reads and writes do not use unchecked memory-access helpers.
 
 `WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto` is the beginning of an in-tree
 protobuf implementation that does no runtime reflection, so it AOT-compiles cleanly under IL2CPP where
@@ -1278,7 +1276,7 @@ target framework does not expose an accessible definition. An internal polyfill 
 does not prevent generation of a local one. Existing source, public, and friend-assembly definitions
 are reused. The generated registrar therefore compiles without a consumer polyfill.
 A test double derived from a `[WProtoContract]` base can carry
-`[WProtoNotSerialized]` when it never reaches the serializer. `WPROTO001` and `WPROTO011` now
+`[WProtoNotSerialized]` when it never reaches the serializer. `WPROTO001` and `WPROTO011`
 point inherited-only subclasses to this opt-out; see
 [A subclass that is not serialized](#a-subclass-that-is-not-serialized).
 
@@ -1336,8 +1334,9 @@ and parameters captured by nested local functions or
 lambdas, including transitive source wrappers. It tracks the serialized type and value parameters;
 unused parameters do not make an unrelated private tuple a serialization root. This is bounded source
 provenance: it does not inspect opaque external method bodies, follow object-typed local aliases, or
-resolve virtual dispatch and arbitrary delegate invocation. Explicit root-marshal registrations,
-custom formatters, and JSON converter registrations keep their existing diagnostics.
+resolve virtual dispatch and arbitrary delegate invocation. Tuple discovery does not affect
+the diagnostics for explicit root-marshal registrations, custom formatters, or JSON converter
+registrations.
 
 `WPROTO033` warns when a contract declaring `SkipConstructor` has a field that is initialized where
 it is declared and is not a `[WProtoMember]` (**including one inherited from a base type**), because
@@ -1741,9 +1740,9 @@ write policy when matching a legacy payload's repeated-field bytes matters.
 **Reading a packed run allocates the collection once.** The run's length prefix already says how
 many elements follow, so the generated reader sizes its destination up front instead of doubling it
 and leaving each previous buffer to the collector. Decoding 128 `int`s into an `int[]` allocates 560
-bytes (the array and the contract, and nothing else) against 1,744 before, and against
-protobuf-net's 560 for the same graph. An **unpacked** run, which is what protobuf-net writes, is a
-sequence of separate fields whose length is not knowable until it ends, and still grows as it did.
+bytes (the array and the contract, and nothing else), the same as protobuf-net for that graph. An
+**unpacked** run, which is what protobuf-net writes, is a sequence of separate fields whose length
+is not knowable until it ends, so its destination grows as it reads.
 
 Polymorphic collection members wait until the final subtype is known before appending constructor
 values. When that destination is a `List<T>` with no seed, or `OverwriteList` replaces the seed,
@@ -1754,7 +1753,7 @@ constructor values, while present empty packed runs still produce an empty repla
 
 **A capacity is not sized from the payload at all.** The wrappers for `Deque`, `SparseSet` and the
 bit sets carry a capacity, and a capacity, unlike a length prefix, has nothing behind it: six
-bytes claiming `int.MaxValue` used to allocate 8 GB. `SerializationCapacityLimits` bounds it now,
+bytes can claim `int.MaxValue`, which would ask for 8 GB. `SerializationCapacityLimits` bounds it,
 clamping where the structure grows on demand and refusing where the capacity decides behavior.
 The ceiling is the larger of `SerializationCapacityLimits.MaximumRestoredCapacity` (1,048,576 by
 default) and the number of elements actually delivered. Raise the configured limit once at startup
@@ -1891,9 +1890,9 @@ the editor commits one on the next reload -- see
 generated formatter is nested inside the type, which is how it reaches private members without
 reflection.
 
-An attribute you can forget to write should not decide whether a save works. This shape used to
-throw from a shipped player, and briefly became a build error demanding two attributes; neither is a
-pit of success.
+An attribute you can forget to write should not decide whether a save works, so a subclass needs
+no attribute on the subclass itself. Its subtype number is still required, recorded as an
+assembly-level `WProtoSubtypeTag` entry.
 
 ##### A subclass that is not serialized
 
@@ -2212,7 +2211,7 @@ Generated registrars supply each enum's underlying width and signedness to
 The factory rejects non-enum types, including structs containing references, and mismatched widths
 or signedness with `ArgumentException` before a formatter can read or write values. Unsupported
 widths throw `ArgumentOutOfRangeException`. Valid registrations preserve aliases, flag combinations,
-undefined values, and the existing signed and unsigned wire encodings.
+undefined values, and the enum's signed or unsigned wire encoding.
 
 #### Retiring an enum member
 
@@ -2637,14 +2636,14 @@ through Unity Undo.
 WProto refuses decoded values outside the range of `byte`, `sbyte`, `short`, `ushort`, and
 `char`, matching protobuf-net. For example, a byte field containing 256 fails instead of becoming
 zero. The same checks apply to nullable fields, collection elements, map keys and values, and
-signed small integers using ZigZag encoding. Valid values and their wire bytes are unchanged.
+signed small integers using ZigZag encoding. The checks do not affect the wire bytes of valid values.
 
 Custom formatters can use `WProtoReader.TryReadByte`, `TryReadSByte`, `TryReadInt16`,
 `TryReadUInt16`, `TryReadChar`, `TryReadZigZagSByte`, and `TryReadZigZagInt16`. Each returns
 `false`, clears its output, and marks the reader malformed on overflow. The encoded value has
-already been consumed; later reads refuse to continue. These checks preserve the existing
-32-bit varint truncation and sign-extension rules before checking the smaller destination.
-Enum reads retain their existing handling of undefined values.
+already been consumed; later reads refuse to continue. These checks apply the
+32-bit varint truncation and sign-extension rules first, then check the smaller destination.
+Enum reads accept undefined values.
 
 Regenerate precompiled formatters to apply the checks to generated member reads. A served corrupt
 payload still fails through the existing serialization error path; it does not retry with
@@ -2714,11 +2713,11 @@ behind, not what a consumer may implement.
 
 `FastVector2Int` and `FastVector3Int` cache their hash. That cache is a pure function of the
 components, and both encoders recompute it on read, so it is **not** written: a 1,000-cell tilemap
-costs 5,870 bytes rather than the 14,167 it cost while the hash was on the wire. A well-distributed
+costs 5,870 bytes without the hash and 14,167 with it. A well-distributed
 32-bit hash is a negative `int` half the time, and a negative `int32` varint sign-extends to ten
 bytes, which is why the field was larger than the components it described.
 
-Compatibility runs one way. A payload written before this change still carries the hash as field 3;
+Compatibility runs one way. A payload written by 3.5.1 or earlier carries the hash as field 3;
 both encoders skip it as an unknown field and recompute, so **existing saves read correctly**. The
 reverse does not hold: a 3.5.1 build handed a payload without field 3 reads a zero cache. For the
 same reason `FastVector3Int` keeps `z` on tag 4 rather than moving it onto the vacated 3: a legacy
@@ -2770,10 +2769,10 @@ Measured over a 1,000-cell 40x25 grid, twice, against protobuf-net:
 | anchored at the origin | 5,870 bytes  | 3,870 bytes |
 | centered on the origin | 14,690 bytes | 3,870 bytes |
 
-The centered grid used to cost 2.5x the anchored one for the same magnitudes, purely because half its
-coordinates were negative. The two are now equal, which is the property being bought.
+With `int32`, the centered grid costs 2.5x the anchored one for the same magnitudes, purely because
+half its coordinates are negative. With `sint32` the two are equal, which is the property being bought.
 
-The `int32` fields 1, 2 and 4 are **still read**, so a grid saved by an earlier build loads
+The `int32` fields 1, 2 and 4 are **still read**, so a grid saved by 3.5.1 or earlier loads
 unchanged. They are never written; the components moved to new field numbers precisely so that a
 legacy payload is decoded rather than reinterpreted. Fields 5 through 7 are one-byte keys just as 1
 and 2 are, so the compatibility costs nothing on the wire.
@@ -2827,8 +2826,8 @@ also receive generated root codecs when their supported element types appear in 
 encoding uses tag 1, with unpacked scalar elements matching protobuf-net's legacy output. These
 registrations also serve `object` and collection-interface writes through `Serializer`, including
 reused buffers and `WALLSTOP_PROTO_ONLY`. Read through the concrete collection type. Empty root
-payloads restore empty collections. Unsupported elements retain the existing refusal and fallback
-behavior; registering a collection root does not alter collection members inside contracts.
+payloads restore empty collections. Unsupported elements are refused or fall back to protobuf-net as
+they are without a root registration; registering a collection root does not alter collection members inside contracts.
 
 Two consequences on the read side are worth knowing:
 
@@ -2879,17 +2878,16 @@ member path already runs, so a root and a member cannot disagree. `FastVector2In
 `FastVector3Int` need no marshal, because a hand-written formatter already serves them at the root.
 
 A marshal **declines** when its element type has no WallstopProto formatter, so the collection falls
-back to protobuf-net exactly as it did before, rather than failing. A **generic contract** carries
+back to protobuf-net rather than failing. A **generic contract** carries
 more information: the generator follows its closed member graph and registers every nameable
 surrogate contract, nested generic contract, and enum scalar that graph needs. It still declines an
 unsupported or unnameable argument, and that decision propagates through nested closures. A `null`
-root of one of these collections now encodes to an empty payload and reads back as an empty
-collection, where the reflection path threw.
+root of one of these collections encodes to an empty payload and reads back as an empty
+collection.
 
-Nothing about your own contracts changes. A member typed as one of these collections is written
-exactly as it was before (a map for the dictionaries, a repeated field for the sets), and the three
-that implement neither `ICollection<T>` nor `IDictionary<,>` are still refused as members, with the
-same `WPROTO003` they always produced.
+Root marshals do not change how your own contracts encode members. A member typed as one of these
+collections is written as a map for the dictionaries and a repeated field for the sets, and the three
+that implement neither `ICollection<T>` nor `IDictionary<,>` are refused as members with `WPROTO003`.
 
 ### Declared roots: serving an interface
 
@@ -3046,8 +3044,8 @@ message-merge copy allowance remains separate.
 
 `WithCollectionElementCount(int)` adds a shared allowance for generated collection reads. The
 `int.MaxValue` default disables it; negative values become zero. A finite allowance creates one
-accounting object per root. Disabled allowances create none. Existing constructors and wire encodings
-are unchanged.
+accounting object per root. Disabled allowances create none. It does not change constructors or wire
+encodings.
 
 Each repeated element costs one, including empty strings and duplicate set entries. Each map entry
 costs one, including repeated keys and entries with omitted keys or values. A nested collection costs
@@ -3082,7 +3080,7 @@ formatter availability or the facade's dispatch/data-error contracts.
 can construct. Use it with decoded-byte, collection-element and wire limits when reading untrusted
 saves or messages. The `int.MaxValue` default disables this allowance; negative values become zero.
 Finite allowances add one shared accounting object per root reader. Disabled allowances add none.
-Existing public constructors and wire encodings remain unchanged.
+It does not change public constructors or wire encodings.
 
 Each explicit generated class construction costs one, checked before its constructor or field
 initializers run. This includes generated `SkipConstructor` constructors. Immutable reads that
