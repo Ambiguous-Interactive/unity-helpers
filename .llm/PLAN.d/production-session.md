@@ -38,7 +38,9 @@ tasks only during triage, and record why in the session log.
   open-issue and draft-inclusive open-PR counts for the metrics line.
 - Read the previous session log and `progress/tasks.json`. In a fresh checkout, copy `progress/`
   from the previous checkout when it is reachable, restore every task branch with
-  `git fetch progress/handoff.bundle 'refs/heads/*:refs/heads/*'`, and create a new worktree for
+  `git fetch <source> 'refs/heads/*:refs/heads/*'`, where the source is the previous checkout's
+  repository when reachable (it holds every current branch) and otherwise
+  `progress/handoff.bundle` if it exists, and create a new worktree for
   each task that names a branch, recording its path in place of the copied one. Otherwise create
   an empty queue and a new session log. Recheck the live state of every task with status `red`, `green`,
   `local-ready`, or `pr` and resume those first. Recheck each `blocked` task's blocker. When it has
@@ -106,7 +108,7 @@ tasks only during triage, and record why in the session log.
   work-in-progress commit, keep the branch local, and record the branch head after that commit.
 - Keep one self-contained bundle of every task branch, published or not, at
   `progress/handoff.bundle`: rewrite it with `git bundle create progress/handoff.bundle <branches>`
-  whenever a task reaches `local-ready` and again at closeout, so a fresh checkout can restore all
-  of them even after an abrupt stop.
+  whenever a task reaches `local-ready` and again at closeout, deleting a stale
+  `progress/handoff.bundle.lock` first. Delete the bundle when no task has a branch.
 - At the deadline, stop implementation, polling, pushes, and merges. Let running workflows finish
   their configured cleanup. Start a fresh clock only when the user authorizes another session.
