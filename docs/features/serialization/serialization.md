@@ -63,7 +63,7 @@ Normal, Pretty, and Fast JSON preserve the numerator and denominator of a displa
 integer rate when it loads JSON written by a newer editor.
 
 Existing JSON saves of a `Plane` load with the geometry they originally recorded
-and need no migration.
+and need no migration. When JSON omits a plane field, that field uses Unity's default.
 
 ### WProto-only builds
 

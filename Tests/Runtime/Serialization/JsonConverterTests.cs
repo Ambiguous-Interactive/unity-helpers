@@ -1169,8 +1169,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             0f,
             TestName = "PlaneJson.OmittedDistance.KeepsZero"
         )]
-        [TestCase("{\"distance\":-4}", 1f, -4f, TestName = "PlaneJson.OmittedNormal.KeepsUp")]
-        [TestCase("{}", 1f, 0f, TestName = "PlaneJson.OmittedProperties.KeepDefaults")]
+        [TestCase(
+            "{\"distance\":-4}",
+            0f,
+            -4f,
+            TestName = "PlaneJson.OmittedNormal.UsesUnityDefault"
+        )]
+        [TestCase("{}", 0f, 0f, TestName = "PlaneJson.OmittedProperties.UseUnityDefaults")]
         public void PlaneJsonReadsExistingSavedPayload(string json, float normalY, float distance)
         {
             Plane plane = Serializer.JsonDeserialize<Plane>(json);

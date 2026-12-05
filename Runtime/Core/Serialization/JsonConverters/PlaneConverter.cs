@@ -33,26 +33,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 throw new JsonException($"Invalid token type {reader.TokenType}");
             }
 
-            Vector3 normal = Vector3.up;
-            float distance = 0f;
+            Plane plane = new();
 
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    return new Plane { normal = normal, distance = distance };
+                    return plane;
                 }
                 if (reader.TokenType == JsonTokenType.PropertyName)
                 {
                     if (reader.ValueTextEquals(NormalProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        normal = JsonSerializer.Deserialize<Vector3>(ref reader, options);
+                        plane.normal = JsonSerializer.Deserialize<Vector3>(ref reader, options);
                     }
                     else if (reader.ValueTextEquals(DistanceProp.EncodedUtf8Bytes))
                     {
                         reader.Read();
-                        distance = reader.GetSingle();
+                        plane.distance = reader.GetSingle();
                     }
                     else
                     {
