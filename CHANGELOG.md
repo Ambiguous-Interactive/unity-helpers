@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `ElapsedTime.HasElapsed` to check an inclusive wait against caller-supplied `double` or `float` clock samples without rounding error ([#1418](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1418)).
+- Add `ElapsedTime.HasElapsed` to check an inclusive wait against caller-supplied `double`, `float` or integer clock samples without rounding or overflow error ([#1418](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1418)).
 - Add an MSBuild import for external compatibility projects that compile Unity Helpers sources with their own shims ([#1130](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1130)).
 - Add an opt-in stricter `WUH008` mode that reports a named `out` a discarded call never reads, so the repair is `out _` ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).
 - Add an opt-in stricter `WUH017` mode that reports a stored or used same-object `GetComponent`, not only a null comparison ([#1200](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1200)).

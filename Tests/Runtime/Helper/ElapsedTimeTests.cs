@@ -15,6 +15,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         private const double DoublePow53 = 9007199254740992d;
         private const float FloatPow24 = 16777216f;
         private const float FloatPow24PlusTwo = 16777218f;
+        private const long LongPow40 = 1L << 40;
+        private const long LongPow53 = 1L << 53;
 
         private static float NextFloatUp(float value)
         {
@@ -361,7 +363,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             ExpectedResult = false,
             TestName = "Float.Extreme.SpanBeyondFloatRange.PositiveInfiniteDuration.False"
         )]
-        public bool HasElapsedFloatMatchesExactComparison(
+        public bool HasElapsedWithFloatSamplesMatchesExactComparison(
             float startedAt,
             float currentTime,
             float duration
@@ -397,7 +399,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             float duration
         )
         {
-            float naiveElapsed = (float)(currentTime - startedAt);
+            float naiveElapsed = currentTime - startedAt;
 
             Assert.IsTrue(duration <= naiveElapsed);
             Assert.IsFalse(ElapsedTime.HasElapsed(startedAt, currentTime, duration));
@@ -414,11 +416,131 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.IsFalse(ElapsedTime.HasElapsed(startedAt, currentTime, double.PositiveInfinity));
         }
 
+        [TestCase(10L, 15L, 5L, ExpectedResult = true, TestName = "Long.Boundary.Exact.True")]
+        [TestCase(10L, 15L, 6L, ExpectedResult = false, TestName = "Long.Boundary.OneBelow.False")]
+        [TestCase(10L, 15L, 4L, ExpectedResult = true, TestName = "Long.Boundary.OneAbove.True")]
+        [TestCase(
+            LongPow40,
+            LongPow40 + 1L,
+            1L,
+            ExpectedResult = true,
+            TestName = "Long.LargeMagnitude.Pow40PlusOne.True"
+        )]
+        [TestCase(
+            LongPow40,
+            LongPow40 + 1L,
+            2L,
+            ExpectedResult = false,
+            TestName = "Long.LargeMagnitude.Pow40PlusOne.LongerDuration.False"
+        )]
+        [TestCase(
+            7L,
+            7L,
+            0L,
+            ExpectedResult = true,
+            TestName = "Long.ZeroDuration.SameSample.True"
+        )]
+        [TestCase(
+            7L,
+            6L,
+            0L,
+            ExpectedResult = false,
+            TestName = "Long.ZeroDuration.ClockBehind.False"
+        )]
+        [TestCase(
+            5L,
+            3L,
+            -2L,
+            ExpectedResult = true,
+            TestName = "Long.NegativeElapsed.EqualDuration.True"
+        )]
+        [TestCase(
+            5L,
+            3L,
+            -1L,
+            ExpectedResult = false,
+            TestName = "Long.NegativeElapsed.LongerDuration.False"
+        )]
+        [TestCase(
+            3L,
+            5L,
+            -10L,
+            ExpectedResult = true,
+            TestName = "Long.NegativeDuration.PositiveElapsed.True"
+        )]
+        [TestCase(
+            long.MinValue,
+            long.MaxValue,
+            long.MaxValue,
+            ExpectedResult = true,
+            TestName = "Long.Overflow.Positive.MaxDuration.True"
+        )]
+        [TestCase(
+            -1L,
+            long.MaxValue,
+            long.MaxValue,
+            ExpectedResult = true,
+            TestName = "Long.Overflow.Positive.JustBeyondRange.True"
+        )]
+        [TestCase(
+            long.MaxValue,
+            long.MinValue,
+            long.MinValue,
+            ExpectedResult = false,
+            TestName = "Long.Overflow.Negative.MinDuration.False"
+        )]
+        [TestCase(
+            1L,
+            long.MinValue,
+            long.MinValue,
+            ExpectedResult = false,
+            TestName = "Long.Overflow.Negative.JustBeyondRange.False"
+        )]
+        [TestCase(
+            0L,
+            long.MinValue,
+            long.MinValue,
+            ExpectedResult = true,
+            TestName = "Long.NoOverflow.MinElapsed.MinDuration.True"
+        )]
+        [TestCase(
+            -1L,
+            long.MaxValue - 1L,
+            long.MaxValue,
+            ExpectedResult = true,
+            TestName = "Long.NoOverflow.MaxElapsed.MaxDuration.True"
+        )]
+        public bool HasElapsedLongMatchesExactComparison(
+            long startedAt,
+            long currentTime,
+            long duration
+        )
+        {
+            return ElapsedTime.HasElapsed(startedAt, currentTime, duration);
+        }
+
+        [Test]
+        public void HasElapsedWithIntLiteralsComparesExactly()
+        {
+            Assert.IsFalse(ElapsedTime.HasElapsed(0, 16777216, 16777217));
+            Assert.IsTrue(ElapsedTime.HasElapsed(0, 16777217, 16777217));
+            Assert.IsTrue(ElapsedTime.HasElapsed(int.MinValue, int.MaxValue, uint.MaxValue));
+        }
+
+        [Test]
+        public void HasElapsedWithLongSamplesDoesNotNarrowToFloatingPoint()
+        {
+            Assert.IsTrue(ElapsedTime.HasElapsed(LongPow40, LongPow40 + 1L, 1L));
+            Assert.IsTrue(ElapsedTime.HasElapsed(LongPow53, LongPow53 + 1L, 1L));
+        }
+
         [TestCase(0f, TestName = "Float.Sweep.FromZero")]
         [TestCase(0.1f, TestName = "Float.Sweep.FromTenth")]
         [TestCase(1000.3f, TestName = "Float.Sweep.FromThousand")]
         [TestCase(-7.75f, TestName = "Float.Sweep.FromNegative")]
-        public void HasElapsedFloatSwitchesAtLargestDurationNotAboveElapsed(float startedAt)
+        public void HasElapsedWithFloatSamplesSwitchesAtLargestDurationNotAboveElapsed(
+            float startedAt
+        )
         {
             float[] spans = { 0f, 1e-7f, 0.016f, 0.5f, 1f, 3.3f, 60f, 4096.1f, 100000.7f };
             foreach (float span in spans)

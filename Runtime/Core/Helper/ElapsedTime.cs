@@ -10,6 +10,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// <c>Time.unscaledTimeAsDouble</c> readings, without rounding error from the subtraction.
     /// </summary>
     /// <remarks>
+    /// Pass <see langword="float"/> samples such as <c>Time.unscaledTime</c> to the
+    /// <see langword="double"/> overload, which widens them exactly; <see langword="int"/> and
+    /// <see langword="long"/> samples bind to the <see langword="long"/> overload.
     /// The result is the exact comparison <c>currentTime - startedAt &gt;= duration</c> over the real
     /// numbers, so an elapsed time exactly equal to the duration counts as elapsed. Any NaN returns
     /// <see langword="false"/>. Infinities follow the extended real comparison:
@@ -21,7 +24,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// </remarks>
     public static class ElapsedTime
     {
-        /// <summary>Reports whether at least <paramref name="duration"/> separates two double-precision clock samples.</summary>
+        /// <summary>Reports whether at least <paramref name="duration"/> separates two floating-point clock samples.</summary>
         /// <param name="startedAt">The clock sample taken when the wait began.</param>
         /// <param name="currentTime">The clock sample to test.</param>
         /// <param name="duration">The wait duration, in the same units as the samples.</param>
@@ -55,21 +58,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return 0d <= elapsedRemainder;
         }
 
-        /// <summary>Reports whether at least <paramref name="duration"/> separates two single-precision clock samples.</summary>
-        /// <param name="startedAt">The clock sample taken when the wait began, such as <c>Time.unscaledTime</c>.</param>
+        /// <summary>Reports whether at least <paramref name="duration"/> separates two integer clock samples, such as ticks or frame counts.</summary>
+        /// <param name="startedAt">The clock sample taken when the wait began.</param>
         /// <param name="currentTime">The clock sample to test.</param>
         /// <param name="duration">The wait duration, in the same units as the samples.</param>
-        /// <returns><see langword="true"/> when the exact elapsed time is at least <paramref name="duration"/>.</returns>
+        /// <returns><see langword="true"/> when the exact elapsed count is at least <paramref name="duration"/>, even when it exceeds the <see langword="long"/> range.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static bool HasElapsed(float startedAt, float currentTime, float duration)
+        public static bool HasElapsed(long startedAt, long currentTime, long duration)
         {
-            return CompensatedTime.HasElapsed(
-                startedAt,
-                currentTime,
-                duration,
-                durationRemainder: 0d,
-                inclusive: true
-            );
+            long elapsed = unchecked(currentTime - startedAt);
+            if ((currentTime ^ startedAt) < 0 && (currentTime ^ elapsed) < 0)
+            {
+                return 0 <= currentTime;
+            }
+            return duration <= elapsed;
         }
 
         private static bool OutOfRangeElapsedReaches(double overflowedElapsed, double duration)

@@ -2788,10 +2788,12 @@ public sealed class ConfirmScreen : MonoBehaviour
 
 The check is inclusive and exact: it returns `true` when `currentTime - startedAt` is at least
 `duration` over the real numbers, so the subtraction never rounds across the boundary at large
-clock values. A `float` overload covers `Time.unscaledTime` and `Time.time` samples. Any NaN
-returns `false`; infinities follow the extended real comparison, and undefined forms such as
-infinity minus infinity return `false`. A negative elapsed time, from a clock that went backwards,
-compares like any other value.
+clock values. Pass `float` samples such as `Time.unscaledTime` and `Time.time` to the same
+`double` overload; widening a `float` is exact. Any NaN returns `false`; infinities follow the
+extended real comparison, and undefined forms such as infinity minus infinity return `false`.
+A `long` overload covers integer tick or frame clocks, and `int` arguments bind to it. It stays
+exact when the difference overflows the `long` range. A negative elapsed time, from a clock that
+went backwards, compares like any other value.
 
 ## Wall Time Provider
 
