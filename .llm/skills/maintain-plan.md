@@ -52,7 +52,7 @@ Respect explicit user priorities and scope. Resolve dependencies that prevent hi
 
 At session start, check canonical main's CI and inventory open PRs (including drafts),
 unfinished local work, and the ignored session queue in `progress/tasks.json`. Resume tasks that
-already have a PR or a red check. Keep at most three PRs in flight, each in its own worktree with
+already have a PR or a failing witness. Keep at most three PRs in flight, each in its own worktree with
 changed files disjoint from the others. While CI or review is pending on one, work on the next
 ready task. Make each PR close a whole issue or failure class.
 

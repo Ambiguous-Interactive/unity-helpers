@@ -9,7 +9,9 @@
 
 - Keep one bounded task record under ignored `progress/`: objective, acceptance, affected systems,
   failing witness, implementation, passing evidence, and remaining work. Use one implementation
-  owner by default. Delegate independent investigations or isolated changes when authorized and
+  owner by default. Production goal sessions instead work the queue in `progress/tasks.json` with
+  up to three owners in separate worktrees, per the
+  [production session plan](../PLAN.d/production-session.md). Delegate independent investigations or isolated changes when authorized and
   useful; parallel writers need separate worktrees and explicit ownership. Assign one validation
   owner to each Unity project and never overlap aggregate builds against shared outputs.
   Poll a specific live process or job, then report status changes; avoid repeatedly retrieving
