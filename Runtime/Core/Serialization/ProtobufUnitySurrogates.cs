@@ -476,19 +476,69 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         [WProtoMember(6)]
         public float sz;
 
-        public static implicit operator BoundsSurrogate(Bounds b) =>
-            new()
-            {
-                cx = b.center.x,
-                cy = b.center.y,
-                cz = b.center.z,
-                sx = b.size.x,
-                sy = b.size.y,
-                sz = b.size.z,
-            };
+        /// <summary>The X extent, written only when the doubled size overflows to infinity.</summary>
+#if !WALLSTOP_PROTO_ONLY
+        [ProtoMember(7)]
+#endif
+        [WProtoMember(7)]
+        public float ex;
 
-        public static implicit operator Bounds(BoundsSurrogate s) =>
-            new(new Vector3(s.cx, s.cy, s.cz), new Vector3(s.sx, s.sy, s.sz));
+        /// <summary>The Y extent, written only when the doubled size overflows to infinity.</summary>
+#if !WALLSTOP_PROTO_ONLY
+        [ProtoMember(8)]
+#endif
+        [WProtoMember(8)]
+        public float ey;
+
+        /// <summary>The Z extent, written only when the doubled size overflows to infinity.</summary>
+#if !WALLSTOP_PROTO_ONLY
+        [ProtoMember(9)]
+#endif
+        [WProtoMember(9)]
+        public float ez;
+
+        public static implicit operator BoundsSurrogate(Bounds b)
+        {
+            Vector3 center = b.center;
+            Vector3 size = b.size;
+            Vector3 extents = b.extents;
+            return new BoundsSurrogate
+            {
+                cx = center.x,
+                cy = center.y,
+                cz = center.z,
+                sx = size.x,
+                sy = size.y,
+                sz = size.z,
+                ex = ExtentLostBySize(extents.x, size.x),
+                ey = ExtentLostBySize(extents.y, size.y),
+                ez = ExtentLostBySize(extents.z, size.z),
+            };
+        }
+
+        public static implicit operator Bounds(BoundsSurrogate s)
+        {
+            return new Bounds(new Vector3(s.cx, s.cy, s.cz), Vector3.zero)
+            {
+                extents = new Vector3(
+                    RestoreExtent(s.ex, s.sx),
+                    RestoreExtent(s.ey, s.sy),
+                    RestoreExtent(s.ez, s.sz)
+                ),
+            };
+        }
+
+        /* Unity derives size as extents * 2, which overflows for finite extents above float.MaxValue / 2. */
+        private static float ExtentLostBySize(float extent, float size)
+        {
+            return float.IsInfinity(size) && !float.IsInfinity(extent) ? extent : 0f;
+        }
+
+        /* Doubling is exact below overflow, so halving the size field recovers every other extent. */
+        private static float RestoreExtent(float extent, float size)
+        {
+            return extent != 0f ? extent : size * 0.5f;
+        }
 
         /// <summary>Compares the stored fields with another value.</summary>
         public bool Equals(BoundsSurrogate other)
@@ -498,7 +548,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 && cz.Equals(other.cz)
                 && sx.Equals(other.sx)
                 && sy.Equals(other.sy)
-                && sz.Equals(other.sz);
+                && sz.Equals(other.sz)
+                && ex.Equals(other.ex)
+                && ey.Equals(other.ey)
+                && ez.Equals(other.ez);
         }
 
         /// <inheritdoc />
@@ -516,7 +569,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 cz,
                 sx,
                 sy,
-                sz
+                sz,
+                ex,
+                ey,
+                ez
             );
         }
     }

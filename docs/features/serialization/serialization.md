@@ -588,6 +588,13 @@ tags 4 and 5. Current readers on modern Unity restore a positive tag 3 as a rati
 with denominator 1 when the exact fields are absent. On Unity 2021.3, both older
 and current readers can still read the whole-hertz value from tag 3.
 
+`Bounds` uses tags 1–3 for the center and tags 4–6 for the size. Unity derives the
+size by doubling the extents, so a finite extent above half of `float.MaxValue`
+writes an infinite size. In that case only, current writers also store the exact
+extent at tag 7, 8 or 9 for X, Y or Z. Other payloads are byte-identical to older
+saves. Current readers prefer a nonzero extent tag and otherwise halve the size.
+Older readers ignore tags 7–9 and still read the infinite size.
+
 ### Checking the surrogates took effect
 
 protobuf-net's type model is process-global, and it freezes a type the first time anything

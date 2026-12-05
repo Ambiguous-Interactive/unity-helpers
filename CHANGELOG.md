@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fix JSON loads of partial rays, poses, quaternions, colors, UI color blocks and particle curve multipliers filling omitted fields with nonzero values; they now use Unity's defaults. Particle curves and gradients keep a lone `constant` or `color` ([#1439](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1439)).
+- Fix protobuf saves turning very large finite `Bounds` extents into infinity ([#1438](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1438)).
 - Fix JSON loading changing saved plane geometry. Omitted fields use Unity's defaults ([#1434](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1434)).
 - Fix protobuf saves losing display refresh rates, including fractional rates ([#1432](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1432)).
 - Fix JSON saves losing display refresh rates, including fractional rates ([#1430](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1430)).

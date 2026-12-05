@@ -770,6 +770,42 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime
                 (Action)(
                     () =>
                         AssertDifferent(
+                            default(global::WallstopStudios.UnityHelpers.Core.Serialization.BoundsSurrogate),
+                            new global::WallstopStudios.UnityHelpers.Core.Serialization.BoundsSurrogate
+                            {
+                                ex = 1,
+                            }
+                        )
+                )
+            ).SetName("BoundsSurrogateExParticipatesInEquality");
+            yield return new TestCaseData(
+                (Action)(
+                    () =>
+                        AssertDifferent(
+                            default(global::WallstopStudios.UnityHelpers.Core.Serialization.BoundsSurrogate),
+                            new global::WallstopStudios.UnityHelpers.Core.Serialization.BoundsSurrogate
+                            {
+                                ey = 1,
+                            }
+                        )
+                )
+            ).SetName("BoundsSurrogateEyParticipatesInEquality");
+            yield return new TestCaseData(
+                (Action)(
+                    () =>
+                        AssertDifferent(
+                            default(global::WallstopStudios.UnityHelpers.Core.Serialization.BoundsSurrogate),
+                            new global::WallstopStudios.UnityHelpers.Core.Serialization.BoundsSurrogate
+                            {
+                                ez = 1,
+                            }
+                        )
+                )
+            ).SetName("BoundsSurrogateEzParticipatesInEquality");
+            yield return new TestCaseData(
+                (Action)(
+                    () =>
+                        AssertDifferent(
                             default(global::WallstopStudios.UnityHelpers.Core.Serialization.BoundsIntSurrogate),
                             new global::WallstopStudios.UnityHelpers.Core.Serialization.BoundsIntSurrogate
                             {
