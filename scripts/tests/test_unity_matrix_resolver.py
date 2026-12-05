@@ -18,8 +18,10 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unity"))
 import resolve_test_matrix as resolver
+from check_runner import resolve_bash
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "scripts/unity/resolve_test_matrix.py"
@@ -457,7 +459,7 @@ def test_every_unity_gate_reads_the_same_resolver_decision() -> None:
 
 def run_gate(program: str, environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", "-c", program],  # noqa: S607 - bash runs the workflow's own gate text.
+        [resolve_bash(), "-c", program],  # Git Bash on Windows, never the WSL stub.
         env={**os.environ, **environment},
         check=False,
         capture_output=True,
