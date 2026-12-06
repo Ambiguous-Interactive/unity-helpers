@@ -609,6 +609,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return left.Capacity == right.Capacity && left.CountSetBits() == right.CountSetBits();
         }
 
+        private static bool SameDeque(Deque<int> left, Deque<int> right)
+        {
+            return left.Capacity == right.Capacity && DefaultEquivalent(left, right);
+        }
+
         private static bool SameCyclicBuffer(CyclicBuffer<int> left, CyclicBuffer<int> right)
         {
             return left.Capacity == right.Capacity && DefaultEquivalent(left, right);
@@ -1149,7 +1154,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 () => new Deque<int>(Deque<int>.DefaultCapacity),
                 "empty",
                 "empty",
-                wireDefault: "capacity 16 when omitted and no items"
+                wireDefault: "capacity 16 when omitted and no items",
+                equivalent: SameDeque
             );
             Marshalled(
                 rows,

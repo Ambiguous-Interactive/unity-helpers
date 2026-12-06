@@ -1020,10 +1020,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
     }
 
     /// <summary>
-    /// Reads and writes <see cref="Uri"/> exactly as protobuf-net does: the UTF-8 bytes of
+    /// Writes <see cref="Uri"/> with protobuf-net's wire encoding: the UTF-8 bytes of
     /// <see cref="Uri.OriginalString"/>, with no inner field keys. The measured originals keep
     /// escapes and letter case exactly as constructed, which is what makes them byte-portable
-    /// across runtimes unlike a type name.
+    /// across runtimes unlike a type name. Reading differs in one deliberate case: a present empty
+    /// region decodes to <c>new Uri("", UriKind.Relative)</c>, where protobuf-net returns
+    /// <c>null</c>.
     /// </summary>
     /// <remarks>
     /// The measure deliberately excludes every prefix: callers wrap this payload in a length or a

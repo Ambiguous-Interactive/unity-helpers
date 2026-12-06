@@ -286,6 +286,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                             $"{entryPoint.Name}: refused with {error.GetType().Name}, not a {nameof(SerializationFailureException)}: {error.Message}"
                         );
                     }
+                    else if (!entryPoint.ThroughSerializer && !(error is InvalidOperationException))
+                    {
+                        /* protobuf-net refuses a type with no contract, and the WallstopProto helper reports a declined payload, both as InvalidOperationException. */
+                        failures.Add(
+                            $"{entryPoint.Name}: refused with {error.GetType().Name}, not an {nameof(InvalidOperationException)}: {error.Message}"
+                        );
+                    }
 
                     continue;
                 }
@@ -334,6 +341,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void HybridEmptyMessageRestoresTheRecordedValue(string rowName)
         {
             AssertRow(rowName);
+        }
+
+        /* The inventory's char row feeds the zero-byte root; this pins the explicit-zero varint a writer may emit. */
+        [TestCase(new byte[] { }, TestName = "CharRoot.ZeroBytes.RestoresU0000")]
+        [TestCase(
+            new byte[] { 0x08, 0x00 },
+            TestName = "CharRoot.ExplicitZeroVarint.RestoresU0000"
+        )]
+        public void CharRootRestoresU0000(byte[] payload)
+        {
+            Assert.That(WProtoFacade.TryDeserialize(payload, out char decoded), Is.True);
+            Assert.That(decoded, Is.EqualTo(default(char)));
+            Assert.That(Serializer.ProtoDeserialize<char>(payload), Is.EqualTo(default(char)));
+        }
+
+        [Test]
+        public void WallstopProtoSupportGapDeclinesTheEmptyPayload()
+        {
+            foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+            {
+                if (
+                    row.Backend == OmittedValueBackend.WallstopProto
+                    && row.Disposition == OmittedValueDisposition.SupportGap
+                )
+                {
+                    Assert.That(
+                        row.ValueType,
+                        Is.EqualTo(typeof(Plane)),
+                        row.Name + " is a WallstopProto support gap this test does not decode."
+                    );
+                }
+            }
+
+            bool served = WProtoFacade.TryDeserialize(Array.Empty<byte>(), out Plane _);
+            Assert.That(served, Is.False);
         }
 
         [Test]

@@ -1061,20 +1061,21 @@ formatter or root marshal for that type on that backend; the type's own `[ProtoC
 
 ### Package types
 
-| Type                                           | JSON                                   | protobuf-net      | WallstopProto          |
-| ---------------------------------------------- | -------------------------------------- | ----------------- | ---------------------- |
-| `FastVector2Int`, `FastVector3Int`, `Parabola` | Every field 0                          | Every field 0     | Every field 0          |
-| `ImmutableBitSet`                              | Capacity 0, empty                      | Capacity 0, empty | Capacity 0, empty      |
-| `BitSet`                                       | Capacity 64, no bits set               | -                 | -                      |
-| `Range<T>`                                     | `min` and `max` 0, both ends inclusive | -                 | -                      |
-| `WGuid`                                        | Empty                                  | -                 | Empty                  |
-| `SerializableType`, `SerializableNullable<T>`  | Empty, or no value for `null`          | -                 | -                      |
-| `SerializableList<T>`                          | Empty                                  | -                 | -                      |
-| Sets, dictionaries, `Deque<T>`                 | Empty                                  | -                 | Empty                  |
-| `CyclicBuffer<T>`                              | Capacity 0, empty                      | -                 | Capacity 0, empty      |
-| `SparseSet`                                    | -                                      | -                 | Universe size 1, empty |
-| `ValueTuple` with two or three items           | -                                      | -                 | Every item 0           |
-| `RandomState`                                  | -                                      | -                 | Every field 0          |
+| Type                                          | JSON                                                                                                                                                                       | protobuf-net      | WallstopProto                                  |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------------------------------- |
+| `FastVector2Int`, `FastVector3Int`            | Every field 0                                                                                                                                                              | Every field 0     | Every field 0                                  |
+| `Parabola`                                    | Refused; the constructor rejects a zero length                                                                                                                             | Every field 0     | Every field 0                                  |
+| `ImmutableBitSet`                             | Capacity 0, empty                                                                                                                                                          | Capacity 0, empty | Capacity 0, empty                              |
+| `BitSet`                                      | Capacity 64, no bits set                                                                                                                                                   | -                 | -                                              |
+| `Range<T>`                                    | `min` and `max` are `default(T)` (0, `false`, `DateTime.MinValue`), both ends inclusive; an omitted bound throws during load when `T` is a reference type such as `string` | -                 | -                                              |
+| `WGuid`                                       | Empty                                                                                                                                                                      | -                 | Empty                                          |
+| `SerializableType`, `SerializableNullable<T>` | Empty, or no value for `null`                                                                                                                                              | -                 | -                                              |
+| `SerializableList<T>`                         | Empty                                                                                                                                                                      | -                 | -                                              |
+| Sets, dictionaries, `Deque<T>`                | Empty                                                                                                                                                                      | -                 | Empty                                          |
+| `CyclicBuffer<T>`                             | Capacity 0, empty                                                                                                                                                          | -                 | Capacity 0, empty                              |
+| `SparseSet`                                   | -                                                                                                                                                                          | -                 | Universe size 1, empty                         |
+| `ValueTuple` with two or three items          | -                                                                                                                                                                          | -                 | Numeric items 0, `string` items `string.Empty` |
+| `RandomState`                                 | -                                                                                                                                                                          | -                 | Every field 0                                  |
 
 ### Base class library types
 

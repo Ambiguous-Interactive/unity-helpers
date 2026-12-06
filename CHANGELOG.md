@@ -41,8 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fix JSON loads of `Matrix4x4`, `Hash128`, `SphericalHarmonicsL2`, `RenderTextureDescriptor` and `ImmutableBitSet` refusing or misreading omitted fields; they now take the type's construction default ([#1457](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1457)).
-- Fix WallstopProto and protobuf loads refusing an empty relative `Uri`, including bytes written by earlier versions; it now reads back as `new Uri("", UriKind.Relative)` ([#1459](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1459)).
+- Fix JSON loads of `Matrix4x4`, `Hash128`, `SphericalHarmonicsL2`, `RenderTextureDescriptor` and `ImmutableBitSet` misreading omitted fields; a saved default `ImmutableBitSet` (`{"capacity":0,...}`) now loads with capacity 0, not 64 ([#1457](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1457)).
+- Fix WallstopProto and hybrid `Serializer` protobuf loads refusing an empty `Uri` region, including older bytes; it now reads as `new Uri("", UriKind.Relative)`, while protobuf-net itself still reads `null` ([#1459](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1459)).
 - Fix JSON loads of partial rays, poses, quaternions, colors, UI color blocks and particle curve multipliers filling omitted fields with nonzero values; they now use Unity's defaults. Particle curves and gradients keep a lone `constant` or `color` ([#1439](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1439)).
 - Fix protobuf saves turning very large finite `Bounds` extents into infinity ([#1438](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1438)).
 - Fix JSON loading changing saved plane geometry. Omitted fields use Unity's defaults ([#1434](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1434)).
