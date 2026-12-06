@@ -2341,8 +2341,9 @@ time without copying, sorting, or mutating the input. Even counts return the ave
 values as a `double`. Null or empty byte input returns false and NaN. The double-span
 overload requires ascending sorted input.
 
-Timed calls allocate zero bytes. The [raw samples](../../performance/byte-median-20261114.csv)
-and [method](../../performance/byte-median-20261114.json) record the measured comparison.
+The [raw samples](../../performance/byte-median-20261114.csv) and
+[method](../../performance/byte-median-20261114.json) record a .NET 9 Linux benchmark of a
+candidate implementation, not the shipped `WallMath` code.
 
 For a binary outcome, use an exact Clopper-Pearson interval when the sample is small or the observed
 rate is close to zero or one:

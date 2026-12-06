@@ -500,7 +500,7 @@ walk, since they cache references to the integer indexing arrays.
 The extra index array speeds up iteration but adds memory and construction cost. Choose this map
 for repeated lookup and iteration only after measuring your own workload. The recorded
 measurements are in the [iteration](../../performance/intmap-iteration-evidence.json),
-[growth](../../performance/intmap-growth-evidence.json),
+[pre-sized construction and refill](../../performance/intmap-growth-evidence.json),
 [consumer replay](../../performance/intmap-consumer-evidence.json) and
 [sparse clear](../../performance/relational-collection-evidence.json) evidence records.
 
