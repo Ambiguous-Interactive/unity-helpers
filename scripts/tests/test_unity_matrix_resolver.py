@@ -441,7 +441,7 @@ def test_no_path_a_unity_workflow_or_its_actions_runs_is_skippable() -> None:
     existing = sorted(name for name in named if (ROOT / name).is_file())
     assert {
         "scripts/lint_unity_test_modules.py",
-        "scripts/tests/test-native-fault-capture.ps1",
+        "scripts/unity/lib/native-global-flags.ps1",
         "scripts/unity/resolve_test_matrix.py",
     } <= set(existing)
     for name in existing:
