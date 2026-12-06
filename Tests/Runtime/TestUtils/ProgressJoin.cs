@@ -16,7 +16,9 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
     /// <remarks>
     /// A worker finishing counts as progress too. The waiting thread polls; it starts no thread of its
     /// own, so the helper compiles on every backend. Callers on a player without worker threads skip
-    /// before creating any.
+    /// before creating any. An empty set, a null worker, or a thread or task that was never started is
+    /// refused, so a wait can never pass while watching nothing. Once every task has finished,
+    /// <see cref="WaitAll"/> rethrows their faults the way <see cref="Task.WaitAll(Task[])"/> does.
     /// </remarks>
     public static class ProgressJoin
     {
@@ -33,6 +35,21 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
             {
                 throw new ArgumentNullException(nameof(workers));
             }
+            if (workers.Length == 0)
+            {
+                throw new ArgumentException("There are no workers to wait for.", nameof(workers));
+            }
+            foreach (Thread worker in workers)
+            {
+                if (worker == null)
+                {
+                    throw new ArgumentException("A worker is null.", nameof(workers));
+                }
+                if ((worker.ThreadState & ThreadState.Unstarted) != 0)
+                {
+                    throw new ArgumentException("A worker was never started.", nameof(workers));
+                }
+            }
             return Wait(new ThreadSet(workers), progress, stallTimeout, hardCap);
         }
 
@@ -47,7 +64,27 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
             {
                 throw new ArgumentNullException(nameof(workers));
             }
-            return Wait(new TaskSet(workers), progress, stallTimeout, hardCap);
+            if (workers.Length == 0)
+            {
+                throw new ArgumentException("There are no workers to wait for.", nameof(workers));
+            }
+            foreach (Task worker in workers)
+            {
+                if (worker == null)
+                {
+                    throw new ArgumentException("A worker is null.", nameof(workers));
+                }
+                if (worker.Status == TaskStatus.Created)
+                {
+                    throw new ArgumentException("A worker was never started.", nameof(workers));
+                }
+            }
+            ProgressJoinResult result = Wait(new TaskSet(workers), progress, stallTimeout, hardCap);
+            if (result.Completed)
+            {
+                Task.WaitAll(workers);
+            }
+            return result;
         }
 
         private static ProgressJoinResult Wait<TWorkers>(
@@ -144,8 +181,7 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
 
             public bool IsFinished(int index)
             {
-                Thread thread = _threads[index];
-                return thread == null || !thread.IsAlive;
+                return !_threads[index].IsAlive;
             }
 
             public void Wait(int index, int milliseconds)
@@ -167,8 +203,7 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
 
             public bool IsFinished(int index)
             {
-                Task task = _tasks[index];
-                return task == null || task.IsCompleted;
+                return _tasks[index].IsCompleted;
             }
 
             public void Wait(int index, int milliseconds)
@@ -179,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
                 }
                 catch (AggregateException)
                 {
-                    // A faulted or cancelled task has finished; the caller observes its outcome.
+                    // A faulted or cancelled task has finished; WaitAll rethrows once all have.
                 }
             }
         }

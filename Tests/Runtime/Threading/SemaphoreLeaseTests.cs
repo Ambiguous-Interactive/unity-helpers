@@ -263,6 +263,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         [Test]
         public void ConcurrentLeasesSerializeTheCriticalSection()
         {
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
+            Assert.Ignore("This player does not support worker threads.");
+#else
             using SemaphoreSlim semaphore = new(1, 1);
             const int workerCount = 8;
             const int incrementsPerWorker = 500;
@@ -296,12 +299,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             Assert.That(joined.Completed, Is.True, $"Workers did not finish: {joined}.");
             Assert.AreEqual(workerCount * incrementsPerWorker, unguardedCounter);
             Assert.AreEqual(1, semaphore.CurrentCount);
+#endif
         }
 
         [TestCase(2)]
         [TestCase(8)]
         public void ConcurrentIndependentSemaphoresPreserveLeaseOwnership(int workerCount)
         {
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
+            Assert.Ignore("This player does not support worker threads.");
+#else
             const int iterations = 5000;
             const int acquisitionsPerRound = 100;
             using CountdownEvent ready = new(workerCount);
@@ -401,6 +408,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             );
             Assert.That(roundTimeouts, Is.Zero, "Workers did not rendezvous while holding leases.");
             Assert.That(completed, Is.EqualTo(workerCount * iterations));
+#endif
         }
 
         [UnityTest]
