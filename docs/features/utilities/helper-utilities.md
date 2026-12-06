@@ -2293,7 +2293,7 @@ ulong mask = GraphReach.Reachable(4, edges, 0); // bits 0, 1 and 2
 ### Descriptive Statistics (`WallMath`)
 
 **One home for the numbers gameplay code keeps re-deriving:** `WallMath.Median`, `Percentile`,
-`Mean` and `StandardDeviation` read an `IReadOnlyList` directly, so a `List<T>`, a `T[]` or a pooled
+`Mean` and `StandardDeviation` accept any `IReadOnlyList`, so a `List<T>`, a `T[]` or a pooled
 buffer all work with no intermediate copy on your side. `TryClopperPearsonInterval` computes an
 exact confidence interval for a measured binomial success rate. `TryExactSignTest` compares paired
 measurements without a large-sample approximation. `TryFisherExactTest` compares two binary groups
