@@ -374,7 +374,12 @@ ORPHAN_KEY_BODY = re.compile(
     r"(?:^[ \t]*[A-Za-z0-9+/]{1,76}={0,2}\r?\n)+[ \t]*-----END (?:[A-Z ]+ )?PRIVATE KEY-----",
     re.MULTILINE | re.ASCII,
 )
-KEY_BODY_LINE = re.compile(r"^[ \t]*[A-Za-z0-9+/]{40,76}={0,2}\r?$", re.MULTILINE | re.ASCII)
+# A run of full body lines takes the short line after it too, which ends the key or the cut log.
+KEY_BODY_RUN = re.compile(
+    r"(?:^[ \t]*[A-Za-z0-9+/]{40,76}={0,2}\r?(?:\n|\Z))+"
+    r"(?:[ \t]*[A-Za-z0-9+/]{1,76}={0,2}\r?(?=\n|\Z))?",
+    re.MULTILINE | re.ASCII,
+)
 
 
 def drop_partial_head(payload: bytes) -> bytes:
@@ -401,7 +406,7 @@ def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
     # Logs only, like ConvertTo-UnitySafeLogText; artifacts must keep their recorded hashes.
     # Complete blocks are already redacted, so any END marker left closes an orphaned body.
     text = ORPHAN_KEY_BODY.sub("<redacted:pem-private-key>", text)
-    text = KEY_BODY_LINE.sub("<redacted:pem-private-key>", text)
+    text = KEY_BODY_RUN.sub("<redacted:pem-private-key>\n", text)
     redacted = EMAIL_ADDRESS.sub("<redacted:email-address>", text).encode("utf-8")
     if len(redacted) > limit:
         redacted = drop_partial_head(redacted[-limit:])

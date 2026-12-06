@@ -829,6 +829,7 @@ KEY_LAST_LINE = "Zm9vYmFyMTIzNDU2Nzg5MA=="
         (WORKER_LOG_TAIL_BYTES // 65 * 3, False, ""),
         (4, True, "    "),
         (WORKER_LOG_TAIL_BYTES // 69 * 3, False, "\t"),
+        (WORKER_LOG_TAIL_BYTES // 65 * 3, None, ""),
     ],
     ids=[
         "begin just outside the read",
@@ -836,12 +837,21 @@ KEY_LAST_LINE = "Zm9vYmFyMTIzNDU2Nzg5MA=="
         "body fills the read",
         "indented body crosses the read",
         "indented body fills the read",
+        "log ends inside the body",
     ],
 )
 def test_worker_log_tail_redacts_key_bodies_whose_begin_is_outside_the_read(
-    tmp_path: Path, lines: int, closed: bool, indent: str
+    tmp_path: Path, lines: int, closed: bool | None, indent: str
 ) -> None:
     body = f"{indent}{KEY_LINE}\n" * lines
+    if closed is None:
+        # The worker stopped mid-key: a short fragment, no END marker, nothing after it.
+        log = tmp_path / "mode-controller.log"
+        log.write_bytes(f"start\n-----BEGIN PRIVATE KEY-----\n{body}{KEY_LAST_LINE}".encode())
+        tail = read_log_tail(log)
+        assert KEY_LINE not in tail
+        assert KEY_LAST_LINE not in tail
+        return
     if closed:
         body += f"{indent}{KEY_LAST_LINE}\n{indent}-----END PRIVATE KEY-----\n"
     # Fill so the BEGIN marker lands before the doubled read window.
