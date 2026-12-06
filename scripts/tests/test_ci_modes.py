@@ -752,9 +752,6 @@ def test_worker_log_tail_is_bounded_line_aligned_and_redacted(
     assert tail == expected_prefix + "serial <redacted:unity-serial> in use\nlast line \ufffd\n"
 
 
-CUT_TOKEN = b"ghp_" + b"A" * 36
-
-
 @pytest.mark.parametrize(
     ("content", "expected"),
     [
@@ -764,16 +761,11 @@ CUT_TOKEN = b"ghp_" + b"A" * 36
             (b"progress-1%\r" * 1000)[-WORKER_LOG_TAIL_BYTES:].partition(b"\r")[2],
         ),
         (b"\n" + b"y" * WORKER_LOG_TAIL_BYTES, b"y" * WORKER_LOG_TAIL_BYTES),
-        (
-            CUT_TOKEN + b" " + b"z" * (WORKER_LOG_TAIL_BYTES - 20),
-            b"z" * (WORKER_LOG_TAIL_BYTES - 20),
-        ),
     ],
     ids=[
         "one long line",
         "carriage-return progress",
         "newline just before the window",
-        "token cut at the window edge",
     ],
 )
 def test_worker_log_tail_keeps_a_window_without_a_line_break(
@@ -783,13 +775,55 @@ def test_worker_log_tail_keeps_a_window_without_a_line_break(
     log.write_bytes(content)
     tail = read_log_tail(log)
     assert tail.encode("utf-8") == expected
-    assert b"AAAA" not in tail.encode("utf-8")
+
+
+CUT_VALUE = "S3cr3tValueThatMustNotAppear0123456789"
+
+
+@pytest.mark.parametrize(
+    ("head", "body"),
+    [
+        ("Access", f" token: {CUT_VALUE}\r"),
+        ("UNITY_PASSWOR", f"D = {CUT_VALUE}\r"),
+        ("Authorization: Bearer", f" {CUT_VALUE}\r"),
+        (f'{{"token": "ghp_{"A" * 10}', f'{"A" * 26}","x":"'),
+        (
+            "-----BEGIN PRIVATE KEY-----\n",
+            f"{CUT_VALUE}a\n{CUT_VALUE}b\n-----END PRIVATE KEY-----\n",
+        ),
+    ],
+    ids=["split prefix", "split variable name", "split bearer", "no whitespace", "key body"],
+)
+def test_worker_log_tail_redacts_before_cutting_the_window(
+    tmp_path: Path, head: str, body: str
+) -> None:
+    # The pattern prefix ends one byte before the printed window starts.
+    filler = "z" * (WORKER_LOG_TAIL_BYTES - len(body.encode("utf-8")))
+    log = tmp_path / "mode-controller.log"
+    log.write_text("start\n" + head + body + filler, encoding="utf-8")
+    tail = read_log_tail(log)
+    assert len(tail.encode("utf-8")) <= WORKER_LOG_TAIL_BYTES
+    assert CUT_VALUE not in tail
+    assert "AAAA" not in tail
 
 
 def test_worker_log_tail_redacts_email_addresses(tmp_path: Path) -> None:
     log = tmp_path / "mode-controller.log"
     log.write_bytes(b"Licensing user Some.Person@Example.com signed in\n")
     assert read_log_tail(log) == "Licensing user <redacted:email-address> signed in\n"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Library/PackageCache/com.unity.test-framework@7a3849e09bd0/UnityEngine.TestRunner/a.cs\n",
+        "Resolved com.unity.ugui@2.0.0 from the registry\n",
+    ],
+)
+def test_worker_log_tail_keeps_package_references(tmp_path: Path, line: str) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_text(line, encoding="utf-8")
+    assert read_log_tail(log) == line
 
 
 def test_artifact_redaction_keeps_email_addresses_so_recorded_hashes_hold() -> None:
