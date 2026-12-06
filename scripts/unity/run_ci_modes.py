@@ -81,6 +81,7 @@ class Worker:
     started: float
     ended: float | None = None
     forced: bool = False
+    retained: Path | None = None
 
 
 def read_selection(raw: str, profiles_raw: str) -> tuple[list[str], dict[str, str]]:
@@ -365,6 +366,15 @@ def publish_isolated_evidence(worker: Worker) -> None:
 
 
 EMAIL_ADDRESS = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[^\W_]|[.-])+\.[a-z]{2,}", re.IGNORECASE)
+# A key whose BEGIN marker lies before the read window leaves a bare body behind: full base64
+# lines, then a short last line and the END marker. Neither carries the marker the shared
+# pem-private-key pattern needs. Body lines are 64 characters (RFC 7468), at most 76 from lax
+# encoders, so longer runs of letters stay readable.
+ORPHAN_KEY_BODY = re.compile(
+    r"(?:^[ \t]*[A-Za-z0-9+/]{1,76}={0,2}\r?\n)+[ \t]*-----END (?:[A-Z ]+ )?PRIVATE KEY-----",
+    re.MULTILINE | re.ASCII,
+)
+KEY_BODY_LINE = re.compile(r"^[ \t]*[A-Za-z0-9+/]{40,76}={0,2}\r?$", re.MULTILINE | re.ASCII)
 
 
 def drop_partial_head(payload: bytes) -> bytes:
@@ -389,6 +399,9 @@ def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
         payload = drop_partial_head(payload)
     text = redact_credentials(payload.decode("utf-8", errors="replace"))[0]
     # Logs only, like ConvertTo-UnitySafeLogText; artifacts must keep their recorded hashes.
+    # Complete blocks are already redacted, so any END marker left closes an orphaned body.
+    text = ORPHAN_KEY_BODY.sub("<redacted:pem-private-key>", text)
+    text = KEY_BODY_LINE.sub("<redacted:pem-private-key>", text)
     redacted = EMAIL_ADDRESS.sub("<redacted:email-address>", text).encode("utf-8")
     if len(redacted) > limit:
         redacted = drop_partial_head(redacted[-limit:])
@@ -420,7 +433,8 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
         if code == 0 and not worker.forced:
             continue
         status = "was stopped by the controller" if worker.forced else describe_exit(code)
-        log = Path(str(worker.mode.parameters["ArtifactsPath"])) / "mode-controller.log"
+        folder = worker.retained or Path(str(worker.mode.parameters["ArtifactsPath"]))
+        log = folder / "mode-controller.log"
         print(
             f"::error::Unity mode worker {worker.mode.key} {status}, so the "
             f"{worker.mode.outcome_key} outcome failed whatever results it saved. "
@@ -600,6 +614,7 @@ def run(
                 retained_folder.parent.mkdir(parents=True, exist_ok=True)
                 worker_logs[shard.mode.key].close()
                 shutil.move(str(secondary_folder), retained_folder)
+                shard.retained = retained_folder
                 if all(
                     worker.process.returncode == 0 and not worker.forced
                     for worker in (primary, shard)

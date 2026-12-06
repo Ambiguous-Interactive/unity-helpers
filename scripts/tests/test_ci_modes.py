@@ -87,7 +87,9 @@ def test_editmode_shards_partition_every_assembly_and_keep_isolation_complete(
 
 
 @pytest.mark.parametrize("failed", [False, True])
-def test_real_shard_worker_is_required_for_editmode_outcome(tmp_path: Path, failed: bool) -> None:
+def test_real_shard_worker_is_required_for_editmode_outcome(
+    tmp_path: Path, failed: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
     modes, preparation, environment, shell = make_control(tmp_path)
     runner = Path(environment["UH_MODE_RUNNER"])
     script = runner.read_text(encoding="utf-8")
@@ -136,6 +138,14 @@ def test_real_shard_worker_is_required_for_editmode_outcome(tmp_path: Path, fail
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["Outcomes"]["editmode"] == ("failure" if failed else "success")
     assert "editmode_shard" not in receipt["Outcomes"]
+    output = capsys.readouterr().out
+    if failed:
+        # The shard folder moved under the primary before reporting; the report follows it.
+        retained_log = tmp_path / "editmode/shards/1/mode-controller.log"
+        assert "Unity mode worker editmode_shard exited 1" in output
+        assert f"Worker log: {retained_log}\n" in output
+        assert "worker log is unavailable" not in output
+        assert "Controlled shard failure." in output
     if not failed:
         import xml.etree.ElementTree as ET
 
@@ -805,6 +815,56 @@ def test_worker_log_tail_redacts_before_cutting_the_window(
     assert len(tail.encode("utf-8")) <= WORKER_LOG_TAIL_BYTES
     assert CUT_VALUE not in tail
     assert "AAAA" not in tail
+
+
+KEY_LINE = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" + "k" * 12
+KEY_LAST_LINE = "Zm9vYmFyMTIzNDU2Nzg5MA=="
+
+
+@pytest.mark.parametrize(
+    ("lines", "closed", "indent"),
+    [
+        (4, True, ""),
+        (WORKER_LOG_TAIL_BYTES // 65 * 3, True, ""),
+        (WORKER_LOG_TAIL_BYTES // 65 * 3, False, ""),
+        (4, True, "    "),
+        (WORKER_LOG_TAIL_BYTES // 69 * 3, False, "\t"),
+    ],
+    ids=[
+        "begin just outside the read",
+        "body crosses the read",
+        "body fills the read",
+        "indented body crosses the read",
+        "indented body fills the read",
+    ],
+)
+def test_worker_log_tail_redacts_key_bodies_whose_begin_is_outside_the_read(
+    tmp_path: Path, lines: int, closed: bool, indent: str
+) -> None:
+    body = f"{indent}{KEY_LINE}\n" * lines
+    if closed:
+        body += f"{indent}{KEY_LAST_LINE}\n{indent}-----END PRIVATE KEY-----\n"
+    # Fill so the BEGIN marker lands before the doubled read window.
+    filler = "x" * (2 * WORKER_LOG_TAIL_BYTES - len(body.encode("utf-8")) + 64)
+    filler = "\n".join(filler[i : i + 100] for i in range(0, len(filler), 100)) + "\n"
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(
+        f"start\n-----BEGIN PRIVATE KEY-----\n{filler if lines == 4 else ''}{body}tail line\n".encode()
+    )
+    tail = read_log_tail(log)
+    assert "BEGIN PRIVATE KEY" not in tail
+    assert KEY_LINE not in tail
+    assert KEY_LAST_LINE not in tail
+    assert tail.endswith("tail line\n")
+
+
+def test_worker_log_tail_keeps_ordinary_lines_above_a_mentioned_end_marker(tmp_path: Path) -> None:
+    lines = "".join(f"line {i}: NullReferenceException in Foo.Bar\n" for i in range(300))
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(f"{lines}parsing -----END RSA PRIVATE KEY----- ok\nfinal\n".encode())
+    tail = read_log_tail(log)
+    assert "line 299: NullReferenceException in Foo.Bar\n" in tail
+    assert "<redacted" not in tail
 
 
 def test_worker_log_tail_redacts_email_addresses(tmp_path: Path) -> None:
