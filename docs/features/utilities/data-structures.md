@@ -543,8 +543,6 @@ and shared-low-bit keys each used 64 and 1,024 entries.
 | Mono 6.14.1 x64, Linux    | 1.005–1.255                 |
 
 The extra index array improves iteration while increasing memory and construction costs.
-At 1,024 entries, fresh construction and fill on Mono took 24–29% longer; the shared-low-bit
-miss case took 10.3% longer.
 Choose this map for repeated lookup and iteration only after measuring your workload.
 These measurements do not qualify IL2CPP, Unity editor timings, arbitrary value sizes, or
 large-table cache behavior. Runtime results used different operating systems and must not

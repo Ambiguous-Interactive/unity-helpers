@@ -1336,8 +1336,8 @@ is best effort: a deletion failure can leave that temporary file behind. Cancell
 that final check can still publish the complete new file. Appending records has a separate contract: a
 cancelled append may have written part of its new record.
 
-[Durable File Guarantees](./durable-file-guarantees.md) records the platform matrix, the failure
-model, and the design options for a stronger multi-file transaction API.
+[Durable File Guarantees](./durable-file-guarantees.md) records the platform matrix and the failure
+model.
 
 **What it promises:**
 
@@ -2342,8 +2342,8 @@ values as a `double`. Null or empty byte input returns false and NaN. The double
 overload requires ascending sorted input.
 
 On .NET 9 Linux at 8, 256 and 4,096 elements, the concrete loops take 0.886, 0.403 and 0.262 of
-the interface-indexing time for arrays, and 0.937, 0.496 and 0.356 for lists. The smallest array and
-wrapped-list cases, whose paths do not use the concrete loops, measured 2–3% slower. Timed calls allocate
+the interface-indexing time for arrays, and 0.937, 0.496 and 0.356 for lists. At 8 elements, the direct-array
+and wrapped-list controls, whose code did not change, measured 2–3% slower. Timed calls allocate
 zero bytes. These host results do not qualify Unity or player throughput. See the
 [raw samples](../../performance/byte-median-20261114.csv) and
 [method](../../performance/byte-median-20261114.json).

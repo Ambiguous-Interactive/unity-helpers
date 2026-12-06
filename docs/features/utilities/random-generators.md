@@ -245,17 +245,19 @@ deterministic mixers, not cryptographic hashes.
 
 ### Seeded streams that moved
 
-Reproducibility is a promise about a _given version_. Two changes in 3.6.0 alter what some
+Reproducibility is a promise about a _given version_. Three changes in 3.6.0 alter what some
 generators return for a given seed, so a replay, a saved procedural world or a golden test recorded
 under 3.5.1 or earlier does not reproduce on 3.6.0 or later:
 
-| generator                                                 | what moved                                              | why                                                                                                                 |
-| --------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `XoroShiroRandom`                                         | **every** draw                                          | It returns the strong high half of its word; 3.5.1 and earlier returned the linear low half.                        |
-| `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` | `NextUlong`, `NextLong`, `NextDouble`, `NextUlong(max)` | One state advance per 64-bit draw instead of two. `NextUint`, `Next`, `NextBool` and `NextFloat` are **unchanged**. |
-| `Xoshiro256StarStar`                                      | nothing                                                 | Added in 3.6.0, so no earlier stream exists.                                                                        |
+| generator                                                 | what moved                                              | why                                                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `XoroShiroRandom`                                         | **every** draw                                          | It returns the strong high half of its word; 3.5.1 and earlier returned the linear low half.                |
+| `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` | `NextUlong`, `NextLong`, `NextDouble`, `NextUlong(max)` | One state advance per 64-bit draw instead of two. `NextUint`, `NextBool` and `NextFloat` are **unchanged**. |
+| `Xoshiro256StarStar`                                      | nothing                                                 | Added in 3.6.0, so no earlier stream exists.                                                                |
 
-Every other generator returns the same stream for a given seed. If you need the old stream, pin the package version that
+In every generator, `Next()` and `NextLong()` also return different values for a given seed,
+because 3.6.0 keeps them inside `[0, max)`. Outside the table, raw `NextUint` and `NextUlong`
+streams and saved generator state are unchanged. If you need the old stream, pin the package version that
 produced it; a save format that must survive a generator change should record the drawn values, or
 the generator's `InternalState`, rather than a seed.
 
