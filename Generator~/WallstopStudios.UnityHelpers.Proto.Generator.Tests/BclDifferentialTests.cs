@@ -610,6 +610,25 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 new Uri("/relative/path", UriKind.RelativeOrAbsolute),
                 "0A0E2F72656C61746976652F70617468"
             );
+
+            Uri emptyRelative = new Uri(string.Empty, UriKind.Relative);
+            FacadeRootRoundTrips(emptyRelative, "0A00");
+            BclScalarContract emptyMember = new BclScalarContract { Source = emptyRelative };
+            string emptyOracle = OracleHex(emptyMember);
+            Assert.AreEqual(emptyOracle, MineHex(emptyMember));
+            StringAssert.Contains("4A00", emptyOracle);
+            Assert.IsTrue(
+                WProtoFacade.TryDeserialize(Parse(emptyOracle), out BclScalarContract emptyRead)
+            );
+            Assert.AreEqual(string.Empty, emptyRead.Source.OriginalString);
+            Assert.IsFalse(emptyRead.Source.IsAbsoluteUri);
+            using (MemoryStream stream = new MemoryStream(Parse(emptyOracle)))
+            {
+                Assert.IsNull(
+                    ProtoBuf.Serializer.Deserialize<BclScalarContract>(stream).Source,
+                    "protobuf-net reads the same empty region as null"
+                );
+            }
 #endif
 
             Assert.IsTrue(
@@ -704,10 +723,12 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 TryRead("FFFE", WProtoUriFormatter.Instance, out Uri _),
                 "invalid UTF-8 inside a Uri region"
             );
-            Assert.IsFalse(
-                TryRead("", WProtoUriFormatter.Instance, out Uri _),
-                "an empty Uri region refuses rather than manufacturing a value"
+            Assert.IsTrue(
+                TryRead("", WProtoUriFormatter.Instance, out Uri empty),
+                "an empty Uri region is the empty relative Uri the writer emits"
             );
+            Assert.AreEqual(string.Empty, empty.OriginalString);
+            Assert.IsFalse(empty.IsAbsoluteUri);
             Assert.IsFalse(
                 TryRead(
                     "68747470733A2F2F4558414D504C452E636F6D3AEFBFBD2F",

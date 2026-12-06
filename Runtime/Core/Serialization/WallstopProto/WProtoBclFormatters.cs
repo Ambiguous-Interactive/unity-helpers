@@ -1031,8 +1031,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
     /// root form. Writing uses the same forgiving encoder as every other string-shaped field, so
     /// an unpaired surrogate becomes U+FFFD bytes rather than an exception from inside a save;
     /// reading stays strict, because wire bytes that are not valid UTF-8 are corruption to refuse,
-    /// not text to invent. An empty region refuses rather than manufacturing a value no
-    /// constructor could have produced.
+    /// not text to invent. An empty region is the empty relative <see cref="Uri"/> that
+    /// <c>new Uri("", UriKind.Relative)</c> writes; an absent member or a zero-byte root stays
+    /// <c>null</c>.
     /// </remarks>
     public sealed class WProtoUriFormatter : IWProtoFormatter<Uri>
     {
@@ -1057,6 +1058,18 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
         /// <inheritdoc />
         public bool TryRead(ref WProtoReader reader, out Uri value)
         {
+            if (reader.Malformed)
+            {
+                value = null;
+                return false;
+            }
+
+            if (reader.End)
+            {
+                value = new Uri(string.Empty, UriKind.Relative);
+                return true;
+            }
+
             if (!reader.TryReadRemaining(out ReadOnlySpan<byte> payload))
             {
                 reader.MarkMalformed();

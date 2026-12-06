@@ -2694,8 +2694,9 @@ Two further standard-library types are measured and served on the same terms:
 - **`Uri`**: the UTF-8 bytes of `Uri.OriginalString` under one length prefix,
   identical form at a member and at a root. Because the bytes carry the original spelling (letter
   case, escapes, no invented trailing slash), reading is byte-portable across runtimes: relative and
-  absolute forms survive as constructed, malformed text refuses rather than decoding into some other
-  value, and an empty region refuses outright.
+  absolute forms survive as constructed, and malformed text refuses rather than decoding into some
+  other value. An empty region reads as `new Uri("", UriKind.Relative)`, the value that writes it;
+  protobuf-net reads the same bytes as `null`.
 
 The rest of the standard library stays refused deliberately, each with its reason recorded here:
 

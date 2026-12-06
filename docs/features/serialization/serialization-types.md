@@ -1087,7 +1087,7 @@ types. The root column is zero bytes; the message column is a present message wi
 | `TimeSpan` | `TimeSpan.Zero`     | `TimeSpan.Zero`                    |
 | `Guid`     | `Guid.Empty`        | `Guid.Empty`                       |
 | `decimal`  | 0                   | 0                                  |
-| `Uri`      | `null`              | Refused                            |
+| `Uri`      | `null`              | `new Uri("", UriKind.Relative)`    |
 | `char`     | `'\0'`              | `'\0'`                             |
 
 ## Best Practices

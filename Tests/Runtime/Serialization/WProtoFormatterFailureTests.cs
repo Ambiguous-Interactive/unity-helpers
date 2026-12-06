@@ -148,22 +148,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [TestCase("https://example.com:443/a")]
         public void UriEmptyAndRelativePolicyIsPreserved(string text)
         {
-            bool accepted = text.Length != 0;
+            bool absolute = text.StartsWith("https:", StringComparison.Ordinal);
             WProtoReader reader = new WProtoReader(Encoding.UTF8.GetBytes(text));
-            Assert.AreEqual(
-                accepted,
-                WProtoUriFormatter.Instance.TryRead(ref reader, out Uri value)
-            );
-            if (accepted)
-            {
-                Assert.AreEqual(text, value.OriginalString);
-                Assert.IsFalse(reader.Malformed);
-            }
-            else
-            {
-                Assert.IsTrue(value == null);
-                AssertCannotContinue(ref reader);
-            }
+            Assert.IsTrue(WProtoUriFormatter.Instance.TryRead(ref reader, out Uri value));
+            Assert.AreEqual(text, value.OriginalString);
+            Assert.AreEqual(absolute, value.IsAbsoluteUri);
+            Assert.IsFalse(reader.Malformed);
+            Assert.IsTrue(reader.End);
         }
 
         [TestCase(0)]

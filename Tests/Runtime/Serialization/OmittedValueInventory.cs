@@ -557,11 +557,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 return left == null && right == null;
             }
 
-            return string.Equals(
-                left.OriginalString,
-                right.OriginalString,
-                StringComparison.Ordinal
-            );
+            return left.IsAbsoluteUri == right.IsAbsoluteUri
+                && string.Equals(
+                    left.OriginalString,
+                    right.OriginalString,
+                    StringComparison.Ordinal
+                );
         }
 
         private static bool SameRectOffset(RectOffset left, RectOffset right)
@@ -1251,18 +1252,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 equivalent: SameUri,
                 variant: "ZeroBytes"
             );
-            Provided<Uri>(
+            Provided(
                 rows,
-                OmittedValueDisposition.Deliberate,
-                null,
-                "null",
-                "refused",
+                OmittedValueDisposition.Matches,
+                () => new Uri(string.Empty, UriKind.Relative),
+                "new Uri(\"\", UriKind.Relative)",
+                "new Uri(\"\", UriKind.Relative)",
                 volume => volume.uri,
                 23,
-                wireDefault: "none; protobuf-net reads a present empty Uri string as null",
-                reason: "a present empty Uri string is refused, while protobuf-net reads it as null; a written new Uri(\"\", UriKind.Relative) therefore does not round-trip",
+                limits: "protobuf-net reads the same bytes as null",
                 equivalent: SameUri,
-                refuses: true,
                 zeroByteRoot: false,
                 emptyRootField: true,
                 variant: "EmptyMessage"
