@@ -113,7 +113,7 @@ is neither a component class nor an interface produces empty results.
 
 ## Coroutine Wait Pools
 
-Unity allocates a new `WaitForSeconds`/`WaitForSecondsRealtime` every time you yield with a literal. `Buffers.GetWaitForSeconds(...)` and `Buffers.GetWaitForSecondsRealTime(...)` pool those instructions to reduce coroutine allocations, but each distinct duration used to stick around forever. Large ranges (randomized cooldowns, tweens, etc.) could leak thousands of instances.
+Unity allocates a new `WaitForSeconds`/`WaitForSecondsRealtime` every time you yield with a literal. `Buffers.GetWaitForSeconds(...)` and `Buffers.GetWaitForSecondsRealTime(...)` pool those instructions to reduce coroutine allocations. With the default limit the cache is bounded, so large ranges of durations (randomized cooldowns, tweens, etc.) cannot accumulate thousands of cached instances.
 
 Constant, computed, and random finite durations are supported. With the default settings, the cache
 uses the exact float value and retains at most 512 distinct durations; further values allocate a
@@ -179,7 +179,7 @@ void OnGUI()
 
 > ⚠️ **Limit warnings:** In Editor and Development builds the first limit hit (and every 25th after) emits a warning so you can spot misuses quickly. Production builds skip the log to avoid noise.
 >
-> ✅ **Deterministic fallback:** When the cache refuses a duration, `Buffers.GetWaitForSeconds*` still returns a valid instruction; it just isn’t cached, so highly variable waits no longer lead to unbounded memory growth.
+> ✅ **Deterministic fallback:** When the cache refuses a duration, `Buffers.GetWaitForSeconds*` returns a valid instruction that isn’t cached, so highly variable waits do not grow memory without bound.
 
 ---
 
@@ -1336,8 +1336,8 @@ is best effort: a deletion failure can leave that temporary file behind. Cancell
 that final check can still publish the complete new file. Appending records has a separate contract: a
 cancelled append may have written part of its new record.
 
-[Durable File Guarantees](./durable-file-guarantees.md) records the platform matrix, the failure
-model, and the design options for a stronger multi-file transaction API.
+[Durable File Guarantees](./durable-file-guarantees.md) records the platform matrix and the failure
+model.
 
 **What it promises:**
 
@@ -1989,7 +1989,7 @@ pixels are unavailable, so an opaque color texture cannot hide transparency stor
 Read an exact `SpriteAlphaMask`, for example from the original PNG in the Editor, and use the
 mask overload for those sprites.
 
-The sprite overload scans effective alpha directly without creating a mask array. Both overloads stop scanning a row after finding its two visible edges. Dense masks benefit most; transparent cached masks measured 6–9% slower. See the [row-scan measurements and replay](../../performance/sprite-bounds-row-scan.md).
+The sprite overload scans effective alpha directly without creating a mask array. Both overloads stop scanning a row after finding its two visible edges. See the [row-scan measurements and replay](../../performance/sprite-bounds-row-scan.md).
 Read bounds when the sprite or its source changes. If you already hold a `SpriteAlphaMask`, use
 the mask overload to avoid reading the texture again. The mask overload checks dimensions and
 coordinates, borrows the pixel array, and allocates no result storage.
@@ -2293,17 +2293,19 @@ ulong mask = GraphReach.Reachable(4, edges, 0); // bits 0, 1 and 2
 ### Descriptive Statistics (`WallMath`)
 
 **One home for the numbers gameplay code keeps re-deriving:** `WallMath.Median`, `Percentile`,
-`Mean` and `StandardDeviation` read an `IReadOnlyList` directly, so a `List<T>`, a `T[]` or a pooled
-buffer all work with no intermediate copy on your side. `TryClopperPearsonInterval` computes an
+`Mean` and `StandardDeviation` take an `IReadOnlyList` (`Mean` of `float`, `double`, `int` or `long`;
+`StandardDeviation` of `float` or `double`), so a `List<T>` or an exact-length `T[]` works with no
+copy on your side. A `PooledArray<T>` is not a list and its rented array can be longer than its
+contents, so pass its values as a list or an exact-length array. `TryClopperPearsonInterval` computes an
 exact confidence interval for a measured binomial success rate. `TryExactSignTest` compares paired
 measurements without a large-sample approximation. `TryFisherExactTest` compares two binary groups
 with fixed margins. Sorting for median and percentile happens on a pooled internal copy, so your
 list is never reordered.
 
 `Mean` and `StandardDeviation` snapshot numeric `List<T>` inputs into privately owned pooled
-arrays and return them before the call exits. No disposable handle escapes. Array inputs retain
-their direct path, and other `IReadOnlyList<T>` implementations retain their indexed reads.
-Population/sample behavior, accumulation order and caller contents remain unchanged.
+arrays and return them before the call exits. No disposable handle escapes. Array inputs are read
+directly, and other `IReadOnlyList<T>` implementations through their indexer. Neither method
+modifies the caller's contents.
 
 <!-- doc-sample: compiles -->
 
@@ -2335,18 +2337,15 @@ Conventions, chosen once so callers do not have to guess:
 
 For unsorted byte channels, `WallMath.TryMedian` accepts arrays, read-only spans, and
 `IReadOnlyList<byte>`. Arrays and exact `List<byte>` instances use concrete loops even through the read-only
-interface. Derived lists and other implementations retain interface indexing. It counts values in a fixed 256-bin
+interface. Derived lists and other implementations use interface indexing. It counts values in a fixed 256-bin
 stack histogram, taking O(n + 256)
 time without copying, sorting, or mutating the input. Even counts return the average of both middle
-values as a `double`. Null or empty byte input returns false and NaN. The existing double-span
-overload still requires ascending sorted input.
+values as a `double`. Null or empty byte input returns false and NaN. The double-span
+overload requires ascending sorted input.
 
-A three-process .NET 9 Linux helper comparison at 8, 256 and 4,096 elements supports this dispatch:
-paired median candidate/baseline ratios for interface arrays were 0.886, 0.403 and 0.262; list ratios
-were 0.937, 0.496 and 0.356. The smallest unchanged-array and wrapped-list controls regressed about
-3%. These observations do not qualify Unity or player throughput. All timed calls allocated zero
-bytes under a working 4,120-byte positive control. See the [raw samples](../../performance/byte-median-20261114.csv)
-and [method, sources and process records](../../performance/byte-median-20261114.json).
+The [raw samples](../../performance/byte-median-20261114.csv) and
+[method](../../performance/byte-median-20261114.json) record a .NET 9 Linux benchmark of a
+candidate implementation, not the shipped `WallMath` code.
 
 For a binary outcome, use an exact Clopper-Pearson interval when the sample is small or the observed
 rate is close to zero or one:

@@ -136,7 +136,7 @@ cleanup fails. Unity dispatches and logs exceptions from `OnDisable` and `OnDest
 In EditMode, destruction invokes those callbacks immediately. A callback's clear request for another
 singleton type waits until the current type finishes, including when the objects share a GameObject
 or have a parent/child relationship. Repeated requests for a pending or clearing type are ignored.
-The outermost clear finishes all queued requests before returning. In PlayMode, Unity still defers
+The outermost clear finishes all queued requests before returning. In PlayMode, Unity defers
 object destruction normally; startup cache-only resets preserve authored objects.
 
 Singleton components on a GameObject pending destruction, including inactive children and other
@@ -152,8 +152,8 @@ calls `ClearInstance()` or immediately destroys its own singleton, that `Instanc
 
 While an explicit clear is running synchronously, callbacks can still resolve unaffected live
 instances but cannot create missing ones. Deferred PlayMode callbacks run after the clear returns
-and follow the normal lookup policy; the application-shutdown guard still prevents creation while
-Unity is quitting. See [the deferred cleanup regression](https://github.com/Ambiguous-Interactive/unity-helpers/issues/729).
+and follow the normal lookup policy; the application-shutdown guard prevents creation while
+Unity is quitting.
 
 Example: Simple service
 
@@ -231,7 +231,7 @@ public sealed class SaveManager : RuntimeSingleton<SaveManager>
 }
 ```
 
-`SaveManager.Instance` now returns the instance in the scene when there is one and `null` when there
+`SaveManager.Instance` returns the instance in the scene when there is one and `null` when there
 is not, logging one warning naming the type instead of substituting an empty stand-in. The policy
 governs _creation_ only; an instance you authored is still found and still served.
 
@@ -435,7 +435,7 @@ if (ItemsDb.TryGetById(42, out var sword)) { /* equip sword */ }
 
 Tips
 
-- The auto-creator now maintains `Assets/Resources/Wallstop Studios/Unity Helpers/ScriptableObjectSingletonMetadata.asset`, which records the exact `Resources` load path + GUID for every singleton asset. At runtime, `ScriptableObjectSingleton<T>` consults this metadata so it can call `Resources.Load("Folder/MySingleton")` directly (or `Resources.LoadAll` scoped to `Folder/` when it needs to detect duplicates) and never falls back to `Resources.LoadAll(string.Empty)`.
+- The auto-creator maintains `Assets/Resources/Wallstop Studios/Unity Helpers/ScriptableObjectSingletonMetadata.asset`, which records the exact `Resources` load path + GUID for every singleton asset. At runtime, `ScriptableObjectSingleton<T>` consults this metadata so it can call `Resources.Load("Folder/MySingleton")` directly (or `Resources.LoadAll` scoped to `Folder/` when it needs to detect duplicates) and never falls back to `Resources.LoadAll(string.Empty)`.
 - When metadata is missing or stale (e.g., if you deleted the metadata asset in a test project), the runtime logs a warning once per type and falls back to a bounded search (`Resources.Load<T>(typeName)` + editor-only `AssetDatabase` lookups) instead of scanning the entire `Resources` tree.
 - Keep serialized lists as your source of truth; build dictionaries at load/validate.
 - Use `[ScriptableSingletonPath]` to place the asset predictably under `Resources/`.

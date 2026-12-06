@@ -2,7 +2,7 @@
 
 <!-- cspell:ignore PRD Prd -->
 
-**TL;DR:** Use `PRNG.Instance` for 10-15x faster random generation than `UnityEngine.Random`, with a rich API for vectors, colors, weighted selection, and more.
+**TL;DR:** Use `PRNG.Instance` for faster random generation than `UnityEngine.Random`, with a rich API for vectors, colors, weighted selection, and more.
 
 ---
 
@@ -12,7 +12,7 @@ Unity Helpers provides 20+ high-performance pseudo-random number generators (PRN
 
 ### Key Features
 
-- **10-15x faster** than `UnityEngine.Random` (see [benchmarks](../../performance/random-performance.md))
+- **Faster** than `UnityEngine.Random` (see [benchmarks](../../performance/random-performance.md))
 - **Thread-safe** access via `PRNG.Instance` (thread-local)
 - **Rich API**: vectors, colors, Gaussian distributions, weighted selection, subset sampling
 - **Feel-good randomness**: exact-average PRD, pity timers, and weighted shuffle bags
@@ -88,13 +88,13 @@ public static class RandomReplayExample
 ```
 
 `FlurryBurstRandom`, `PhotonSpinRandom` and `StormDropRandom` copy their logical payload directly
-into an independent saved array. Snapshot creation uses no pooled scratch buffer. Existing payload
-layouts, cached Gaussian samples and partly consumed bool and byte reservoirs remain compatible.
+into an independent saved array. The payload layout, cached Gaussian samples and partly consumed
+bool and byte reservoirs are compatible with payloads saved by earlier versions.
 
 For the 20 managed generators, `Copy()`, snapshot construction, and protobuf restoration retain
 pending Gaussian samples and partly consumed bool and byte reservoirs. Mixed draws continue with
-the same values and state, whether those caches are empty or primed. `WyRandom.Copy()` now preserves
-these caches too, so copying after a bool, byte, or Gaussian draw no longer changes the continuation.
+the same values and state, whether those caches are empty or primed. In 3.5.1 and earlier,
+`WyRandom.Copy()` dropped these caches, so a copy made after a mixed draw changed the continuation.
 
 `UnityRandom` resumes too, and it is worth knowing how. Its position belongs to
 `UnityEngine.Random`'s engine globals rather than to the object, so the snapshot carries that position
@@ -103,17 +103,17 @@ and restoring one **writes `UnityEngine.Random.state` back**. Anything else draw
 resets through `InitState`. A snapshot written before 3.6 carries no position; restoring one of those
 leaves the engine exactly where it is, and so does a payload that is not an engine position at all;
 assigning one would leave `UnityEngine.Random` stuck returning a single value for the rest of the run.
-The engine position keeps its original snapshot format, so existing saves resume the same stream
-when loaded on the same Unity version.
+A snapshot from 3.6 or later stores the engine position as a serialized `UnityEngine.Random.State`, so it resumes
+the same stream when loaded on the same Unity version.
 
 `UnityRandom` snapshots and `Copy()` retain cached Gaussian samples, including zero, alongside the
 bit and byte reservoirs. Saving a `RandomState` through JSON or protobuf preserves those reservoirs
-as well. Copies still share the engine's global stream; they do not become independent generators.
-The snapshot's second state word now distinguishes seeded and unseeded snapshots, leaving the
-Gaussian field for the actual cached sample. Older snapshots used that field as a seed marker:
-loading them preserves the seed metadata and available engine position, but clears the marker
-instead of returning a fabricated Gaussian zero. A cached Gaussian discarded by an older snapshot
-cannot be recovered ([#728](https://github.com/Ambiguous-Interactive/unity-helpers/issues/728)).
+as well. Copies share the engine's global stream; they do not become independent generators.
+The snapshot's second state word distinguishes seeded and unseeded snapshots, and the Gaussian
+field holds the actual cached sample. Snapshots written by 3.5.1 or earlier used that field as a
+seed marker: loading one preserves the seed metadata and available engine position, but clears
+the marker instead of returning a fabricated Gaussian zero. A cached Gaussian that such a snapshot
+discarded cannot be recovered.
 
 ---
 
@@ -147,23 +147,22 @@ All generators implement the `IRandom` interface:
 
 `WyRandom` preserves the raw 64-bit draws of cocowalla's wyhash v1 .NET port for the same `ulong`
 seed. Wang Yi's wyhash 4.3 `wyrand` uses different constants and returns different values. Keep the package
-version pinned when replaying saved `WyRandom` state; the current upstream algorithm is tracked in
-[#757](https://github.com/Ambiguous-Interactive/unity-helpers/issues/757).
+version pinned when replaying saved `WyRandom` state.
 
 ### Reading the Period column
 
 A period of 2^128 cannot be observed, so every value in that column is a claim and the column says
 whose. `(published)` quotes the algorithm's specification. `(author's claim, unverified)` is a
 number the upstream author states that nothing here has checked. And where nothing is published at
-all, the value reports what **was** measured instead: `state bits live (measured)` is the count of
+all, the value reports a measurement instead: `state bits live (measured)` is the count of
 state bits observed to change over 3,000 `NextUint()` draws, out of the generator's declared state
 width.
 
 Read a live-state count as a **lower bound on state width, not a period**. Bits that did not move
 in 3,000 draws may still be live, and a wide state does not by itself guarantee a long cycle. It is
 there because it is the strongest honest statement available for a generator whose author published
-no period, and because four `Excellent` ratings in this roster came from repositories that are now
-offline, so a quoted period with no source is exactly the failure this column is meant to avoid.
+no period. Four `Excellent` ratings in this roster come from repositories that are offline, so a
+quoted period with no source is exactly the failure this column is meant to avoid.
 
 Each generator declares its own value through `[RandomGeneratorMetadata(period: "...")]`, readable
 at run time as `RandomGeneratorMetadataRegistry.Snapshot(type).Period`. A contract test fails the
@@ -174,21 +173,20 @@ Both `**` generators are rated `Excellent`: the scrambler leaves no weak output 
 
 ### One state advance per 64-bit draw
 
-`NextUlong()`, and therefore `NextLong()`, `NextDouble()` and `NextUlong(max)`, used to cost **two**
-state advances on every generator: the shared base class built a 64-bit value out of two 32-bit
-draws. `BlastCircuitRandom`, `RomuDuo`, `Sfc64Random`, `SplitMix64`, `WyRandom` and
-`Xoshiro256StarStar` each compute a whole 64-bit word internally, so they answer a 64-bit draw with
-one advance and return that word directly, measured at **2.49x** on Unity 6000.4.6f1 (Mono), 1.32 ns
-against 3.28 ns.
+The shared base class builds a 64-bit value out of two 32-bit draws, so `NextUlong()`, and
+therefore `NextLong()`, `NextDouble()` and `NextUlong(max)`, costs **two** state advances by default.
+`BlastCircuitRandom`, `RomuDuo`, `Sfc64Random`, `SplitMix64`, `WyRandom` and `Xoshiro256StarStar`
+each compute a whole 64-bit word internally, so they answer a 64-bit draw with one advance and
+return that word directly, which halves the state work per 64-bit draw.
 
 `XoroShiroRandom` deliberately does not: xoroshiro128+ is a `+` scrambler with no strong 64-bit word
 to hand back, so it keeps composing a 64-bit draw out of two strong halves.
 
 Every sealed generator also overrides `NextUlong()` and `NextDouble()`, so a caller that holds the
 generator as `IRandom` lands in the concrete type and the draws can be inlined instead of crossing
-the base class's virtual calls. Generators that compose a 64-bit draw use the base formula
-unchanged; the one-advance generators keep returning their native 64-bit word. The returned stream
-is unchanged.
+the base class's virtual calls. These overrides do not change the returned stream: generators
+that compose a 64-bit draw use the base formula, and the one-advance generators return their native
+64-bit word.
 
 A generator that answers 64-bit draws in one advance produces a **different sequence** for the same
 seed than 3.5.1 did. See [Seeded streams that moved](#seeded-streams-that-moved).
@@ -247,17 +245,22 @@ deterministic mixers, not cryptographic hashes.
 
 ### Seeded streams that moved
 
-Reproducibility is a promise about a _given version_. Two corrections in this release change what
-some generators return for a seed they were already given, so a replay, a saved procedural world or
-a golden test recorded under 3.5.1 will not reproduce with them:
+Reproducibility is a promise about a _given version_. Several changes in 3.6.0 alter what some
+generators return for a given seed, so a replay, a saved procedural world or a golden test recorded
+under 3.5.1 or earlier does not reproduce on 3.6.0 or later:
 
-| generator                                                 | what moved                                              | why                                                                                                                 |
-| --------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `XoroShiroRandom`                                         | **every** draw                                          | It returned the linear low half of its word and now returns the strong high half.                                   |
-| `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` | `NextUlong`, `NextLong`, `NextDouble`, `NextUlong(max)` | One state advance per 64-bit draw instead of two. `NextUint`, `Next`, `NextBool` and `NextFloat` are **unchanged**. |
-| `Xoshiro256StarStar`                                      | nothing                                                 | Added in this same unreleased cycle.                                                                                |
+| generator                                                 | what moved                                                                                                          | why                                                                                                                                                                                                                                                                                         |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `XoroShiroRandom`                                         | **every** draw                                                                                                      | It returns the strong high half of its word; 3.5.1 and earlier returned the linear low half.                                                                                                                                                                                                |
+| `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` | `NextUlong`, `NextLong`, `NextDouble`, `NextUlong(max)`                                                             | One state advance per 64-bit draw instead of two. `NextUint`, `NextBool` and `NextFloat` are **unchanged** in a sequence with no 64-bit draws; after a 64-bit draw, later values shift.                                                                                                     |
+| `NativePcgRandom`                                         | **every** draw method; only raw `NextUint` from an odd-increment `Guid` seed, drawn in the same order, is unchanged | Integer-seed construction draws differently, the state step forces an odd increment (3.5.1 and earlier built a shortened-period stream from an even one), `NextFloat` uses an exact `2^-24` scale, and `NextBool`, `NextUlong`, `NextLong`, `NextUint(max)` and `Next(max)` were rewritten. |
+| `Xoshiro256StarStar`                                      | nothing                                                                                                             | Added in 3.6.0, so no earlier stream exists.                                                                                                                                                                                                                                                |
 
-Every other generator is untouched. If you need the old stream, pin the package version that
+For `IRandom` generators that existed in 3.5.1, `NextLong()` also returns different values for a given seed,
+and so does `Next()` on every generator except `SystemRandom`, which keeps its own `Next()`.
+3.6.0 keeps both inside `[0, max)`. In 3.7.0 and later, the shared `Next()` and `NextLong()`
+return 0 in the rare case that their rejection limit is exhausted. Outside the table, raw `NextUint` and `NextUlong`
+streams and saved generator state are unchanged. If you need the old stream, pin the package version that
 produced it; a save format that must survive a generator change should record the drawn values, or
 the generator's `InternalState`, rather than a seed.
 
@@ -300,9 +303,9 @@ exclusive maximum: the legacy overload returns that value without consuming entr
 An infinite range ending at either sign of zero excludes both zero encodings; its largest allowed
 value is the smallest negative subnormal (`-float.Epsilon` or `-double.Epsilon`).
 
-For saved simulations upgrading from an earlier version, finite-bound draw sequences and raw
-streams are unchanged. Calls with infinite bounds can now consume different draws and produce
-different values; replay files using those calls should record their package version.
+Infinite-bound handling does not alter finite-bound draws. Calls with infinite bounds can
+consume different draws and produce different values on 3.6.0 and later than on 3.5.1 or earlier;
+replay files using those calls should record their package version.
 
 ### Subset sampling
 
@@ -311,7 +314,7 @@ sequence without enumerating `items`, so it also works with a lazy or unbounded 
 count requires a finite source; the method materializes sources that are not read-only lists before
 sampling them. Queues, stacks, hash sets, and linked lists take one direct snapshot. Other sources grow from the items
 they deliver, so a collection's reported size cannot force a large allocation. Null sources and
-negative counts still raise argument exceptions.
+negative counts raise argument exceptions.
 
 ### Exact sampling and stalled sources
 
@@ -321,7 +324,7 @@ result that cannot satisfy the requested contract. Always check the boolean befo
 Infinite-range double sampling stops as soon as its bounded integer sampler fails. Finite-range
 `TryNextDouble` rejects a result rounded to its exclusive maximum; `TryNextGaussian` rejects an
 overflow to infinity. Neither reports a substitute as success. These methods are on
-`AbstractRandom`; `IRandom` remains unchanged.
+`AbstractRandom`; `IRandom` does not declare them.
 
 ```csharp
 AbstractRandom random = new PcgRandom(1234);
@@ -337,8 +340,8 @@ integers use the last multiply-high result; infinite-range doubles return the lo
 in range; and Gaussian sampling returns the requested mean without caching a partner. Full-range
 doubles clear the high exponent bit of the last non-finite draw. Infinite-range floats retain the
 bounded integer fallback. These results preserve the requested range, but cannot restore entropy
-to a stuck source. Use `Try...` when a substituted value is unacceptable. Existing invalid-bound
-exceptions and successful sampling formulas are unchanged.
+to a stuck source. Use `Try...` when a substituted value is unacceptable. Invalid bounds throw
+argument exceptions, and successful draws use the normal sampling formulas.
 
 A bounded integer request permits an initial draw followed by 65,536 retries for 32 bits or
 1,048,576 retries for 64 bits. Signed integer sampling uses the same draw limits when rejecting its
@@ -346,9 +349,10 @@ exclusive maximum. Gaussian sampling accepts up to 1,048,576 candidate pairs; an
 request consumes one final pair to detect exhaustion. Neither surface draws extra entropy or
 caches a partner after exhaustion. Failed requests consume entropy and cannot be rolled back.
 
-Raw `NextUint()` and `NextUlong()` streams, power-of-two reductions, and saved state formats are
-unchanged. Accepted draws retain their values and draw order. A failed request can consume fewer
-draws than older fallback paths, so later results after that failure can differ. Keep the package
+Exhaustion handling does not alter raw `NextUint()` and `NextUlong()` streams, power-of-two
+reductions, saved state formats, or accepted draws and their order. A failed request can consume
+fewer draws on 3.6.0 and later than on 3.5.1 or earlier, so later results after that failure can
+differ. Keep the package
 version and sampling call order with deterministic replays. These generators are not cryptographic
 random sources.
 
@@ -599,11 +603,11 @@ DayOfWeek weekday = random.NextEnumExcept(excludedDays);
 ```
 
 A null or empty array excludes nothing. Duplicate and undefined exclusions follow the generator's
-existing rules; the built-in generators ignore them and throw `InvalidOperationException` when
+own rules; the built-in generators ignore them and throw `InvalidOperationException` when
 no enum value remains. An existing array is passed through without copying or modifying it. A
-null generator returns the default enum value. Existing calls listing individual exclusions keep
-using the interface overloads: one through four exclusions create no params array, while more
-than four keep the existing tail-array allocation. Calling the extension explicitly as
+null generator returns the default enum value. Calls listing individual exclusions bind to the
+interface overloads: one through four exclusions create no params array, while more than four
+allocate a tail array. Calling the extension explicitly as
 `RandomUtilities.NextEnumExcept(random, ...)` with individual values can create a params array.
 
 ---
