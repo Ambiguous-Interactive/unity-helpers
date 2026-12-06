@@ -759,3 +759,33 @@ def test_windows_phases_preserve_every_suite_and_bounded_concurrency() -> None:
     assert "scripts/tests/test_compatibility_renderer.py" in str(orchestration["run"])
     assert "scripts/tests/test_unity_matrix_resolver.py" in str(orchestration["run"])
     assert "scripts/tests/test_pwsh_invocation_asts.py" in str(orchestration["run"])
+
+
+NATIVE_CAPTURE_CONTROLS = "scripts/tests/test-native-fault-capture.ps1"
+
+
+def test_native_capture_registry_controls_run_on_hosted_windows_only() -> None:
+    phase = as_mapping(workflow("local-gates.yml")["jobs"])["windows-tool-phases"]
+    hosted = [step for step in steps(phase) if NATIVE_CAPTURE_CONTROLS in str(step.get("run", ""))]
+    assert len(hosted) == 1, (
+        "Exactly one hosted Windows phase must run the native capture controls."
+    )
+    # Metadata has the most headroom under the shared 10-minute job limit (about 5 minutes used
+    # versus about 8 for orchestration on PR #1448).
+    assert hosted[0]["if"] == "matrix.phase == 'metadata'"
+    assert hosted[0]["shell"] == "pwsh"
+    assert hosted[0]["run"] == f"./{NATIVE_CAPTURE_CONTROLS} -RequireWindowsRegistry"
+    assert "continue-on-error" not in hosted[0]
+    assert isinstance(hosted[0].get("timeout-minutes"), int)
+    licensed_sources = sorted((ROOT / ".github/workflows").glob("unity-*.yml")) + sorted(
+        (ROOT / ".github/actions").glob("*/action.yml")
+    )
+    assert any(
+        path.parent.name == "print-self-hosted-runner-diagnostics" for path in licensed_sources
+    )
+    licensed_runs = [
+        path.relative_to(ROOT).as_posix()
+        for path in licensed_sources
+        if NATIVE_CAPTURE_CONTROLS in path.read_text(encoding="utf-8")
+    ]
+    assert licensed_runs == [], "Synthetic native capture controls must stay off licensed legs."
