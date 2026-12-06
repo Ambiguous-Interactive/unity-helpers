@@ -148,7 +148,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [TestCase("https://example.com:443/a")]
         public void UriEmptyAndRelativePolicyIsPreserved(string text)
         {
-            bool absolute = text.StartsWith("https:", StringComparison.Ordinal);
+            // Mono reads a leading '/' as an absolute file path outside Windows; compare to this runtime.
+            bool absolute = new Uri(text, UriKind.RelativeOrAbsolute).IsAbsoluteUri;
             WProtoReader reader = new WProtoReader(Encoding.UTF8.GetBytes(text));
             Assert.IsTrue(WProtoUriFormatter.Instance.TryRead(ref reader, out Uri value));
             Assert.AreEqual(text, value.OriginalString);
