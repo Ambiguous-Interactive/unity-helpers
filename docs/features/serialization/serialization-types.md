@@ -1087,7 +1087,7 @@ types. The root column is zero bytes; the message column is a present message wi
 | `Guid`     | `Guid.Empty`        | `Guid.Empty`                       |
 | `decimal`  | 0                   | 0                                  |
 | `Uri`      | `null`              | Refused                            |
-| `char`     | `'\0'`              | -                                  |
+| `char`     | `'\0'`              | `'\0'`                             |
 
 ## Best Practices
 

@@ -1266,7 +1266,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 volume => volume.uri,
                 23,
                 wireDefault: "none; protobuf-net reads a present empty Uri string as null",
-                reason: "a present empty Uri string is refused rather than read as a value no constructor produced",
+                reason: "a present empty Uri string is refused, while protobuf-net reads it as null; a written new Uri(\"\", UriKind.Relative) therefore does not round-trip",
                 equivalent: SameUri,
                 refuses: true,
                 zeroByteRoot: false,
@@ -1278,7 +1278,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 OmittedValueDisposition.Matches,
                 () => default(char),
                 "U+0000",
-                "U+0000"
+                "U+0000",
+                emptyRootField: true
             );
             Provided(
                 rows,
