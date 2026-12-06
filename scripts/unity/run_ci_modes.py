@@ -16,10 +16,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
 
+from credential_patterns import redact_credentials
 from desktop_worker import create_worker_job
 from editmode_shards import merge_results, partition_assemblies
 
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[2]
 MODES = ("editmode", "playmode", "standalone")
 MAX_CONCURRENT_WORKERS = 4
+WORKER_LOG_TAIL_BYTES = 8192
 WORKER_PRIORITY = (
     "editmode",
     "editmode_isolated",
@@ -78,6 +81,7 @@ class Worker:
     started: float
     ended: float | None = None
     forced: bool = False
+    retained: Path | None = None
 
 
 def read_selection(raw: str, profiles_raw: str) -> tuple[list[str], dict[str, str]]:
@@ -334,6 +338,127 @@ def stop(worker: Worker) -> None:
     worker.process.wait(timeout=30)
 
 
+def publish_isolated_evidence(worker: Worker) -> None:
+    """Move isolated evidence beside the main results so the verifier reads its real verdict.
+
+    A failed worker keeps its failed outcome; whatever it saved is still published so the
+    verifier reports the tests it ran instead of a missing file.
+    """
+    folder = Path(str(worker.mode.parameters["ArtifactsPath"]))
+    names = ["compilation", "migration"]
+    if int(str(worker.mode.parameters["UnityVersion"]).split(".")[0]) >= 6000:
+        names.append("idle-editor")
+    succeeded = worker.process.returncode == 0 and not worker.forced
+    for name in names:
+        source = folder / name
+        destination = folder.parent / name
+        if destination.exists() or not source.is_dir():
+            if succeeded:
+                raise RuntimeError("Isolated EditMode evidence is missing or conflicts")
+            continue
+        if succeeded:
+            shutil.move(str(source), destination)
+            continue
+        try:
+            shutil.move(str(source), destination)
+        except OSError as error:
+            print(f"::warning::Could not publish failed {worker.mode.key} {name} evidence: {error}")
+
+
+EMAIL_ADDRESS = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[^\W_]|[.-])+\.[a-z]{2,}", re.IGNORECASE)
+# A key whose BEGIN marker lies before the read window leaves a bare body behind: full base64
+# lines, then a short last line and the END marker. Neither carries the marker the shared
+# pem-private-key pattern needs. Body lines are 64 characters (RFC 7468), at most 76 from lax
+# encoders, so longer runs of letters stay readable.
+ORPHAN_KEY_BODY = re.compile(
+    r"(?:^[ \t]*[A-Za-z0-9+/]{1,76}={0,2}\r?\n)+[ \t]*-----END (?:[A-Z ]+ )?PRIVATE KEY-----",
+    re.MULTILINE | re.ASCII,
+)
+# A run of full body lines takes the short line after it too, which ends the key or the cut log.
+KEY_BODY_RUN = re.compile(
+    r"(?:^[ \t]*[A-Za-z0-9+/]{40,76}={0,2}\r?(?:\n|\Z))+"
+    r"(?:[ \t]*[A-Za-z0-9+/]{1,76}={0,2}\r?(?=\n|\Z))?",
+    re.MULTILINE | re.ASCII,
+)
+
+
+def drop_partial_head(payload: bytes) -> bytes:
+    """Drop the partial first line, or the partial first token when no line break remains."""
+    boundary = payload.find(b"\n")
+    if boundary < 0:
+        boundary = next((i for i, byte in enumerate(payload) if byte in b" \t\r"), -1)
+    return payload[boundary + 1 :] if boundary >= 0 else payload
+
+
+def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
+    """Return at most ``limit`` redacted trailing bytes; a worker log can exceed a gigabyte.
+
+    Redaction runs over twice the window before the cut, so a secret whose pattern prefix falls
+    just outside the printed window is still recognised.
+    """
+    with path.open("rb") as stream:
+        size = stream.seek(0, os.SEEK_END)
+        stream.seek(max(0, size - 2 * limit))
+        payload = stream.read(2 * limit)
+    if size > len(payload):
+        payload = drop_partial_head(payload)
+    text = redact_credentials(payload.decode("utf-8", errors="replace"))[0]
+    # Logs only, like ConvertTo-UnitySafeLogText; artifacts must keep their recorded hashes.
+    # Complete blocks are already redacted, so any END marker left closes an orphaned body.
+    text = ORPHAN_KEY_BODY.sub("<redacted:pem-private-key>", text)
+    text = KEY_BODY_RUN.sub("<redacted:pem-private-key>\n", text)
+    redacted = EMAIL_ADDRESS.sub("<redacted:email-address>", text).encode("utf-8")
+    if len(redacted) > limit:
+        redacted = drop_partial_head(redacted[-limit:])
+    return redacted.decode("utf-8", errors="ignore")
+
+
+def describe_exit(code: int | None) -> str:
+    if code is not None and (code < 0 or code >= 0x80000000):
+        return f"exited {code} (0x{code & 0xFFFFFFFF:08X})"
+    return f"exited {code}"
+
+
+def report_failed_workers(workers: list[Worker]) -> None:
+    """Name each failed worker; a reporting fault must never hide the outcomes that follow."""
+    try:
+        write_failed_worker_reports(workers)
+    except Exception as error:
+        with contextlib.suppress(OSError, ValueError):
+            print(
+                f"Could not report failed Unity mode workers: {type(error).__name__}",
+                flush=True,
+            )
+
+
+def write_failed_worker_reports(workers: list[Worker]) -> None:
+    encoding = sys.stdout.encoding or "utf-8"
+    for worker in workers:
+        code = worker.process.returncode
+        if code == 0 and not worker.forced:
+            continue
+        status = "was stopped by the controller" if worker.forced else describe_exit(code)
+        folder = worker.retained or Path(str(worker.mode.parameters["ArtifactsPath"]))
+        log = folder / "mode-controller.log"
+        print(
+            f"::error::Unity mode worker {worker.mode.key} {status}, so the "
+            f"{worker.mode.outcome_key} outcome failed whatever results it saved. "
+            f"Worker log: {log}",
+            flush=True,
+        )
+        try:
+            tail = read_log_tail(log)
+        except OSError as error:
+            print(f"The {worker.mode.key} worker log is unavailable: {error}", flush=True)
+            continue
+        token = f"uh-stop-commands-{uuid.uuid4().hex}"
+        print(f"::group::Last {WORKER_LOG_TAIL_BYTES} bytes of the {worker.mode.key} worker log")
+        print(f"::stop-commands::{token}")
+        print(tail.encode(encoding, "backslashreplace").decode(encoding))
+        print(f"::{token}::")
+        print("::endgroup::", flush=True)
+
+
 def wait(workers: list[Worker], deadline: float, refill: Callable[[], None] | None = None) -> None:
     last_report = 0.0
     while True:
@@ -421,7 +546,12 @@ def run(
                     (private / f"{initialization.name}.log").open("wb")
                 )
                 initializer = launch(
-                    initialization, private, shell, environment, initialization_log, windows_job
+                    initialization,
+                    private,
+                    shell,
+                    environment,
+                    initialization_log,
+                    windows_job,
                 )
                 initializers.append(initializer)
                 wait([initializer], started + timeout)
@@ -464,16 +594,8 @@ def run(
                     cleanup_failed = True
                     raise
             for worker in workers:
-                if worker.mode.name == "editmode_isolated" and worker.process.returncode == 0:
-                    folder = Path(str(worker.mode.parameters["ArtifactsPath"]))
-                    names = ["compilation", "migration"]
-                    if int(str(worker.mode.parameters["UnityVersion"]).split(".")[0]) >= 6000:
-                        names.append("idle-editor")
-                    for name in names:
-                        destination = folder.parent / name
-                        if destination.exists() or not (folder / name).is_dir():
-                            raise RuntimeError("Isolated EditMode evidence is missing or conflicts")
-                        shutil.move(str(folder / name), destination)
+                if worker.mode.name == "editmode_isolated":
+                    publish_isolated_evidence(worker)
             primary_editmode = {
                 worker.mode.output_prefix: worker
                 for worker in workers
@@ -497,6 +619,7 @@ def run(
                 retained_folder.parent.mkdir(parents=True, exist_ok=True)
                 worker_logs[shard.mode.key].close()
                 shutil.move(str(secondary_folder), retained_folder)
+                shard.retained = retained_folder
                 if all(
                     worker.process.returncode == 0 and not worker.forced
                     for worker in (primary, shard)
@@ -569,6 +692,7 @@ def run(
             + "\n",
             encoding="utf-8",
         )
+        report_failed_workers(workers)
         if output is not None:
             with output.open("a", encoding="utf-8", newline="\n") as output_stream:
                 for name, outcome in outcomes.items():

@@ -19,16 +19,23 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unity"))
 import desktop_worker
+import run_ci_modes
+from credential_patterns import redact_credentials
 from desktop_worker import validate_payload
 from project_workspace import workspace
 from run_ci_modes import (
     ROOT,
+    WORKER_LOG_TAIL_BYTES,
     Mode,
     Worker,
     build_modes,
+    describe_exit,
     git,
     isolate_sources,
+    publish_isolated_evidence,
+    read_log_tail,
     read_selection,
+    report_failed_workers,
     run,
     stop,
 )
@@ -80,7 +87,9 @@ def test_editmode_shards_partition_every_assembly_and_keep_isolation_complete(
 
 
 @pytest.mark.parametrize("failed", [False, True])
-def test_real_shard_worker_is_required_for_editmode_outcome(tmp_path: Path, failed: bool) -> None:
+def test_real_shard_worker_is_required_for_editmode_outcome(
+    tmp_path: Path, failed: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
     modes, preparation, environment, shell = make_control(tmp_path)
     runner = Path(environment["UH_MODE_RUNNER"])
     script = runner.read_text(encoding="utf-8")
@@ -129,6 +138,14 @@ def test_real_shard_worker_is_required_for_editmode_outcome(tmp_path: Path, fail
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["Outcomes"]["editmode"] == ("failure" if failed else "success")
     assert "editmode_shard" not in receipt["Outcomes"]
+    output = capsys.readouterr().out
+    if failed:
+        # The shard folder moved under the primary before reporting; the report follows it.
+        retained_log = tmp_path / "editmode/shards/1/mode-controller.log"
+        assert "Unity mode worker editmode_shard exited 1" in output
+        assert f"Worker log: {retained_log}\n" in output
+        assert "worker log is unavailable" not in output
+        assert "Controlled shard failure." in output
     if not failed:
         import xml.etree.ElementTree as ET
 
@@ -290,6 +307,10 @@ def make_control(
                 $null = New-Item -ItemType Directory -Path $folder -Force
                 [IO.File]::WriteAllText((Join-Path $folder 'control.txt'), $part)
             }
+            if ($env:CONTROL_EXIT_AFTER_EVIDENCE) {
+                Write-Host 'Controlled isolated exit after evidence.'
+                [Environment]::Exit([int]$env:CONTROL_EXIT_AFTER_EVIDENCE)
+            }
         }
         [IO.File]::WriteAllText((Join-Path $ArtifactsPath 'fixture-options.json'), (@{
             RepoRoot = $RepoRoot; AssemblyNames = $AssemblyNames; Mode = $TestMode;
@@ -407,7 +428,11 @@ def test_real_workers_overlap_and_keep_every_outcome(tmp_path: Path, failed: str
 @pytest.mark.parametrize("failed", ["", "Main", "Isolated"])
 @pytest.mark.parametrize("include_proto", [False, True])
 def test_editor_halves_require_both_and_publish_fixture_evidence(
-    tmp_path: Path, failed: str, include_proto: bool, unity_version: str
+    tmp_path: Path,
+    failed: str,
+    include_proto: bool,
+    unity_version: str,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     modes, preparation, environment, shell = make_control(tmp_path, unity_version)
     modes[0] = Mode("editmode", {**modes[0].parameters, "EditorPhaseGroup": "Main"})
@@ -445,6 +470,14 @@ def test_editor_halves_require_both_and_publish_fixture_evidence(
         output=None,
     )
     assert success == (failed == "")
+    output = capsys.readouterr().out
+    failed_key = {"": "", "Main": "editmode", "Isolated": "editmode_isolated"}[failed]
+    if failed_key:
+        assert f"::error::Unity mode worker {failed_key} exited 1, " in output
+        assert output.count("::error::Unity mode worker ") == 1
+        assert "Controlled editor phase failure." in output
+    else:
+        assert "::error::Unity mode worker " not in output
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     expected = {
         "editmode": "failure" if failed else "success",
@@ -490,7 +523,7 @@ def test_editor_halves_require_both_and_publish_fixture_evidence(
 @pytest.mark.parametrize("part", ["compilation", "migration", "idle-editor"])
 @pytest.mark.parametrize("damage", ["missing", "conflict"])
 def test_isolated_evidence_cannot_be_missing_or_replace_existing_results(
-    tmp_path: Path, damage: str, part: str
+    tmp_path: Path, damage: str, part: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     modes, preparation, environment, shell = make_control(tmp_path)
     isolated = Mode(
@@ -521,10 +554,68 @@ def test_isolated_evidence_cannot_be_missing_or_replace_existing_results(
         )
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert set(receipt["Outcomes"].values()) == {"failure"}
+    assert {worker["ExitCode"] for worker in receipt["Workers"]} == {0}
+    assert "::error::Unity mode worker " not in capsys.readouterr().out
     if damage == "conflict":
         assert (tmp_path / "editmode" / part / "canary.txt").read_text(
             encoding="utf-8"
         ) == "preserve"
+
+
+@pytest.mark.parametrize("exit_code", [1, 37, -1])
+def test_failed_isolated_worker_is_named_before_outcomes_and_publishes_its_evidence(
+    tmp_path: Path, exit_code: int, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, environment, shell = make_control(tmp_path)
+    isolated = Mode(
+        "editmode_isolated",
+        {
+            **modes[0].parameters,
+            "EditorPhaseGroup": "Isolated",
+            "ArtifactsPath": str(tmp_path / "editmode/isolated"),
+        },
+    )
+    environment["CONTROL_MODE_COUNT"] = "4"
+    environment["CONTROL_EXIT_AFTER_EVIDENCE"] = str(exit_code)
+    success = run(
+        [*modes, isolated],
+        preparation,
+        private=tmp_path,
+        shell=shell,
+        environment=environment,
+        timeout=30,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+    )
+    assert success is False
+    # The Windows worker job reads GetExitCodeProcess as a signed 32-bit value (desktop_worker).
+    observed = exit_code if os.name == "nt" else exit_code % 256
+    status = f"exited {observed}"
+    if observed < 0:
+        status += f" (0x{observed & 0xFFFFFFFF:08X})"
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["ControllerCompleted"] is True
+    assert receipt["Outcomes"] == {
+        "editmode": "failure",
+        "playmode": "success",
+        "standalone": "success",
+    }
+    worker = next(item for item in receipt["Workers"] if item["Mode"] == "editmode_isolated")
+    assert (worker["ExitCode"], worker["Forced"]) == (observed, False)
+    output = capsys.readouterr().out
+    log = tmp_path / "editmode/isolated/mode-controller.log"
+    diagnostic = output.index(
+        f"::error::Unity mode worker editmode_isolated {status}, so the editmode "
+        f"outcome failed whatever results it saved. Worker log: {log}\n"
+    )
+    assert output.count("::error::Unity mode worker ") == 1
+    assert diagnostic < output.index("Controlled isolated exit after evidence.")
+    assert output.index("Controlled isolated exit after evidence.") < output.index(
+        "Unity mode outcomes:"
+    )
+    for part in ("compilation", "migration", "idle-editor"):
+        assert (tmp_path / "editmode" / part / "control.txt").read_text(encoding="utf-8") == part
+        assert not (tmp_path / "editmode/isolated" / part).exists()
 
 
 def test_failed_preparation_never_launches_a_mode(tmp_path: Path) -> None:
@@ -574,7 +665,9 @@ def test_failed_initialization_retains_diagnostics_without_launching_workers(
     ).read_text(encoding="utf-8")
 
 
-def test_timeout_kills_and_reaps_owned_workers(tmp_path: Path) -> None:
+def test_timeout_kills_and_reaps_owned_workers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     modes, preparation, environment, shell = make_control(tmp_path)
     environment["CONTROL_HANG"] = "playmode"
     project = tmp_path / "owned-generated-project"
@@ -607,6 +700,17 @@ def test_timeout_kills_and_reaps_owned_workers(tmp_path: Path) -> None:
     hung = next(item for item in receipt["Workers"] if item["Mode"] == "playmode")
     assert hung["Forced"] is True
     assert hung["ExitCode"] != 0
+    output = capsys.readouterr().out
+    assert output.count("::error::Unity mode worker ") == 1
+    diagnostic = output.index(
+        "::error::Unity mode worker playmode was stopped by the controller, so the playmode "
+        f"outcome failed whatever results it saved. Worker log: {tmp_path / 'playmode'}"
+    )
+    assert (
+        diagnostic
+        < output.index("Mode diagnostics: playmode")
+        < output.index("Unity mode outcomes:")
+    )
     assert set(receipt["Outcomes"].values()) == {"failure"}
     assert len(list((tmp_path / "events").glob("*.completed"))) == 2
     assert holder_ready.exists()
@@ -631,6 +735,352 @@ def test_timeout_kills_and_reaps_owned_workers(tmp_path: Path) -> None:
         assert not status_path.exists() or status_path.read_text().rsplit(")", 1)[
             1
         ].strip().startswith("Z")
+
+
+@pytest.mark.parametrize(
+    ("prefix", "expected_prefix"),
+    [
+        (0, "first line\n"),
+        (
+            WORKER_LOG_TAIL_BYTES // 2,
+            "\0" * (WORKER_LOG_TAIL_BYTES // 2) + "first line\n",
+        ),
+        (WORKER_LOG_TAIL_BYTES, ""),
+        (64 * 1024 * 1024, ""),
+    ],
+)
+def test_worker_log_tail_is_bounded_line_aligned_and_redacted(
+    tmp_path: Path, prefix: int, expected_prefix: str
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    with log.open("wb") as stream:
+        stream.truncate(prefix)
+        stream.seek(prefix)
+        stream.write(b"first line\nserial SC-ABCD-EFGH-IJKL-MNOP-QRST in use\nlast line \xff\n")
+    tail = read_log_tail(log)
+    assert len(tail.encode("utf-8")) <= WORKER_LOG_TAIL_BYTES
+    assert tail == expected_prefix + "serial <redacted:unity-serial> in use\nlast line \ufffd\n"
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        (b"x" * 9000, b"x" * WORKER_LOG_TAIL_BYTES),
+        (
+            b"progress-1%\r" * 1000,
+            (b"progress-1%\r" * 1000)[-WORKER_LOG_TAIL_BYTES:].partition(b"\r")[2],
+        ),
+        (b"\n" + b"y" * WORKER_LOG_TAIL_BYTES, b"y" * WORKER_LOG_TAIL_BYTES),
+    ],
+    ids=[
+        "one long line",
+        "carriage-return progress",
+        "newline just before the window",
+    ],
+)
+def test_worker_log_tail_keeps_a_window_without_a_line_break(
+    tmp_path: Path, content: bytes, expected: bytes
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(content)
+    tail = read_log_tail(log)
+    assert tail.encode("utf-8") == expected
+
+
+CUT_VALUE = "S3cr3tValueThatMustNotAppear0123456789"
+
+
+@pytest.mark.parametrize(
+    ("head", "body"),
+    [
+        ("Access", f" token: {CUT_VALUE}\r"),
+        ("UNITY_PASSWOR", f"D = {CUT_VALUE}\r"),
+        ("Authorization: Bearer", f" {CUT_VALUE}\r"),
+        (f'{{"token": "ghp_{"A" * 10}', f'{"A" * 26}","x":"'),
+        (
+            "-----BEGIN PRIVATE KEY-----\n",
+            f"{CUT_VALUE}a\n{CUT_VALUE}b\n-----END PRIVATE KEY-----\n",
+        ),
+    ],
+    ids=["split prefix", "split variable name", "split bearer", "no whitespace", "key body"],
+)
+def test_worker_log_tail_redacts_before_cutting_the_window(
+    tmp_path: Path, head: str, body: str
+) -> None:
+    # The pattern prefix ends one byte before the printed window starts.
+    filler = "z" * (WORKER_LOG_TAIL_BYTES - len(body.encode("utf-8")))
+    log = tmp_path / "mode-controller.log"
+    log.write_text("start\n" + head + body + filler, encoding="utf-8")
+    tail = read_log_tail(log)
+    assert len(tail.encode("utf-8")) <= WORKER_LOG_TAIL_BYTES
+    assert CUT_VALUE not in tail
+    assert "AAAA" not in tail
+
+
+KEY_LINE = "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7" + "k" * 12
+KEY_LAST_LINE = "Zm9vYmFyMTIzNDU2Nzg5MA=="
+
+
+@pytest.mark.parametrize(
+    ("lines", "closed", "indent"),
+    [
+        (4, True, ""),
+        (WORKER_LOG_TAIL_BYTES // 65 * 3, True, ""),
+        (WORKER_LOG_TAIL_BYTES // 65 * 3, False, ""),
+        (4, True, "    "),
+        (WORKER_LOG_TAIL_BYTES // 69 * 3, False, "\t"),
+        (WORKER_LOG_TAIL_BYTES // 65 * 3, None, ""),
+    ],
+    ids=[
+        "begin just outside the read",
+        "body crosses the read",
+        "body fills the read",
+        "indented body crosses the read",
+        "indented body fills the read",
+        "log ends inside the body",
+    ],
+)
+def test_worker_log_tail_redacts_key_bodies_whose_begin_is_outside_the_read(
+    tmp_path: Path, lines: int, closed: bool | None, indent: str
+) -> None:
+    body = f"{indent}{KEY_LINE}\n" * lines
+    if closed is None:
+        # The worker stopped mid-key: a short fragment, no END marker, nothing after it.
+        log = tmp_path / "mode-controller.log"
+        log.write_bytes(f"start\n-----BEGIN PRIVATE KEY-----\n{body}{KEY_LAST_LINE}".encode())
+        tail = read_log_tail(log)
+        assert KEY_LINE not in tail
+        assert KEY_LAST_LINE not in tail
+        return
+    if closed:
+        body += f"{indent}{KEY_LAST_LINE}\n{indent}-----END PRIVATE KEY-----\n"
+    # Fill so the BEGIN marker lands before the doubled read window.
+    filler = "x" * (2 * WORKER_LOG_TAIL_BYTES - len(body.encode("utf-8")) + 64)
+    filler = "\n".join(filler[i : i + 100] for i in range(0, len(filler), 100)) + "\n"
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(
+        f"start\n-----BEGIN PRIVATE KEY-----\n{filler if lines == 4 else ''}{body}tail line\n".encode()
+    )
+    tail = read_log_tail(log)
+    assert "BEGIN PRIVATE KEY" not in tail
+    assert KEY_LINE not in tail
+    assert KEY_LAST_LINE not in tail
+    assert tail.endswith("tail line\n")
+
+
+def test_worker_log_tail_keeps_ordinary_lines_above_a_mentioned_end_marker(tmp_path: Path) -> None:
+    lines = "".join(f"line {i}: NullReferenceException in Foo.Bar\n" for i in range(300))
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(f"{lines}parsing -----END RSA PRIVATE KEY----- ok\nfinal\n".encode())
+    tail = read_log_tail(log)
+    assert "line 299: NullReferenceException in Foo.Bar\n" in tail
+    assert "<redacted" not in tail
+
+
+def test_worker_log_tail_redacts_email_addresses(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"Licensing user Some.Person@Example.com signed in\n")
+    assert read_log_tail(log) == "Licensing user <redacted:email-address> signed in\n"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Library/PackageCache/com.unity.test-framework@7a3849e09bd0/UnityEngine.TestRunner/a.cs\n",
+        "Resolved com.unity.ugui@2.0.0 from the registry\n",
+    ],
+)
+def test_worker_log_tail_keeps_package_references(tmp_path: Path, line: str) -> None:
+    log = tmp_path / "mode-controller.log"
+    # Bytes, not text: text mode writes CRLF on Windows and the tail returns bytes as written.
+    log.write_bytes(line.encode("utf-8"))
+    assert read_log_tail(log) == line
+
+
+def test_artifact_redaction_keeps_email_addresses_so_recorded_hashes_hold() -> None:
+    # Retained players ship Mono's browscap.ini and help pages, which contain addresses; the
+    # WProto acceptance reverify hashes them after artifact redaction.
+    line = "Exabot@exava.com lluis@ximian.com\n"
+    assert redact_credentials(line)[0] == line
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (1, "exited 1"),
+        (0x7FFFFFFF, "exited 2147483647"),
+        (0xC0000005, "exited 3221225477 (0xC0000005)"),
+        (-1073741819, "exited -1073741819 (0xC0000005)"),
+        (-1, "exited -1 (0xFFFFFFFF)"),
+        (None, "exited None"),
+    ],
+)
+def test_exit_description_adds_hex_for_windows_status_codes(
+    code: int | None, expected: str
+) -> None:
+    assert describe_exit(code) == expected
+
+
+class StubProcess:
+    def __init__(self, returncode: int | None) -> None:
+        self.pid = 1
+        self.returncode = returncode
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def wait(self, timeout: float | None = None) -> int:
+        del timeout
+        return cast("int", self.returncode)
+
+
+@pytest.mark.parametrize(
+    ("returncode", "forced", "status"),
+    [
+        (0, False, None),
+        (1, False, "exited 1"),
+        (-1, False, "exited -1 (0xFFFFFFFF)"),
+        (0xC0000005, False, "exited 3221225477 (0xC0000005)"),
+        (-9, True, "was stopped by the controller"),
+    ],
+)
+def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
+    tmp_path: Path,
+    returncode: int,
+    forced: bool,
+    status: str | None,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = tmp_path / "editmode-single-threaded/isolated"
+    folder.mkdir(parents=True)
+    (folder / "mode-controller.log").write_text(
+        "::error::injected by the log\nworker tail line\n", encoding="utf-8"
+    )
+    mode = Mode("editmode_isolated", {"ArtifactsPath": str(folder)}, output_prefix="st_")
+    report_failed_workers([Worker(mode, StubProcess(returncode), 0.0, 1.0, forced)])
+    output = capsys.readouterr().out
+    if status is None:
+        assert output == ""
+        return
+    lines = output.splitlines()
+    assert lines[0] == (
+        f"::error::Unity mode worker st_editmode_isolated {status}, so the st_editmode outcome "
+        f"failed whatever results it saved. Worker log: {folder / 'mode-controller.log'}"
+    )
+    assert lines[1].startswith("::group::")
+    assert lines[2].startswith("::stop-commands::uh-stop-commands-")
+    token = lines[2].removeprefix("::stop-commands::")
+    assert lines[3:6] == ["::error::injected by the log", "worker tail line", ""]
+    assert lines[6:] == [f"::{token}::", "::endgroup::"]
+
+
+class RefusingStream:
+    encoding = "ascii"
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def write(self, text: str) -> int:
+        if "::error::" in text:
+            raise UnicodeEncodeError("ascii", text, 0, 1, "controlled refusal")
+        self.lines.append(text)
+        return len(text)
+
+    def flush(self) -> None:
+        return None
+
+
+def test_reporting_fault_is_contained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stream = RefusingStream()
+    monkeypatch.setattr(sys, "stdout", stream)
+    mode = Mode("playmode", {"ArtifactsPath": str(tmp_path)})
+    report_failed_workers([Worker(mode, StubProcess(1), 0.0, 1.0)])
+    assert "".join(stream.lines) == (
+        "Could not report failed Unity mode workers: UnicodeEncodeError\n"
+    )
+
+
+def test_reporting_fault_never_hides_receipt_outputs_or_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(_workers: list[Worker]) -> None:
+        raise UnicodeEncodeError("ascii", "\u00e9", 0, 1, "controlled refusal")
+
+    monkeypatch.setattr(run_ci_modes, "write_failed_worker_reports", refuse)
+    modes, preparation, environment, shell = make_control(tmp_path)
+    environment["CONTROL_FAIL"] = "playmode"
+    output = tmp_path / "github-output"
+    success = run(
+        modes,
+        preparation,
+        private=tmp_path,
+        shell=shell,
+        environment=environment,
+        timeout=20,
+        receipt=tmp_path / "receipt.json",
+        output=output,
+    )
+    assert success is False
+    expected = {"editmode": "success", "playmode": "failure", "standalone": "success"}
+    assert output.read_text(encoding="utf-8") == "".join(
+        f"{name}={outcome}\n" for name, outcome in expected.items()
+    )
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == expected
+    printed = capsys.readouterr().out
+    assert printed.index("Could not report failed Unity mode workers: UnicodeEncodeError") < (
+        printed.index(f"Unity mode outcomes: {json.dumps(expected, sort_keys=True)}")
+    )
+
+
+@pytest.mark.parametrize(("returncode", "contained"), [(1, True), (0, False)])
+def test_failed_worker_evidence_move_fault_is_contained_but_success_stays_strict(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    returncode: int,
+    contained: bool,
+) -> None:
+    folder = tmp_path / "editmode/isolated"
+    for part in ("compilation", "migration", "idle-editor"):
+        (folder / part).mkdir(parents=True)
+    original = shutil.move
+
+    def locked_migration(source: str, destination: Path) -> object:
+        if Path(source).name == "migration":
+            raise PermissionError("controlled lock")
+        return original(source, destination)
+
+    monkeypatch.setattr(shutil, "move", locked_migration)
+    mode = Mode(
+        "editmode_isolated",
+        {"ArtifactsPath": str(folder), "UnityVersion": "6000.6.0f1"},
+    )
+    worker = Worker(mode, StubProcess(returncode), 0.0, 1.0)
+    if not contained:
+        with pytest.raises(PermissionError, match="controlled lock"):
+            publish_isolated_evidence(worker)
+        return
+    publish_isolated_evidence(worker)
+    assert capsys.readouterr().out == (
+        "::warning::Could not publish failed editmode_isolated migration evidence: "
+        "controlled lock\n"
+    )
+    assert (tmp_path / "editmode/compilation").is_dir()
+    assert (tmp_path / "editmode/idle-editor").is_dir()
+    assert (folder / "migration").is_dir()
+    assert not (tmp_path / "editmode/migration").exists()
+
+
+def test_missing_worker_log_still_reports_the_failed_worker(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    mode = Mode("playmode", {"ArtifactsPath": str(tmp_path / "absent")})
+    report_failed_workers([Worker(mode, StubProcess(3), 0.0, 1.0)])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].startswith("::error::Unity mode worker playmode exited 3, ")
+    assert lines[1].startswith("The playmode worker log is unavailable: ")
+    assert len(lines) == 2
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows worker job lifetime")
@@ -1434,7 +1884,11 @@ def test_new_project_seeds_global_defines_before_editor_import(
     )
     document = cast("dict[str, object]", yaml.safe_load("\n".join(lines[3:])))
     player = cast("dict[str, object]", document["PlayerSettings"])
-    assert set(player) == {"serializedVersion", "scriptingDefineSymbols", "activeInputHandler"}
+    assert set(player) == {
+        "serializedVersion",
+        "scriptingDefineSymbols",
+        "activeInputHandler",
+    }
     assert player["activeInputHandler"] == 0
     assert player["serializedVersion"] == 26
     assert player["scriptingDefineSymbols"] == {"Standalone": expected}
