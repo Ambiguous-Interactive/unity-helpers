@@ -109,7 +109,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 {
                     /*
                      * Omitted fields keep the constructor's values. Present fields are applied in
-                     * wire order because the sRGB setter rewrites graphicsFormat.
+                     * the released converter's fixed order, not wire order, because the sRGB setter
+                     * rewrites graphicsFormat and released payloads depend on that order.
                      */
                     RenderTextureDescriptor desc = new(width, height);
                     if (haveMsaa)

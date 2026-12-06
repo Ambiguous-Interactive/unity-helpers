@@ -130,14 +130,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         /* The order Unity's setters ran in before #1457, so a full payload rebuilds exactly that. */
-        private static RenderTextureDescriptor ReleasedDescriptor()
+        private static RenderTextureDescriptor ReleasedDescriptor(
+            bool sRGB,
+            GraphicsFormat graphicsFormat
+        )
         {
             return new RenderTextureDescriptor(256, 128)
             {
                 msaaSamples = 2,
                 volumeDepth = 1,
                 mipCount = 3,
-                sRGB = false,
+                sRGB = sRGB,
                 useMipMap = true,
                 autoGenerateMips = false,
                 enableRandomWrite = true,
@@ -147,7 +150,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 shadowSamplingMode = ShadowSamplingMode.None,
                 vrUsage = VRTextureUsage.None,
                 memoryless = RenderTextureMemoryless.None,
-                graphicsFormat = GraphicsFormat.R16G16B16A16_SFloat,
+                graphicsFormat = graphicsFormat,
 #if UNITY_2020_1_OR_NEWER
                 depthStencilFormat = GraphicsFormat.D24_UNorm_S8_UInt,
 #endif
@@ -155,6 +158,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         private static string ReleasedDescriptorPayload(
+            string sRGB,
             string dimension,
             string shadowSamplingMode,
             string vrUsage,
@@ -164,7 +168,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         )
         {
             return "{\"width\":256,\"height\":128,\"msaaSamples\":2,\"volumeDepth\":1,\"mipCount\":3,"
-                + "\"sRGB\":false,\"useMipMap\":true,\"autoGenerateMips\":false,"
+                + "\"sRGB\":"
+                + sRGB
+                + ",\"useMipMap\":true,\"autoGenerateMips\":false,"
                 + "\"enableRandomWrite\":true,\"bindMS\":false,\"useDynamicScale\":true,"
                 + "\"dimension\":"
                 + dimension
@@ -361,6 +367,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             ).SetName("RenderTextureDescriptor.Partial.SizeAndFlags");
             yield return new TestCaseData(
                 ReleasedDescriptorPayload(
+                    "false",
                     ((int)TextureDimension.Tex2D).ToString(),
                     ((int)ShadowSamplingMode.None).ToString(),
                     ((int)VRTextureUsage.None).ToString(),
@@ -368,8 +375,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     ((int)GraphicsFormat.R16G16B16A16_SFloat).ToString(),
                     ((int)GraphicsFormat.D24_UNorm_S8_UInt).ToString()
                 ),
-                ReleasedDescriptor()
+                ReleasedDescriptor(false, GraphicsFormat.R16G16B16A16_SFloat)
             ).SetName("RenderTextureDescriptor.Full.ReleasedFastShape");
+            yield return new TestCaseData(
+                ReleasedDescriptorPayload(
+                    "true",
+                    ((int)TextureDimension.Tex2D).ToString(),
+                    ((int)ShadowSamplingMode.None).ToString(),
+                    ((int)VRTextureUsage.None).ToString(),
+                    ((int)RenderTextureMemoryless.None).ToString(),
+                    ((int)GraphicsFormat.R8G8B8A8_SRGB).ToString(),
+                    ((int)GraphicsFormat.D24_UNorm_S8_UInt).ToString()
+                ),
+                ReleasedDescriptor(true, GraphicsFormat.R8G8B8A8_SRGB)
+            ).SetName("RenderTextureDescriptor.Full.ReleasedSrgbShape");
         }
 
         private static IEnumerable<TestCaseData> DescriptorMalformedPayloads()
@@ -416,6 +435,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             yield return new TestCaseData("{\"capacity\":3,\"capacity\":9}", BitsFrom(9)).SetName(
                 "ImmutableBitSet.Partial.DuplicateLastWins"
             );
+            yield return new TestCaseData(
+                "{\"capacity\":0,\"setIndices\":[3]}",
+                BitsFrom(4, 3)
+            ).SetName("ImmutableBitSet.Partial.ZeroCapacityGrowsToIndices");
+            yield return new TestCaseData(
+                "{\"capacity\":0,\"setIndices\":[-1]}",
+                default(ImmutableBitSet)
+            ).SetName("ImmutableBitSet.Partial.NegativeIndexOnlyIsDefault");
         }
 
         private static IEnumerable<TestCaseData> BitSetMalformedPayloads()
@@ -431,6 +458,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             yield return new TestCaseData("{\"bits\":[]}").SetName(
                 "ImmutableBitSet.Malformed.UnknownField"
+            );
+            yield return new TestCaseData("{\"setIndices\":[2147483647]}").SetName(
+                "ImmutableBitSet.Malformed.IndexBeyondRestorableCapacity"
             );
         }
 
@@ -490,6 +520,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void RenderTextureDescriptorReadsReleasedNamedEnumShape()
         {
             string json = ReleasedDescriptorPayload(
+                "false",
                 Quoted(nameof(TextureDimension.Tex2D)),
                 Quoted(nameof(ShadowSamplingMode.None)),
                 Quoted(nameof(VRTextureUsage.None)),
@@ -497,7 +528,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 Quoted(nameof(GraphicsFormat.R16G16B16A16_SFloat)),
                 Quoted(nameof(GraphicsFormat.D24_UNorm_S8_UInt))
             );
-            RenderTextureDescriptor expected = ReleasedDescriptor();
+            RenderTextureDescriptor expected = ReleasedDescriptor(
+                false,
+                GraphicsFormat.R16G16B16A16_SFloat
+            );
             AssertSameDescriptor(
                 expected,
                 Serializer.JsonDeserialize<RenderTextureDescriptor>(json),
@@ -514,21 +548,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
+        /*
+         * Wire order would apply sRGB last and turn R8G8B8A8_UNorm into its sRGB variant; the
+         * released order applies sRGB first, so the stated graphicsFormat survives.
+         */
         [Test]
-        public void RenderTextureDescriptorAppliesSrgbBeforeGraphicsFormatAsReleased()
+        public void RenderTextureDescriptorAppliesFieldsInReleasedOrderNotWireOrder()
         {
             string json =
-                "{\"sRGB\":true,\"graphicsFormat\":"
-                + ((int)GraphicsFormat.R16G16B16A16_SFloat).ToString()
-                + "}";
+                "{\"graphicsFormat\":"
+                + ((int)GraphicsFormat.R8G8B8A8_UNorm).ToString()
+                + ",\"sRGB\":true}";
             RenderTextureDescriptor expected = new RenderTextureDescriptor(0, 0)
             {
                 sRGB = true,
-                graphicsFormat = GraphicsFormat.R16G16B16A16_SFloat,
+                graphicsFormat = GraphicsFormat.R8G8B8A8_UNorm,
             };
             RenderTextureDescriptor[] restored = ReadEveryProfile<RenderTextureDescriptor>(json);
             for (int profile = 0; profile < restored.Length; ++profile)
             {
+                Assert.That(
+                    restored[profile].graphicsFormat,
+                    Is.EqualTo(GraphicsFormat.R8G8B8A8_UNorm),
+                    ProfileNames[profile]
+                );
                 AssertSameDescriptor(expected, restored[profile], ProfileNames[profile]);
             }
         }
@@ -566,6 +609,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void ImmutableBitSetRefusesMalformedPayload(string json)
         {
             AssertEveryProfileRefuses<ImmutableBitSet>(json);
+        }
+
+        [Test]
+        public void ImmutableBitSetCapsAStatedCapacityAtTheRestorableMaximum()
+        {
+            ImmutableBitSet[] restored = ReadEveryProfile<ImmutableBitSet>(
+                "{\"capacity\":2147483647}"
+            );
+            for (int profile = 0; profile < restored.Length; ++profile)
+            {
+                Assert.That(
+                    restored[profile].Capacity,
+                    Is.EqualTo(SerializationCapacityLimits.MaximumRestoredCapacity),
+                    ProfileNames[profile]
+                );
+                Assert.That(restored[profile].CountSetBits(), Is.Zero, ProfileNames[profile]);
+            }
         }
 
         [Test]
