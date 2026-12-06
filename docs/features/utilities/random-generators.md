@@ -255,7 +255,7 @@ under 3.5.1 or earlier does not reproduce on 3.6.0 or later:
 | `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` | `NextUlong`, `NextLong`, `NextDouble`, `NextUlong(max)` | One state advance per 64-bit draw instead of two. `NextUint`, `NextBool` and `NextFloat` are **unchanged** in a sequence with no 64-bit draws; after a 64-bit draw, later values shift. |
 | `Xoshiro256StarStar`                                      | nothing                                                 | Added in 3.6.0, so no earlier stream exists.                                                                                                                                            |
 
-For generators that existed in 3.5.1, `NextLong()` also returns different values for a given seed,
+For `IRandom` generators that existed in 3.5.1, `NextLong()` also returns different values for a given seed,
 and so does `Next()` on every generator except `SystemRandom`, which keeps its own `Next()`.
 3.6.0 keeps both inside `[0, max)`. In 3.7.0 and later, the shared `Next()` and `NextLong()`
 return 0 in the rare case that their rejection limit is exhausted. Outside the table, raw `NextUint` and `NextUlong`
