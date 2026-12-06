@@ -673,13 +673,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             rows.Add(
                 Json(
-                    OmittedValueDisposition.Defect,
+                    OmittedValueDisposition.Matches,
                     "{}",
                     () => default(Matrix4x4),
                     "every element 0",
-                    "refused: missing property m00",
-                    limits: "all 16 elements required",
-                    reason: "Matrix4x4 refuses {} instead of restoring the zero matrix"
+                    "every element 0"
                 )
             );
             rows.Add(
@@ -705,12 +703,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             rows.Add(
                 Json(
-                    OmittedValueDisposition.Defect,
+                    OmittedValueDisposition.Matches,
                     "{}",
                     () => new RenderTextureDescriptor(0, 0),
                     "Unity's RenderTextureDescriptor(0, 0) constructor values",
-                    "converter literals: msaaSamples 1, volumeDepth 0, mipCount 1, Tex2D, R8G8B8A8_UNorm, flags false",
-                    reason: "RenderTextureDescriptor {} uses converter literals instead of Unity's constructor defaults"
+                    "Unity's RenderTextureDescriptor(0, 0) constructor values"
                 )
             );
             rows.Add(
@@ -805,12 +802,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             rows.Add(
                 Json(
-                    OmittedValueDisposition.Defect,
+                    OmittedValueDisposition.Matches,
                     "{}",
                     () => default(Hash128),
                     "all 128 bits 0",
-                    "refused: invalid or missing Hash128 value",
-                    reason: "Hash128 refuses {} instead of restoring the zero hash"
+                    "all 128 bits 0"
                 )
             );
             rows.Add(
@@ -835,13 +831,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             rows.Add(
                 Json(
-                    OmittedValueDisposition.Defect,
+                    OmittedValueDisposition.Matches,
                     "{}",
                     () => default(SphericalHarmonicsL2),
                     "all 27 coefficients 0",
-                    "refused: requires 27 coefficients",
-                    limits: "a coefficient array must hold exactly 27 values",
-                    reason: "SphericalHarmonicsL2 refuses {} instead of restoring zero coefficients"
+                    "all 27 coefficients 0",
+                    limits: "a present coefficient array must hold exactly 27 values"
                 )
             );
             rows.Add(
@@ -956,12 +951,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             rows.Add(
                 Json(
-                    OmittedValueDisposition.Defect,
+                    OmittedValueDisposition.Matches,
                     "{}",
                     () => default(ImmutableBitSet),
                     "capacity 0, no bits set",
-                    "capacity 64, no bits set",
-                    reason: "ImmutableBitSet {} reads capacity 64, so a default set does not round-trip"
+                    "capacity 0, no bits set"
                 )
             );
             rows.Add(

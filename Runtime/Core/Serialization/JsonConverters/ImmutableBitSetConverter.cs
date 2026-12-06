@@ -70,8 +70,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     }
 
                     int finalCapacity = SerializationCapacityLimits.Clamp(capacity, (int)required);
+                    if (finalCapacity <= 0)
+                    {
+                        return default;
+                    }
 
-                    BitSet bitset = new(0 < finalCapacity ? finalCapacity : 64);
+                    BitSet bitset = new(finalCapacity);
                     if (indices != null)
                     {
                         foreach (int index in indices)

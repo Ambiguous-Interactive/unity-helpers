@@ -68,52 +68,114 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
             int width = 0;
             int height = 0;
-            int msaa = 1;
+            int msaa = 0;
             int depth = 0;
-            int mips = 1;
+            int mips = 0;
             bool sRGB = false;
             bool useMipMap = false;
             bool autoMips = false;
             bool enableRW = false;
             bool bindMS = false;
             bool dynScale = false;
+            bool haveMsaa = false;
+            bool haveDepth = false;
+            bool haveMips = false;
+            bool haveSRGB = false;
+            bool haveUseMipMap = false;
+            bool haveAutoMips = false;
+            bool haveEnableRW = false;
+            bool haveBindMS = false;
+            bool haveDynScale = false;
 #if UNITY_2019_1_OR_NEWER
-            TextureDimension dim = TextureDimension.Tex2D;
+            TextureDimension dim = TextureDimension.None;
             ShadowSamplingMode shadow = ShadowSamplingMode.None;
             VRTextureUsage vrUsage = VRTextureUsage.None;
             RenderTextureMemoryless memoryless = RenderTextureMemoryless.None;
-            GraphicsFormat gfxFormat = GraphicsFormat.R8G8B8A8_UNorm;
+            GraphicsFormat gfxFormat = GraphicsFormat.None;
+            bool haveDim = false;
+            bool haveShadow = false;
+            bool haveVRUsage = false;
+            bool haveMemoryless = false;
+            bool haveGfxFormat = false;
 #endif
 #if UNITY_2020_1_OR_NEWER
             GraphicsFormat depthStencil = GraphicsFormat.None;
+            bool haveDepthStencil = false;
 #endif
 
             while (reader.Read())
             {
                 if (reader.TokenType == JsonTokenType.EndObject)
                 {
-                    RenderTextureDescriptor desc = new(width, height)
+                    /*
+                     * Omitted fields keep the constructor's values. Present fields are applied in
+                     * wire order because the sRGB setter rewrites graphicsFormat.
+                     */
+                    RenderTextureDescriptor desc = new(width, height);
+                    if (haveMsaa)
                     {
-                        msaaSamples = msaa,
-                        volumeDepth = depth,
-                        mipCount = mips,
-                        sRGB = sRGB,
-                        useMipMap = useMipMap,
-                        autoGenerateMips = autoMips,
-                        enableRandomWrite = enableRW,
-                        bindMS = bindMS,
-                        useDynamicScale = dynScale,
+                        desc.msaaSamples = msaa;
+                    }
+                    if (haveDepth)
+                    {
+                        desc.volumeDepth = depth;
+                    }
+                    if (haveMips)
+                    {
+                        desc.mipCount = mips;
+                    }
+                    if (haveSRGB)
+                    {
+                        desc.sRGB = sRGB;
+                    }
+                    if (haveUseMipMap)
+                    {
+                        desc.useMipMap = useMipMap;
+                    }
+                    if (haveAutoMips)
+                    {
+                        desc.autoGenerateMips = autoMips;
+                    }
+                    if (haveEnableRW)
+                    {
+                        desc.enableRandomWrite = enableRW;
+                    }
+                    if (haveBindMS)
+                    {
+                        desc.bindMS = bindMS;
+                    }
+                    if (haveDynScale)
+                    {
+                        desc.useDynamicScale = dynScale;
+                    }
 #if UNITY_2019_1_OR_NEWER
-                        dimension = dim,
-                        shadowSamplingMode = shadow,
-                        vrUsage = vrUsage,
-                        memoryless = memoryless,
-                        graphicsFormat = gfxFormat,
+                    if (haveDim)
+                    {
+                        desc.dimension = dim;
+                    }
+                    if (haveShadow)
+                    {
+                        desc.shadowSamplingMode = shadow;
+                    }
+                    if (haveVRUsage)
+                    {
+                        desc.vrUsage = vrUsage;
+                    }
+                    if (haveMemoryless)
+                    {
+                        desc.memoryless = memoryless;
+                    }
+                    if (haveGfxFormat)
+                    {
+                        desc.graphicsFormat = gfxFormat;
+                    }
 #endif
 #if UNITY_2020_1_OR_NEWER
-                        depthStencilFormat = depthStencil,
+                    if (haveDepthStencil)
+                    {
+                        desc.depthStencilFormat = depthStencil;
+                    }
 #endif
-                    };
                     return desc;
                 }
 
@@ -133,52 +195,62 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     {
                         reader.Read();
                         msaa = reader.GetInt32();
+                        haveMsaa = true;
                     }
                     else if (reader.ValueTextEquals("volumeDepth"))
                     {
                         reader.Read();
                         depth = reader.GetInt32();
+                        haveDepth = true;
                     }
                     else if (reader.ValueTextEquals("mipCount"))
                     {
                         reader.Read();
                         mips = reader.GetInt32();
+                        haveMips = true;
                     }
                     else if (reader.ValueTextEquals("sRGB"))
                     {
                         reader.Read();
                         sRGB = reader.GetBoolean();
+                        haveSRGB = true;
                     }
                     else if (reader.ValueTextEquals("useMipMap"))
                     {
                         reader.Read();
                         useMipMap = reader.GetBoolean();
+                        haveUseMipMap = true;
                     }
                     else if (reader.ValueTextEquals("autoGenerateMips"))
                     {
                         reader.Read();
                         autoMips = reader.GetBoolean();
+                        haveAutoMips = true;
                     }
                     else if (reader.ValueTextEquals("enableRandomWrite"))
                     {
                         reader.Read();
                         enableRW = reader.GetBoolean();
+                        haveEnableRW = true;
                     }
                     else if (reader.ValueTextEquals("bindMS"))
                     {
                         reader.Read();
                         bindMS = reader.GetBoolean();
+                        haveBindMS = true;
                     }
                     else if (reader.ValueTextEquals("useDynamicScale"))
                     {
                         reader.Read();
                         dynScale = reader.GetBoolean();
+                        haveDynScale = true;
                     }
 #if UNITY_2019_1_OR_NEWER
                     else if (reader.ValueTextEquals("dimension"))
                     {
                         reader.Read();
                         dim = JsonSerializer.Deserialize<TextureDimension>(ref reader, options);
+                        haveDim = true;
                     }
                     else if (reader.ValueTextEquals("shadowSamplingMode"))
                     {
@@ -187,11 +259,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                             ref reader,
                             options
                         );
+                        haveShadow = true;
                     }
                     else if (reader.ValueTextEquals("vrUsage"))
                     {
                         reader.Read();
                         vrUsage = JsonSerializer.Deserialize<VRTextureUsage>(ref reader, options);
+                        haveVRUsage = true;
                     }
                     else if (reader.ValueTextEquals("memoryless"))
                     {
@@ -200,11 +274,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                             ref reader,
                             options
                         );
+                        haveMemoryless = true;
                     }
                     else if (reader.ValueTextEquals("graphicsFormat"))
                     {
                         reader.Read();
                         gfxFormat = JsonSerializer.Deserialize<GraphicsFormat>(ref reader, options);
+                        haveGfxFormat = true;
                     }
 #endif
 #if UNITY_2020_1_OR_NEWER
@@ -215,6 +291,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                             ref reader,
                             options
                         );
+                        haveDepthStencil = true;
                     }
 #endif
                     else

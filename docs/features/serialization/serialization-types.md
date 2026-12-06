@@ -1036,34 +1036,35 @@ formatter or root marshal for that type on that backend; the type's own `[ProtoC
 
 ### Unity types
 
-| Type                                                        | JSON                                                                                                  | protobuf-net      | WallstopProto     |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ----------------- | ----------------- |
-| `Vector2`, `Vector3`, `Vector4`, `Vector2Int`, `Vector3Int` | Every component 0                                                                                     | Every component 0 | Every component 0 |
-| `Quaternion`, `Color`, `Color32`                            | Every component 0, including `w` and alpha                                                            | Every component 0 | Every component 0 |
-| `Rect`, `RectInt`, `Bounds`, `BoundsInt`                    | Every field 0                                                                                         | Every field 0     | Every field 0     |
-| `Matrix4x4`                                                 | Refused; all 16 elements are required                                                                 | Every element 0   | Every element 0   |
-| `Keyframe`                                                  | Every field 0 inside `AnimationCurve` keys                                                            | Every field 0     | Every field 0     |
-| `BoneWeight`                                                | -                                                                                                     | Every field 0     | Every field 0     |
-| `Resolution`                                                | Width, height and refresh rate 0                                                                      | Same as JSON      | Same as JSON      |
-| `Plane`                                                     | Normal and distance 0                                                                                 | -                 | -                 |
-| `Ray`, `Ray2D`, `Pose`, `BoundingSphere`, `RaycastHit`      | Every field 0                                                                                         | -                 | -                 |
-| `ColorBlock`, `RangeInt`, `LayerMask`                       | Every field 0                                                                                         | -                 | -                 |
-| `RectOffset`                                                | Every side 0                                                                                          | -                 | -                 |
-| `ParticleSystem.MinMaxCurve`                                | Constant mode, every value 0, no curves                                                               | -                 | -                 |
-| `ParticleSystem.MinMaxGradient`                             | Color mode, clear colors, no gradients                                                                | -                 | -                 |
-| `AnimationCurve`                                            | No keys, `ClampForever` wrap modes                                                                    | -                 | -                 |
-| `Gradient`                                                  | The `new Gradient()` keys and `Blend` mode                                                            | -                 | -                 |
-| `RenderTextureDescriptor`                                   | Size 0, `msaaSamples` 1, `volumeDepth` 0, `mipCount` 1, `Tex2D`, `R8G8B8A8_UNorm`, every flag `false` | -                 | -                 |
-| `Scene`                                                     | An invalid scene                                                                                      | -                 | -                 |
-| `Hash128`, `SphericalHarmonicsL2`                           | Refused; the value or all 27 coefficients are required                                                | -                 | -                 |
-| `Touch`, `GameObject`                                       | Refused; written for diagnostics only                                                                 | -                 | -                 |
+| Type                                                        | JSON                                                                                                                       | protobuf-net      | WallstopProto     |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------- |
+| `Vector2`, `Vector3`, `Vector4`, `Vector2Int`, `Vector3Int` | Every component 0                                                                                                          | Every component 0 | Every component 0 |
+| `Quaternion`, `Color`, `Color32`                            | Every component 0, including `w` and alpha                                                                                 | Every component 0 | Every component 0 |
+| `Rect`, `RectInt`, `Bounds`, `BoundsInt`                    | Every field 0                                                                                                              | Every field 0     | Every field 0     |
+| `Matrix4x4`                                                 | Every element 0                                                                                                            | Every element 0   | Every element 0   |
+| `Keyframe`                                                  | Every field 0 inside `AnimationCurve` keys                                                                                 | Every field 0     | Every field 0     |
+| `BoneWeight`                                                | -                                                                                                                          | Every field 0     | Every field 0     |
+| `Resolution`                                                | Width, height and refresh rate 0                                                                                           | Same as JSON      | Same as JSON      |
+| `Plane`                                                     | Normal and distance 0                                                                                                      | -                 | -                 |
+| `Ray`, `Ray2D`, `Pose`, `BoundingSphere`, `RaycastHit`      | Every field 0                                                                                                              | -                 | -                 |
+| `ColorBlock`, `RangeInt`, `LayerMask`                       | Every field 0                                                                                                              | -                 | -                 |
+| `RectOffset`                                                | Every side 0                                                                                                               | -                 | -                 |
+| `ParticleSystem.MinMaxCurve`                                | Constant mode, every value 0, no curves                                                                                    | -                 | -                 |
+| `ParticleSystem.MinMaxGradient`                             | Color mode, clear colors, no gradients                                                                                     | -                 | -                 |
+| `AnimationCurve`                                            | No keys, `ClampForever` wrap modes                                                                                         | -                 | -                 |
+| `Gradient`                                                  | The `new Gradient()` keys and `Blend` mode                                                                                 | -                 | -                 |
+| `RenderTextureDescriptor`                                   | The `new RenderTextureDescriptor(0, 0)` values: `volumeDepth` 1, `msaaSamples` 1, `mipCount` -1, `autoGenerateMips` `true` | -                 | -                 |
+| `Scene`                                                     | An invalid scene                                                                                                           | -                 | -                 |
+| `Hash128`                                                   | All 128 bits 0                                                                                                             | -                 | -                 |
+| `SphericalHarmonicsL2`                                      | All 27 coefficients 0; a present `coefficients` array must hold exactly 27 values                                          | -                 | -                 |
+| `Touch`, `GameObject`                                       | Refused; written for diagnostics only                                                                                      | -                 | -                 |
 
 ### Package types
 
 | Type                                           | JSON                                   | protobuf-net      | WallstopProto          |
 | ---------------------------------------------- | -------------------------------------- | ----------------- | ---------------------- |
 | `FastVector2Int`, `FastVector3Int`, `Parabola` | Every field 0                          | Every field 0     | Every field 0          |
-| `ImmutableBitSet`                              | Capacity 64, no bits set               | Capacity 0, empty | Capacity 0, empty      |
+| `ImmutableBitSet`                              | Capacity 0, empty                      | Capacity 0, empty | Capacity 0, empty      |
 | `BitSet`                                       | Capacity 64, no bits set               | -                 | -                      |
 | `Range<T>`                                     | `min` and `max` 0, both ends inclusive | -                 | -                      |
 | `WGuid`                                        | Empty                                  | -                 | Empty                  |
