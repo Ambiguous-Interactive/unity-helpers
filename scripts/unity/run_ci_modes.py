@@ -355,7 +355,13 @@ def publish_isolated_evidence(worker: Worker) -> None:
             if succeeded:
                 raise RuntimeError("Isolated EditMode evidence is missing or conflicts")
             continue
-        shutil.move(str(source), destination)
+        if succeeded:
+            shutil.move(str(source), destination)
+            continue
+        try:
+            shutil.move(str(source), destination)
+        except OSError as error:
+            print(f"::warning::Could not publish failed {worker.mode.key} {name} evidence: {error}")
 
 
 def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
@@ -364,19 +370,33 @@ def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
         size = stream.seek(0, os.SEEK_END)
         stream.seek(max(0, size - limit))
         payload = stream.read(limit)
-    if size > limit:
+    if size > limit and b"\n" in payload:
         _, _, payload = payload.partition(b"\n")
     return redact_credentials(payload.decode("utf-8", errors="replace"))[0]
 
 
+def describe_exit(code: int | None) -> str:
+    if code is not None and (code < 0 or code >= 0x80000000):
+        return f"exited {code} (0x{code & 0xFFFFFFFF:08X})"
+    return f"exited {code}"
+
+
 def report_failed_workers(workers: list[Worker]) -> None:
-    """Name each failed worker before any verifier can blame its missing evidence."""
+    """Name each failed worker; a reporting fault must never hide the outcomes that follow."""
+    try:
+        write_failed_worker_reports(workers)
+    except Exception as error:
+        with contextlib.suppress(OSError, ValueError):
+            print(f"Could not report failed Unity mode workers: {type(error).__name__}", flush=True)
+
+
+def write_failed_worker_reports(workers: list[Worker]) -> None:
     encoding = sys.stdout.encoding or "utf-8"
     for worker in workers:
         code = worker.process.returncode
         if code == 0 and not worker.forced:
             continue
-        status = "was stopped by the controller" if worker.forced else f"exited {code}"
+        status = "was stopped by the controller" if worker.forced else describe_exit(code)
         log = Path(str(worker.mode.parameters["ArtifactsPath"])) / "mode-controller.log"
         print(
             f"::error::Unity mode worker {worker.mode.key} {status}, so the "

@@ -19,6 +19,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unity"))
 import desktop_worker
+import run_ci_modes
 from desktop_worker import validate_payload
 from project_workspace import workspace
 from run_ci_modes import (
@@ -27,8 +28,10 @@ from run_ci_modes import (
     Mode,
     Worker,
     build_modes,
+    describe_exit,
     git,
     isolate_sources,
+    publish_isolated_evidence,
     read_log_tail,
     read_selection,
     report_failed_workers,
@@ -574,7 +577,11 @@ def test_failed_isolated_worker_is_named_before_outcomes_and_publishes_its_evide
         output=None,
     )
     assert success is False
+    # The Windows worker job reads GetExitCodeProcess as a signed 32-bit value (desktop_worker).
     observed = exit_code if os.name == "nt" else exit_code % 256
+    status = f"exited {observed}"
+    if observed < 0:
+        status += f" (0x{observed & 0xFFFFFFFF:08X})"
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["ControllerCompleted"] is True
     assert receipt["Outcomes"] == {
@@ -587,7 +594,7 @@ def test_failed_isolated_worker_is_named_before_outcomes_and_publishes_its_evide
     output = capsys.readouterr().out
     log = tmp_path / "editmode/isolated/mode-controller.log"
     diagnostic = output.index(
-        f"::error::Unity mode worker editmode_isolated exited {observed}, so the editmode "
+        f"::error::Unity mode worker editmode_isolated {status}, so the editmode "
         f"outcome failed whatever results it saved. Worker log: {log}\n"
     )
     assert output.count("::error::Unity mode worker ") == 1
@@ -744,6 +751,43 @@ def test_worker_log_tail_is_bounded_line_aligned_and_redacted(
     assert tail == expected_prefix + "serial <redacted:unity-serial> in use\nlast line \ufffd\n"
 
 
+@pytest.mark.parametrize(
+    "content",
+    [b"x" * 9000, b"progress 1%\r" * 1000, b"\n" + b"y" * WORKER_LOG_TAIL_BYTES],
+    ids=["one long line", "carriage-return progress", "newline just before the window"],
+)
+def test_worker_log_tail_keeps_a_window_without_a_line_break(
+    tmp_path: Path, content: bytes
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(content)
+    tail = read_log_tail(log)
+    assert tail.encode("utf-8") == content[-WORKER_LOG_TAIL_BYTES:]
+
+
+def test_worker_log_tail_redacts_email_addresses(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"Licensing user Some.Person@Example.com signed in\n")
+    assert read_log_tail(log) == "Licensing user <redacted:email-address> signed in\n"
+
+
+@pytest.mark.parametrize(
+    ("code", "expected"),
+    [
+        (1, "exited 1"),
+        (0x7FFFFFFF, "exited 2147483647"),
+        (0xC0000005, "exited 3221225477 (0xC0000005)"),
+        (-1073741819, "exited -1073741819 (0xC0000005)"),
+        (-1, "exited -1 (0xFFFFFFFF)"),
+        (None, "exited None"),
+    ],
+)
+def test_exit_description_adds_hex_for_windows_status_codes(
+    code: int | None, expected: str
+) -> None:
+    assert describe_exit(code) == expected
+
+
 class StubProcess:
     def __init__(self, returncode: int | None) -> None:
         self.pid = 1
@@ -762,7 +806,8 @@ class StubProcess:
     [
         (0, False, None),
         (1, False, "exited 1"),
-        (-1, False, "exited -1"),
+        (-1, False, "exited -1 (0xFFFFFFFF)"),
+        (0xC0000005, False, "exited 3221225477 (0xC0000005)"),
         (-9, True, "was stopped by the controller"),
     ],
 )
@@ -794,6 +839,104 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
     token = lines[2].removeprefix("::stop-commands::")
     assert lines[3:6] == ["::error::injected by the log", "worker tail line", ""]
     assert lines[6:] == [f"::{token}::", "::endgroup::"]
+
+
+class RefusingStream:
+    encoding = "ascii"
+
+    def __init__(self) -> None:
+        self.lines: list[str] = []
+
+    def write(self, text: str) -> int:
+        if "::error::" in text:
+            raise UnicodeEncodeError("ascii", text, 0, 1, "controlled refusal")
+        self.lines.append(text)
+        return len(text)
+
+    def flush(self) -> None:
+        return None
+
+
+def test_reporting_fault_is_contained(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    stream = RefusingStream()
+    monkeypatch.setattr(sys, "stdout", stream)
+    mode = Mode("playmode", {"ArtifactsPath": str(tmp_path)})
+    report_failed_workers([Worker(mode, StubProcess(1), 0.0, 1.0)])
+    assert "".join(stream.lines) == (
+        "Could not report failed Unity mode workers: UnicodeEncodeError\n"
+    )
+
+
+def test_reporting_fault_never_hides_receipt_outputs_or_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(_workers: list[Worker]) -> None:
+        raise UnicodeEncodeError("ascii", "\u00e9", 0, 1, "controlled refusal")
+
+    monkeypatch.setattr(run_ci_modes, "write_failed_worker_reports", refuse)
+    modes, preparation, environment, shell = make_control(tmp_path)
+    environment["CONTROL_FAIL"] = "playmode"
+    output = tmp_path / "github-output"
+    success = run(
+        modes,
+        preparation,
+        private=tmp_path,
+        shell=shell,
+        environment=environment,
+        timeout=20,
+        receipt=tmp_path / "receipt.json",
+        output=output,
+    )
+    assert success is False
+    expected = {"editmode": "success", "playmode": "failure", "standalone": "success"}
+    assert output.read_text(encoding="utf-8") == "".join(
+        f"{name}={outcome}\n" for name, outcome in expected.items()
+    )
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == expected
+    printed = capsys.readouterr().out
+    assert printed.index("Could not report failed Unity mode workers: UnicodeEncodeError") < (
+        printed.index(f"Unity mode outcomes: {json.dumps(expected, sort_keys=True)}")
+    )
+
+
+@pytest.mark.parametrize(("returncode", "contained"), [(1, True), (0, False)])
+def test_failed_worker_evidence_move_fault_is_contained_but_success_stays_strict(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    returncode: int,
+    contained: bool,
+) -> None:
+    folder = tmp_path / "editmode/isolated"
+    for part in ("compilation", "migration", "idle-editor"):
+        (folder / part).mkdir(parents=True)
+    original = shutil.move
+
+    def locked_migration(source: str, destination: Path) -> object:
+        if Path(source).name == "migration":
+            raise PermissionError("controlled lock")
+        return original(source, destination)
+
+    monkeypatch.setattr(shutil, "move", locked_migration)
+    mode = Mode(
+        "editmode_isolated",
+        {"ArtifactsPath": str(folder), "UnityVersion": "6000.6.0f1"},
+    )
+    worker = Worker(mode, StubProcess(returncode), 0.0, 1.0)
+    if not contained:
+        with pytest.raises(PermissionError, match="controlled lock"):
+            publish_isolated_evidence(worker)
+        return
+    publish_isolated_evidence(worker)
+    assert capsys.readouterr().out == (
+        "::warning::Could not publish failed editmode_isolated migration evidence: "
+        "controlled lock\n"
+    )
+    assert (tmp_path / "editmode/compilation").is_dir()
+    assert (tmp_path / "editmode/idle-editor").is_dir()
+    assert (folder / "migration").is_dir()
+    assert not (tmp_path / "editmode/migration").exists()
 
 
 def test_missing_worker_log_still_reports_the_failed_worker(

@@ -48,6 +48,7 @@ CREDENTIALS = (
     ),
     ("http-bearer-token", "Authorization: Bearer\u00a0", BEARER, "\r\n"),
     ("credential-assignment", "UNITY_PASSWORD=", "fake-password-value-0000", "\n"),
+    ("email-address", "Licensing user ", "Some.Person@Example.com", " signed in\n"),
 )
 
 
@@ -88,6 +89,8 @@ def test_each_pattern_preserves_surrounding_diagnostics(
         "[Licensing::Module] Access token: ***",
         "[Licensing::Module] Access token: [REDACTED-UNITY-ACCESS-TOKEN]",
         "[Licensing::Module] Error: Access token is unavailable; Code 20111",
+        "Library/PackageCache/com.unity.test-framework@7a3849e09bd0/UnityEngine.TestRunner/a.cs\n",
+        "Resolved com.unity.ugui@2.0.0 from the registry\n",
     ],
 )
 def test_clean_text_is_unchanged(line: str) -> None:

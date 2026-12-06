@@ -48,6 +48,11 @@ PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
             re.ASCII,
         ),
     ),
+    # Mirrors ConvertTo-UnitySafeLogText; the lookbehind keeps long tokens linear.
+    (
+        "email-address",
+        re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[^\W_]|[.-])+\.[a-z]{2,}", re.IGNORECASE),
+    ),
 )
 
 
