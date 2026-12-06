@@ -250,7 +250,7 @@ set after interruption before the commit marker.
 | 48 files of 4 KiB |      88.43 ms |      229.01 ms |        99.05 ms |      398,216 |
 | One file of 8 MiB |       8.81 ms |       52.53 ms |        31.58 ms |   16,777,384 |
 
-Managed allocation medians on the same host and save sets follow. The prototype hashes while
+Managed allocation medians on the same host and save sets follow. The current build hashes while
 copying and reuses pooled buffers. File-system timings varied between runs.
 
 | Save set          | Publication |  Recovery |

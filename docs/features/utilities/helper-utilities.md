@@ -113,7 +113,7 @@ is neither a component class nor an interface produces empty results.
 
 ## Coroutine Wait Pools
 
-Unity allocates a new `WaitForSeconds`/`WaitForSecondsRealtime` every time you yield with a literal. `Buffers.GetWaitForSeconds(...)` and `Buffers.GetWaitForSecondsRealTime(...)` pool those instructions to reduce coroutine allocations. The cache is bounded, so large ranges of durations (randomized cooldowns, tweens, etc.) cannot accumulate thousands of cached instances.
+Unity allocates a new `WaitForSeconds`/`WaitForSecondsRealtime` every time you yield with a literal. `Buffers.GetWaitForSeconds(...)` and `Buffers.GetWaitForSecondsRealTime(...)` pool those instructions to reduce coroutine allocations. With the default limit the cache is bounded, so large ranges of durations (randomized cooldowns, tweens, etc.) cannot accumulate thousands of cached instances.
 
 Constant, computed, and random finite durations are supported. With the default settings, the cache
 uses the exact float value and retains at most 512 distinct durations; further values allocate a

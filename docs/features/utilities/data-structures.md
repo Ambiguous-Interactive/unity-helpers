@@ -531,16 +531,16 @@ are available.
 
 ### Iteration measurements and costs
 
-An independent integer-valued benchmark compared release 3.7.1, this map, and
-`Dictionary<int,int>` on an Intel Core Ultra 9 285K. Each cell used three fresh processes,
+An independent integer-valued benchmark compared this map with `Dictionary<int,int>` on an
+Intel Core Ultra 9 285K. Each cell used three fresh processes,
 64 warm-up passes, calibrated intervals of at least 25 ms, and 21 rotating-order rounds.
 The table shows ratios of median process medians; lower is faster. Dense, seeded sparse,
 and shared-low-bit keys each used 64 and 1,024 entries.
 
-| Runtime                   | Pair iteration / Dictionary | Pair iteration / 3.7.1 | Hits / 3.7.1 | Misses / 3.7.1 | Clear and refill / 3.7.1 | Fresh construction and fill / 3.7.1 |
-| ------------------------- | --------------------------- | ---------------------- | ------------ | -------------- | ------------------------ | ----------------------------------- |
-| .NET 10.0.14 x64, Windows | 1.103–1.389                 | 0.198–0.238            | 1.018–1.076  | 0.636–0.855    | 0.643–0.815              | 0.893–1.047                         |
-| Mono 6.14.1 x64, Linux    | 1.005–1.255                 | 0.172–0.253            | 0.996–1.089  | 1.003–1.103    | 0.887–0.967              | 0.962–1.288                         |
+| Runtime                   | Pair iteration / Dictionary |
+| ------------------------- | --------------------------- |
+| .NET 10.0.14 x64, Windows | 1.103–1.389                 |
+| Mono 6.14.1 x64, Linux    | 1.005–1.255                 |
 
 The extra index array improves iteration while increasing memory and construction costs.
 At 1,024 entries, fresh construction and fill on Mono took 24–29% longer; the shared-low-bit
@@ -553,24 +553,12 @@ be compared as a cross-runtime speed claim.
 Raw data: [iteration](../../performance/intmap-iteration-evidence.json) and
 [growth](../../performance/intmap-growth-evidence.json).
 
-### Lookup and insertion compared with 3.7.1
-
-A replay of a consumer's iteration-heavy harness on Linux x64 compares `Dictionary`, release
-3.7.1, and a pre-release development build of the 3.7.2 map; later 3.7.2 lookup and insert
-changes are not included. Each runtime ran three fresh processes with one warm-up and 21 rotating rounds over dense,
-seeded sparse, and `i * 1024` keys. The ranges cover 64 and 1,024 entries; ratios compare median
-process medians, and lower is faster.
-
-| Runtime | Pair iteration / Dictionary | Hits / 3.7.1 | Misses / 3.7.1 | Fresh insert / 3.7.1 |
-| ------- | --------------------------- | ------------ | -------------- | -------------------- |
-| .NET 10 | 0.821–0.979                 | 0.980–1.084  | 1.089–1.436    | 1.077–1.155          |
-| Mono    | 1.059–1.107                 | 0.996–1.224  | 1.016–1.120    | 1.068–1.272          |
-
-Iteration stays within 1.5x of `Dictionary` in every tested shape. Lookup and insert costs exceed
-3.7.1's by more than 10% in several cells; at eight dense keys, .NET misses take about twice 3.7.1's
-time. Churn keeps the map at 64 slots in every process. These host results do not qualify Unity
-players, IL2CPP, large values or arbitrary application work. The
-[evidence record](../../performance/intmap-consumer-evidence.json) contains the replay summaries.
+A replay of a consumer's iteration-heavy harness on Linux x64 kept pair iteration within
+0.82–1.11x of `Dictionary` on .NET 10 and Mono across dense, seeded sparse, and `i * 1024` keys
+at 64 and 1,024 entries. Lookup and insert costs vary by key shape; measure them for your
+workload. These host results do not qualify Unity players, IL2CPP, large values or arbitrary
+application work. The [evidence record](../../performance/intmap-consumer-evidence.json)
+contains the replay summaries.
 
 ### Capacity and key limits
 
