@@ -111,7 +111,7 @@ def test_frozen_node_renderer_bytes(checkout: Path) -> None:
         "    runs-on: [self-hosted, Windows, RAM-64GB]\n",
         "    # Pull requests take the fast runner.\n"
         "    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && "
-        "'[\"self-hosted\",\"fast\"]' || '[\"self-hosted\"]') }}\n",
+        '\'["self-hosted","fast"]\' || \'["self-hosted"]\') }}\n',
     ],
     ids=["literal", "event-routed with comment"],
 )
