@@ -149,6 +149,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 #endif
 
+        private static string ExpectedPackageRoot()
+        {
+            string absoluteRoot = DirectoryHelper.FindPackageRootPath(
+                DirectoryHelper.GetCallerScriptDirectory()
+            );
+            if (string.IsNullOrWhiteSpace(absoluteRoot))
+            {
+                return string.Empty;
+            }
+
+            string projectRelative = DirectoryHelper.AbsoluteToUnityRelativePath(absoluteRoot);
+            if (
+                projectRelative.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)
+                || projectRelative.StartsWith("Packages/", StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                return projectRelative;
+            }
+
+            string packageId = DirectoryHelper.ReadPackageIdFromRoot(absoluteRoot);
+            return string.IsNullOrWhiteSpace(packageId) ? string.Empty : "Packages/" + packageId;
+        }
+
         [Test]
         public void EnsureDirectoryExistsWithNullDoesNothing()
         {
@@ -275,16 +298,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         [TestCase(null, TestName = "FindAbsolutePathToDirectory.Null.ReturnsEmpty")]
         [TestCase(" ", TestName = "FindAbsolutePathToDirectory.Space.ReturnsEmpty")]
         [TestCase("\t", TestName = "FindAbsolutePathToDirectory.Tab.ReturnsEmpty")]
-        [TestCase(" ", TestName = "FindAbsolutePathToDirectory.EmSpace.ReturnsEmpty")]
+        [TestCase("\u2003", TestName = "FindAbsolutePathToDirectory.EmSpace.ReturnsEmpty")]
         public void FindAbsolutePathToDirectoryWithBlankDirectoryReturnsEmpty(string directory)
         {
+            if (string.IsNullOrWhiteSpace(ExpectedPackageRoot()))
+            {
+                Assert.Inconclusive(
+                    "Could not resolve path. Tests must be run from within the package."
+                );
+                return;
+            }
+
             Assert.AreEqual(string.Empty, DirectoryHelper.FindAbsolutePathToDirectory(directory));
         }
 
         [Test]
         public void FindAbsolutePathToDirectoryWithEmptyDirectoryResolvesPackageRoot()
         {
-            string packageRoot = DirectoryHelper.FindAbsolutePathToDirectory("/");
+            string packageRoot = ExpectedPackageRoot();
             if (string.IsNullOrWhiteSpace(packageRoot))
             {
                 Assert.Inconclusive(
@@ -293,6 +324,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 return;
             }
 
+            Assert.AreEqual(
+                packageRoot + "/Tests/Runtime",
+                DirectoryHelper.FindAbsolutePathToDirectory("Tests/Runtime")
+            );
             Assert.AreEqual(packageRoot, DirectoryHelper.FindAbsolutePathToDirectory(string.Empty));
         }
 

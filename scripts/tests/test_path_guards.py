@@ -91,14 +91,41 @@ def test_tests_tree_is_out_of_scope(tmp_path: Path) -> None:
     assert gate.main(["--root", str(tmp_path)]) == 0
 
 
-def test_allowlist_entry_suppresses_and_stale_entry_fails(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def allow(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
+    monkeypatch.setattr(
+        gate, "ALLOWLIST", {("Runtime/Allowed.cs", "rawPath"): gate.Allowance(count, "reason")}
+    )
+
+
+def test_allowlisted_guard_is_accepted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     production_tree(tmp_path)
     plant(tmp_path, "Runtime/Allowed.cs", "if (string.IsNullOrEmpty(rawPath)) return;")
-    monkeypatch.setattr(gate, "ALLOWLIST", {("Runtime/Allowed.cs", "rawPath"): "reason"})
+    allow(monkeypatch, 1)
     assert gate.main(["--root", str(tmp_path)]) == 0
-    (tmp_path / "Runtime" / "Allowed.cs").unlink()
+
+
+def test_new_guard_on_allowlisted_argument_is_red(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    production_tree(tmp_path)
+    plant(
+        tmp_path,
+        "Runtime/Allowed.cs",
+        "if (string.IsNullOrEmpty(rawPath)) return; if (string.IsNullOrEmpty(rawPath)) return;",
+    )
+    allow(monkeypatch, 1)
+    assert gate.main(["--root", str(tmp_path)]) == 1
+    assert "(1 allowlisted in this file)" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("remaining", [0, 1], ids=["removed", "reduced"])
+def test_stale_allowlist_count_is_red(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, remaining: int
+) -> None:
+    production_tree(tmp_path)
+    if remaining:
+        plant(tmp_path, "Runtime/Allowed.cs", "if (string.IsNullOrEmpty(rawPath)) return;")
+    allow(monkeypatch, 2)
     assert gate.main(["--root", str(tmp_path)]) == 1
 
 
@@ -112,5 +139,5 @@ def test_repository_is_green() -> None:
     assert gate.main([]) == 0
 
 
-def test_allowlist_entries_carry_reasons() -> None:
-    assert all(reason.strip() for reason in gate.ALLOWLIST.values())
+def test_allowlist_entries_carry_reasons_and_counts() -> None:
+    assert all(entry.reason.strip() and entry.count > 0 for entry in gate.ALLOWLIST.values())

@@ -1,4 +1,12 @@
-"""Reject IsNullOrEmpty guards on filesystem paths in production C# (#867)."""
+"""Reject IsNullOrEmpty guards on filesystem paths in production C# (#867).
+
+Known gaps, documented rather than handled:
+- Guards inside interpolated-string holes are masked with the literal and are not scanned.
+- Only a plain variable or member-access argument is judged; calls and indexers are skipped.
+- The match is by name, so a non-filesystem value named like a path (hierarchyPath,
+  propertyPath, jsonPath) is flagged too; where whitespace is valid data there, add an
+  ALLOWLIST entry with the reason.
+"""
 
 from __future__ import annotations
 
@@ -24,7 +32,14 @@ PATH_SUFFIXES = ("Path", "Folder", "Directory", "Dir", "FileName", "Filename", "
 WHOLE_NAMES = frozenset(suffix.lower() for suffix in PATH_SUFFIXES)
 CAMEL_SUFFIX = re.compile(r"[a-z0-9_](?:" + "|".join(PATH_SUFFIXES) + r")$")
 
-ALLOWLIST: dict[tuple[str, str], str] = {}
+
+@dataclass(frozen=True)
+class Allowance:
+    count: int
+    reason: str
+
+
+ALLOWLIST: dict[tuple[str, str], Allowance] = {}
 
 
 @dataclass(frozen=True)
@@ -76,19 +91,24 @@ def analyze_source(relative: str, source: str) -> list[Violation]:
     return violations
 
 
-def scan(root: Path) -> tuple[list[Violation], list[tuple[str, str]], int]:
+def scan(root: Path) -> tuple[list[tuple[Violation, int]], list[tuple[str, str, int]], int]:
     files = source_files(root, SOURCE_ROOTS)
-    found: list[Violation] = []
-    allowed: set[tuple[str, str]] = set()
+    grouped: dict[tuple[str, str], list[Violation]] = {}
     for path in files:
         relative = path.relative_to(root).as_posix()
         for violation in analyze_source(relative, path.read_text(encoding="utf-8")):
-            key = (violation.path, violation.argument)
-            if key in ALLOWLIST:
-                allowed.add(key)
-                continue
-            found.append(violation)
-    stale = sorted(key for key in ALLOWLIST if key not in allowed)
+            grouped.setdefault((violation.path, violation.argument), []).append(violation)
+    found: list[tuple[Violation, int]] = []
+    for key, violations in grouped.items():
+        allowance = ALLOWLIST.get(key)
+        allowed = 0 if allowance is None else allowance.count
+        if len(violations) > allowed:
+            found.extend((violation, allowed) for violation in violations)
+    stale = sorted(
+        (path, argument, allowance.count)
+        for (path, argument), allowance in ALLOWLIST.items()
+        if len(grouped.get((path, argument), [])) < allowance.count
+    )
     return found, stale, len(files)
 
 
@@ -104,18 +124,19 @@ def main(argv: list[str] | None = None) -> int:
     except ValueError as error:
         print(f"{LABEL} {error}", file=sys.stderr)
         return 1
-    for violation in violations:
+    for violation, allowed in violations:
         print(
             f"::error file={violation.path},line={violation.line}::{LABEL} "
-            f"string.IsNullOrEmpty({violation.argument}) guards a path; use "
-            "string.IsNullOrWhiteSpace, or add an ALLOWLIST entry in "
-            "scripts/lint_path_guards.py with the reason whitespace is valid here.",
+            f"string.IsNullOrEmpty({violation.argument}) guards a path "
+            f"({allowed} allowlisted in this file); use string.IsNullOrWhiteSpace, or add an "
+            "ALLOWLIST entry in scripts/lint_path_guards.py with the exact count and the "
+            "reason whitespace is valid here.",
             file=sys.stderr,
         )
-    for path, argument in stale:
+    for path, argument, count in stale:
         print(
             f"::error file={path}::{LABEL} allowlist entry for IsNullOrEmpty({argument}) "
-            "matches nothing; remove it.",
+            f"expects {count} guard(s) but fewer remain; lower or remove it.",
             file=sys.stderr,
         )
     if violations or stale:
@@ -126,7 +147,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
     if arguments.verbose:
-        print(f"{LABEL} {len(ALLOWLIST)} allowlisted guard(s).")
+        print(f"{LABEL} {sum(entry.count for entry in ALLOWLIST.values())} allowlisted guard(s).")
     print(f"{LABEL} {file_count} production source file(s) use whitespace-aware path guards.")
     return 0
 
