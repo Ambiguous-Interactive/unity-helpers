@@ -563,11 +563,6 @@ jobs:
   # Group all selected modes by Unity version. Each version pays checkout,
   # provisioning, organization-lock acquisition, and central cleanup once while
   # each mode retains its own activation, project, results, verification, and artifacts.
-  #
-  # Pull requests run on the `fast` runner (ELI-MACHINE) because it finishes the
-  # selected modes in about half the time: median 407 s against 762 s on
-  # DAD-MACHINE (p90 527 s against 1251 s, #1332). Other events keep the generic
-  # labels so either runner can take them.
   unity-tests:
     name: Unity ${{ matrix.unity-version }} (selected modes)
     needs:
@@ -585,6 +580,10 @@ jobs:
         !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-skip == 'true') &&
         needs.matrix-config.outputs.superseded != 'true'
       }}
+    # Pull requests run on the `fast` runner (ELI-MACHINE) because it finishes the
+    # selected modes in about half the time: median 407 s against 762 s on
+    # DAD-MACHINE (p90 527 s against 1251 s, #1332). Other events keep the generic
+    # labels so either runner can take them.
     runs-on: ${{ fromJSON(github.event_name == 'pull_request' && '["self-hosted","Windows","RAM-64GB","fast"]' || '["self-hosted","Windows","RAM-64GB"]') }}
     timeout-minutes: 1200
     strategy:

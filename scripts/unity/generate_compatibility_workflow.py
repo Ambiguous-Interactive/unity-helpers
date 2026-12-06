@@ -137,11 +137,15 @@ def render_job(job: str, block: str) -> str:
             count=1,
         )
     if job == "unity-tests":
-        block = block.replace(
-            "    runs-on: [self-hosted, Windows, RAM-64GB]",
-            "    runs-on: [self-hosted, Windows, RAM-64GB, DAD-MACHINE]",
-            1,
+        # Compatibility pins DAD-MACHINE whatever the canonical job routes pull requests to.
+        block, pinned = re.subn(
+            r"(?:    # .*\n)*    runs-on: .*\n",
+            "    runs-on: [self-hosted, Windows, RAM-64GB, DAD-MACHINE]\n",
+            block,
+            count=1,
         )
+        if pinned != 1:
+            raise ValueError("Canonical unity-tests job has no runs-on line to pin.")
         block = re.sub(
             r"      # No max-parallel[\s\S]*?(?=      # The enrollment audit)",
             "      # Keep one runner available for new fast validation.\n",

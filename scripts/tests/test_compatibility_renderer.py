@@ -105,6 +105,30 @@ def test_frozen_node_renderer_bytes(checkout: Path) -> None:
     assert hashlib.sha256(renderer.generated_workflow(checkout)).hexdigest() == FORMATTED_HASH
 
 
+@pytest.mark.parametrize(
+    "runs_on",
+    [
+        "    runs-on: [self-hosted, Windows, RAM-64GB]\n",
+        "    # Pull requests take the fast runner.\n"
+        "    runs-on: ${{ fromJSON(github.event_name == 'pull_request' && "
+        "'[\"self-hosted\",\"fast\"]' || '[\"self-hosted\"]') }}\n",
+    ],
+    ids=["literal", "event-routed with comment"],
+)
+def test_compatibility_legs_pin_dad_whatever_the_canonical_routing(runs_on: str) -> None:
+    source = SAMPLE.replace("    runs-on: [self-hosted, Windows, RAM-64GB]\n", runs_on, 1)
+    rendered = renderer.render_compatibility_workflow(source)
+    assert "    runs-on: [self-hosted, Windows, RAM-64GB, DAD-MACHINE]\n" in rendered
+    assert '"fast"' not in rendered
+    assert "Pull requests take" not in rendered
+
+
+def test_canonical_job_without_runs_on_is_refused() -> None:
+    source = SAMPLE.replace("    runs-on: [self-hosted, Windows, RAM-64GB]\n", "", 1)
+    with pytest.raises(ValueError, match="no runs-on line"):
+        renderer.render_compatibility_workflow(source)
+
+
 def test_current_canonical_workflow_matches_committed_bytes() -> None:
     assert renderer.generated_workflow(ROOT) == (ROOT / renderer.TARGET).read_bytes()
 
