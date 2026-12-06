@@ -10,7 +10,7 @@ It is referenced by the `runner-preflight` job in `.github/workflows/unity-tests
 
 - A queued Unity workflow run (for example **Unity Tests** or **Unity Benchmarks**) stays queued indefinitely.
 - The GitHub Actions UI shows the job waiting for a runner. There is no error, no warning, and the run never starts.
-- The organization's self-hosted runners report Online and Idle in the GitHub UI, with labels that exactly match the workflow's `runs-on` request (`self-hosted`, `Windows`, `RAM-64GB`).
+- The organization's self-hosted runners report Online and Idle in the GitHub UI, with labels that exactly match the workflow's `runs-on` request (`self-hosted`, `Windows`, `RAM-64GB`, plus `fast` for pull-request selected-mode legs).
 - The watchdog defined in `.github/workflows/stuck-job-watchdog.yml` does not recover the run because no idle runner is visible to the repository, so the watchdog's label-matching rule never fires.
 
 ## Root cause

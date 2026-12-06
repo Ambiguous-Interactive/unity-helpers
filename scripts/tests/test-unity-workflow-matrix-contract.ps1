@@ -1914,7 +1914,17 @@ function Test-UnityRunnerPreflightLabels {
     $value = $labels[0].Groups['value'].Value
     if ($value.StartsWith('>-')) { $value = [regex]::Replace($value.Substring(2), '\s+', ' ').Trim() }
     return $value -ceq '''[["self-hosted","Windows","RAM-64GB"]]''' -or ($AllowHistoricalReadback -and
-        $value -ceq '${{ format(''[["self-hosted","Windows","RAM-64GB"{0}]]'', github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && (inputs.native-readback-build-receipt-sha256 != '''' && '',"DAD-MACHINE"'' || '',"fast"'') || '''') }}')
+        $value -ceq '${{ format(''[["self-hosted","Windows","RAM-64GB"{0}]{1}]'', github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && (inputs.native-readback-build-receipt-sha256 != '''' && '',"DAD-MACHINE"'' || '',"fast"'') || '''', github.event_name == ''pull_request'' && '',["self-hosted","Windows","RAM-64GB","fast"]'' || '''') }}')
+}
+
+# Pull-request selected-mode legs request the fast runner, so the preflight above
+# also requires that set on pull requests; other events keep the generic labels.
+$selectedModesRunsOnLine = '    runs-on: ${{ fromJSON(github.event_name == ''pull_request'' && ''["self-hosted","Windows","RAM-64GB","fast"]'' || ''["self-hosted","Windows","RAM-64GB"]'') }}'
+function Test-UnitySelectedModesRunsOn {
+    param([string]$JobText)
+
+    $runsOn = [regex]::Matches($JobText, '(?m)^    runs-on: [^\r\n]+')
+    return $runsOn.Count -eq 1 -and $runsOn[0].Value.TrimEnd() -ceq $selectedModesRunsOnLine
 }
 
 function Test-UnityAggregateAlwaysGuard {
@@ -1955,6 +1965,11 @@ foreach ($control in @(
         @{ Kind = 'Labels'; Name = 'wrong readback selector'; From = 'inputs.native-readback-run-id'; To = 'inputs.acceptance' },
         @{ Kind = 'Labels'; Name = 'inverted readback selector'; From = "!= ''"; To = "== ''" },
         @{ Kind = 'Labels'; Name = 'broadened readback selector'; From = ' && '; To = ' || ' },
+        @{ Kind = 'Labels'; Name = 'fast set dropped on pull requests'; From = ',["self-hosted","Windows","RAM-64GB","fast"]'''; To = '''' },
+        @{ Kind = 'Labels'; Name = 'fast set required on push'; From = "github.event_name == 'pull_request'"; To = "github.event_name == 'push'" },
+        @{ Kind = 'Labels'; Name = 'fast set required on every event'; From = "github.event_name == 'pull_request' && "; To = '' },
+        @{ Kind = 'Labels'; Name = 'fast set placeholder dropped'; From = ']{1}]'; To = ']]' },
+        @{ Kind = 'Labels'; Name = 'fast label dropped from the pull-request set'; From = '"RAM-64GB","fast"]'''; To = '"RAM-64GB"]''' },
         @{ Kind = 'Aggregate'; Name = 'skip every manual dispatch'; From = " && inputs.native-readback-run-id != ''"; To = '' },
         @{ Kind = 'Aggregate'; Name = 'skip nonempty input on all events'; From = "github.event_name == 'workflow_dispatch' && "; To = '' },
         @{ Kind = 'Aggregate'; Name = 'wrong dispatch selector'; From = "'workflow_dispatch'"; To = "'push'" },
@@ -1983,6 +1998,46 @@ foreach ($duplicate in @($readbackLabelLine, $readbackAggregateLine)) {
         Write-Host '::error::Historical readback recognizers accepted duplicate workflow keys.'
         $failed = $true
     }
+}
+
+$selectedModesJob = if ($jobTexts.ContainsKey('unity-tests')) { [string]$jobTexts['unity-tests'] } else { '' }
+if (-not (Test-UnitySelectedModesRunsOn -JobText $selectedModesJob)) {
+    Write-Host "::error file=.github/workflows/unity-tests.yml::Selected-modes legs must request the fast runner on pull requests and the generic Windows labels on every other event."
+    $failed = $true
+} elseif ($VerboseOutput) {
+    Write-Info 'Checked selected-modes legs route pull requests to the fast runner.'
+}
+foreach ($genericJobName in @('unity-tests-single-threaded', 'unitypackage-smoke')) {
+    $genericJob = if ($jobTexts.ContainsKey($genericJobName)) { [string]$jobTexts[$genericJobName] } else { '' }
+    $genericRunsOn = [regex]::Matches($genericJob, '(?m)^    runs-on: [^\r\n]+')
+    if ($genericRunsOn.Count -ne 1 -or $genericRunsOn[0].Value.TrimEnd() -cne '    runs-on: [self-hosted, Windows, RAM-64GB]') {
+        Write-Host "::error file=.github/workflows/unity-tests.yml::$genericJobName must keep the generic Windows runner labels on every event."
+        $failed = $true
+    }
+}
+$selectedRunsOnSubject = [regex]::Match($selectedModesJob, '(?m)^    runs-on: [^\r\n]+').Value.TrimEnd()
+foreach ($control in @(
+        @{ Name = 'fast label removed on pull requests'; From = '"RAM-64GB","fast"]'' ||'; To = '"RAM-64GB"]'' ||' },
+        @{ Name = 'fast label applied to push'; From = "github.event_name == 'pull_request'"; To = "github.event_name == 'push'" },
+        @{ Name = 'inverted pull-request selector'; From = "github.event_name == 'pull_request'"; To = "github.event_name != 'pull_request'" },
+        @{ Name = 'fast label applied to every event'; From = '|| ''["self-hosted","Windows","RAM-64GB"]'''; To = '|| ''["self-hosted","Windows","RAM-64GB","fast"]''' },
+        @{ Name = 'static generic labels'; From = $selectedRunsOnSubject; To = '    runs-on: [self-hosted, Windows, RAM-64GB]' },
+        @{ Name = 'build machine on pull requests'; From = '"RAM-64GB","fast"]'' ||'; To = '"RAM-64GB","DAD-MACHINE"]'' ||' }
+    )) {
+    if ([string]::IsNullOrWhiteSpace($control.From) -or -not $selectedRunsOnSubject.Contains($control.From)) {
+        Write-Host "::error::Selected-modes runner mutation lacks its subject: $($control.Name)."
+        $failed = $true
+        continue
+    }
+    $mutatedJob = $selectedModesJob.Replace($selectedRunsOnSubject, $selectedRunsOnSubject.Replace($control.From, $control.To))
+    if (Test-UnitySelectedModesRunsOn -JobText $mutatedJob) {
+        Write-Host "::error::Selected-modes runner recognizer accepted mutation: $($control.Name)."
+        $failed = $true
+    }
+}
+if (Test-UnitySelectedModesRunsOn -JobText ($selectedModesJob + "`n" + $selectedRunsOnSubject)) {
+    Write-Host '::error::Selected-modes runner recognizer accepted a duplicate runs-on key.'
+    $failed = $true
 }
 
 $unityWorkflowRunnerPreflightsFailClosed = (

@@ -13,8 +13,9 @@ self-hosted-runner:
     # specific self-hosted Windows runner.
     - DAD-MACHINE
     - ELI-MACHINE
-    # Existing ELI-MACHINE label used by historical native readback. The job
-    # also checks the host machine name before reading historical evidence.
+    # Existing ELI-MACHINE label used by pull-request selected-mode legs and
+    # historical native readback. The readback job also checks the host
+    # machine name before reading historical evidence.
     - fast
     # Legacy marker reserved here so any future inline
     # `runs-on: [self-hosted, Linux, ..., old]` does not trip an actionlint

@@ -758,37 +758,61 @@ assert.match(
   /-SourceRunId \$env:UH_READBACK_RUN_ID -Repository \$env:UH_READBACK_REPOSITORY/
 );
 const preflightBlock = workflow.match(/^  runner-preflight:\n([\s\S]*?)(?=^  [\w-]+:\n)/m)?.[1];
-const requiredLabels = expression(
-  preflightBlock
+const genericUnityLabels = ["self-hosted", "Windows", "RAM-64GB"];
+const fastUnityLabels = [...genericUnityLabels, "fast"];
+function labelSetsExpression(block) {
+  const text = block
     .match(/^          required-label-sets: ([^\n]*(?:\n            [^\n]*)*)/m)?.[1]
-    .replace(/^>-\s*/, "")
-);
-for (const event of ["push", "pull_request", "workflow_dispatch"]) {
-  for (const request of ["", "39132725629"]) {
-    for (const buildHash of ["", "a".repeat(64)]) {
-      const labels = JSON.parse(
-        requiredLabels({
-          github: { event_name: event },
-          inputs: {
-            "native-readback-run-id": request,
-            "native-readback-build-receipt-sha256": buildHash
-          }
-        })
-      );
-      assert.deepEqual(labels, [
-        [
-          "self-hosted",
-          "Windows",
-          "RAM-64GB",
-          ...(event === "workflow_dispatch" && request !== ""
-            ? [buildHash ? "DAD-MACHINE" : "fast"]
-            : [])
-        ]
-      ]);
-      readbackJobControls++;
+    ?.replace(/^>-\s*/, "");
+  assert.ok(text, "Runner preflight must declare required-label-sets");
+  return expression(text);
+}
+// Pull requests also require the fast set because the selected-modes job asks
+// for it on that event only; readback dispatches keep their single exact set.
+function expectedLabelSets(event, request, buildHash) {
+  return [
+    [
+      ...genericUnityLabels,
+      ...(event === "workflow_dispatch" && request !== ""
+        ? [buildHash ? "DAD-MACHINE" : "fast"]
+        : [])
+    ],
+    ...(event === "pull_request" ? [fastUnityLabels] : [])
+  ];
+}
+const labelEvents = ["push", "pull_request", "workflow_dispatch", "schedule"];
+function preflightLabelsHold(block) {
+  try {
+    const labelSets = labelSetsExpression(block);
+    let checked = 0;
+    for (const event of labelEvents) {
+      for (const request of ["", "39132725629"]) {
+        for (const buildHash of ["", "a".repeat(64)]) {
+          assert.deepEqual(
+            JSON.parse(
+              labelSets({
+                github: { event_name: event },
+                inputs: {
+                  "native-readback-run-id": request,
+                  "native-readback-build-receipt-sha256": buildHash
+                }
+              })
+            ),
+            expectedLabelSets(event, request, buildHash)
+          );
+          checked++;
+        }
+      }
     }
+    return checked;
+  } catch {
+    return 0;
   }
 }
+const preflightLabelCases = preflightLabelsHold(preflightBlock);
+assert.equal(preflightLabelCases, labelEvents.length * 4, "Runner preflight label sets drifted");
+readbackJobControls += preflightLabelCases;
+const requiredLabels = labelSetsExpression(preflightBlock);
 const registeredWindowsRunners = [
   { name: "DAD-MACHINE", labels: ["self-hosted", "X64", "Windows", "RAM-64GB"] },
   { name: "ELI-MACHINE", labels: ["self-hosted", "X64", "Windows", "RAM-64GB", "fast"] }
@@ -832,6 +856,127 @@ assert.deepEqual(
   [],
   "a runner name cannot substitute for its missing DAD scheduling label"
 );
+function runnersFor(labels) {
+  return registeredWindowsRunners
+    .filter((runner) => labels.every((label) => runner.labels.includes(label)))
+    .map((runner) => runner.name);
+}
+// Pull-request selected-mode legs run only on the fast runner; every other
+// event keeps the generic set so either runner can take the leg.
+function selectedModesRunsOnHolds(block, preflight) {
+  try {
+    const runsOn = block.match(/^    runs-on: (.+)$/gm);
+    assert.equal(runsOn?.length, 1);
+    const labelsFor = expression(runsOn[0].replace(/^    runs-on: /, ""));
+    const labelSets = labelSetsExpression(preflight);
+    let checked = 0;
+    for (const event of labelEvents) {
+      const labels = labelsFor({ github: { event_name: event }, inputs: {} });
+      const pullRequest = event === "pull_request";
+      assert.deepEqual(labels, pullRequest ? fastUnityLabels : genericUnityLabels);
+      assert.deepEqual(
+        runnersFor(labels),
+        pullRequest ? ["ELI-MACHINE"] : ["DAD-MACHINE", "ELI-MACHINE"]
+      );
+      const preflighted = JSON.parse(
+        labelSets({ github: { event_name: event }, inputs: { "native-readback-run-id": "" } })
+      );
+      assert.ok(
+        preflighted.some((set) => JSON.stringify(set) === JSON.stringify(labels)),
+        `Runner preflight must require the ${event} selected-modes label set`
+      );
+      checked++;
+    }
+    return checked;
+  } catch {
+    return 0;
+  }
+}
+let runnerRoutingControls = selectedModesRunsOnHolds(job, preflightBlock);
+assert.equal(runnerRoutingControls, labelEvents.length, "Selected-modes runner routing drifted");
+for (const name of ["unity-tests-single-threaded", "unitypackage-smoke"]) {
+  const block = workflow.match(
+    new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [\\w-]+:\\n)`, "m")
+  )?.[1];
+  assert.ok(block, `${name} job must exist`);
+  assert.deepEqual(
+    block.match(/^    runs-on: .+$/gm),
+    ["    runs-on: [self-hosted, Windows, RAM-64GB]"],
+    `${name} must keep the generic runner labels on every event`
+  );
+  runnerRoutingControls++;
+}
+const selectedRunsOn = job.match(/^    runs-on: .+$/m)[0];
+for (const [name, from, to] of [
+  ["fast label removed on pull requests", `"RAM-64GB","fast"]' ||`, `"RAM-64GB"]' ||`],
+  [
+    "fast label applied to push",
+    "github.event_name == 'pull_request'",
+    "github.event_name == 'push'"
+  ],
+  [
+    "inverted pull-request selector",
+    "github.event_name == 'pull_request'",
+    "github.event_name != 'pull_request'"
+  ],
+  [
+    "fast label applied to every event",
+    `|| '["self-hosted","Windows","RAM-64GB"]'`,
+    `|| '["self-hosted","Windows","RAM-64GB","fast"]'`
+  ],
+  ["static generic labels", selectedRunsOn, "    runs-on: [self-hosted, Windows, RAM-64GB]"],
+  ["build machine on pull requests", `"RAM-64GB","fast"]' ||`, `"RAM-64GB","DAD-MACHINE"]' ||`]
+]) {
+  assert.ok(selectedRunsOn.includes(from), `Runner routing mutation lacks its subject: ${name}`);
+  assert.equal(
+    selectedModesRunsOnHolds(
+      job.replace(selectedRunsOn, selectedRunsOn.replaceAll(from, to)),
+      preflightBlock
+    ),
+    0,
+    `Runner routing check accepted mutation: ${name}`
+  );
+  runnerRoutingControls++;
+}
+const preflightLabelText = preflightBlock.match(
+  /^          required-label-sets: [^\n]*(?:\n            [^\n]*)*/m
+)[0];
+for (const [name, from, to] of [
+  ["fast set dropped on pull requests", `,["self-hosted","Windows","RAM-64GB","fast"]'`, `'`],
+  [
+    "fast set required on push",
+    "github.event_name == 'pull_request'",
+    "github.event_name == 'push'"
+  ],
+  ["fast set required on every event", "github.event_name == 'pull_request' && ", ""],
+  ["fast set placeholder dropped", "]{1}]", "]]"],
+  ["fast label dropped from the pull-request set", `"RAM-64GB","fast"]'`, `"RAM-64GB"]'`],
+  ["readback fast label broadened", `|| ',"fast"') || ''`, `|| ',"fast"') || ',"fast"'`]
+]) {
+  assert.ok(
+    preflightLabelText.includes(from),
+    `Preflight label mutation lacks its subject: ${name}`
+  );
+  const mutated = preflightBlock.replace(
+    preflightLabelText,
+    preflightLabelText.replaceAll(from, to)
+  );
+  assert.equal(preflightLabelsHold(mutated), 0, `Preflight label check accepted mutation: ${name}`);
+  runnerRoutingControls++;
+}
+assert.equal(
+  selectedModesRunsOnHolds(
+    job,
+    preflightBlock.replace(
+      preflightLabelText,
+      preflightLabelText.replace(`,["self-hosted","Windows","RAM-64GB","fast"]'`, `'`)
+    )
+  ),
+  0,
+  "Selected-modes routing accepted a preflight that no longer requires the fast runner"
+);
+runnerRoutingControls++;
+console.log(`${runnerRoutingControls} selected-modes runner routing controls passed.`);
 for (const buildHash of ["", "a".repeat(64)]) {
   for (const [name, allowed] of [
     ["Download original latest acceptance evidence", buildHash === ""],
