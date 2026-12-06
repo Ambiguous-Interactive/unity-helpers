@@ -483,11 +483,6 @@ Use `IntMap<TValue>` when your keys are integers in its supported range and your
 need `Dictionary<int, TValue>` interoperability. Benchmark the access pattern you use: hit-only
 lookups, misses, replacement and removal can have different costs.
 
-A Unity 6000.4.6f1 Release Windows Mono comparison observed 2.34x and 2.90x Dictionary throughput
-for hit-only lookups at 1,000 and 10,000 keys, and 1.53x and 1.83x with 50% misses. Those observations
-used an Intel Core Ultra 9 285K with fixed CPU affinity, elevated priority and High QoS. They do not
-establish the same benefit for ordinary scheduling, IL2CPP or a different device.
-
 ### Enumeration storage
 
 Pairs, keys and values walk a dense list of occupied slots in O(Count), including after removals
@@ -500,63 +495,14 @@ and the dense slot list: `ushort` elements through 65,536 slots, and `int` eleme
 storage. `Clear` releases stored references while retaining all arrays. Below one occupied slot per 64 table slots, it clears only the occupied slots; denser tables use bulk array clearing. The separate zero-key value is released in either case. Scope enumerators to the
 walk, since they cache references to the integer indexing arrays.
 
-### Sparse clear measurements
-
-On Unity 6000.6.7f1 Windows x64, the following full clear/refill cycles compare
-bulk clearing of every slot with the adaptive clear `IntMap` uses. Times are nanoseconds
-per cycle: median of seven rounds per process, then median of three processes. Each pair
-is bulk → adaptive; compare arms within one runtime. The player uses IL2CPP
-Release, with development mode disabled. The editor uses Mono.
-
-| Capacity hint | Live keys | Actual slots |   Editor Mono ns | Release IL2CPP ns |
-| ------------: | --------: | -----------: | ---------------: | ----------------: |
-|            64 |         1 |          512 |       78.2 → 8.0 |        20.7 → 6.3 |
-|            64 |         7 |          512 |     102.1 → 36.9 |       43.0 → 31.0 |
-|            64 |         8 |          512 |    105.0 → 106.4 |       45.4 → 44.2 |
-|            64 |        64 |          512 |    322.9 → 331.4 |     216.7 → 214.3 |
-|         1,024 |         1 |        8,192 |     1270.3 → 8.2 |       689.9 → 6.3 |
-|         1,024 |        64 |        8,192 |   1579.3 → 323.7 |    1012.1 → 256.3 |
-|         1,024 |     1,024 |        8,192 |  6461.6 → 6338.9 |   4986.2 → 4927.2 |
-|        16,384 |         1 |      131,072 |    18583.0 → 7.9 |     11750.8 → 6.1 |
-|        16,384 |        64 |      131,072 |  19129.9 → 342.2 |   11835.8 → 271.6 |
-|        16,384 |     1,024 |      131,072 | 25833.7 → 9102.4 |  18010.9 → 7558.3 |
-
-Sparse clears avoid touching unused slots; the dense boundary and full-map cases
-use bulk clearing. The table measures fixed integer-key clear/refill cycles,
-not arbitrary application work or reference-valued clearing.
-
-[Raw samples](../../performance/relational-collection-evidence.json)
-and [player replay instructions](../../performance/relational-components-performance.md#replaying-collection-comparisons-in-a-player)
-are available.
-
 ### Iteration measurements and costs
 
-An independent integer-valued benchmark compared this map with `Dictionary<int,int>` on an
-Intel Core Ultra 9 285K. Each cell used three fresh processes,
-64 warm-up passes, calibrated intervals of at least 25 ms, and 21 rotating-order rounds.
-The table shows ratios of median process medians; lower is faster. Dense, seeded sparse,
-and shared-low-bit keys each used 64 and 1,024 entries.
-
-| Runtime                   | Pair iteration / Dictionary |
-| ------------------------- | --------------------------- |
-| .NET 10.0.14 x64, Windows | 1.103–1.389                 |
-| Mono 6.14.1 x64, Linux    | 1.005–1.255                 |
-
-The extra index array improves iteration while increasing memory and construction costs.
-Choose this map for repeated lookup and iteration only after measuring your workload.
-These measurements do not qualify IL2CPP, Unity editor timings, arbitrary value sizes, or
-large-table cache behavior. Runtime results used different operating systems and must not
-be compared as a cross-runtime speed claim.
-
-Raw data: [iteration](../../performance/intmap-iteration-evidence.json) and
-[growth](../../performance/intmap-growth-evidence.json).
-
-A replay of a consumer's iteration-heavy harness on Linux x64 kept pair iteration within
-0.82–1.11x of `Dictionary` on .NET 10 and Mono across dense, seeded sparse, and `i * 1024` keys
-at 64 and 1,024 entries. Lookup and insert costs vary by key shape; measure them for your
-workload. These host results do not qualify Unity players, IL2CPP, large values or arbitrary
-application work. The [evidence record](../../performance/intmap-consumer-evidence.json)
-contains the replay summaries.
+The extra index array speeds up iteration but adds memory and construction cost. Choose this map
+for repeated lookup and iteration only after measuring your own workload. The recorded
+measurements are in the [iteration](../../performance/intmap-iteration-evidence.json),
+[growth](../../performance/intmap-growth-evidence.json),
+[consumer replay](../../performance/intmap-consumer-evidence.json) and
+[sparse clear](../../performance/relational-collection-evidence.json) evidence records.
 
 ### Capacity and key limits
 

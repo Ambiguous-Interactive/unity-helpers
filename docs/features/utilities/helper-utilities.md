@@ -1989,7 +1989,7 @@ pixels are unavailable, so an opaque color texture cannot hide transparency stor
 Read an exact `SpriteAlphaMask`, for example from the original PNG in the Editor, and use the
 mask overload for those sprites.
 
-The sprite overload scans effective alpha directly without creating a mask array. Both overloads stop scanning a row after finding its two visible edges. Dense masks benefit most; transparent cached masks measured 6–9% slower. See the [row-scan measurements and replay](../../performance/sprite-bounds-row-scan.md).
+The sprite overload scans effective alpha directly without creating a mask array. Both overloads stop scanning a row after finding its two visible edges. See the [row-scan measurements and replay](../../performance/sprite-bounds-row-scan.md).
 Read bounds when the sprite or its source changes. If you already hold a `SpriteAlphaMask`, use
 the mask overload to avoid reading the texture again. The mask overload checks dimensions and
 coordinates, borrows the pixel array, and allocates no result storage.
@@ -2341,12 +2341,8 @@ time without copying, sorting, or mutating the input. Even counts return the ave
 values as a `double`. Null or empty byte input returns false and NaN. The double-span
 overload requires ascending sorted input.
 
-On .NET 9 Linux at 8, 256 and 4,096 elements, the concrete loops take 0.886, 0.403 and 0.262 of
-the interface-indexing time for arrays, and 0.937, 0.496 and 0.356 for lists. At 8 elements, the direct-array
-and wrapped-list controls, whose code did not change, measured 2–3% slower. Timed calls allocate
-zero bytes. These host results do not qualify Unity or player throughput. See the
-[raw samples](../../performance/byte-median-20261114.csv) and
-[method](../../performance/byte-median-20261114.json).
+Timed calls allocate zero bytes. The [raw samples](../../performance/byte-median-20261114.csv)
+and [method](../../performance/byte-median-20261114.json) record the measured comparison.
 
 For a binary outcome, use an exact Clopper-Pearson interval when the sample is small or the observed
 rate is close to zero or one:

@@ -2,7 +2,7 @@
 
 <!-- cspell:ignore PRD Prd -->
 
-**TL;DR:** Use `PRNG.Instance` for 10-15x faster random generation than `UnityEngine.Random`, with a rich API for vectors, colors, weighted selection, and more.
+**TL;DR:** Use `PRNG.Instance` for faster random generation than `UnityEngine.Random`, with a rich API for vectors, colors, weighted selection, and more.
 
 ---
 
@@ -12,7 +12,7 @@ Unity Helpers provides 20+ high-performance pseudo-random number generators (PRN
 
 ### Key Features
 
-- **10-15x faster** than `UnityEngine.Random` (see [benchmarks](../../performance/random-performance.md))
+- **Faster** than `UnityEngine.Random` (see [benchmarks](../../performance/random-performance.md))
 - **Thread-safe** access via `PRNG.Instance` (thread-local)
 - **Rich API**: vectors, colors, Gaussian distributions, weighted selection, subset sampling
 - **Feel-good randomness**: exact-average PRD, pity timers, and weighted shuffle bags
@@ -177,7 +177,7 @@ The shared base class builds a 64-bit value out of two 32-bit draws, so `NextUlo
 therefore `NextLong()`, `NextDouble()` and `NextUlong(max)`, costs **two** state advances by default.
 `BlastCircuitRandom`, `RomuDuo`, `Sfc64Random`, `SplitMix64`, `WyRandom` and `Xoshiro256StarStar`
 each compute a whole 64-bit word internally, so they answer a 64-bit draw with one advance and
-return that word directly: **2.49x** faster on Unity 6000.4.6f1 (Mono), 1.32 ns against 3.28 ns.
+return that word directly, which halves the state work per 64-bit draw.
 
 `XoroShiroRandom` deliberately does not: xoroshiro128+ is a `+` scrambler with no strong 64-bit word
 to hand back, so it keeps composing a 64-bit draw out of two strong halves.
@@ -249,14 +249,15 @@ Reproducibility is a promise about a _given version_. Three changes in 3.6.0 alt
 generators return for a given seed, so a replay, a saved procedural world or a golden test recorded
 under 3.5.1 or earlier does not reproduce on 3.6.0 or later:
 
-| generator                                                 | what moved                                              | why                                                                                                         |
-| --------------------------------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `XoroShiroRandom`                                         | **every** draw                                          | It returns the strong high half of its word; 3.5.1 and earlier returned the linear low half.                |
-| `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` | `NextUlong`, `NextLong`, `NextDouble`, `NextUlong(max)` | One state advance per 64-bit draw instead of two. `NextUint`, `NextBool` and `NextFloat` are **unchanged**. |
-| `Xoshiro256StarStar`                                      | nothing                                                 | Added in 3.6.0, so no earlier stream exists.                                                                |
+| generator                                                 | what moved                                              | why                                                                                                                                                                                     |
+| --------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `XoroShiroRandom`                                         | **every** draw                                          | It returns the strong high half of its word; 3.5.1 and earlier returned the linear low half.                                                                                            |
+| `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` | `NextUlong`, `NextLong`, `NextDouble`, `NextUlong(max)` | One state advance per 64-bit draw instead of two. `NextUint`, `NextBool` and `NextFloat` are **unchanged** in a sequence with no 64-bit draws; after a 64-bit draw, later values shift. |
+| `Xoshiro256StarStar`                                      | nothing                                                 | Added in 3.6.0, so no earlier stream exists.                                                                                                                                            |
 
-In every generator, `Next()` and `NextLong()` also return different values for a given seed,
-because 3.6.0 keeps them inside `[0, max)`. Outside the table, raw `NextUint` and `NextUlong`
+In every generator that existed in 3.5.1, `Next()` and `NextLong()` also return different values
+for a given seed, because 3.6.0 keeps them inside `[0, max)`. In 3.7.0 and later, they return 0
+in the rare case that their rejection limit is exhausted. Outside the table, raw `NextUint` and `NextUlong`
 streams and saved generator state are unchanged. If you need the old stream, pin the package version that
 produced it; a save format that must survive a generator change should record the drawn values, or
 the generator's `InternalState`, rather than a seed.
