@@ -16,10 +16,12 @@ import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
 
+from credential_patterns import redact_credentials
 from desktop_worker import create_worker_job
 from editmode_shards import merge_results, partition_assemblies
 
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[2]
 MODES = ("editmode", "playmode", "standalone")
 MAX_CONCURRENT_WORKERS = 4
+WORKER_LOG_TAIL_BYTES = 8192
 WORKER_PRIORITY = (
     "editmode",
     "editmode_isolated",
@@ -334,6 +337,66 @@ def stop(worker: Worker) -> None:
     worker.process.wait(timeout=30)
 
 
+def publish_isolated_evidence(worker: Worker) -> None:
+    """Move isolated evidence beside the main results so the verifier reads its real verdict.
+
+    A failed worker keeps its failed outcome; whatever it saved is still published so the
+    verifier reports the tests it ran instead of a missing file.
+    """
+    folder = Path(str(worker.mode.parameters["ArtifactsPath"]))
+    names = ["compilation", "migration"]
+    if int(str(worker.mode.parameters["UnityVersion"]).split(".")[0]) >= 6000:
+        names.append("idle-editor")
+    succeeded = worker.process.returncode == 0 and not worker.forced
+    for name in names:
+        source = folder / name
+        destination = folder.parent / name
+        if destination.exists() or not source.is_dir():
+            if succeeded:
+                raise RuntimeError("Isolated EditMode evidence is missing or conflicts")
+            continue
+        shutil.move(str(source), destination)
+
+
+def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
+    """Read at most ``limit`` trailing bytes; a worker log can exceed a gigabyte."""
+    with path.open("rb") as stream:
+        size = stream.seek(0, os.SEEK_END)
+        stream.seek(max(0, size - limit))
+        payload = stream.read(limit)
+    if size > limit:
+        _, _, payload = payload.partition(b"\n")
+    return redact_credentials(payload.decode("utf-8", errors="replace"))[0]
+
+
+def report_failed_workers(workers: list[Worker]) -> None:
+    """Name each failed worker before any verifier can blame its missing evidence."""
+    encoding = sys.stdout.encoding or "utf-8"
+    for worker in workers:
+        code = worker.process.returncode
+        if code == 0 and not worker.forced:
+            continue
+        status = "was stopped by the controller" if worker.forced else f"exited {code}"
+        log = Path(str(worker.mode.parameters["ArtifactsPath"])) / "mode-controller.log"
+        print(
+            f"::error::Unity mode worker {worker.mode.key} {status}, so the "
+            f"{worker.mode.outcome_key} outcome failed whatever results it saved. "
+            f"Worker log: {log}",
+            flush=True,
+        )
+        try:
+            tail = read_log_tail(log)
+        except OSError as error:
+            print(f"The {worker.mode.key} worker log is unavailable: {error}", flush=True)
+            continue
+        token = f"uh-stop-commands-{uuid.uuid4().hex}"
+        print(f"::group::Last {WORKER_LOG_TAIL_BYTES} bytes of the {worker.mode.key} worker log")
+        print(f"::stop-commands::{token}")
+        print(tail.encode(encoding, "backslashreplace").decode(encoding))
+        print(f"::{token}::")
+        print("::endgroup::", flush=True)
+
+
 def wait(workers: list[Worker], deadline: float, refill: Callable[[], None] | None = None) -> None:
     last_report = 0.0
     while True:
@@ -464,16 +527,8 @@ def run(
                     cleanup_failed = True
                     raise
             for worker in workers:
-                if worker.mode.name == "editmode_isolated" and worker.process.returncode == 0:
-                    folder = Path(str(worker.mode.parameters["ArtifactsPath"]))
-                    names = ["compilation", "migration"]
-                    if int(str(worker.mode.parameters["UnityVersion"]).split(".")[0]) >= 6000:
-                        names.append("idle-editor")
-                    for name in names:
-                        destination = folder.parent / name
-                        if destination.exists() or not (folder / name).is_dir():
-                            raise RuntimeError("Isolated EditMode evidence is missing or conflicts")
-                        shutil.move(str(folder / name), destination)
+                if worker.mode.name == "editmode_isolated":
+                    publish_isolated_evidence(worker)
             primary_editmode = {
                 worker.mode.output_prefix: worker
                 for worker in workers
@@ -569,6 +624,7 @@ def run(
             + "\n",
             encoding="utf-8",
         )
+        report_failed_workers(workers)
         if output is not None:
             with output.open("a", encoding="utf-8", newline="\n") as output_stream:
                 for name, outcome in outcomes.items():
