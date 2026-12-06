@@ -1030,8 +1030,9 @@ A load fills each field the payload leaves out. The tables list what each backen
 every field is omitted: `{}` for a JSON object, `[]` for a JSON array, and an empty message for
 protobuf. An empty protobuf message is zero bytes at the root, or a present sub-message of length
 zero inside a contract. The WallstopProto column also covers the hybrid `Serializer.ProtoSerialize`
-and `Serializer.ProtoDeserialize` routes. A dash means the backend has no built-in contract for the
-type.
+and `Serializer.ProtoDeserialize` routes. A dash means the package ships no converter, surrogate,
+formatter or root marshal for that type on that backend; the type's own `[ProtoContract]` or
+`[WProtoContract]` members, if it has any, decide what an omitted field restores.
 
 ### Unity types
 
@@ -1059,17 +1060,34 @@ type.
 
 ### Package types
 
-| Type                                                   | JSON                                   | protobuf-net      | WallstopProto          |
-| ------------------------------------------------------ | -------------------------------------- | ----------------- | ---------------------- |
-| `FastVector2Int`, `FastVector3Int`, `Parabola`         | Every field 0                          | Every field 0     | Every field 0          |
-| `ImmutableBitSet`                                      | Capacity 64, no bits set               | Capacity 0, empty | Capacity 0, empty      |
-| `BitSet`                                               | Capacity 64, no bits set               | -                 | -                      |
-| `Range<T>`                                             | `min` and `max` 0, both ends inclusive | -                 | -                      |
-| `WGuid`, `SerializableType`, `SerializableNullable<T>` | Empty, or no value for `null`          | -                 | -                      |
-| `SerializableList<T>`, sets, dictionaries, `Deque<T>`  | Empty                                  | -                 | Empty                  |
-| `CyclicBuffer<T>`                                      | Capacity 0, empty                      | -                 | Capacity 0, empty      |
-| `SparseSet`                                            | -                                      | -                 | Universe size 1, empty |
-| `ValueTuple` with two or three items                   | -                                      | -                 | Every item 0           |
+| Type                                           | JSON                                   | protobuf-net      | WallstopProto          |
+| ---------------------------------------------- | -------------------------------------- | ----------------- | ---------------------- |
+| `FastVector2Int`, `FastVector3Int`, `Parabola` | Every field 0                          | Every field 0     | Every field 0          |
+| `ImmutableBitSet`                              | Capacity 64, no bits set               | Capacity 0, empty | Capacity 0, empty      |
+| `BitSet`                                       | Capacity 64, no bits set               | -                 | -                      |
+| `Range<T>`                                     | `min` and `max` 0, both ends inclusive | -                 | -                      |
+| `WGuid`                                        | Empty                                  | -                 | Empty                  |
+| `SerializableType`, `SerializableNullable<T>`  | Empty, or no value for `null`          | -                 | -                      |
+| `SerializableList<T>`                          | Empty                                  | -                 | -                      |
+| Sets, dictionaries, `Deque<T>`                 | Empty                                  | -                 | Empty                  |
+| `CyclicBuffer<T>`                              | Capacity 0, empty                      | -                 | Capacity 0, empty      |
+| `SparseSet`                                    | -                                      | -                 | Universe size 1, empty |
+| `ValueTuple` with two or three items           | -                                      | -                 | Every item 0           |
+| `RandomState`                                  | -                                      | -                 | Every field 0          |
+
+### Base class library types
+
+WallstopProto, and so the hybrid `Serializer` routes, ship formatters and root marshals for these
+types. The root column is zero bytes; the message column is a present message with no fields, either inside a contract or as field 1 of a root.
+
+| Type       | Zero-byte root      | Empty message                      |
+| ---------- | ------------------- | ---------------------------------- |
+| `DateTime` | `DateTime.MinValue` | 1970-01-01T00:00:00, `Unspecified` |
+| `TimeSpan` | `TimeSpan.Zero`     | `TimeSpan.Zero`                    |
+| `Guid`     | `Guid.Empty`        | `Guid.Empty`                       |
+| `decimal`  | 0                   | 0                                  |
+| `Uri`      | `null`              | Refused                            |
+| `char`     | `'\0'`              | -                                  |
 
 ## Best Practices
 

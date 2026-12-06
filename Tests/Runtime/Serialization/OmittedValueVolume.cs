@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Serialization
 {
+    using System;
     using ProtoBuf;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
@@ -11,8 +12,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
 
     /// <summary>
-    /// One contract member per surrogated type, so a present-but-empty sub-message can be decoded
-    /// through the generated and protobuf-net member paths as well as the root marshals.
+    /// One contract member per surrogated or provider-registered type, so a present-but-empty
+    /// sub-message can be decoded through the generated and protobuf-net member paths as well as the
+    /// root marshals. Provider-registered values are WallstopProto members only.
     /// </summary>
     [ProtoContract]
     [WProtoContract]
@@ -89,5 +91,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [ProtoMember(18)]
         [WProtoMember(18)]
         public ImmutableBitSet immutableBitSet;
+
+        [WProtoMember(19)]
+        public DateTime dateTime;
+
+        [WProtoMember(20)]
+        public TimeSpan timeSpan;
+
+        [WProtoMember(21)]
+        public Guid guid;
+
+        [WProtoMember(22)]
+        public decimal decimalValue;
+
+        [WProtoMember(23)]
+        public Uri uri;
     }
 }

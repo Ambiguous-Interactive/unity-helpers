@@ -60,7 +60,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             bool refusesEmptyPayload,
             Func<object> expected,
             Func<object, object, bool> equivalent,
-            IReadOnlyList<OmittedValueEntryPoint> entryPoints
+            IReadOnlyList<OmittedValueEntryPoint> entryPoints,
+            string variant = null
         )
         {
             ValueType = valueType;
@@ -76,7 +77,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Expected = expected;
             Equivalent = equivalent;
             EntryPoints = entryPoints;
-            Name = "OmittedValue." + backend + "." + OmittedValueInventory.DisplayName(valueType);
+            Name =
+                "OmittedValue."
+                + backend
+                + "."
+                + OmittedValueInventory.DisplayName(valueType)
+                + (string.IsNullOrWhiteSpace(variant) ? string.Empty : "." + variant);
         }
 
         public override string ToString()

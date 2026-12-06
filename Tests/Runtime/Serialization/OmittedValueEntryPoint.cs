@@ -12,10 +12,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
         internal Func<object> Decode { get; }
 
-        internal OmittedValueEntryPoint(string name, Func<object> decode)
+        /// <summary>A public <c>Serializer</c> API, which reports every refusal as a <c>SerializationFailureException</c>.</summary>
+        internal bool ThroughSerializer { get; }
+
+        internal OmittedValueEntryPoint(string name, Func<object> decode, bool throughSerializer)
         {
             Name = name;
             Decode = decode;
+            ThroughSerializer = throughSerializer;
         }
     }
 }

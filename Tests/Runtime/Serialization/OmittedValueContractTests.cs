@@ -5,9 +5,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 {
     using System;
     using System.Collections.Generic;
+    using System.Reflection;
     using System.Text;
     using System.Text.Json.Serialization;
     using NUnit.Framework;
+    using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
+    using WallstopStudios.UnityHelpers.Core.Math;
+    using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
@@ -116,7 +121,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return false;
         }
 
-        private static List<Type> WProtoRegisteredFamilies()
+        private static List<Type> WProtoSurrogateFamilies()
         {
             List<Type> families = new();
             foreach (
@@ -131,6 +136,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 );
             }
 
+            return families;
+        }
+
+        private static List<Type> WProtoRootMarshalFamilies()
+        {
+            List<Type> families = new();
             foreach (
                 object attribute in typeof(Serializer).Assembly.GetCustomAttributes(
                     typeof(WProtoRootMarshalAttribute),
@@ -144,6 +155,60 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
 
             return families;
+        }
+
+        private static List<Type> WProtoRegisteredFamilies()
+        {
+            List<Type> families = WProtoSurrogateFamilies();
+            families.AddRange(WProtoRootMarshalFamilies());
+            return families;
+        }
+
+        private static void ProbeProviders<T>(List<Type> formatters, List<Type> rootMarshals)
+        {
+            if (WProtoFormatterProvider.IsRegistered<T>())
+            {
+                formatters.Add(typeof(T));
+            }
+
+            if (WProtoRootMarshalProvider.IsRegistered<T>())
+            {
+                rootMarshals.Add(typeof(T));
+            }
+        }
+
+        /*
+         * Startup registrations go through the providers, not through assembly attributes, so they are
+         * found by asking each provider about every value type the runtime could plausibly serve.
+         */
+        private static void ProviderRegistrations(List<Type> formatters, List<Type> rootMarshals)
+        {
+            WProtoBuiltInFormatters.RegisterAll();
+            ProbeProviders<DateTime>(formatters, rootMarshals);
+            ProbeProviders<DateTimeOffset>(formatters, rootMarshals);
+            ProbeProviders<TimeSpan>(formatters, rootMarshals);
+            ProbeProviders<Guid>(formatters, rootMarshals);
+            ProbeProviders<decimal>(formatters, rootMarshals);
+            ProbeProviders<Uri>(formatters, rootMarshals);
+            ProbeProviders<Version>(formatters, rootMarshals);
+            ProbeProviders<char>(formatters, rootMarshals);
+            ProbeProviders<string>(formatters, rootMarshals);
+            ProbeProviders<byte[]>(formatters, rootMarshals);
+            ProbeProviders<bool>(formatters, rootMarshals);
+            ProbeProviders<byte>(formatters, rootMarshals);
+            ProbeProviders<sbyte>(formatters, rootMarshals);
+            ProbeProviders<short>(formatters, rootMarshals);
+            ProbeProviders<ushort>(formatters, rootMarshals);
+            ProbeProviders<int>(formatters, rootMarshals);
+            ProbeProviders<uint>(formatters, rootMarshals);
+            ProbeProviders<long>(formatters, rootMarshals);
+            ProbeProviders<ulong>(formatters, rootMarshals);
+            ProbeProviders<float>(formatters, rootMarshals);
+            ProbeProviders<double>(formatters, rootMarshals);
+            ProbeProviders<WGuid>(formatters, rootMarshals);
+            ProbeProviders<RandomState>(formatters, rootMarshals);
+            ProbeProviders<FastVector2Int>(formatters, rootMarshals);
+            ProbeProviders<FastVector3Int>(formatters, rootMarshals);
         }
 
         private static bool ProtobufNetSurrogates(Type type)
@@ -171,6 +236,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return builder.ToString();
         }
 
+        private static void RequireWProtoAndHybridRows(
+            IReadOnlyList<Type> types,
+            string registration,
+            List<string> failures
+        )
+        {
+            foreach (Type type in types)
+            {
+                if (!HasRow(type, OmittedValueBackend.WallstopProto))
+                {
+                    failures.Add($"{type.Name} has a WallstopProto {registration} but no row.");
+                }
+
+                if (!HasRow(type, OmittedValueBackend.Hybrid))
+                {
+                    failures.Add(
+                        $"{type.Name} has a WallstopProto {registration} served by the hybrid Serializer but no row."
+                    );
+                }
+            }
+        }
+
         private static void AssertRow(string rowName)
         {
             OmittedValueRow row = FindRow(rowName);
@@ -189,6 +276,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     {
                         failures.Add(
                             $"{entryPoint.Name}: expected {OmittedValueInventory.Describe(expected)} but threw {error.GetType().Name}: {error.Message}"
+                        );
+                    }
+                    else if (
+                        entryPoint.ThroughSerializer && !(error is SerializationFailureException)
+                    )
+                    {
+                        failures.Add(
+                            $"{entryPoint.Name}: refused with {error.GetType().Name}, not a {nameof(SerializationFailureException)}: {error.Message}"
                         );
                     }
 
@@ -320,12 +415,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void EveryRegisteredJsonConverterHasAnInventoryRow()
         {
             List<string> failures = new();
+            int ours = 0;
+            bool sawVector3 = false;
             foreach (JsonConverter converter in Serializer.CreateNormalJsonOptions().Converters)
             {
                 if (converter == null || IsNotOurConverter(converter))
                 {
                     continue;
                 }
+
+                ++ours;
+                sawVector3 = sawVector3 || converter is Vector3Converter;
 
                 bool claimed = false;
                 foreach (OmittedValueRow row in OmittedValueInventory.Rows)
@@ -348,6 +448,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 }
             }
 
+            Assert.That(
+                ours,
+                Is.GreaterThan(0),
+                "The shipped JSON options carry none of our converters."
+            );
+            Assert.That(
+                sawVector3,
+                Is.True,
+                $"The shipped JSON options no longer carry {nameof(Vector3Converter)}; discovery is looking at the wrong list."
+            );
             Assert.That(failures, Is.Empty, Join(failures));
         }
 
@@ -360,31 +470,48 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             {
                 runtimeTypes.AddRange(typeof(Serializer).Assembly.GetTypes());
             }
-            catch (System.Reflection.ReflectionTypeLoadException loadFailure)
+            catch (ReflectionTypeLoadException loadFailure)
             {
-                foreach (Type loaded in loadFailure.Types)
+                StringBuilder loaderErrors = new();
+                foreach (Exception loaderError in loadFailure.LoaderExceptions)
                 {
-                    if (loaded != null)
+                    if (loaderError != null)
                     {
-                        runtimeTypes.Add(loaded);
+                        loaderErrors.AppendLine(loaderError.Message);
                     }
                 }
+
+                Assert.Fail(
+                    "The runtime assembly did not load every type, so type-level discovery would be partial:\n"
+                        + loaderErrors
+                );
             }
 
             List<string> failures = new();
+            List<Type> attributed = new();
             foreach (Type type in runtimeTypes)
             {
-                if (
-                    type != null
-                    && type.IsDefined(typeof(JsonConverterAttribute), inherit: false)
-                    && !HasRow(type, OmittedValueBackend.Json)
-                )
+                if (type == null || !type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
+                {
+                    continue;
+                }
+
+                attributed.Add(type);
+                if (!HasRow(type, OmittedValueBackend.Json))
                 {
                     failures.Add(
                         $"{type.Name} carries [{nameof(JsonConverterAttribute)}] but has no JSON inventory row."
                     );
                 }
             }
+
+            Assert.That(
+                attributed,
+                Does.Contain(typeof(SerializableList<>)),
+                $"No [{nameof(JsonConverterAttribute)}] type was found on {nameof(SerializableList<int>)}; discovery is looking at the wrong assembly."
+            );
+
+            List<Type> generated = new();
 
             foreach (
                 object attribute in typeof(Serializer).Assembly.GetCustomAttributes(
@@ -394,6 +521,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             )
             {
                 Type serialized = ((WJsonConverterAttribute)attribute).SerializedType;
+                generated.Add(OmittedValueInventory.FamilyOf(serialized));
                 if (!HasRow(serialized, OmittedValueBackend.Json))
                 {
                     failures.Add(
@@ -402,6 +530,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 }
             }
 
+#if WALLSTOP_DISABLE_GENERATED_JSON_CONVERTERS
+            Assert.That(
+                generated,
+                Is.Empty,
+                "WALLSTOP_DISABLE_GENERATED_JSON_CONVERTERS is defined but generated registrations remain."
+            );
+#else
+            Assert.That(
+                generated,
+                Does.Contain(typeof(Range<>)),
+                $"No generated JSON registration was found for {nameof(Range<int>)}; discovery is looking at the wrong assembly."
+            );
+#endif
             Assert.That(failures, Is.Empty, Join(failures));
         }
 
@@ -410,6 +551,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             ProtobufUnityModel.EnsureInitialized();
             List<string> failures = new();
+            Assert.That(
+                ProtobufUnityModel.Surrogated,
+                Does.Contain(typeof(Vector3)),
+                "The protobuf-net model surrogates no Vector3; discovery is looking at the wrong list."
+            );
             foreach (Type surrogated in ProtobufUnityModel.Surrogated)
             {
                 if (!HasRow(surrogated, OmittedValueBackend.ProtobufNet))
@@ -436,30 +582,62 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        public void EveryWallstopProtoRegistrationHasAnInventoryRowPerBackend()
+        public void EveryWallstopProtoSurrogateHasAnInventoryRowPerBackend()
         {
-            List<string> failures = new();
-            List<Type> families = WProtoRegisteredFamilies();
+            List<Type> families = WProtoSurrogateFamilies();
             Assert.That(
                 families,
-                Is.Not.Empty,
-                "The runtime assembly declares no WallstopProto registrations."
+                Does.Contain(typeof(Vector3)),
+                $"No [{nameof(WProtoSurrogateAttribute)}] was found for Vector3; discovery is looking at the wrong assembly."
             );
-            foreach (Type family in families)
-            {
-                if (!HasRow(family, OmittedValueBackend.WallstopProto))
-                {
-                    failures.Add($"{family.Name} has a WallstopProto registration but no row.");
-                }
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(families, "surrogate", failures);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
 
-                if (!HasRow(family, OmittedValueBackend.Hybrid))
-                {
-                    failures.Add(
-                        $"{family.Name} is served by the hybrid Serializer but has no row."
-                    );
-                }
-            }
+        [Test]
+        public void EveryWallstopProtoRootMarshalAttributeHasAnInventoryRowPerBackend()
+        {
+            List<Type> families = WProtoRootMarshalFamilies();
+            Assert.That(
+                families,
+                Does.Contain(typeof(Vector3)),
+                $"No [{nameof(WProtoRootMarshalAttribute)}] was found for Vector3; discovery is looking at the wrong assembly."
+            );
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(families, "root marshal attribute", failures);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
 
+        [Test]
+        public void EveryWallstopProtoProviderFormatterHasAnInventoryRowPerBackend()
+        {
+            List<Type> formatters = new();
+            List<Type> rootMarshals = new();
+            ProviderRegistrations(formatters, rootMarshals);
+            Assert.That(
+                formatters,
+                Does.Contain(typeof(WGuid)),
+                $"{nameof(WProtoFormatterProvider)} reports no WGuid formatter; the probe is not reaching the startup registrations."
+            );
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(formatters, "provider formatter", failures);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void EveryWallstopProtoProviderRootMarshalHasAnInventoryRowPerBackend()
+        {
+            List<Type> formatters = new();
+            List<Type> rootMarshals = new();
+            ProviderRegistrations(formatters, rootMarshals);
+            Assert.That(
+                rootMarshals,
+                Does.Contain(typeof(DateTime)),
+                $"{nameof(WProtoRootMarshalProvider)} reports no DateTime root marshal; the probe is not reaching the startup registrations."
+            );
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(rootMarshals, "provider root marshal", failures);
             Assert.That(failures, Is.Empty, Join(failures));
         }
 
@@ -476,6 +654,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
 
             List<Type> wprotoFamilies = WProtoRegisteredFamilies();
+            List<Type> providerFormatters = new();
+            List<Type> providerRootMarshals = new();
+            ProviderRegistrations(providerFormatters, providerRootMarshals);
             List<string> failures = new();
             foreach (OmittedValueRow row in OmittedValueInventory.Rows)
             {
@@ -502,6 +683,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     default:
                         registered =
                             wprotoFamilies.Contains(OmittedValueInventory.FamilyOf(row.ValueType))
+                            || providerFormatters.Contains(row.ValueType)
+                            || providerRootMarshals.Contains(row.ValueType)
                             || ProtobufNetSurrogates(row.ValueType);
                         break;
                 }

@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Core.Math;
+    using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
     using WallstopStudios.UnityHelpers.Tests.DataStructures;
@@ -43,6 +44,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
         internal const string PlaneGapReason =
             "no built-in Plane contract; use JSON or a consumer surrogate";
+
+        private const string NotAGeneratedMemberLimit =
+            "a generated WallstopProto contract cannot declare it as a member (WPROTO003)";
 
         internal static readonly IReadOnlyList<OmittedValueRow> Rows = Build();
 
@@ -144,7 +148,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
 
             return (expected, actual) =>
-                expected is T left && actual is T right && equivalent(left, right);
+                expected == null || actual == null
+                    ? expected == null && actual == null
+                    : expected is T left && actual is T right && equivalent(left, right);
         }
 
         private static OmittedValueRow Json<T>(
@@ -162,18 +168,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             OmittedValueEntryPoint[] entryPoints =
             {
-                new("Serializer.JsonDeserialize Normal", () =>
-                    Serializer.JsonDeserialize<T>(payload)
+                new(
+                    "Serializer.JsonDeserialize string Normal",
+                    () => Serializer.JsonDeserialize<T>(payload),
+                    true
                 ),
-                new("Serializer.JsonDeserialize Pretty", () =>
-                    Serializer.JsonDeserialize<T>(
-                        payload,
-                        null,
-                        Serializer.CreatePrettyJsonOptions()
-                    )
+                new(
+                    "Serializer.JsonDeserialize string Pretty",
+                    () =>
+                        Serializer.JsonDeserialize<T>(
+                            payload,
+                            null,
+                            Serializer.CreatePrettyJsonOptions()
+                        ),
+                    true
                 ),
-                new("Serializer.JsonDeserializeFast", () =>
-                    Serializer.JsonDeserializeFast<T>(Encoding.UTF8.GetBytes(payload))
+                new(
+                    "Serializer.JsonDeserialize UTF-8 bytes Normal",
+                    () => Serializer.JsonDeserialize<T>(Encoding.UTF8.GetBytes(payload)),
+                    true
+                ),
+                new(
+                    "Serializer.JsonDeserializeFast",
+                    () => Serializer.JsonDeserializeFast<T>(Encoding.UTF8.GetBytes(payload)),
+                    true
                 ),
             };
             return new OmittedValueRow(
@@ -212,64 +230,127 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return value;
         }
 
+        /* Each payload names the bytes it feeds, so one row can cover several encodings of "empty". */
         private static OmittedValueEntryPoint[] ProtoEntryPoints<T>(
             OmittedValueBackend backend,
             Func<OmittedValueVolume, T> member,
-            int fieldNumber
+            int fieldNumber,
+            bool zeroByteRoot,
+            bool emptyRootField
         )
         {
-            byte[] root = Array.Empty<byte>();
-            byte[] memberBytes = member == null ? null : EmptyMember(fieldNumber);
-            switch (backend)
+            List<KeyValuePair<string, byte[]>> roots = new();
+            if (zeroByteRoot)
             {
-                case OmittedValueBackend.ProtobufNet:
-                    return member == null
-                        ? new OmittedValueEntryPoint[]
-                        {
-                            new("ProtoBuf.Serializer.Deserialize root", () =>
-                                ProtobufNetDecode<T>(root)
-                            ),
-                        }
-                        : new OmittedValueEntryPoint[]
-                        {
-                            new("ProtoBuf.Serializer.Deserialize root", () =>
-                                ProtobufNetDecode<T>(root)
-                            ),
-                            new("ProtoBuf.Serializer.Deserialize member", () =>
-                                member(ProtobufNetDecode<OmittedValueVolume>(memberBytes))
-                            ),
-                        };
-                case OmittedValueBackend.WallstopProto:
-                    return member == null
-                        ? new OmittedValueEntryPoint[]
-                        {
-                            new("WProtoFacade.TryDeserialize root", () => WProtoDecode<T>(root)),
-                        }
-                        : new OmittedValueEntryPoint[]
-                        {
-                            new("WProtoFacade.TryDeserialize root", () => WProtoDecode<T>(root)),
-                            new("WProtoFacade.TryDeserialize member", () =>
-                                member(WProtoDecode<OmittedValueVolume>(memberBytes))
-                            ),
-                        };
-                default:
-                    return member == null
-                        ? new OmittedValueEntryPoint[]
-                        {
-                            new("Serializer.ProtoDeserialize root", () =>
-                                Serializer.ProtoDeserialize<T>(root)
-                            ),
-                        }
-                        : new OmittedValueEntryPoint[]
-                        {
-                            new("Serializer.ProtoDeserialize root", () =>
-                                Serializer.ProtoDeserialize<T>(root)
-                            ),
-                            new("Serializer.ProtoDeserialize member", () =>
-                                member(Serializer.ProtoDeserialize<OmittedValueVolume>(memberBytes))
-                            ),
-                        };
+                roots.Add(new KeyValuePair<string, byte[]>("root", Array.Empty<byte>()));
             }
+
+            if (emptyRootField)
+            {
+                roots.Add(new KeyValuePair<string, byte[]>("root empty field 1", EmptyMember(1)));
+            }
+
+            byte[] memberBytes = member == null ? null : EmptyMember(fieldNumber);
+            List<OmittedValueEntryPoint> entryPoints = new();
+            foreach (KeyValuePair<string, byte[]> root in roots)
+            {
+                byte[] bytes = root.Value;
+                switch (backend)
+                {
+                    case OmittedValueBackend.ProtobufNet:
+                        entryPoints.Add(
+                            new(
+                                "ProtoBuf.Serializer.Deserialize " + root.Key,
+                                () => ProtobufNetDecode<T>(bytes),
+                                false
+                            )
+                        );
+                        break;
+                    case OmittedValueBackend.WallstopProto:
+                        entryPoints.Add(
+                            new(
+                                "WProtoFacade.TryDeserialize " + root.Key,
+                                () => WProtoDecode<T>(bytes),
+                                false
+                            )
+                        );
+                        break;
+                    default:
+                        entryPoints.Add(
+                            new(
+                                "Serializer.ProtoDeserialize " + root.Key,
+                                () => Serializer.ProtoDeserialize<T>(bytes),
+                                true
+                            )
+                        );
+                        break;
+                }
+            }
+
+            if (member != null)
+            {
+                switch (backend)
+                {
+                    case OmittedValueBackend.ProtobufNet:
+                        entryPoints.Add(
+                            new(
+                                "ProtoBuf.Serializer.Deserialize member",
+                                () => member(ProtobufNetDecode<OmittedValueVolume>(memberBytes)),
+                                false
+                            )
+                        );
+                        break;
+                    case OmittedValueBackend.WallstopProto:
+                        entryPoints.Add(
+                            new(
+                                "WProtoFacade.TryDeserialize member",
+                                () => member(WProtoDecode<OmittedValueVolume>(memberBytes)),
+                                false
+                            )
+                        );
+                        break;
+                    default:
+                        entryPoints.Add(
+                            new(
+                                "Serializer.ProtoDeserialize member",
+                                () =>
+                                    member(
+                                        Serializer.ProtoDeserialize<OmittedValueVolume>(memberBytes)
+                                    ),
+                                true
+                            )
+                        );
+                        break;
+                }
+            }
+
+            return entryPoints.ToArray();
+        }
+
+        private static string DescribeProtoPayload(
+            int fieldNumber,
+            bool hasMember,
+            bool zeroByteRoot,
+            bool emptyRootField
+        )
+        {
+            List<string> parts = new();
+            if (zeroByteRoot)
+            {
+                parts.Add("zero bytes");
+            }
+
+            if (emptyRootField)
+            {
+                parts.Add("root with empty field 1");
+            }
+
+            if (hasMember)
+            {
+                parts.Add("empty sub-message at field " + fieldNumber);
+            }
+
+            return string.Join("; ", parts);
         }
 
         private static OmittedValueRow Proto<T>(
@@ -284,7 +365,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             string limits = NoSupportLimit,
             string reason = MatchesReason,
             Func<T, T, bool> equivalent = null,
-            bool refuses = false
+            bool refuses = false,
+            bool zeroByteRoot = true,
+            bool emptyRootField = false,
+            string variant = null
         )
         {
             string effectiveLimits =
@@ -299,9 +383,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 typeof(T),
                 backend,
                 disposition,
-                member == null
-                    ? "zero bytes"
-                    : "zero bytes; empty sub-message at field " + fieldNumber,
+                DescribeProtoPayload(fieldNumber, member != null, zeroByteRoot, emptyRootField),
                 constructionDefault,
                 result,
                 wireDefault,
@@ -310,7 +392,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 refuses,
                 expected == null ? null : () => expected(),
                 Typed(equivalent),
-                ProtoEntryPoints(backend, member, fieldNumber)
+                ProtoEntryPoints(backend, member, fieldNumber, zeroByteRoot, emptyRootField),
+                variant
             );
         }
 
@@ -403,6 +486,84 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
+        /* Formatters and root marshals registered through the WallstopProto providers at startup. */
+        private static void Provided<T>(
+            List<OmittedValueRow> rows,
+            OmittedValueDisposition disposition,
+            Func<T> expected,
+            string constructionDefault,
+            string result,
+            Func<OmittedValueVolume, T> member = null,
+            int fieldNumber = 0,
+            string wireDefault = NoWireDefault,
+            string limits = NoSupportLimit,
+            string reason = MatchesReason,
+            Func<T, T, bool> equivalent = null,
+            bool refuses = false,
+            bool zeroByteRoot = true,
+            bool emptyRootField = false,
+            string variant = null
+        )
+        {
+            rows.Add(
+                Proto(
+                    OmittedValueBackend.WallstopProto,
+                    disposition,
+                    expected,
+                    constructionDefault,
+                    result,
+                    member,
+                    fieldNumber,
+                    wireDefault,
+                    limits,
+                    reason,
+                    equivalent,
+                    refuses,
+                    zeroByteRoot,
+                    emptyRootField,
+                    variant
+                )
+            );
+            rows.Add(
+                Proto(
+                    OmittedValueBackend.Hybrid,
+                    disposition,
+                    expected,
+                    constructionDefault,
+                    result,
+                    member,
+                    fieldNumber,
+                    wireDefault,
+                    limits,
+                    reason,
+                    equivalent,
+                    refuses,
+                    zeroByteRoot,
+                    emptyRootField,
+                    variant
+                )
+            );
+        }
+
+        private static bool SameDateTime(DateTime left, DateTime right)
+        {
+            return left.Ticks == right.Ticks && left.Kind == right.Kind;
+        }
+
+        private static bool SameUri(Uri left, Uri right)
+        {
+            if (left == null || right == null)
+            {
+                return left == null && right == null;
+            }
+
+            return string.Equals(
+                left.OriginalString,
+                right.OriginalString,
+                StringComparison.Ordinal
+            );
+        }
+
         private static bool SameRectOffset(RectOffset left, RectOffset right)
         {
             return left.left == right.left
@@ -463,6 +624,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             AddJsonRows(rows);
             AddSurrogateRows(rows);
             AddMarshalRows(rows);
+            AddProviderRows(rows);
             AddSupportGapRows(rows);
             return rows;
         }
@@ -950,20 +1112,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 "width, height and refresh rate 0",
                 limits: "Unity 2021.3 keeps only the rounded whole-hertz rate"
             );
-            Surrogated<FastVector2Int>(
-                rows,
-                null,
-                0,
-                Zero,
-                limits: "a generated WallstopProto contract cannot declare it as a member (WPROTO003)"
-            );
-            Surrogated<FastVector3Int>(
-                rows,
-                null,
-                0,
-                Zero,
-                limits: "a generated WallstopProto contract cannot declare it as a member (WPROTO003)"
-            );
+            Surrogated<FastVector2Int>(rows, null, 0, Zero, limits: NotAGeneratedMemberLimit);
+            Surrogated<FastVector3Int>(rows, null, 0, Zero, limits: NotAGeneratedMemberLimit);
             Surrogated(rows, volume => volume.parabola, 17, "length, coefficients and height 0");
             Surrogated(rows, volume => volume.immutableBitSet, 18, "capacity 0, no bits set");
         }
@@ -1037,6 +1187,114 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 () => default(ValueTuple<int, int, int>),
                 "every item 0",
                 "every item 0"
+            );
+        }
+
+        private static void AddProviderRows(List<OmittedValueRow> rows)
+        {
+            const string Epoch = "1970-01-01T00:00:00, Unspecified kind";
+            const string MinDate = "0001-01-01T00:00:00, Unspecified kind";
+            Provided(
+                rows,
+                OmittedValueDisposition.Matches,
+                () => default(DateTime),
+                MinDate,
+                MinDate,
+                equivalent: SameDateTime,
+                variant: "ZeroBytes"
+            );
+            Provided(
+                rows,
+                OmittedValueDisposition.Deliberate,
+                () => new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Unspecified),
+                MinDate,
+                Epoch,
+                volume => volume.dateTime,
+                19,
+                wireDefault: "an empty DateTime message is the 1970-01-01 epoch, as protobuf-net reads it",
+                reason: "a present DateTime message with no fields restores the protobuf-net epoch",
+                equivalent: SameDateTime,
+                zeroByteRoot: false,
+                emptyRootField: true,
+                variant: "EmptyMessage"
+            );
+            Provided(
+                rows,
+                OmittedValueDisposition.Matches,
+                () => default(TimeSpan),
+                "zero duration",
+                "zero duration",
+                volume => volume.timeSpan,
+                20,
+                emptyRootField: true
+            );
+            Provided(
+                rows,
+                OmittedValueDisposition.Matches,
+                () => default(Guid),
+                "Guid.Empty",
+                "Guid.Empty",
+                volume => volume.guid,
+                21,
+                emptyRootField: true
+            );
+            Provided(
+                rows,
+                OmittedValueDisposition.Matches,
+                () => default(decimal),
+                "0",
+                "0",
+                volume => volume.decimalValue,
+                22,
+                emptyRootField: true
+            );
+            Provided<Uri>(
+                rows,
+                OmittedValueDisposition.Matches,
+                () => null,
+                "null",
+                "null",
+                equivalent: SameUri,
+                variant: "ZeroBytes"
+            );
+            Provided<Uri>(
+                rows,
+                OmittedValueDisposition.Deliberate,
+                null,
+                "null",
+                "refused",
+                volume => volume.uri,
+                23,
+                wireDefault: "none; protobuf-net reads a present empty Uri string as null",
+                reason: "a present empty Uri string is refused rather than read as a value no constructor produced",
+                equivalent: SameUri,
+                refuses: true,
+                zeroByteRoot: false,
+                emptyRootField: true,
+                variant: "EmptyMessage"
+            );
+            Provided(
+                rows,
+                OmittedValueDisposition.Matches,
+                () => default(char),
+                "U+0000",
+                "U+0000"
+            );
+            Provided(
+                rows,
+                OmittedValueDisposition.Matches,
+                () => default(WGuid),
+                "empty GUID",
+                "empty GUID",
+                limits: NotAGeneratedMemberLimit
+            );
+            Provided(
+                rows,
+                OmittedValueDisposition.Matches,
+                () => default(RandomState),
+                "every field 0, no payload",
+                "every field 0, no payload",
+                limits: NotAGeneratedMemberLimit
             );
         }
 
