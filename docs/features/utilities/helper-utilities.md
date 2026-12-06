@@ -20,6 +20,7 @@ Static helper classes and utilities that solve common programming problems witho
 - [Advanced Utilities](#advanced-utilities): `RestorableGlobal<T>`, `BitOps`, statistics, null checks, hashing, SHA-256, formatting
 - [Texture and Sprite Pixel Helpers](#texture-and-sprite-pixel-helpers): Rotation and sprite-region extraction
 - [Stopwatch Timestamps](#stopwatch-timestamps): Elapsed time and exact duration-to-counter conversions
+- [Elapsed Time Checks](#elapsed-time-checks): Exact inclusive wait checks over caller-supplied clock samples
 - [Wall Time Provider](#wall-time-provider): UTC and monotonic time that tests can control
 - [Environment Detection](#environment-detection): CI, batch mode, and runtime environment
 
@@ -2750,6 +2751,49 @@ durations. `Since` uses wrapping counter subtraction, truncates to `TimeSpan` ti
 at `TimeSpan` limits. A future start can produce a negative duration. Floating-point conversions
 return approximate values in the requested units; timestamps are meaningful only for the same
 counter and runtime.
+
+## Elapsed Time Checks
+
+Added in the next release. Use `ElapsedTime.HasElapsed(startedAt, currentTime, duration)` from
+`WallstopStudios.UnityHelpers.Core.Helper` to check a wait against clock samples you supply, such
+as `Time.unscaledTimeAsDouble` or `Time.unscaledTime`. Tests can pass their own samples to check
+the exact boundary without waiting for a frame.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public sealed class ConfirmScreen : MonoBehaviour
+{
+    private const double AutoCloseSeconds = 3d;
+
+    private double _openedAt;
+
+    private void OnEnable()
+    {
+        _openedAt = Time.unscaledTimeAsDouble;
+    }
+
+    private void Update()
+    {
+        if (ElapsedTime.HasElapsed(_openedAt, Time.unscaledTimeAsDouble, AutoCloseSeconds))
+        {
+            gameObject.SetActive(false);
+        }
+    }
+}
+```
+
+The check is inclusive and exact: it returns `true` when `currentTime - startedAt` is at least
+`duration` over the real numbers, so the subtraction never rounds across the boundary at large
+clock values. Pass `float` samples such as `Time.unscaledTime` and `Time.time` to the same
+`double` overload; widening a `float` is exact. Any NaN returns `false`; infinities follow the
+extended real comparison, and undefined forms such as infinity minus infinity return `false`.
+A `long` overload covers integer tick or frame clocks, and `int` arguments bind to it. It stays
+exact when the difference overflows the `long` range. A negative elapsed time, from a clock that
+went backwards, compares like any other value.
 
 ## Wall Time Provider
 

@@ -64,7 +64,7 @@ External .NET projects that compile package sources with Unity compatibility shi
 - 🎮 **Designer-friendly** effects system (buffs/debuffs as ScriptableObjects)
 - 🌳 **O(log n)** spatial queries instead of O(n) loops
 - 🛠️ **30+ editor tools** that automate sprite/animation workflows
-- ✅ **19,000+ tests**
+- ✅ **20,000+ tests**
 
 ---
 
@@ -382,7 +382,7 @@ Common Unity development patterns like GetComponent calls, spatial queries, and 
 **Built for Real Projects:**
 
 - ✅ **Tested** in shipped commercial games
-- ✅ **19,000+ automated tests** catch edge cases before you hit them
+- ✅ **20,000+ automated tests** catch edge cases before you hit them
 - ✅ **Zero external dependencies**: protobuf-net is bundled for binary serialization
 - ✅ **IL2CPP/WebGL ready** with optimized SINGLE_THREADED paths
 - ✅ **MIT Licensed** - use freely in commercial projects

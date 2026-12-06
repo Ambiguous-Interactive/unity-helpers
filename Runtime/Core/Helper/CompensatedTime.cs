@@ -39,6 +39,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         )
         {
             Sum(currentTime, -(double)startedAt, out double elapsed, out double elapsedRemainder);
+            return Reaches(elapsed, elapsedRemainder, duration, durationRemainder, inclusive);
+        }
+
+        /// <summary>
+        /// Compares two unevaluated sums, <c>elapsed + elapsedRemainder</c> against
+        /// <c>duration + durationRemainder</c>; each high part dominates its remainder. NaN never reaches.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool Reaches(
+            double elapsed,
+            double elapsedRemainder,
+            double duration,
+            double durationRemainder,
+            bool inclusive
+        )
+        {
             if (double.IsNaN(duration) || double.IsNaN(elapsed))
             {
                 return false;
