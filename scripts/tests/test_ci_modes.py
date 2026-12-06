@@ -822,7 +822,8 @@ def test_worker_log_tail_redacts_email_addresses(tmp_path: Path) -> None:
 )
 def test_worker_log_tail_keeps_package_references(tmp_path: Path, line: str) -> None:
     log = tmp_path / "mode-controller.log"
-    log.write_text(line, encoding="utf-8")
+    # Bytes, not text: text mode writes CRLF on Windows and the tail returns bytes as written.
+    log.write_bytes(line.encode("utf-8"))
     assert read_log_tail(log) == line
 
 
