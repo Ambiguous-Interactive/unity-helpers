@@ -17,11 +17,11 @@ ROOT = Path(__file__).resolve().parents[2]
 SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
-def concurrency() -> dict[str, str]:
+def concurrency() -> dict[str, object]:
     workflow = yaml.safe_load(
         (ROOT / ".github/workflows/unity-compatibility.yml").read_text(encoding="utf-8")
     )
-    return cast("dict[str, str]", workflow["concurrency"])
+    return cast("dict[str, object]", workflow["concurrency"])
 
 
 def context(event: str, message: str | None) -> dict[str, object]:
@@ -37,25 +37,27 @@ SQUASH_BODY = "\n\n## Checklist\n\n- [ ] Squash-merge with the default `release:
 
 
 @pytest.mark.parametrize(
-    ("event", "message", "group", "cancel"),
+    ("event", "message", "group"),
     [
-        pytest.param("push", "Fix a drawer (#1450)", SHARED, False, id="merge"),
-        pytest.param("push", None, SHARED, False, id="push-no-head-commit"),
-        pytest.param("push", "Bump npm tooling (#1451)", SHARED, False, id="package-only"),
-        pytest.param("push", "release: 3.7.3 (#1452)" + SQUASH_BODY, PER_COMMIT, True, id="rel"),
-        pytest.param("push", "Release: 3.7.3 (#1452)", PER_COMMIT, True, id="rel-case"),
-        pytest.param("push", "Ship 3.7.3 (#1452)" + SQUASH_BODY, PER_COMMIT, True, id="title-edit"),
-        pytest.param("push", "Note the release: notes (#1)", PER_COMMIT, True, id="mention"),
-        pytest.param("workflow_dispatch", None, PER_COMMIT, True, id="dispatch"),
-        pytest.param("workflow_dispatch", "Fix (#1)", PER_COMMIT, True, id="dispatch-msg"),
+        pytest.param("push", "Fix a drawer (#1450)", SHARED, id="merge"),
+        pytest.param("push", None, SHARED, id="push-no-head-commit"),
+        pytest.param("push", "Bump npm tooling (#1451)", SHARED, id="package-only"),
+        pytest.param("push", "release: 3.7.3 (#1452)" + SQUASH_BODY, PER_COMMIT, id="rel"),
+        pytest.param("push", "Release: 3.7.3 (#1452)", PER_COMMIT, id="rel-case"),
+        pytest.param("push", "Ship 3.7.3 (#1452)" + SQUASH_BODY, PER_COMMIT, id="title-edit"),
+        pytest.param("push", "Note the release: notes (#1)", PER_COMMIT, id="mention"),
+        pytest.param("workflow_dispatch", None, PER_COMMIT, id="dispatch"),
+        pytest.param("workflow_dispatch", "Fix (#1)", PER_COMMIT, id="dispatch-msg"),
     ],
 )
 def test_merges_coalesce_while_releases_and_dispatches_keep_their_commit(
-    event: str, message: str | None, group: str, cancel: bool
+    event: str, message: str | None, group: str
 ) -> None:
-    current = context(event, message)
-    assert evaluate(concurrency()["group"], current) == group
-    assert evaluate(concurrency()["cancel-in-progress"], current) is cancel
+    assert evaluate(str(concurrency()["group"]), context(event, message)) == group
+
+
+def test_no_run_cancels_an_active_licensed_run() -> None:
+    assert concurrency()["cancel-in-progress"] is False
 
 
 @pytest.mark.parametrize(

@@ -783,7 +783,7 @@ def test_workflow_permissions_checkout_concurrency_and_all_push_wakeups() -> Non
         # scripts/tests/test_compatibility_concurrency.py pins that decision table.
         cancel = str(release.field(current, "concurrency", "cancel-in-progress"))
         if file.name == "unity-compatibility.yml":
-            assert cancel.startswith("${{ github.event_name != 'push' || ")
+            assert cancel == "false"
         else:
             assert cancel == ("true" if native else "${{ github.event_name == 'pull_request' }}")
         if native:
