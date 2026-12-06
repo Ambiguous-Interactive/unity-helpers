@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 from typing import cast
@@ -23,36 +24,35 @@ def concurrency() -> dict[str, str]:
     return cast("dict[str, str]", workflow["concurrency"])
 
 
-def context(event: str, message: str | None, modified: list[str]) -> dict[str, object]:
-    head = None if message is None else {"message": message, "modified": modified}
+def context(event: str, message: str | None) -> dict[str, object]:
+    # Mirrors the Actions push payload, whose commit objects carry no added/removed/modified.
+    head = None if message is None else {"id": SHA, "message": message}
     return {"github": {"event_name": event, "sha": SHA, "event": {"head_commit": head}}}
 
 
 PER_COMMIT = f"unity-compatibility-{SHA}"
 SHARED = "unity-compatibility-main"
-SOURCE = ["Runtime/Core/Helper/ElapsedTime.cs"]
-BUMP = ["package.json", "CHANGELOG.md"]
+SQUASH_BODY = "\n\n* release: 3.7.3\n\n* Apply review fixes"
 
 
 @pytest.mark.parametrize(
-    ("event", "message", "modified", "group", "cancel"),
+    ("event", "message", "group", "cancel"),
     [
-        pytest.param("push", "Fix a drawer (#1450)", SOURCE, SHARED, False, id="merge"),
-        pytest.param("push", None, [], SHARED, False, id="push-no-head-commit"),
-        pytest.param("push", "Mention release: notes (#1)", SOURCE, SHARED, False, id="infix"),
-        pytest.param("push", "release: 3.7.3 (#1452)\n\nbody", BUMP, PER_COMMIT, True, id="rel"),
-        pytest.param("push", "Release: 3.7.3 (#1452)", BUMP, PER_COMMIT, True, id="rel-case"),
-        pytest.param("push", "Release 3.7.3 (#1452)", BUMP, PER_COMMIT, True, id="rel-edited"),
-        pytest.param("push", "release: 3.7.3", SOURCE, PER_COMMIT, True, id="rel-title-only"),
-        pytest.param("push", "Add npm script (#1)", ["package.json"], PER_COMMIT, True, id="pkg"),
-        pytest.param("workflow_dispatch", None, [], PER_COMMIT, True, id="dispatch"),
-        pytest.param("workflow_dispatch", "Fix (#1)", SOURCE, PER_COMMIT, True, id="dispatch-msg"),
+        pytest.param("push", "Fix a drawer (#1450)", SHARED, False, id="merge"),
+        pytest.param("push", None, SHARED, False, id="push-no-head-commit"),
+        pytest.param("push", "Bump npm tooling (#1451)", SHARED, False, id="package-only"),
+        pytest.param("push", "release: 3.7.3 (#1452)" + SQUASH_BODY, PER_COMMIT, True, id="rel"),
+        pytest.param("push", "Release: 3.7.3 (#1452)", PER_COMMIT, True, id="rel-case"),
+        pytest.param("push", "Ship 3.7.3 (#1452)" + SQUASH_BODY, PER_COMMIT, True, id="title-edit"),
+        pytest.param("push", "Note the release: notes (#1)", PER_COMMIT, True, id="mention"),
+        pytest.param("workflow_dispatch", None, PER_COMMIT, True, id="dispatch"),
+        pytest.param("workflow_dispatch", "Fix (#1)", PER_COMMIT, True, id="dispatch-msg"),
     ],
 )
 def test_merges_coalesce_while_releases_and_dispatches_keep_their_commit(
-    event: str, message: str | None, modified: list[str], group: str, cancel: bool
+    event: str, message: str | None, group: str, cancel: bool
 ) -> None:
-    current = context(event, message, modified)
+    current = context(event, message)
     assert evaluate(concurrency()["group"], current) == group
     assert evaluate(concurrency()["cancel-in-progress"], current) is cancel
 
@@ -99,3 +99,21 @@ def test_evaluator_follows_github_semantics(expression: str, expected: object) -
 def test_evaluator_rejects_what_it_does_not_understand(expression: str) -> None:
     with pytest.raises(ValueError, match=r"."):
         evaluate(expression, {"github": {}})
+
+
+OMITTED_PUSH_FIELDS = re.compile(
+    r"head_commit\.(?:added|removed|modified)|commits\b[^\n]*\.(?:added|removed|modified)"
+)
+
+
+def test_no_workflow_reads_commit_file_lists_the_actions_payload_omits() -> None:
+    """Actions push payloads carry no per-commit added/removed/modified lists.
+
+    https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push
+    """
+    readers = [
+        path.relative_to(ROOT).as_posix()
+        for path in sorted((ROOT / ".github").rglob("*.y*ml"))
+        if OMITTED_PUSH_FIELDS.search(path.read_text(encoding="utf-8"))
+    ]
+    assert readers == []

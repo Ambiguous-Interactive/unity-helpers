@@ -55,18 +55,17 @@ permissions:
   pull-requests: read
 
 # Ordinary main pushes share one group without cancellation, so a burst of merges runs at
-# most one compatibility pass plus one for the newest pending tip. Release commits (titled
-# `release: X`, and always bumping package.json) and dispatches keep a per-commit group:
-# release automation needs a run on that exact SHA.
+# most one compatibility pass plus one for the newest pending tip. Release commits and
+# dispatches keep a per-commit group: release automation needs a run on that exact SHA. A
+# squashed release merge carries `release: X` in its title and in the body line of the
+# branch's own release commit, so an edited title alone does not hide it. (The Actions push
+# payload omits per-commit file lists, so the message is the only signal available here.)
 concurrency:
   group: >-
-    ${{ github.event_name == 'push' &&
-      !(startsWith(github.event.head_commit.message, 'release: ') ||
-        contains(github.event.head_commit.modified, 'package.json')) &&
+    ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, 'release: ') &&
       'unity-compatibility-main' || format('unity-compatibility-{0}', github.sha) }}
   cancel-in-progress: >-
-    ${{ github.event_name != 'push' || startsWith(github.event.head_commit.message, 'release: ') ||
-      contains(github.event.head_commit.modified, 'package.json') }}
+    ${{ github.event_name != 'push' || contains(github.event.head_commit.message, 'release: ') }}
 
 jobs:
 """

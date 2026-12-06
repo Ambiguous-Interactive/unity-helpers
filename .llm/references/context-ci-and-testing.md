@@ -7,9 +7,11 @@ Ordinary PRs select EditMode and PlayMode; compatibility-sensitive or unknown in
 Main runs all modes on that latest editor. A separate workflow runs older supported editors asynchronously after main pushes,
 one version at a time on the background runner, under
 `Unity Compatibility Success`. Back-to-back merges coalesce: one run plus at most one pending run for
-the newest tip, so an intermediate commit's pending run is cancelled. Commits titled `release: X` or
-changing `package.json`, and manual dispatches, keep a run on their exact commit. Release publication waits for both
-exact-source results; if a release source lacks one, dispatch Unity Compatibility on that commit. Default
+the newest tip, so an intermediate commit's pending run is cancelled. Protected main takes one
+squash commit per push. A pushed commit whose message contains `release: ` (the release title, or the
+release branch's own commit listed in the squash body) and every manual dispatch keep a run on their
+exact commit. Release publication waits for both exact-source results. If a release commit's run was
+superseded anyway, re-run that cancelled run: a re-run keeps its commit. Default
 manual Unity Tests dispatch retains full qualification. Local iteration checks do not
 run native tests. See [task validation](../../docs/performance/agent-iteration.md) for coverage rules.
 Batch verified changes before pushing: a new push supersedes the prior native run and spends
