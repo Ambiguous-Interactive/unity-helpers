@@ -245,7 +245,7 @@ deterministic mixers, not cryptographic hashes.
 
 ### Seeded streams that moved
 
-Reproducibility is a promise about a _given version_. Three changes in 3.6.0 alter what some
+Reproducibility is a promise about a _given version_. Several changes in 3.6.0 alter what some
 generators return for a given seed, so a replay, a saved procedural world or a golden test recorded
 under 3.5.1 or earlier does not reproduce on 3.6.0 or later:
 
@@ -253,6 +253,7 @@ under 3.5.1 or earlier does not reproduce on 3.6.0 or later:
 | --------------------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `XoroShiroRandom`                                         | **every** draw                                          | It returns the strong high half of its word; 3.5.1 and earlier returned the linear low half.                                                                                            |
 | `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` | `NextUlong`, `NextLong`, `NextDouble`, `NextUlong(max)` | One state advance per 64-bit draw instead of two. `NextUint`, `NextBool` and `NextFloat` are **unchanged** in a sequence with no 64-bit draws; after a 64-bit draw, later values shift. |
+| `NativePcgRandom`                                         | **every** seeded draw                                   | Seeding builds a full-period stream; 3.5.1 and earlier built a shortened-period stream for most seeds.                                                                                  |
 | `Xoshiro256StarStar`                                      | nothing                                                 | Added in 3.6.0, so no earlier stream exists.                                                                                                                                            |
 
 For `IRandom` generators that existed in 3.5.1, `NextLong()` also returns different values for a given seed,
