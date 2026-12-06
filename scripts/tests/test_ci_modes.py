@@ -20,6 +20,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unity"))
 import desktop_worker
 import run_ci_modes
+from credential_patterns import redact_credentials
 from desktop_worker import validate_payload
 from project_workspace import workspace
 from run_ci_modes import (
@@ -751,24 +752,51 @@ def test_worker_log_tail_is_bounded_line_aligned_and_redacted(
     assert tail == expected_prefix + "serial <redacted:unity-serial> in use\nlast line \ufffd\n"
 
 
+CUT_TOKEN = b"ghp_" + b"A" * 36
+
+
 @pytest.mark.parametrize(
-    "content",
-    [b"x" * 9000, b"progress 1%\r" * 1000, b"\n" + b"y" * WORKER_LOG_TAIL_BYTES],
-    ids=["one long line", "carriage-return progress", "newline just before the window"],
+    ("content", "expected"),
+    [
+        (b"x" * 9000, b"x" * WORKER_LOG_TAIL_BYTES),
+        (
+            b"progress-1%\r" * 1000,
+            (b"progress-1%\r" * 1000)[-WORKER_LOG_TAIL_BYTES:].partition(b"\r")[2],
+        ),
+        (b"\n" + b"y" * WORKER_LOG_TAIL_BYTES, b"y" * WORKER_LOG_TAIL_BYTES),
+        (
+            CUT_TOKEN + b" " + b"z" * (WORKER_LOG_TAIL_BYTES - 20),
+            b"z" * (WORKER_LOG_TAIL_BYTES - 20),
+        ),
+    ],
+    ids=[
+        "one long line",
+        "carriage-return progress",
+        "newline just before the window",
+        "token cut at the window edge",
+    ],
 )
 def test_worker_log_tail_keeps_a_window_without_a_line_break(
-    tmp_path: Path, content: bytes
+    tmp_path: Path, content: bytes, expected: bytes
 ) -> None:
     log = tmp_path / "mode-controller.log"
     log.write_bytes(content)
     tail = read_log_tail(log)
-    assert tail.encode("utf-8") == content[-WORKER_LOG_TAIL_BYTES:]
+    assert tail.encode("utf-8") == expected
+    assert b"AAAA" not in tail.encode("utf-8")
 
 
 def test_worker_log_tail_redacts_email_addresses(tmp_path: Path) -> None:
     log = tmp_path / "mode-controller.log"
     log.write_bytes(b"Licensing user Some.Person@Example.com signed in\n")
     assert read_log_tail(log) == "Licensing user <redacted:email-address> signed in\n"
+
+
+def test_artifact_redaction_keeps_email_addresses_so_recorded_hashes_hold() -> None:
+    # Retained players ship Mono's browscap.ini and help pages, which contain addresses; the
+    # WProto acceptance reverify hashes them after artifact redaction.
+    line = "Exabot@exava.com lluis@ximian.com\n"
+    assert redact_credentials(line)[0] == line
 
 
 @pytest.mark.parametrize(
@@ -1751,7 +1779,11 @@ def test_new_project_seeds_global_defines_before_editor_import(
     )
     document = cast("dict[str, object]", yaml.safe_load("\n".join(lines[3:])))
     player = cast("dict[str, object]", document["PlayerSettings"])
-    assert set(player) == {"serializedVersion", "scriptingDefineSymbols", "activeInputHandler"}
+    assert set(player) == {
+        "serializedVersion",
+        "scriptingDefineSymbols",
+        "activeInputHandler",
+    }
     assert player["activeInputHandler"] == 0
     assert player["serializedVersion"] == 26
     assert player["scriptingDefineSymbols"] == {"Standalone": expected}

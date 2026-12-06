@@ -364,15 +364,25 @@ def publish_isolated_evidence(worker: Worker) -> None:
             print(f"::warning::Could not publish failed {worker.mode.key} {name} evidence: {error}")
 
 
+EMAIL_ADDRESS = re.compile(r"(?<![\w.%+-])[\w.%+-]+@(?:[^\W_]|[.-])+\.[a-z]{2,}", re.IGNORECASE)
+
+
 def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
     """Read at most ``limit`` trailing bytes; a worker log can exceed a gigabyte."""
     with path.open("rb") as stream:
         size = stream.seek(0, os.SEEK_END)
         stream.seek(max(0, size - limit))
         payload = stream.read(limit)
-    if size > limit and b"\n" in payload:
-        _, _, payload = payload.partition(b"\n")
-    return redact_credentials(payload.decode("utf-8", errors="replace"))[0]
+    if size > limit:
+        # Drop the partial first line, or the partial first token when the window has no line
+        # break, so a secret cut at the window edge cannot lose the prefix its pattern needs.
+        boundary = payload.find(b"\n")
+        if boundary < 0:
+            boundary = next((i for i, byte in enumerate(payload) if byte in b" \t\r"), -1)
+        payload = payload[boundary + 1 :] if boundary >= 0 else payload
+    text = redact_credentials(payload.decode("utf-8", errors="replace"))[0]
+    # Logs only, like ConvertTo-UnitySafeLogText; artifacts must keep their recorded hashes.
+    return EMAIL_ADDRESS.sub("<redacted:email-address>", text)
 
 
 def describe_exit(code: int | None) -> str:
@@ -387,7 +397,10 @@ def report_failed_workers(workers: list[Worker]) -> None:
         write_failed_worker_reports(workers)
     except Exception as error:
         with contextlib.suppress(OSError, ValueError):
-            print(f"Could not report failed Unity mode workers: {type(error).__name__}", flush=True)
+            print(
+                f"Could not report failed Unity mode workers: {type(error).__name__}",
+                flush=True,
+            )
 
 
 def write_failed_worker_reports(workers: list[Worker]) -> None:
@@ -504,7 +517,12 @@ def run(
                     (private / f"{initialization.name}.log").open("wb")
                 )
                 initializer = launch(
-                    initialization, private, shell, environment, initialization_log, windows_job
+                    initialization,
+                    private,
+                    shell,
+                    environment,
+                    initialization_log,
+                    windows_job,
                 )
                 initializers.append(initializer)
                 wait([initializer], started + timeout)
