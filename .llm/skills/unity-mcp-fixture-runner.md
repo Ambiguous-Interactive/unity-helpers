@@ -36,6 +36,8 @@
 
 [Read section](../references/unity-mcp-fixture-runner-part-2.md#no-license-the-mcp-editor-still-runs-the-real-fixtures)
 
+### [Never provoke a native failure path in the interactive editor](../references/unity-mcp-fixture-runner-part-2.md#never-provoke-a-native-failure-path-in-the-interactive-editor)
+
 ### [The editor compiles what `typecheck:unity` cannot, and an empty console proves nothing](../references/unity-mcp-fixture-runner-part-3.md#the-editor-compiles-what-typecheckunity-cannot-and-an-empty-console-proves-nothing)
 
 ### [Three things the probe itself gets wrong (session 224)](../references/unity-mcp-fixture-runner-part-3.md#three-things-the-probe-itself-gets-wrong-session-224)
