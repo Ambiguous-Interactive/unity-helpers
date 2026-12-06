@@ -700,7 +700,7 @@ PoolPurgeSettings.Configure<byte[]>(o =>
 
 Source-based builds can include `Runtime/Utils/SystemArrayPool.cs`, `PooledArray.cs`
 and `PooledArrayClearPolicy.cs` separately from the coroutine buffer declarations.
-These types retain their existing namespace, API and disposal behavior. They still
+These types keep the same namespace, API and disposal behavior in either layout. They
 need their ordinary helper dependencies; this is not a complete standalone core source set.
 
 `SystemArrayPool<T>.Get` rents from the process-wide `ArrayPool<T>.Shared`. Two consequences follow,

@@ -168,8 +168,8 @@ if (wall.TryGetIntersectionPoint(ray, out Vector2 hitPoint))
 `TryGetIntersectionPoint` when you need the first point on the circumference, ordered from
 `bulletStart` toward `bulletEnd`. A path wholly inside the circle intersects its area but does not
 cross its circumference.
-`TryGetIntersectionPoint` rejects negative radii, while `Intersects` retains its existing
-radius-squared behavior.
+`TryGetIntersectionPoint` rejects negative radii, while `Intersects` compares against the squared
+radius, so a negative radius behaves like its absolute value.
 
 ```csharp
 var bulletPath = new Line2D(bulletStart, bulletEnd);
@@ -751,7 +751,7 @@ if (!menuRoot.IsShown())
 `IsShown()` walks to the root, because `display: None` removes a whole subtree: an element with its
 own `DisplayStyle.Flex` under a hidden ancestor is not drawn, and asking only the element answers
 `true`. It walks `element.hierarchy.parent` rather than `element.parent`, because the second one is
-the _logical_ tree. Measured on Unity `6000.4.6f1`, a child added to a `ScrollView` is three links
+the _logical_ tree. On Unity `6000.4.6f1`, a child added to a `ScrollView` is three links
 from it in the hierarchy and one link from it logically, and `display` applies down the hierarchy,
 so the logical walk skips containers that can hide the child.
 
@@ -777,7 +777,7 @@ panel, or one that is not focusable), it returns having done nothing. `TryFocus(
 afterwards and returns the answer. A descendant counts, because `delegatesFocus` makes a container
 hand focus to a child.
 
-`IsWithin()` exists because Unity's own `VisualElement.Contains` is **strict**: measured,
+`IsWithin()` exists because Unity's own `VisualElement.Contains` is **strict**:
 `element.Contains(element)` is `false`. The question "is the focused element one of mine" has to
 answer yes when the focused element _is_ the one you own, so use `IsWithin` for that and `Contains`
 when you specifically want strict descent.
@@ -995,8 +995,8 @@ be imported together. `source.AsValueEnumerable()` continues to select ZLinq, in
 query operators; `source.WAsValueEnumerable()` selects the unity-helpers traversal view.
 Rename unity-helpers extension calls from 3.7.0 to `WAsValueEnumerable` or
 `WAsValueDictionaryEnumerable`. The original names remain ordinary static factories on
-`IEnumerableExtensions`, so explicit static calls and existing compiled callers remain supported.
-They no longer participate in extension-method lookup.
+`IEnumerableExtensions`, so explicit static calls and compiled callers keep working, but they do
+not participate in extension-method lookup.
 
 `WAsValueDictionaryEnumerable` provides the same lazy behavior for
 `IEnumerable<KeyValuePair<TKey, TValue>>`, including dictionary interfaces. Exact
@@ -1030,7 +1030,7 @@ public static class DictionaryTotal
 }
 ```
 
-Custom sequences, derived collections and other collection types retain their original
+Custom sequences, derived collections and other collection types use their own
 `GetEnumerator`, `MoveNext`, `Current` and `Dispose` behavior, including exceptions and
 allocations. Lists, hash sets and exact dictionaries retain their mutation checks. Array enumeration observes
 changes to array elements. Early exit still disposes the enumerator. Copies of a fallback
@@ -1329,9 +1329,8 @@ if (merged is Bounds totalBounds)
 
 ### NaN containment behavior
 
-The containment guard audit for [#716](https://github.com/Ambiguous-Interactive/unity-helpers/issues/716)
-distinguishes a skipped early rejection from a successful final acceptance. For explicit `NaN`
-coordinates and extents, these predicates already returned false through their final comparisons:
+An early rejection that a `NaN` skips does not make a predicate accept. For explicit `NaN`
+coordinates and extents, these predicates return false through their final comparisons:
 
 | Predicate family                                               | Why NaN is harmless here                                                                                                             |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1342,9 +1341,8 @@ coordinates and extents, these predicates already returned false through their f
 | Spatial hash distance rejection                                | Inserted points and query centers are validated before distance comparisons; infinite query radii remain supported.                  |
 | `BoundsInt` and integer cell coordinates                       | Integer values cannot represent NaN.                                                                                                 |
 
-Bounds whose infinite center and extent produce just one NaN limit previously bypassed some early
-rejections. The bounds predicates now require ordered comparisons at both ends, rejecting those
-malformed limits as well. Spatial tree range and nearest queries also exclude elements with NaN
+The bounds predicates require ordered comparisons at both ends, so they also reject bounds whose
+infinite center and extent produce just one NaN limit. Spatial tree range and nearest queries also exclude elements with NaN
 distances, including whole-node range shortcuts. `RTree3D` excludes authored bounds with NaN edges
 or inverted limits from its index while retaining its original `elements` snapshot.
 
@@ -1923,8 +1921,8 @@ no callback is supplied, so pooled sources can release their operation slots or 
 
 Already-completed cancellation is propagated by the `ValueTask` adapters, including the
 nongeneric and scalar overloads without callbacks. Pending cancellation in those two paths
-retains the existing behavior: the source is consumed, but the coroutine finishes without
-throwing. Faulted tasks continue to propagate their existing aggregate exceptions, and a
+consumes the source, and the coroutine finishes without throwing. Faulted tasks propagate their
+aggregate exceptions, and a
 throwing result callback runs after its source has been consumed.
 
 ### Chain Continuations
