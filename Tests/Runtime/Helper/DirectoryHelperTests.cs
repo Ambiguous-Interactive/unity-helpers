@@ -272,6 +272,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             StringAssert.EndsWith("tests/runtime", result.ToLowerInvariant());
         }
 
+        [TestCase(null, TestName = "FindAbsolutePathToDirectory.Null.ReturnsEmpty")]
+        [TestCase(" ", TestName = "FindAbsolutePathToDirectory.Space.ReturnsEmpty")]
+        [TestCase("\t", TestName = "FindAbsolutePathToDirectory.Tab.ReturnsEmpty")]
+        [TestCase(" ", TestName = "FindAbsolutePathToDirectory.EmSpace.ReturnsEmpty")]
+        public void FindAbsolutePathToDirectoryWithBlankDirectoryReturnsEmpty(string directory)
+        {
+            Assert.AreEqual(string.Empty, DirectoryHelper.FindAbsolutePathToDirectory(directory));
+        }
+
+        [Test]
+        public void FindAbsolutePathToDirectoryWithEmptyDirectoryResolvesPackageRoot()
+        {
+            string packageRoot = DirectoryHelper.FindAbsolutePathToDirectory("/");
+            if (string.IsNullOrWhiteSpace(packageRoot))
+            {
+                Assert.Inconclusive(
+                    "Could not resolve path. Tests must be run from within the package."
+                );
+                return;
+            }
+
+            Assert.AreEqual(packageRoot, DirectoryHelper.FindAbsolutePathToDirectory(string.Empty));
+        }
+
         [Test]
         public void GetCallerScriptDirectoryReturnsEmptyWhenSourcePathNull()
         {

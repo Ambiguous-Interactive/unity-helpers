@@ -1118,7 +1118,8 @@ Unity prefers forward slashes. Use this for cross-platform paths.
 content, including local packages referenced from an external checkout. Assets installations
 retain their `Assets/` path; embedded, cached and external packages use `Packages/<package-id>/`.
 An external checkout with a missing or whitespace-only package identifier returns an empty path.
-`FindAbsolutePathToDirectory` uses the same resolver for directories in this package.
+`FindAbsolutePathToDirectory` uses the same resolver for directories in this package; an empty
+directory resolves the package root, while a null or whitespace-only directory returns an empty path.
 
 **Create directories safely:**
 

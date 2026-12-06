@@ -209,6 +209,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>
         /// Resolves an absolute path to a directory relative to the package root and returns a Unity-relative path.
         /// </summary>
+        /// <returns>The package root for an empty directory; empty for a null or whitespace-only directory.</returns>
         public static string FindAbsolutePathToDirectory(string directory)
         {
             return ResolvePackageAssetPath(
