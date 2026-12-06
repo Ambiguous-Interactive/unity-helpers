@@ -73,8 +73,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         {
             IgnoreWithoutWorkerThreads();
             using ManualResetEventSlim release = new(false);
-            // Started on the helper's first probe call, when its own clock starts, so worker
-            // start latency cannot shorten the measured wait below the stall timeout.
+            /*
+                Started on the helper's first probe call, when its own clock starts, so worker
+                start latency cannot shorten the measured wait below the stall timeout.
+            */
             Stopwatch sinceStart = new();
             TimeSpan releaseAfter = TimeSpan.FromTicks(StallTimeout.Ticks * 2);
             long polls = 0;
