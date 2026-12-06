@@ -696,6 +696,8 @@
       "scripts/unity/generate-compatibility-workflow.js",
       "scripts/unity/generate_compatibility_workflow.py",
       "scripts/tests/test_compatibility_renderer.py",
+      "scripts/tests/test_compatibility_concurrency.py",
+      "scripts/github_expression.py",
       ".github/workflows/unity-compatibility.yml",
       "scripts/release-tools/require-native-unity-export.js",
       "scripts/release_automation.py",

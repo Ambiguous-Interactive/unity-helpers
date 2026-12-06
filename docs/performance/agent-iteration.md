@@ -236,11 +236,13 @@ and license return. The workflow retains that literal universe and uses
 [matrix exclusions](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstrategymatrixexclude)
 to remove complete unselected legs. Ordinary C# PRs run latest stable EditMode and PlayMode;
 compatibility-sensitive and unknown changes add players on the same latest 6.x editor. Main also
-blocks only on that latest editor. Older versions run independently on each main commit in a separate
+blocks only on that latest editor. Older versions run after main pushes in a separate
 `Unity Compatibility` workflow, one version at a time on the background runner. Its distinct `Unity Compatibility Success`
-check cannot replace the required `Unity CI Success` result. Each immutable main source retains
-its own run, so a later commit cannot cancel compatibility needed by a release. Re-run an existing
-source run to recover a transient failure. Background work uses DAD-MACHINE only. ELI-MACHINE
+check cannot replace the required `Unity CI Success` result. Ordinary merges coalesce: the active
+run plus at most one pending run, and a superseded pending run shows as cancelled. A release commit
+(its squash message carries `release: X`) and a manual dispatch keep a run on their own commit, so a
+later merge cannot supersede compatibility needed by a release. No run cancels an active one. Re-run
+the newest run for a commit to recover a transient failure. Background work uses DAD-MACHINE only. ELI-MACHINE
 is eligible for fast validation but is shared with other repositories. Older-version failures remain visible and release
 publication requires all older versions for the same source.
 Default manual Unity Tests qualification retains the full matrix. An explicit manual version selects

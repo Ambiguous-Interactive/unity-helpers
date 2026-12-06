@@ -54,9 +54,18 @@ permissions:
   checks: write
   pull-requests: read
 
+# Ordinary main pushes share one group, so a burst of merges runs the active pass plus at most
+# one pending run instead of one run per merge. No run ever cancels an active licensed run.
+# Release commits and dispatches keep a per-commit group: release automation needs a run on
+# that exact SHA. A
+# squashed release merge carries `release: X` in its title and in the PR body that
+# release-prepare.yml writes, so an edited title alone does not hide it. (The Actions push
+# payload omits per-commit file lists, so the message is the only signal available here.)
 concurrency:
-  group: unity-compatibility-${{ github.sha }}
-  cancel-in-progress: true
+  group: >-
+    ${{ github.event_name == 'push' && !contains(github.event.head_commit.message, 'release: ') &&
+      'unity-compatibility-main' || format('unity-compatibility-{0}', github.sha) }}
+  cancel-in-progress: false
 
 jobs:
 """

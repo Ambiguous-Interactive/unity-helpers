@@ -20,7 +20,12 @@ test("compatibility is generated from the canonical licensed jobs and has separa
   );
   assert.deepEqual(Object.keys(compatibility.on), ["push", "workflow_dispatch"]);
   assert.deepEqual(compatibility.on.push.branches, ["main"]);
-  assert.equal(compatibility.concurrency.group, "unity-compatibility-${{ github.sha }}");
+  // Behavior of these expressions is pinned in scripts/tests/test_compatibility_concurrency.py.
+  assert.match(compatibility.concurrency.group, /'unity-compatibility-main'/);
+  assert.match(
+    compatibility.concurrency.group,
+    /format\('unity-compatibility-\{0\}', github\.sha\)/
+  );
 
   assert.equal(compatibility.jobs["unity-tests"].strategy["max-parallel"], 1);
   assert.equal(compatibility.jobs["unity-tests-aggregate"].name, "Unity Compatibility Success");
