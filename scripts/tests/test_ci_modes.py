@@ -974,6 +974,37 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
     assert lines[6:] == [f"::{token}::", "::endgroup::"]
 
 
+@pytest.mark.parametrize(
+    ("log_text", "named"),
+    [
+        (
+            "[Licensing::Client] Successfully resolved entitlement details\n"
+            "License revoked: Unity Pro and Asset Store licenses have been revoked.\n",
+            True,
+        ),
+        ("[Licensing::Client] Successfully resolved entitlement details\nTests failed\n", False),
+    ],
+    ids=["revoked", "ordinary failure"],
+)
+def test_failed_worker_names_a_revoked_license_as_its_cause(
+    tmp_path: Path, log_text: str, named: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "mode-controller.log").write_bytes(log_text.encode("utf-8"))
+    mode = Mode("editmode", {"ArtifactsPath": str(tmp_path)})
+    report_failed_workers([Worker(mode, StubProcess(1), 0.0, 1.0)])
+    lines = capsys.readouterr().out.splitlines()
+    cause = (
+        "::error::Unity revoked the license of the editmode worker mid-run, "
+        "so its failure is the license, not the tests (#1458)."
+    )
+    assert (cause in lines) is named
+    if named:
+        # Named before the fenced tail, so it stays a live annotation.
+        assert lines.index(cause) < next(
+            i for i, x in enumerate(lines) if x.startswith("::group::")
+        )
+
+
 class RefusingStream:
     encoding = "ascii"
 

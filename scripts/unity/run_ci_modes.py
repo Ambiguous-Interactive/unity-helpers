@@ -413,6 +413,10 @@ def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
     return redacted.decode("utf-8", errors="ignore")
 
 
+# Unity's own message when the licensing client withdraws the editor's entitlement (#1458).
+LICENSE_REVOKED = "License revoked:"
+
+
 def describe_exit(code: int | None) -> str:
     if code is not None and (code < 0 or code >= 0x80000000):
         return f"exited {code} (0x{code & 0xFFFFFFFF:08X})"
@@ -451,6 +455,12 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
         except OSError as error:
             print(f"The {worker.mode.key} worker log is unavailable: {error}", flush=True)
             continue
+        if LICENSE_REVOKED in tail:
+            print(
+                f"::error::Unity revoked the license of the {worker.mode.key} worker mid-run, "
+                "so its failure is the license, not the tests (#1458).",
+                flush=True,
+            )
         token = f"uh-stop-commands-{uuid.uuid4().hex}"
         print(f"::group::Last {WORKER_LOG_TAIL_BYTES} bytes of the {worker.mode.key} worker log")
         print(f"::stop-commands::{token}")
