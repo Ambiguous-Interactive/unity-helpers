@@ -57,6 +57,19 @@
     "inputs": ["@csharp", "@tooling"]
   },
   {
+    "id": "path-guards",
+    "name": "Whitespace-aware production path guards",
+    "run": "npm run lint:path-guards",
+    "inputs": ["@csharp", "@tooling", "scripts/lint_path_guards.py"],
+    "dependencies": ["path-guards-test"]
+  },
+  {
+    "id": "path-guards-test",
+    "name": "Path guard linter self-test",
+    "run": "npm run test:lint-path-guards",
+    "inputs": ["@tooling", "scripts/lint_path_guards.py", "scripts/tests/test_path_guards.py"]
+  },
+  {
     "id": "concurrent-cache-fill-test",
     "name": "Concurrent cache fill linter self-test",
     "run": "npm run test:lint-concurrent-cache-fill",

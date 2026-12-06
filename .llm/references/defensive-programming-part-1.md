@@ -60,6 +60,8 @@ exception in the API contract or owned tests, and cover a whitespace value that 
 Literal JSON property names, serialized effect tag and stack keys and persisted project-rule identifiers
 can contain whitespace; preserve their identity.
 Operation success must use explicit failure state, never diagnostic message emptiness.
+`npm run lint:path-guards` rejects `IsNullOrEmpty` on production path, folder, directory and file
+names; an exception needs an allowlist entry with its reason in `scripts/lint_path_guards.py`.
 For example, `WProtoSizes.Utf8ByteCount(" ")` must remain one, not zero.
 
 ### 1. Guard Clauses with Graceful Returns
