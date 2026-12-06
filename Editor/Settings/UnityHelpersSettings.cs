@@ -7,11 +7,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
     using System;
     using System.Collections.Generic;
     using System.IO;
+    using System.Threading;
     using UnityEditor;
+    using UnityEditorInternal;
     using UnityEngine;
     using UnityEngine.Serialization;
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
+    using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.CustomDrawers;
     using WallstopStudios.UnityHelpers.Editor.Utils;
@@ -26,10 +29,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
     /// <remarks>
     /// Currently exposes pagination defaults for <see cref="CustomDrawers.StringInListDrawer"/> and companion editor tooling (SerializableSet, WEnumToggleButtons, WButton trays, duplicate highlighting).
     /// </remarks>
-    [FilePath(
-        "ProjectSettings/UnityHelpersSettings.asset",
-        FilePathAttribute.Location.ProjectFolder
-    )]
+    [FilePath(ProjectSettingsPath, FilePathAttribute.Location.ProjectFolder)]
     public sealed class UnityHelpersSettings : ScriptableSingleton<UnityHelpersSettings>
     {
         public const int MinPageSize = 5;
@@ -137,6 +137,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         /// </summary>
         public const string DefaultFailedTestsOutputDirectory = "";
         internal const string PoolPurgingFoldoutKey = "PoolPurging";
+        internal const string ProjectSettingsPath = "ProjectSettings/UnityHelpersSettings.asset";
+        internal const int SettingsFileWriteAttemptLimit = 10;
+        internal const int SettingsFileWriteRetryDelayMilliseconds = 50;
 
         private const float SettingsLabelWidth = 260f;
         private const float SettingsMinFieldWidth = 110f;
@@ -3862,7 +3865,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             EnsureWButtonCustomColorDefaults();
             EnsureWEnumToggleButtonsCustomColorDefaults();
             ApplyRuntimeConfiguration();
-            Save(true);
+            PersistToProjectSettings();
             OnSettingsSaved?.Invoke();
         }
 
@@ -4231,6 +4234,56 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             }
 
             SaveSettings();
+        }
+
+        /* ScriptableSingleton.Save moves Unity's temp file over the live asset. On Windows, when a
+           scanner holds that asset open past Unity's own retries, batch mode logs an error and an
+           interactive editor stops responding. Serializing to a fresh staging path keeps Unity's
+           move away from the live file, so this code owns the bounded replacement retries. */
+        private void PersistToProjectSettings()
+        {
+            string stagingPath = FileUtil.GetUniqueTempPathInProject();
+            byte[] serialized;
+            try
+            {
+                InternalEditorUtility.SaveToSerializedFileAndForget(
+                    new UnityEngine.Object[] { this },
+                    stagingPath,
+                    true
+                );
+                serialized = File.ReadAllBytes(stagingPath);
+            }
+            catch (Exception exception)
+            {
+                this.LogError(
+                    $"Could not serialize settings for {ProjectSettingsPath}.",
+                    exception
+                );
+                return;
+            }
+            finally
+            {
+                DurableFile.TryDelete(stagingPath);
+            }
+
+            Exception lastError = null;
+            for (int attempt = 1; attempt <= SettingsFileWriteAttemptLimit; ++attempt)
+            {
+                if (DurableFile.TryWriteAllBytes(ProjectSettingsPath, serialized, out lastError))
+                {
+                    return;
+                }
+
+                if (attempt < SettingsFileWriteAttemptLimit)
+                {
+                    Thread.Sleep(SettingsFileWriteRetryDelayMilliseconds * attempt);
+                }
+            }
+
+            this.LogError(
+                $"Could not write {ProjectSettingsPath} after {SettingsFileWriteAttemptLimit} attempts.",
+                lastError
+            );
         }
 
         private void InvalidateSerializableTypePatternCache()
