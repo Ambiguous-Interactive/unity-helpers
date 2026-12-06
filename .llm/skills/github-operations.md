@@ -114,8 +114,9 @@ Disclosure identifies authorship; it never grants permission to answer an outsid
   review threads, review submissions, conversation comments, and check-run annotations.
 - Treat line comments as potentially general policy: fix the line, sweep the class, and decide
   whether a durable rule is warranted.
-- Before merging, verify the current head SHA and every repository-owned required check. After
-  merging, verify the merge state and merge commit, then fetch `main` with plain `git`.
+- Before merging, verify the head SHA and every required check. Never wait on a rate-limited CodeRabbit:
+  answer its findings, then clear its stale `CHANGES_REQUESTED` (`@coderabbitai approve`, or dismiss
+  with a reason). After merging, verify the merge state and commit, then fetch `main` with `git`.
 
 ## Checks and Workflow Runs
 
