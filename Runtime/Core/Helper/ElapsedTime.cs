@@ -39,23 +39,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 out double elapsed,
                 out double elapsedRemainder
             );
-            if (double.IsNaN(duration) || double.IsNaN(elapsed))
-            {
-                return false;
-            }
-            if (!elapsed.IsFinite() && startedAt.IsFinite() && currentTime.IsFinite())
+            if (
+                !double.IsNaN(duration)
+                && !elapsed.IsFinite()
+                && startedAt.IsFinite()
+                && currentTime.IsFinite()
+            )
             {
                 return OutOfRangeElapsedReaches(elapsed, duration);
             }
-            if (duration < elapsed)
-            {
-                return true;
-            }
-            if (elapsed < duration)
-            {
-                return false;
-            }
-            return 0d <= elapsedRemainder;
+            return CompensatedTime.Reaches(
+                elapsed,
+                elapsedRemainder,
+                duration,
+                0d,
+                inclusive: true
+            );
         }
 
         /// <summary>Reports whether at least <paramref name="duration"/> separates two integer clock samples, such as ticks or frame counts.</summary>
@@ -66,12 +65,16 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool HasElapsed(long startedAt, long currentTime, long duration)
         {
-            long elapsed = unchecked(currentTime - startedAt);
-            if ((currentTime ^ startedAt) < 0 && (currentTime ^ elapsed) < 0)
+            // The distance between two longs always fits in a ulong, so compare magnitudes there.
+            if (startedAt <= currentTime)
             {
-                return 0 <= currentTime;
+                ulong elapsed = unchecked((ulong)currentTime - (ulong)startedAt);
+                return duration <= 0 || (ulong)duration <= elapsed;
             }
-            return duration <= elapsed;
+            /* The clock went backwards: elapsed is -shortfall, which reaches only a duration at
+               or below it. Negating long.MinValue wraps to itself, whose ulong value is 2^63. */
+            ulong shortfall = unchecked((ulong)startedAt - (ulong)currentTime);
+            return duration < 0 && shortfall <= unchecked((ulong)-duration);
         }
 
         private static bool OutOfRangeElapsedReaches(double overflowedElapsed, double duration)
