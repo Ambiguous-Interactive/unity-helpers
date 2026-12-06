@@ -32,7 +32,8 @@ def context(event: str, message: str | None) -> dict[str, object]:
 
 PER_COMMIT = f"unity-compatibility-{SHA}"
 SHARED = "unity-compatibility-main"
-SQUASH_BODY = "\n\n* release: 3.7.3\n\n* Apply review fixes"
+# This repository squash-merges with the PR title and body; release-prepare.yml writes this line.
+SQUASH_BODY = "\n\n## Checklist\n\n- [ ] Squash-merge with the default `release: 3.7.3` title."
 
 
 @pytest.mark.parametrize(
@@ -101,8 +102,9 @@ def test_evaluator_rejects_what_it_does_not_understand(expression: str) -> None:
         evaluate(expression, {"github": {}})
 
 
+# Matches dotted, bracketed and toJSON() forms alike.
 OMITTED_PUSH_FIELDS = re.compile(
-    r"head_commit\.(?:added|removed|modified)|commits\b[^\n]*\.(?:added|removed|modified)"
+    r"\b(?:head_commit|commits)\b[^\n]*?\b(?:added|removed|modified)\b"
 )
 
 
@@ -117,3 +119,9 @@ def test_no_workflow_reads_commit_file_lists_the_actions_payload_omits() -> None
         if OMITTED_PUSH_FIELDS.search(path.read_text(encoding="utf-8"))
     ]
     assert readers == []
+
+
+def test_release_pull_request_body_carries_the_release_marker() -> None:
+    """The edited-title fallback above depends on this generated body line."""
+    workflow = (ROOT / ".github/workflows/release-prepare.yml").read_text(encoding="utf-8")
+    assert 'echo "- [ ] Squash-merge with the default \\`release: ${VERSION}\\` title."' in workflow
