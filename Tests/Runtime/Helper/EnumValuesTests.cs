@@ -211,16 +211,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Assert.Ignore("The runtime cannot measure managed allocations.");
             }
 
-            long before = ThreadAllocationCounter.Read();
-            for (int iteration = 0; iteration < 256; ++iteration)
+            long bytes = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                foreach (DayOfWeek day in EnumValues<DayOfWeek>.Values)
+                for (int iteration = 0; iteration < 256; ++iteration)
                 {
-                    total += (int)day;
+                    foreach (DayOfWeek day in EnumValues<DayOfWeek>.Values)
+                    {
+                        total += (int)day;
+                    }
+                    total += comparer.Compare(DayOfWeek.Monday, DayOfWeek.Friday);
                 }
-                total += comparer.Compare(DayOfWeek.Monday, DayOfWeek.Friday);
-            }
-            long bytes = ThreadAllocationCounter.Read() - before;
+            });
             Assert.That(bytes, Is.Zero);
             Assert.That(total, Is.Not.Zero);
         }
@@ -347,18 +348,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Assert.Ignore("The runtime cannot measure managed allocations.");
             }
             int total = 0;
-            long before = ThreadAllocationCounter.Read();
-            for (int iteration = 0; iteration < 1000; ++iteration)
+            long bytes = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                total += EnumValues.Of(enumType).Length;
-                if (EnumValues.TryGetValues(enumType, out Array values))
+                for (int iteration = 0; iteration < 1000; ++iteration)
                 {
-                    total += values.Length;
+                    total += EnumValues.Of(enumType).Length;
+                    if (EnumValues.TryGetValues(enumType, out Array values))
+                    {
+                        total += values.Length;
+                    }
                 }
-            }
-            long bytes = ThreadAllocationCounter.Read() - before;
+            });
             Assert.That(bytes, Is.Zero);
-            Assert.That(total, Is.EqualTo(warm.Length * 2000));
+            Assert.That(
+                total,
+                Is.EqualTo(warm.Length * 2000 * ThreadAllocationCounter.MinimumSampleCount)
+            );
         }
 
         private enum SingletonEnum

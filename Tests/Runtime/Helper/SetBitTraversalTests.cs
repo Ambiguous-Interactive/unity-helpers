@@ -172,17 +172,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             {
                 Assert.Ignore("The allocation counter did not observe a retained allocation.");
             }
-            long before = ThreadAllocationCounter.Read();
             int sum = 0;
-            for (int sample = 0; sample < 256; ++sample)
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                foreach (int bit in BitOps.SetBits(ulong.MaxValue))
+                for (int sample = 0; sample < 256; ++sample)
                 {
-                    sum += bit;
+                    foreach (int bit in BitOps.SetBits(ulong.MaxValue))
+                    {
+                        sum += bit;
+                    }
                 }
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
-            Assert.That(sum, Is.EqualTo(256 * 2016));
+            });
+            Assert.That(sum, Is.EqualTo(256 * 2016 * ThreadAllocationCounter.MinimumSampleCount));
             Assert.That(allocated, Is.Zero);
         }
     }

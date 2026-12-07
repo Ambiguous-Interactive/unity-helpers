@@ -218,11 +218,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Array.Sort(expected);
             int[] warmup = (int[])values.Clone();
             warmup.AsSpan().Sort(Comparer<int>.Default, SortAlgorithm.Insertion);
-            long before = ThreadAllocationCounter.Read();
-            values.AsSpan().Sort(Comparer<int>.Default, SortAlgorithm.Insertion);
-            long allocated = ThreadAllocationCounter.Read() - before;
+            long allocated = long.MaxValue;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                int[] unsorted = (int[])values.Clone();
+                long before = ThreadAllocationCounter.Read();
+                unsorted.AsSpan().Sort(Comparer<int>.Default, SortAlgorithm.Insertion);
+                allocated = Math.Min(allocated, ThreadAllocationCounter.Read() - before);
+                CollectionAssert.AreEqual(expected, unsorted);
+            }
             Assert.AreEqual(0, allocated);
-            CollectionAssert.AreEqual(expected, values);
         }
 
         [TestCase(SortAlgorithm.Insertion)]

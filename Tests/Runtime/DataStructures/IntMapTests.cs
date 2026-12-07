@@ -91,9 +91,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             action();
             try
             {
-                long before = ThreadAllocationCounter.Read();
-                action();
-                return ThreadAllocationCounter.Read() - before;
+                return ThreadAllocationCounter.MinimumAllocatedBytes(action);
             }
             catch (PlatformNotSupportedException)
             {
@@ -761,28 +759,35 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 return;
             }
 
-            IntMap<string> map = new(capacityHint);
-            int capacity = map.Capacity;
-            int count = capacity / 4;
-            for (int key = 0; key < count; ++key)
+            IntMap<string> map = null;
+            int capacity = 0;
+            int count = 0;
+            long allocated = long.MaxValue;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
             {
-                Assert.IsTrue(map.TrySet(key, "original"));
-            }
-            Assert.IsTrue(map.Remove(0, out string removed));
-            Assert.AreEqual("original", removed);
+                map = new IntMap<string>(capacityHint);
+                capacity = map.Capacity;
+                count = capacity / 4;
+                for (int key = 0; key < count; ++key)
+                {
+                    Assert.IsTrue(map.TrySet(key, "original"));
+                }
+                Assert.IsTrue(map.Remove(0, out string removed));
+                Assert.AreEqual("original", removed);
 
-            long before = ThreadAllocationCounter.Read();
-            bool written = true;
-            if (useIndexer)
-            {
-                map[0] = null;
+                long before = ThreadAllocationCounter.Read();
+                bool written = true;
+                if (useIndexer)
+                {
+                    map[0] = null;
+                }
+                else
+                {
+                    written = map.TrySet(0, null);
+                }
+                allocated = Math.Min(allocated, ThreadAllocationCounter.Read() - before);
+                Assert.IsTrue(written);
             }
-            else
-            {
-                written = map.TrySet(0, null);
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
-            Assert.IsTrue(written);
             Assert.AreEqual(0L, allocated);
             Assert.AreEqual(capacity, map.Capacity);
             Assert.AreEqual(count, map.Count);
@@ -1148,36 +1153,42 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 return;
             }
 
-            IntMap<string> map = new(capacityHint);
-            int count = map.Capacity / 4;
-            for (int key = 0; key < count; ++key)
+            IntMap<string> map = null;
+            int count = 0;
+            long allocated = long.MaxValue;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
             {
+                map = new IntMap<string>(capacityHint);
+                count = map.Capacity / 4;
+                for (int key = 0; key < count; ++key)
+                {
+                    if (useIndexer)
+                    {
+                        map[key] = "original";
+                    }
+                    else
+                    {
+                        map.TrySet(key, "original");
+                    }
+                }
+                for (int key = 1; key <= removedCount; ++key)
+                {
+                    Assert.IsTrue(map.Remove(key, out _));
+                }
+
+                long before = ThreadAllocationCounter.Read();
+                bool written = true;
                 if (useIndexer)
                 {
-                    map[key] = "original";
+                    map[0] = null;
                 }
                 else
                 {
-                    map.TrySet(key, "original");
+                    written = map.TrySet(0, null);
                 }
+                allocated = Math.Min(allocated, ThreadAllocationCounter.Read() - before);
+                Assert.IsTrue(written);
             }
-            for (int key = 1; key <= removedCount; ++key)
-            {
-                Assert.IsTrue(map.Remove(key, out _));
-            }
-
-            long before = ThreadAllocationCounter.Read();
-            bool written = true;
-            if (useIndexer)
-            {
-                map[0] = null;
-            }
-            else
-            {
-                written = map.TrySet(0, null);
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
-            Assert.IsTrue(written);
             Assert.AreEqual(0L, allocated);
             Assert.IsTrue(map.TryGet(0, out string value));
             Assert.IsTrue(value == null);

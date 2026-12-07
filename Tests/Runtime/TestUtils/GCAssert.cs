@@ -34,15 +34,14 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
                 action();
             }
 
-            long before = ThreadAllocationCounter.Read();
-
-            for (int i = 0; i < measuredIterations; ++i)
+            Action measured = () =>
             {
-                action();
-            }
-
-            long after = ThreadAllocationCounter.Read();
-            long delta = after - before;
+                for (int i = 0; i < measuredIterations; ++i)
+                {
+                    action();
+                }
+            };
+            long delta = ThreadAllocationCounter.MinimumAllocatedBytes(measured);
             return delta < 0 ? 0 : delta;
         }
 

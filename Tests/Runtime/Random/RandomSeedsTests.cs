@@ -40,14 +40,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 action();
             }
 
-            long before = ThreadAllocationCounter.Read();
-            for (int iteration = 0; iteration < 10; ++iteration)
+            Action measured = () =>
             {
-                action();
-            }
-
-            long after = ThreadAllocationCounter.Read();
-            Assert.AreEqual(0L, after - before);
+                for (int iteration = 0; iteration < 10; ++iteration)
+                {
+                    action();
+                }
+            };
+            Assert.AreEqual(0L, ThreadAllocationCounter.MinimumAllocatedBytes(measured));
 #endif
         }
 

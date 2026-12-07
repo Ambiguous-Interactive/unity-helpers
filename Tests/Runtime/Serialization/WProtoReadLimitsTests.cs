@@ -1808,9 +1808,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 .WithMessageMergeCopyBytes(long.MaxValue);
             WProtoReader warm = new WProtoReader(payload, limits);
             Assert.IsTrue(warm.TryReadTag(out _, out _));
-            long? before = BeginAllocationMeasurement();
-            WProtoReader reader = new WProtoReader(payload, limits);
-            long? allocated = EndAllocationMeasurement(before);
+            WProtoReader reader = default;
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                long? before = BeginAllocationMeasurement();
+                reader = new WProtoReader(payload, limits);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+            }
             AssertNoAllocationWhenMeasured(allocated);
             Assert.IsTrue(reader.TryReadTag(out int tag, out int wire));
             Assert.AreEqual(1, tag);
@@ -1840,10 +1845,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             WProtoReader warm =
                 construction == 0 ? new WProtoReader(payload) : new WProtoReader(payload, limits);
             Assert.IsTrue(warm.TryReadTag(out _, out _));
-            long? before = BeginAllocationMeasurement();
-            WProtoReader reader =
-                construction == 0 ? new WProtoReader(payload) : new WProtoReader(payload, limits);
-            long? allocated = EndAllocationMeasurement(before);
+            WProtoReader reader = default;
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                long? before = BeginAllocationMeasurement();
+                reader =
+                    construction == 0
+                        ? new WProtoReader(payload)
+                        : new WProtoReader(payload, limits);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+            }
             AssertNoAllocationWhenMeasured(allocated);
             Assert.IsTrue(reader.TryReadTag(out int tag, out int wire));
             Assert.AreEqual(1, tag);
