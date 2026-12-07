@@ -200,6 +200,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return recorder;
         }
 
+        private static List<string> LiveRegistrationFailures(
+            OmittedValueRegistrationRecorder recorder
+        )
+        {
+            List<string> failures = new();
+            foreach (KeyValuePair<string, Func<bool>> probe in recorder.LiveProbes)
+            {
+                if (!probe.Value())
+                {
+                    failures.Add($"The live provider lacks the installed {probe.Key}.");
+                }
+            }
+
+            return failures;
+        }
+
         private static bool ProtobufNetSurrogates(Type type)
         {
             ProtobufUnityModel.EnsureInitialized();
@@ -721,6 +737,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        public void EveryRecordedRegistrationIsLiveInTheProviders()
+        {
+            WProtoBuiltInFormatters.RegisterAll();
+            OmittedValueRegistrationRecorder recorder = ProviderRegistrations();
+            Assert.That(recorder.LiveProbes, Is.Not.Empty);
+            List<string> failures = LiveRegistrationFailures(recorder);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void LiveRegistrationCheckReportsAFormatterTheProviderLacks()
+        {
+            WProtoBuiltInFormatters.RegisterAll();
+            OmittedValueRegistrationRecorder recorder = new();
+            recorder.RegisterFormatter<BoundingSphere>(new UnregisteredFormatter());
+            List<string> failures = LiveRegistrationFailures(recorder);
+            Assert.That(
+                failures,
+                Has.Count.EqualTo(1).And.All.Contains(nameof(BoundingSphere)),
+                Join(failures)
+            );
+        }
+
+        [Test]
         public void EveryWallstopProtoProviderRootMarshalHasAnInventoryRowPerBackend()
         {
             List<Type> rootMarshals = ProviderRegistrations().RootMarshals;
@@ -794,6 +834,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
 
             Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        private sealed class UnregisteredFormatter : IWProtoFormatter<BoundingSphere>
+        {
+            int IWProtoFormatter<BoundingSphere>.Measure(in BoundingSphere value)
+            {
+                return 0;
+            }
+
+            bool IWProtoFormatter<BoundingSphere>.Write(
+                ref WProtoWriter writer,
+                in BoundingSphere value
+            )
+            {
+                return true;
+            }
+
+            bool IWProtoFormatter<BoundingSphere>.TryRead(
+                ref WProtoReader reader,
+                out BoundingSphere value
+            )
+            {
+                value = default;
+                return true;
+            }
         }
     }
 }
