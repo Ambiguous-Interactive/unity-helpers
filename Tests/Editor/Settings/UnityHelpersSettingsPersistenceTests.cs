@@ -51,7 +51,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                     persisted,
                     $"TryPersist failed after {elapsed.ElapsedMilliseconds} ms: {error}"
                 );
-                Assert.IsNull(error);
+                Assert.IsTrue(error == null, $"Unexpected error: {error}");
                 Assert.That(
                     elapsed.ElapsedMilliseconds,
                     Is.GreaterThanOrEqualTo(LockHoldMilliseconds / 2)
@@ -79,7 +79,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
             elapsed.Stop();
 
             Assert.IsFalse(persisted);
-            Assert.IsNotNull(error);
+            Assert.IsTrue(error != null);
             Assert.That(
                 elapsed.ElapsedMilliseconds,
                 Is.LessThan(SettingsAssetPersistence.WriteRetryDelayMilliseconds * 20),
@@ -107,7 +107,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                 elapsed.Stop();
 
                 Assert.IsFalse(persisted, "A read-only asset was overwritten.");
-                Assert.IsNotNull(error);
+                Assert.IsTrue(error != null);
                 Assert.That(
                     elapsed.ElapsedMilliseconds,
                     Is.LessThan(SettingsAssetPersistence.WriteRetryDelayMilliseconds * 20),
