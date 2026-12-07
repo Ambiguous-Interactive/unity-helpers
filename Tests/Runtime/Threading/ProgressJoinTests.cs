@@ -74,23 +74,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             IgnoreWithoutWorkerThreads();
             using ManualResetEventSlim release = new(false);
             /*
-                Started on the helper's first probe call, when its own clock starts, so worker
-                start latency cannot shorten the measured wait below the stall timeout.
+                The helper's Restart reads the probe once and only then starts its own clock, so the
+                release clock starts on the second call, the first poll. Starting it earlier would let
+                a pause between those two steps shorten the measured wait below the stall timeout.
             */
             Stopwatch sinceStart = new();
             TimeSpan releaseAfter = TimeSpan.FromTicks(StallTimeout.Ticks * 2);
             long polls = 0;
             Func<long> progressThenRelease = () =>
             {
-                if (!sinceStart.IsRunning)
+                long call = Interlocked.Increment(ref polls);
+                if (2 <= call && !sinceStart.IsRunning)
                 {
                     sinceStart.Start();
                 }
-                if (releaseAfter <= sinceStart.Elapsed)
+                if (sinceStart.IsRunning && releaseAfter <= sinceStart.Elapsed)
                 {
                     release.Set();
                 }
-                return Interlocked.Increment(ref polls);
+                return call;
             };
 
             (ProgressJoinResult result, bool workerExited) = JoinBlockedWorker(
@@ -114,6 +116,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         {
             IgnoreWithoutWorkerThreads();
             long steps = 0;
+            /*
+                The worker cannot finish until the timed call has returned, so a caller that pauses
+                before that call cannot see the worker already done.
+            */
+            using ManualResetEventSlim timedCallReturned = new(false);
             Action body = () =>
             {
                 for (int step = 0; step < ProgressingSteps; ++step)
@@ -121,21 +128,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                     Thread.Sleep(ProgressingStepMilliseconds);
                     Interlocked.Increment(ref steps);
                 }
+                timedCallReturned.Wait(GenerousHardCap);
             };
 
             bool joinedInTime;
+            bool workerExited;
             if (useTasks)
             {
                 Task worker = Task.Run(body);
                 joinedInTime = worker.Wait(StallTimeout);
-                worker.Wait(GenerousHardCap);
+                timedCallReturned.Set();
+                workerExited = worker.Wait(GenerousHardCap);
             }
             else
             {
                 Thread worker = new(() => body()) { IsBackground = true };
                 worker.Start();
                 joinedInTime = worker.Join(StallTimeout);
-                worker.Join(GenerousHardCap);
+                timedCallReturned.Set();
+                workerExited = worker.Join(GenerousHardCap);
             }
 
             Assert.That(
@@ -143,6 +154,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 Is.False,
                 "A fixed deadline equal to the stall timeout must fail a worker that is still progressing."
             );
+            Assert.That(workerExited, Is.True);
             Assert.That(Interlocked.Read(ref steps), Is.EqualTo(ProgressingSteps));
         }
 
