@@ -186,7 +186,9 @@ local Unity verification for the session. Reproduce native failure paths in batc
 the fixed path.
 
 A git worktree is not what this editor compiles: it compiles the main checkout. To run a worktree's
-branch, take the agent lock (`mkdir ~/.cache/unity-mcp-agent.lock`), record
-`git status --porcelain`, copy the branch's changed paths in, run, restore them with
-`git checkout <base> -- <paths>`, delete the added paths, confirm the status is unchanged, then
-release the lock.
+branch, take the agent lock (`mkdir progress/.unity-overlay.lock` in the main checkout; an existing
+lock means another agent holds the editor), and record `git status --porcelain` and `HEAD` in it.
+Overlay only paths that `git status --porcelain -- <paths>` reports clean: a path with someone's
+uncommitted edits is never overwritten, because restoring it would discard them. Copy the branch's
+changed paths in, run, restore them with `git checkout HEAD -- <paths>`, delete the added paths,
+confirm the status and `HEAD` match the record, then remove the lock and recompile.
