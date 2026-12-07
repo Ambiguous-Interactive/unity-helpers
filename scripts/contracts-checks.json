@@ -428,6 +428,12 @@
     "inputs": ["@tooling"]
   },
   {
+    "id": "lint-path-guards",
+    "name": "Path-guard whitespace linter self-test",
+    "run": "npm run test:lint-path-guards",
+    "inputs": ["@tooling", "@csharp"]
+  },
+  {
     "id": "lint-typecheck-asmdef-references",
     "name": "Typecheck asmdef-reference linter self-test",
     "run": "npm run test:lint-typecheck-asmdef-references",

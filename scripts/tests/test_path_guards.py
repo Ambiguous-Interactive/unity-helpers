@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -133,6 +134,30 @@ def test_empty_corpus_fails(tmp_path: Path) -> None:
     (tmp_path / "Runtime").mkdir()
     (tmp_path / "Editor").mkdir()
     assert gate.main(["--root", str(tmp_path)]) == 1
+
+
+@pytest.mark.parametrize(
+    ("guard", "expected"),
+    [
+        pytest.param("string.IsNullOrEmpty(path)", 1, id="empty-guard-red"),
+        pytest.param("string.IsNullOrWhiteSpace(path)", 0, id="whitespace-guard-green"),
+    ],
+)
+def test_command_line_reports_through_its_exit_code(
+    tmp_path: Path, guard: str, expected: int
+) -> None:
+    for folder in ("Runtime", "Editor"):
+        (tmp_path / folder).mkdir()
+        source = wrap(f"if ({guard}) return;").replace("void M()", "void M(string path)")
+        (tmp_path / folder / "Guard.cs").write_text(source, encoding="utf-8")
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/lint_path_guards.py"), "--root", str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == expected, result.stdout + result.stderr
 
 
 def test_repository_is_green() -> None:
