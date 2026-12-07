@@ -469,13 +469,21 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
         )
         try:
             tail = read_log_tail(log)
-            revoked = log_contains(log, LICENSE_REVOKED)
         except OSError as error:
             print(f"The {worker.mode.key} worker log is unavailable: {error}", flush=True)
             continue
+        # A failed cause scan must not cost the tail that was already read.
+        try:
+            revoked = log_contains(log, LICENSE_REVOKED)
+        except OSError as error:
+            print(
+                f"Could not scan the {worker.mode.key} worker log for its cause: {error}",
+                flush=True,
+            )
+            revoked = False
         if revoked:
             print(
-                f"::error::Unity revoked the license of the {worker.mode.key} worker mid-run, "
+                f"::error::Unity revoked the license of the {worker.mode.key} worker, "
                 "so its failure is the license, not the tests (#1458).",
                 flush=True,
             )

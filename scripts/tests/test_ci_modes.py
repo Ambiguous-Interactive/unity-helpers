@@ -1004,7 +1004,7 @@ def test_failed_worker_names_a_revoked_license_as_its_cause(
     report_failed_workers([Worker(mode, StubProcess(1), 0.0, 1.0)])
     lines = capsys.readouterr().out.splitlines()
     cause = (
-        "::error::Unity revoked the license of the editmode worker mid-run, "
+        "::error::Unity revoked the license of the editmode worker, "
         "so its failure is the license, not the tests (#1458)."
     )
     assert (cause in lines) is named
@@ -1013,6 +1013,23 @@ def test_failed_worker_names_a_revoked_license_as_its_cause(
         assert lines.index(cause) < next(
             i for i, x in enumerate(lines) if x.startswith("::group::")
         )
+
+
+def test_failed_cause_scan_keeps_the_worker_log_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "mode-controller.log").write_bytes(b"worker tail line\n")
+
+    def unreadable(*_args: object, **_kwargs: object) -> bool:
+        raise OSError("controlled scan fault")
+
+    monkeypatch.setattr(run_ci_modes, "log_contains", unreadable)
+    mode = Mode("editmode", {"ArtifactsPath": str(tmp_path)})
+    report_failed_workers([Worker(mode, StubProcess(1), 0.0, 1.0)])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "Could not scan the editmode worker log for its cause: controlled scan fault"
+    assert "worker tail line" in lines
+    assert not any("worker log is unavailable" in line for line in lines)
 
 
 @pytest.mark.parametrize("split", [0, 1, 7, 15])
