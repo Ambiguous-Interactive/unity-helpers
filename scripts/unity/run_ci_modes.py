@@ -413,6 +413,27 @@ def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
     return redacted.decode("utf-8", errors="ignore")
 
 
+# Unity's own message when the licensing client withdraws the editor's entitlement (#1458).
+LICENSE_REVOKED = "License revoked:"
+
+
+def log_contains(path: Path, marker: str, chunk_bytes: int = 1 << 20) -> bool:
+    """Report whether ``marker`` occurs anywhere in the log, reading bounded chunks.
+
+    The printed tail is only the last few KiB, and a revocation is usually followed by much more
+    output, so the cause must be found in the whole log, not in the tail.
+    """
+    needle = marker.encode("utf-8")
+    carry = b""
+    with path.open("rb") as stream:
+        while chunk := stream.read(chunk_bytes):
+            window = carry + chunk
+            if needle in window:
+                return True
+            carry = window[-(len(needle) - 1) :]
+    return False
+
+
 def describe_exit(code: int | None) -> str:
     if code is not None and (code < 0 or code >= 0x80000000):
         return f"exited {code} (0x{code & 0xFFFFFFFF:08X})"
@@ -451,6 +472,21 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
         except OSError as error:
             print(f"The {worker.mode.key} worker log is unavailable: {error}", flush=True)
             continue
+        # A failed cause scan must not cost the tail that was already read.
+        try:
+            revoked = log_contains(log, LICENSE_REVOKED)
+        except OSError as error:
+            print(
+                f"Could not scan the {worker.mode.key} worker log for its cause: {error}",
+                flush=True,
+            )
+            revoked = False
+        if revoked:
+            print(
+                f"::error::Unity revoked the license of the {worker.mode.key} worker, "
+                "so its failure is the license, not the tests (#1458).",
+                flush=True,
+            )
         token = f"uh-stop-commands-{uuid.uuid4().hex}"
         print(f"::group::Last {WORKER_LOG_TAIL_BYTES} bytes of the {worker.mode.key} worker log")
         print(f"::stop-commands::{token}")

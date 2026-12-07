@@ -32,6 +32,7 @@ from run_ci_modes import (
     describe_exit,
     git,
     isolate_sources,
+    log_contains,
     publish_isolated_evidence,
     read_log_tail,
     read_selection,
@@ -972,6 +973,72 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
     token = lines[2].removeprefix("::stop-commands::")
     assert lines[3:6] == ["::error::injected by the log", "worker tail line", ""]
     assert lines[6:] == [f"::{token}::", "::endgroup::"]
+
+
+@pytest.mark.parametrize(
+    ("log_text", "named"),
+    [
+        (
+            (
+                "[Licensing::Client] Successfully resolved entitlement details\n"
+                "License revoked: Unity Pro and Asset Store licenses have been revoked.\n"
+            ),
+            True,
+        ),
+        (
+            (
+                "License revoked: Unity Pro and Asset Store licenses have been revoked.\n"
+                + "shutdown output\n" * (4 * WORKER_LOG_TAIL_BYTES // 16)
+            ),
+            True,
+        ),
+        ("[Licensing::Client] Successfully resolved entitlement details\nTests failed\n", False),
+    ],
+    ids=["revoked", "revoked before a long shutdown", "ordinary failure"],
+)
+def test_failed_worker_names_a_revoked_license_as_its_cause(
+    tmp_path: Path, log_text: str, named: bool, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "mode-controller.log").write_bytes(log_text.encode("utf-8"))
+    mode = Mode("editmode", {"ArtifactsPath": str(tmp_path)})
+    report_failed_workers([Worker(mode, StubProcess(1), 0.0, 1.0)])
+    lines = capsys.readouterr().out.splitlines()
+    cause = (
+        "::error::Unity revoked the license of the editmode worker, "
+        "so its failure is the license, not the tests (#1458)."
+    )
+    assert (cause in lines) is named
+    if named:
+        # Named before the fenced tail, so it stays a live annotation.
+        assert lines.index(cause) < next(
+            i for i, x in enumerate(lines) if x.startswith("::group::")
+        )
+
+
+def test_failed_cause_scan_keeps_the_worker_log_tail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "mode-controller.log").write_bytes(b"worker tail line\n")
+
+    def unreadable(*_args: object, **_kwargs: object) -> bool:
+        raise OSError("controlled scan fault")
+
+    monkeypatch.setattr(run_ci_modes, "log_contains", unreadable)
+    mode = Mode("editmode", {"ArtifactsPath": str(tmp_path)})
+    report_failed_workers([Worker(mode, StubProcess(1), 0.0, 1.0)])
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[1] == "Could not scan the editmode worker log for its cause: controlled scan fault"
+    assert "worker tail line" in lines
+    assert not any("worker log is unavailable" in line for line in lines)
+
+
+@pytest.mark.parametrize("split", [0, 1, 7, 15])
+def test_log_contains_finds_a_marker_split_across_chunks(tmp_path: Path, split: int) -> None:
+    marker = "License revoked:"
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"x" * (64 - split) + marker.encode("utf-8") + b"y" * 64)
+    assert log_contains(log, marker, chunk_bytes=64)
+    assert not log_contains(log, "License restored:", chunk_bytes=64)
 
 
 class RefusingStream:
