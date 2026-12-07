@@ -19,6 +19,13 @@ namespace WallstopStudios.UnityHelpers.TestSupport
         private const int MaximumIterations = 20000;
         private const int MaximumWarmup = 1024;
 
+        /// <summary>Returns the least event count over <see cref="MinimumSampleCount"/> windows, refusing unavailable or truncated recorder results.</summary>
+        /// <remarks>Keeps the original signature for already-compiled callers; see the overload taking a window count.</remarks>
+        public static long Measure(Action action, int iterations, int capacity, int warmup = 64)
+        {
+            return Measure(action, iterations, capacity, warmup, MinimumSampleCount);
+        }
+
         /// <summary>Returns the least event count over <paramref name="samples"/> windows, refusing unavailable or truncated recorder results.</summary>
         /// <remarks>
         /// Accepts 1–20000 iterations, 1–131072 sample slots, 0–1024 warmup calls, and 1–5 windows.
@@ -33,8 +40,8 @@ namespace WallstopStudios.UnityHelpers.TestSupport
             Action action,
             int iterations,
             int capacity,
-            int warmup = 64,
-            int samples = MinimumSampleCount
+            int warmup,
+            int samples
         )
         {
             if (
