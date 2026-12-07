@@ -20,9 +20,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         private const int Calls = 128;
         private const int RecorderCapacity = 512;
 
-        private static long Measure(Action action)
+        private static long Measure(
+            Action action,
+            int samples = ProfilerAllocationCounter.MinimumSampleCount
+        )
         {
-            return ProfilerAllocationCounter.Measure(action, Calls, RecorderCapacity);
+            return ProfilerAllocationCounter.Measure(
+                action,
+                Calls,
+                RecorderCapacity,
+                samples: samples
+            );
         }
 
         [TestCase(0)]
@@ -140,7 +148,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                     }
                 },
             };
-            Assert.That(Measure(subject), Is.Zero, $"Shape {shape}");
+            /*
+             * The keyed pool's in-flight list is not observable, and a leak there grows by doubling,
+             * which a minimum over windows can skip. Shape 4 keeps one contiguous window.
+             */
+            bool pooled = shape == 4;
+            int samples = pooled ? 1 : ProfilerAllocationCounter.MinimumSampleCount;
+            Assert.That(Measure(subject, samples), Is.Zero, $"Shape {shape}");
             Assert.That(sum, Is.Not.Zero);
             Assert.AreEqual(resultCapacity, result.Capacity);
             Assert.AreEqual(indicesCapacity, setIndices.Capacity);
@@ -148,7 +162,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual(64, map.Count);
             Assert.AreEqual(setCapacity, set.Capacity);
             Assert.AreEqual(64, set.Count);
-            bool pooled = shape == 4;
             Assert.AreEqual(pooled ? 1 : 0, pool.PoolCount);
             Assert.AreEqual(pooled ? 1 : 0, produced);
             Assert.IsTrue(pool.TryTake(1, out Texture2D first));
