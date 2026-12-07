@@ -34,14 +34,20 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
                 action();
             }
 
-            Action measured = () =>
+            /*
+                One contiguous window on purpose: a minimum over several windows would let
+                amortized growth (a doubling buffer) land between windows and pass. Callers here
+                size the window to catch that ramp, so this must not take a minimum (#1464).
+            */
+            long before = ThreadAllocationCounter.Read();
+
+            for (int i = 0; i < measuredIterations; ++i)
             {
-                for (int i = 0; i < measuredIterations; ++i)
-                {
-                    action();
-                }
-            };
-            long delta = ThreadAllocationCounter.MinimumAllocatedBytes(measured);
+                action();
+            }
+
+            long after = ThreadAllocationCounter.Read();
+            long delta = after - before;
             return delta < 0 ? 0 : delta;
         }
 
