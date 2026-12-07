@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
     using System;
     using System.Diagnostics;
     using System.IO;
+    using System.Runtime.InteropServices;
     using System.Threading;
     using System.Threading.Tasks;
     using NUnit.Framework;
@@ -21,9 +22,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
         private const int LockHoldMilliseconds = 1000;
 
         [Test]
-        [UnityPlatform(RuntimePlatform.WindowsEditor)]
         public void TryPersistRetriesPastABriefLockAndWritesTheAsset()
         {
+            RequireWindowsFileSharing();
+
             string marker = $"SharedPersistenceProbe{Guid.NewGuid():N}";
             TextAsset asset = Track(new TextAsset(marker));
             string path = $"Temp/SettingsAssetPersistenceProbe{Guid.NewGuid():N}.asset";
@@ -88,9 +90,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
         }
 
         [Test]
-        [UnityPlatform(RuntimePlatform.WindowsEditor)]
         public void TryPersistFailsWithoutRetryingAReadOnlyAsset()
         {
+            RequireWindowsFileSharing();
+
             TextAsset asset = Track(new TextAsset("probe"));
             string path = $"Temp/SettingsAssetPersistenceReadOnly{Guid.NewGuid():N}.asset";
             File.WriteAllText(path, "seed");
@@ -144,9 +147,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
         }
 
         [Test]
-        [UnityPlatform(RuntimePlatform.WindowsEditor)]
         public void SaveSettingsPersistsWithoutErrorWhenSettingsFileIsBrieflyLocked()
         {
+            RequireWindowsFileSharing();
+
             UnityHelpersSettings settings = UnityHelpersSettings.instance;
             bool originalStartCollapsed = settings.WGroupFoldoutsStartCollapsed;
             string originalDirectory = settings._failedTestsOutputDirectory;
@@ -192,6 +196,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                 settings._failedTestsOutputDirectory = originalDirectory;
                 settings.WGroupFoldoutsStartCollapsed = originalStartCollapsed;
                 settings.SaveSettings();
+            }
+        }
+
+        // Only Windows enforces FileShare.None against a rename over the locked file.
+        private static void RequireWindowsFileSharing()
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                Assert.Ignore("Windows file-sharing locks are required.");
             }
         }
     }
