@@ -1,0 +1,331 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Tests.Threading
+{
+    using System;
+    using System.Diagnostics;
+    using System.Threading;
+    using System.Threading.Tasks;
+    using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
+
+    [TestFixture]
+    public sealed class ProgressJoinTests
+    {
+        private const int ProgressingSteps = 12;
+        private const int ProgressingStepMilliseconds = 15;
+        private static readonly TimeSpan StallTimeout = TimeSpan.FromMilliseconds(100);
+        private static readonly TimeSpan GenerousHardCap = TimeSpan.FromSeconds(5);
+        private static readonly TimeSpan ShortHardCap = TimeSpan.FromMilliseconds(200);
+
+        private static (ProgressJoinResult Result, bool WorkerExited) JoinBlockedWorker(
+            bool useTasks,
+            Func<long> progress,
+            TimeSpan hardCap,
+            ManualResetEventSlim release
+        )
+        {
+            Thread thread = null;
+            Task task = null;
+            ProgressJoinResult result;
+            try
+            {
+                if (useTasks)
+                {
+                    task = Task.Run(() => release.Wait(GenerousHardCap));
+                    result = ProgressJoin.WaitAll(new[] { task }, progress, StallTimeout, hardCap);
+                }
+                else
+                {
+                    thread = new Thread(() => release.Wait(GenerousHardCap))
+                    {
+                        IsBackground = true,
+                    };
+                    thread.Start();
+                    result = ProgressJoin.JoinAll(
+                        new[] { thread },
+                        progress,
+                        StallTimeout,
+                        hardCap
+                    );
+                }
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            bool exited = useTasks ? task.Wait(GenerousHardCap) : thread.Join(GenerousHardCap);
+            return (result, exited);
+        }
+
+        private static void IgnoreWithoutWorkerThreads()
+        {
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
+            Assert.Ignore("This player does not support worker threads.");
+#endif
+        }
+
+        [TestCase(false, TestName = "ProgressingWorker.Threads.Completes")]
+        [TestCase(true, TestName = "ProgressingWorker.Tasks.Completes")]
+        public void AWorkerThatKeepsProgressingPastTheStallTimeoutCompletes(bool useTasks)
+        {
+            IgnoreWithoutWorkerThreads();
+            using ManualResetEventSlim release = new(false);
+            /*
+                The helper's Restart reads the probe once and only then starts its own clock, so the
+                release clock starts on the second call, the first poll. Starting it earlier would let
+                a pause between those two steps shorten the measured wait below the stall timeout.
+            */
+            Stopwatch sinceStart = new();
+            TimeSpan releaseAfter = TimeSpan.FromTicks(StallTimeout.Ticks * 2);
+            long polls = 0;
+            Func<long> progressThenRelease = () =>
+            {
+                long call = Interlocked.Increment(ref polls);
+                if (2 <= call && !sinceStart.IsRunning)
+                {
+                    sinceStart.Start();
+                }
+                if (sinceStart.IsRunning && releaseAfter <= sinceStart.Elapsed)
+                {
+                    release.Set();
+                }
+                return call;
+            };
+
+            (ProgressJoinResult result, bool workerExited) = JoinBlockedWorker(
+                useTasks,
+                progressThenRelease,
+                GenerousHardCap,
+                release
+            );
+
+            Assert.That(result.Completed, Is.True, result.ToString());
+            Assert.That(result.Stalled, Is.False, result.ToString());
+            Assert.That(result.HardCapExceeded, Is.False, result.ToString());
+            Assert.That(result.Elapsed, Is.GreaterThan(StallTimeout), result.ToString());
+            Assert.That(result.PendingWorkers, Is.Empty);
+            Assert.That(workerExited, Is.True);
+        }
+
+        [TestCase(false, TestName = "ProgressingWorker.Threads.PlainJoinTimesOut")]
+        [TestCase(true, TestName = "ProgressingWorker.Tasks.PlainWaitTimesOut")]
+        public void AFixedJoinOfTheStallTimeoutRejectsTheSameProgressingWorker(bool useTasks)
+        {
+            IgnoreWithoutWorkerThreads();
+            long steps = 0;
+            /*
+                The worker cannot finish until the timed call has returned, however long the caller
+                pauses before it: it waits without a timeout, and the finally block always releases
+                it. The event is disposed only once the worker has exited, so a worker that outlasts
+                the bounded cleanup wait never touches a disposed event.
+            */
+            ManualResetEventSlim timedCallReturned = new(false);
+            Action body = () =>
+            {
+                for (int step = 0; step < ProgressingSteps; ++step)
+                {
+                    Thread.Sleep(ProgressingStepMilliseconds);
+                    Interlocked.Increment(ref steps);
+                }
+                timedCallReturned.Wait();
+            };
+
+            bool joinedInTime = false;
+            bool workerExited = false;
+            Task task = null;
+            Thread thread = null;
+            try
+            {
+                if (useTasks)
+                {
+                    task = Task.Run(body);
+                    joinedInTime = task.Wait(StallTimeout);
+                }
+                else
+                {
+                    Thread started = new(() => body()) { IsBackground = true };
+                    started.Start();
+                    thread = started;
+                    joinedInTime = thread.Join(StallTimeout);
+                }
+            }
+            finally
+            {
+                timedCallReturned.Set();
+                if (task != null)
+                {
+                    workerExited = task.Wait(GenerousHardCap);
+                }
+                else if (thread != null)
+                {
+                    workerExited = thread.Join(GenerousHardCap);
+                }
+                else
+                {
+                    workerExited = true;
+                }
+
+                if (workerExited)
+                {
+                    timedCallReturned.Dispose();
+                }
+            }
+
+            Assert.That(
+                joinedInTime,
+                Is.False,
+                "A fixed deadline equal to the stall timeout must fail a worker that is still progressing."
+            );
+            Assert.That(workerExited, Is.True);
+            Assert.That(Interlocked.Read(ref steps), Is.EqualTo(ProgressingSteps));
+        }
+
+        [TestCase(false, TestName = "BlockedWorker.Threads.ReportsStall")]
+        [TestCase(true, TestName = "BlockedWorker.Tasks.ReportsStall")]
+        public void AWorkerThatStopsProgressingIsReportedAsStalledBeforeTheHardCap(bool useTasks)
+        {
+            IgnoreWithoutWorkerThreads();
+            using ManualResetEventSlim release = new(false);
+            TimeSpan stallBound = TimeSpan.FromTicks(StallTimeout.Ticks * 10);
+
+            (ProgressJoinResult result, bool workerExited) = JoinBlockedWorker(
+                useTasks,
+                () => 0,
+                GenerousHardCap,
+                release
+            );
+
+            Assert.That(result.Completed, Is.False, result.ToString());
+            Assert.That(result.Stalled, Is.True, result.ToString());
+            Assert.That(result.HardCapExceeded, Is.False, result.ToString());
+            Assert.That(result.Elapsed, Is.GreaterThanOrEqualTo(StallTimeout), result.ToString());
+            Assert.That(result.Elapsed, Is.LessThan(stallBound), result.ToString());
+            Assert.That(result.TimeSinceProgress, Is.GreaterThanOrEqualTo(StallTimeout));
+            Assert.That(result.PendingWorkers, Is.EqualTo(new[] { 0 }));
+            Assert.That(workerExited, Is.True, "The released worker leaked.");
+        }
+
+        [TestCase(false, TestName = "EndlessWorker.Threads.HitsHardCap")]
+        [TestCase(true, TestName = "EndlessWorker.Tasks.HitsHardCap")]
+        public void AWorkerThatProgressesForeverHitsTheHardCap(bool useTasks)
+        {
+            IgnoreWithoutWorkerThreads();
+            using ManualResetEventSlim release = new(false);
+            long polls = 0;
+
+            (ProgressJoinResult result, bool workerExited) = JoinBlockedWorker(
+                useTasks,
+                () => Interlocked.Increment(ref polls),
+                ShortHardCap,
+                release
+            );
+
+            Assert.That(result.Completed, Is.False, result.ToString());
+            Assert.That(result.HardCapExceeded, Is.True, result.ToString());
+            Assert.That(result.Stalled, Is.False, result.ToString());
+            Assert.That(result.Elapsed, Is.GreaterThanOrEqualTo(ShortHardCap), result.ToString());
+            Assert.That(result.LastProgress, Is.GreaterThan(1));
+            Assert.That(result.PendingWorkers, Is.EqualTo(new[] { 0 }));
+            Assert.That(workerExited, Is.True, "The released worker leaked.");
+        }
+
+        [Test]
+        public void FinishedWorkersCountAsComplete()
+        {
+            IgnoreWithoutWorkerThreads();
+            Thread finishedThread = new(() => { }) { IsBackground = true };
+            finishedThread.Start();
+            finishedThread.Join(GenerousHardCap);
+
+            ProgressJoinResult threads = ProgressJoin.JoinAll(
+                new[] { finishedThread },
+                () => 0,
+                StallTimeout,
+                GenerousHardCap
+            );
+            ProgressJoinResult tasks = ProgressJoin.WaitAll(
+                new[] { Task.CompletedTask },
+                () => 0,
+                StallTimeout,
+                GenerousHardCap
+            );
+
+            Assert.That(threads.Completed, Is.True, threads.ToString());
+            Assert.That(tasks.Completed, Is.True, tasks.ToString());
+        }
+
+        [Test]
+        public void AFaultedTaskIsRethrownOnceEveryTaskHasFinished()
+        {
+            Task[] workers =
+            {
+                Task.CompletedTask,
+                Task.FromException(new InvalidOperationException()),
+            };
+
+            AggregateException thrown = Assert.Throws<AggregateException>(() =>
+                ProgressJoin.WaitAll(workers, () => 0, StallTimeout, GenerousHardCap)
+            );
+
+            Assert.That(thrown.InnerException, Is.TypeOf<InvalidOperationException>());
+        }
+
+        [Test]
+        public void WaitingOnNothingIsRefused()
+        {
+            Func<long> progress = () => 0;
+
+            Assert.Throws<ArgumentNullException>(() =>
+                ProgressJoin.JoinAll(null, progress, StallTimeout, GenerousHardCap)
+            );
+            Assert.Throws<ArgumentNullException>(() =>
+                ProgressJoin.WaitAll(null, progress, StallTimeout, GenerousHardCap)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ProgressJoin.JoinAll(new Thread[0], progress, StallTimeout, GenerousHardCap)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ProgressJoin.WaitAll(new Task[0], progress, StallTimeout, GenerousHardCap)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ProgressJoin.JoinAll(new Thread[1], progress, StallTimeout, GenerousHardCap)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ProgressJoin.WaitAll(new Task[1], progress, StallTimeout, GenerousHardCap)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ProgressJoin.JoinAll(
+                    new[] { new Thread(() => { }) },
+                    progress,
+                    StallTimeout,
+                    GenerousHardCap
+                )
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ProgressJoin.WaitAll(
+                    new[] { new Task(() => { }) },
+                    progress,
+                    StallTimeout,
+                    GenerousHardCap
+                )
+            );
+        }
+
+        [Test]
+        public void AHardCapShorterThanTheStallTimeoutIsRefused()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                new ProgressStallWatch(() => 0, StallTimeout, StallTimeout - TimeSpan.FromTicks(1))
+            );
+            Assert.Throws<ArgumentOutOfRangeException>(() =>
+                new ProgressStallWatch(() => 0, TimeSpan.Zero, GenerousHardCap)
+            );
+            Assert.Throws<ArgumentNullException>(() =>
+                new ProgressStallWatch(null, StallTimeout, GenerousHardCap)
+            );
+        }
+    }
+}

@@ -12,12 +12,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Threading;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     [TestFixture]
     public sealed class SemaphoreLeaseTests : CommonTestBase
     {
+        private const int RendezvousPollMilliseconds = 50;
         private static readonly TimeSpan NoWait = TimeSpan.Zero;
         private static readonly TimeSpan ShortWait = TimeSpan.FromMilliseconds(50);
+        private static readonly TimeSpan WorkerStallTimeout = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan WorkerHardCap = TimeSpan.FromSeconds(120);
+
+        /*
+            Waits at the round barrier while the round is still moving: a slow peer that keeps completing
+            acquisitions is waited for, while a peer that has stopped, or a round in which nobody has
+            advanced for the stall timeout, fails the rendezvous instead of hanging it.
+        */
+        private static bool TryRendezvous(
+            Barrier rendezvous,
+            ProgressStallWatch roundWatch,
+            ref int stoppedWorkers
+        )
+        {
+            roundWatch.Restart();
+            while (!rendezvous.SignalAndWait(RendezvousPollMilliseconds))
+            {
+                if (
+                    Volatile.Read(ref stoppedWorkers) != 0
+                    || roundWatch.HasExpired(rendezvous.CurrentPhaseNumber)
+                )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
 
         [Test]
         public void AcquireTakesThePermitAndDisposeReturnsIt()
@@ -234,6 +263,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         [Test]
         public void ConcurrentLeasesSerializeTheCriticalSection()
         {
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
+            Assert.Ignore("This player does not support worker threads.");
+#else
             using SemaphoreSlim semaphore = new(1, 1);
             const int workerCount = 8;
             const int incrementsPerWorker = 500;
@@ -257,16 +289,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 });
             }
 
-            Task.WaitAll(workers);
+            ProgressJoinResult joined = ProgressJoin.WaitAll(
+                workers,
+                () => Volatile.Read(ref unguardedCounter),
+                WorkerStallTimeout,
+                WorkerHardCap
+            );
 
+            Assert.That(joined.Completed, Is.True, $"Workers did not finish: {joined}.");
             Assert.AreEqual(workerCount * incrementsPerWorker, unguardedCounter);
             Assert.AreEqual(1, semaphore.CurrentCount);
+#endif
         }
 
         [TestCase(2)]
         [TestCase(8)]
         public void ConcurrentIndependentSemaphoresPreserveLeaseOwnership(int workerCount)
         {
+#if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
+            Assert.Ignore("This player does not support worker threads.");
+#else
             const int iterations = 5000;
             const int acquisitionsPerRound = 100;
             using CountdownEvent ready = new(workerCount);
@@ -275,14 +317,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             int lost = 0;
             int roundTimeouts = 0;
             int completed = 0;
+            int stoppedWorkers = 0;
             Exception workerFailure = null;
+            Func<long> completedProbe = () => Volatile.Read(ref completed);
             Thread[] workers = new Thread[workerCount];
             for (int worker = 0; worker < workerCount; ++worker)
             {
                 workers[worker] = new Thread(() =>
                 {
+                    int workerCompleted = 0;
                     try
                     {
+                        ProgressStallWatch roundWatch = new(
+                            completedProbe,
+                            WorkerStallTimeout,
+                            WorkerHardCap
+                        );
                         using SemaphoreSlim semaphore = new(1, 1);
                         ready.Signal();
                         if (!start.Wait(5000))
@@ -298,7 +348,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                                 break;
                             }
                             // Hold one lease per worker together at each round boundary.
-                            if (i % acquisitionsPerRound == 0 && !rendezvous.SignalAndWait(5000))
+                            if (
+                                i % acquisitionsPerRound == 0
+                                && !TryRendezvous(rendezvous, roundWatch, ref stoppedWorkers)
+                            )
                             {
                                 lease.Dispose();
                                 Interlocked.Increment(ref roundTimeouts);
@@ -312,11 +365,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                                 break;
                             }
                             Interlocked.Increment(ref completed);
+                            ++workerCompleted;
                         }
                     }
                     catch (Exception exception)
                     {
                         Interlocked.CompareExchange(ref workerFailure, exception, null);
+                    }
+                    finally
+                    {
+                        if (workerCompleted != iterations)
+                        {
+                            Interlocked.Increment(ref stoppedWorkers);
+                        }
                     }
                 });
                 workers[worker].IsBackground = true;
@@ -324,18 +385,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             }
             bool allReady = ready.Wait(5000);
             start.Set();
-            bool allJoined = true;
-            foreach (Thread worker in workers)
-            {
-                if (!worker.Join(10000))
-                {
-                    allJoined = false;
-                }
-            }
+            ProgressJoinResult joined = ProgressJoin.JoinAll(
+                workers,
+                () =>
+                    Volatile.Read(ref completed)
+                    + Volatile.Read(ref lost)
+                    + Volatile.Read(ref roundTimeouts),
+                WorkerStallTimeout,
+                WorkerHardCap
+            );
             Assert.That(
-                allJoined,
+                joined.Completed,
                 Is.True,
-                $"Workers did not finish: ready={allReady}, completed={completed}, lost={lost}, roundTimeouts={roundTimeouts}."
+                $"Workers did not finish: ready={allReady}, completed={completed}, lost={lost}, roundTimeouts={roundTimeouts}, stoppedWorkers={stoppedWorkers}; {joined}."
             );
             Assert.That(workerFailure, Is.Null, "A semaphore worker threw.");
             Assert.That(allReady, Is.True, "Workers did not reach the start barrier.");
@@ -346,6 +408,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             );
             Assert.That(roundTimeouts, Is.Zero, "Workers did not rendezvous while holding leases.");
             Assert.That(completed, Is.EqualTo(workerCount * iterations));
+#endif
         }
 
         [UnityTest]

@@ -1,0 +1,222 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Tests.TestUtils
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Threading;
+    using System.Threading.Tasks;
+
+    /// <summary>
+    /// Waits for concurrent workers with a no-progress deadline instead of a fixed wall-clock one: a
+    /// slow host that keeps advancing the progress probe is waited for, and only a stall (or a
+    /// bounded hard cap, so CI can never hang) ends the wait early.
+    /// </summary>
+    /// <remarks>
+    /// A worker finishing counts as progress too. The waiting thread polls; it starts no thread of its
+    /// own, so the helper compiles on every backend. Callers on a player without worker threads skip
+    /// before creating any. An empty set, a null worker, or a thread or task that was never started is
+    /// refused, so a wait can never pass while watching nothing. Once every task has finished,
+    /// <see cref="WaitAll"/> rethrows their faults the way <see cref="Task.WaitAll(Task[])"/> does.
+    /// </remarks>
+    public static class ProgressJoin
+    {
+        public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(50);
+
+        public static ProgressJoinResult JoinAll(
+            Thread[] workers,
+            Func<long> progress,
+            TimeSpan stallTimeout,
+            TimeSpan hardCap
+        )
+        {
+            if (workers == null)
+            {
+                throw new ArgumentNullException(nameof(workers));
+            }
+            if (workers.Length == 0)
+            {
+                throw new ArgumentException("There are no workers to wait for.", nameof(workers));
+            }
+            foreach (Thread worker in workers)
+            {
+                if (worker == null)
+                {
+                    throw new ArgumentException("A worker is null.", nameof(workers));
+                }
+                if ((worker.ThreadState & ThreadState.Unstarted) != 0)
+                {
+                    throw new ArgumentException("A worker was never started.", nameof(workers));
+                }
+            }
+            return Wait(new ThreadSet(workers), progress, stallTimeout, hardCap);
+        }
+
+        public static ProgressJoinResult WaitAll(
+            Task[] workers,
+            Func<long> progress,
+            TimeSpan stallTimeout,
+            TimeSpan hardCap
+        )
+        {
+            if (workers == null)
+            {
+                throw new ArgumentNullException(nameof(workers));
+            }
+            if (workers.Length == 0)
+            {
+                throw new ArgumentException("There are no workers to wait for.", nameof(workers));
+            }
+            foreach (Task worker in workers)
+            {
+                if (worker == null)
+                {
+                    throw new ArgumentException("A worker is null.", nameof(workers));
+                }
+                if (worker.Status == TaskStatus.Created)
+                {
+                    throw new ArgumentException("A worker was never started.", nameof(workers));
+                }
+            }
+            ProgressJoinResult result = Wait(new TaskSet(workers), progress, stallTimeout, hardCap);
+            if (result.Completed)
+            {
+                Task.WaitAll(workers);
+            }
+            return result;
+        }
+
+        private static ProgressJoinResult Wait<TWorkers>(
+            TWorkers workers,
+            Func<long> progress,
+            TimeSpan stallTimeout,
+            TimeSpan hardCap
+        )
+            where TWorkers : struct, IWorkerSet
+        {
+            ProgressStallWatch watch = new(progress, stallTimeout, hardCap);
+            int pollMilliseconds = PollMilliseconds(stallTimeout);
+            int finished = CountFinished(workers, out int firstPending);
+            while (0 <= firstPending)
+            {
+                workers.Wait(firstPending, pollMilliseconds);
+                finished = CountFinished(workers, out firstPending);
+                if (0 <= firstPending && watch.HasExpired(finished))
+                {
+                    break;
+                }
+            }
+
+            return new ProgressJoinResult(
+                firstPending < 0,
+                0 <= firstPending && watch.IsStalled,
+                0 <= firstPending && watch.IsHardCapExceeded,
+                watch.Elapsed,
+                watch.TimeSinceProgress,
+                watch.LastProgress,
+                PendingIndices(workers)
+            );
+        }
+
+        private static int PollMilliseconds(TimeSpan stallTimeout)
+        {
+            double quarter = stallTimeout.TotalMilliseconds / 4;
+            double poll = Math.Min(DefaultPollInterval.TotalMilliseconds, quarter);
+            return Math.Max(1, (int)poll);
+        }
+
+        private static int CountFinished<TWorkers>(TWorkers workers, out int firstPending)
+            where TWorkers : struct, IWorkerSet
+        {
+            firstPending = -1;
+            int finished = 0;
+            for (int index = 0; index < workers.Count; ++index)
+            {
+                if (workers.IsFinished(index))
+                {
+                    ++finished;
+                }
+                else if (firstPending < 0)
+                {
+                    firstPending = index;
+                }
+            }
+            return finished;
+        }
+
+        private static int[] PendingIndices<TWorkers>(TWorkers workers)
+            where TWorkers : struct, IWorkerSet
+        {
+            List<int> pending = new();
+            for (int index = 0; index < workers.Count; ++index)
+            {
+                if (!workers.IsFinished(index))
+                {
+                    pending.Add(index);
+                }
+            }
+            return pending.ToArray();
+        }
+
+        private interface IWorkerSet
+        {
+            int Count { get; }
+
+            bool IsFinished(int index);
+
+            void Wait(int index, int milliseconds);
+        }
+
+        private readonly struct ThreadSet : IWorkerSet
+        {
+            public int Count => _threads.Length;
+
+            private readonly Thread[] _threads;
+
+            public ThreadSet(Thread[] threads)
+            {
+                _threads = threads;
+            }
+
+            public bool IsFinished(int index)
+            {
+                return !_threads[index].IsAlive;
+            }
+
+            public void Wait(int index, int milliseconds)
+            {
+                _threads[index].Join(milliseconds);
+            }
+        }
+
+        private readonly struct TaskSet : IWorkerSet
+        {
+            public int Count => _tasks.Length;
+
+            private readonly Task[] _tasks;
+
+            public TaskSet(Task[] tasks)
+            {
+                _tasks = tasks;
+            }
+
+            public bool IsFinished(int index)
+            {
+                return _tasks[index].IsCompleted;
+            }
+
+            public void Wait(int index, int milliseconds)
+            {
+                try
+                {
+                    _tasks[index].Wait(milliseconds);
+                }
+                catch (AggregateException)
+                {
+                    // A faulted or cancelled task has finished; WaitAll rethrows once all have.
+                }
+            }
+        }
+    }
+}
