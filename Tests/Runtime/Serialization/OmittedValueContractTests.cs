@@ -12,7 +12,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Core.Math;
-    using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
@@ -54,6 +53,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
                 yield return data;
             }
+        }
+
+        private static IEnumerable<TestCaseData> MemberCases(OmittedValueBackend backend)
+        {
+            foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+            {
+                if (
+                    row.Backend == backend
+                    && row.Member != null
+                    && row.Disposition != OmittedValueDisposition.Defect
+                )
+                {
+                    yield return new TestCaseData(row.Name).SetName(row.Name + ".SkippedField");
+                }
+            }
+        }
+
+        private static IEnumerable<TestCaseData> ProtobufNetMemberCases()
+        {
+            return MemberCases(OmittedValueBackend.ProtobufNet);
+        }
+
+        private static IEnumerable<TestCaseData> WallstopProtoMemberCases()
+        {
+            return MemberCases(OmittedValueBackend.WallstopProto);
+        }
+
+        private static IEnumerable<TestCaseData> HybridMemberCases()
+        {
+            return MemberCases(OmittedValueBackend.Hybrid);
         }
 
         private static IEnumerable<TestCaseData> JsonRows()
@@ -164,51 +193,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return families;
         }
 
-        private static void ProbeProviders<T>(List<Type> formatters, List<Type> rootMarshals)
+        private static OmittedValueRegistrationRecorder ProviderRegistrations()
         {
-            if (WProtoFormatterProvider.IsRegistered<T>())
-            {
-                formatters.Add(typeof(T));
-            }
-
-            if (WProtoRootMarshalProvider.IsRegistered<T>())
-            {
-                rootMarshals.Add(typeof(T));
-            }
-        }
-
-        /*
-         * Startup registrations go through the providers, not through assembly attributes, so they are
-         * found by asking each provider about every value type the runtime could plausibly serve.
-         */
-        private static void ProviderRegistrations(List<Type> formatters, List<Type> rootMarshals)
-        {
-            WProtoBuiltInFormatters.RegisterAll();
-            ProbeProviders<DateTime>(formatters, rootMarshals);
-            ProbeProviders<DateTimeOffset>(formatters, rootMarshals);
-            ProbeProviders<TimeSpan>(formatters, rootMarshals);
-            ProbeProviders<Guid>(formatters, rootMarshals);
-            ProbeProviders<decimal>(formatters, rootMarshals);
-            ProbeProviders<Uri>(formatters, rootMarshals);
-            ProbeProviders<Version>(formatters, rootMarshals);
-            ProbeProviders<char>(formatters, rootMarshals);
-            ProbeProviders<string>(formatters, rootMarshals);
-            ProbeProviders<byte[]>(formatters, rootMarshals);
-            ProbeProviders<bool>(formatters, rootMarshals);
-            ProbeProviders<byte>(formatters, rootMarshals);
-            ProbeProviders<sbyte>(formatters, rootMarshals);
-            ProbeProviders<short>(formatters, rootMarshals);
-            ProbeProviders<ushort>(formatters, rootMarshals);
-            ProbeProviders<int>(formatters, rootMarshals);
-            ProbeProviders<uint>(formatters, rootMarshals);
-            ProbeProviders<long>(formatters, rootMarshals);
-            ProbeProviders<ulong>(formatters, rootMarshals);
-            ProbeProviders<float>(formatters, rootMarshals);
-            ProbeProviders<double>(formatters, rootMarshals);
-            ProbeProviders<WGuid>(formatters, rootMarshals);
-            ProbeProviders<RandomState>(formatters, rootMarshals);
-            ProbeProviders<FastVector2Int>(formatters, rootMarshals);
-            ProbeProviders<FastVector3Int>(formatters, rootMarshals);
+            OmittedValueRegistrationRecorder recorder = new();
+            WProtoBuiltInFormatters.Install(recorder);
+            return recorder;
         }
 
         private static bool ProtobufNetSurrogates(Type type)
@@ -316,6 +305,58 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 Is.Empty,
                 row.Name + " (" + row.EmptyPayload + ")\n" + Join(failures)
             );
+        }
+
+        /* A skipping reader leaves the member as constructed; the row's expected value must differ from that. */
+        private static void AssertMemberCaseRejectsASkippedField(string rowName)
+        {
+            OmittedValueRow row = FindRow(rowName);
+            OmittedValueVolume volume = row.SkippedFieldVolume();
+            Assert.That(
+                volume,
+                Is.Not.Null,
+                row.Name + ": the payload without the field decoded no volume."
+            );
+            object skipped;
+            try
+            {
+                skipped = row.Member(volume);
+            }
+            catch (InvalidOperationException)
+            {
+                /* A nullable member a skipping reader leaves null has no value to read. */
+                return;
+            }
+
+            object expected = row.Expected();
+            Assert.That(
+                row.Equivalent(expected, skipped),
+                Is.False,
+                row.Name
+                    + ": a reader that skipped the field restores "
+                    + OmittedValueInventory.Describe(skipped)
+                    + ", which the member case cannot tell from the expected "
+                    + OmittedValueInventory.Describe(expected)
+            );
+        }
+
+        [TestCaseSource(nameof(ProtobufNetMemberCases))]
+        [SkipUnderIL2CPP]
+        public void ProtobufNetMemberCaseRejectsASkippedField(string rowName)
+        {
+            AssertMemberCaseRejectsASkippedField(rowName);
+        }
+
+        [TestCaseSource(nameof(WallstopProtoMemberCases))]
+        public void WallstopProtoMemberCaseRejectsASkippedField(string rowName)
+        {
+            AssertMemberCaseRejectsASkippedField(rowName);
+        }
+
+        [TestCaseSource(nameof(HybridMemberCases))]
+        public void HybridMemberCaseRejectsASkippedField(string rowName)
+        {
+            AssertMemberCaseRejectsASkippedField(rowName);
         }
 
         [TestCaseSource(nameof(JsonRows))]
@@ -654,13 +695,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [Test]
         public void EveryWallstopProtoProviderFormatterHasAnInventoryRowPerBackend()
         {
-            List<Type> formatters = new();
-            List<Type> rootMarshals = new();
-            ProviderRegistrations(formatters, rootMarshals);
+            List<Type> formatters = ProviderRegistrations().Formatters;
             Assert.That(
                 formatters,
                 Does.Contain(typeof(WGuid)),
-                $"{nameof(WProtoFormatterProvider)} reports no WGuid formatter; the probe is not reaching the startup registrations."
+                $"{nameof(WProtoBuiltInFormatters)} installs no WGuid formatter; the recorder is not reaching the startup registrations."
             );
             List<string> failures = new();
             RequireWProtoAndHybridRows(formatters, "provider formatter", failures);
@@ -668,15 +707,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        public void ProviderFormatterCheckReportsAnInstalledTypeWithoutARow()
+        {
+            OmittedValueRegistrationRecorder recorder = ProviderRegistrations();
+            recorder.RegisterFormatter<BoundingSphere>(null);
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(recorder.Formatters, "provider formatter", failures);
+            Assert.That(
+                failures,
+                Has.Count.EqualTo(2).And.All.Contains(nameof(BoundingSphere)),
+                Join(failures)
+            );
+        }
+
+        [Test]
         public void EveryWallstopProtoProviderRootMarshalHasAnInventoryRowPerBackend()
         {
-            List<Type> formatters = new();
-            List<Type> rootMarshals = new();
-            ProviderRegistrations(formatters, rootMarshals);
+            List<Type> rootMarshals = ProviderRegistrations().RootMarshals;
             Assert.That(
                 rootMarshals,
                 Does.Contain(typeof(DateTime)),
-                $"{nameof(WProtoRootMarshalProvider)} reports no DateTime root marshal; the probe is not reaching the startup registrations."
+                $"{nameof(WProtoBuiltInFormatters)} installs no DateTime root marshal; the recorder is not reaching the startup registrations."
             );
             List<string> failures = new();
             RequireWProtoAndHybridRows(rootMarshals, "provider root marshal", failures);
@@ -696,9 +747,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
 
             List<Type> wprotoFamilies = WProtoRegisteredFamilies();
-            List<Type> providerFormatters = new();
-            List<Type> providerRootMarshals = new();
-            ProviderRegistrations(providerFormatters, providerRootMarshals);
+            OmittedValueRegistrationRecorder providers = ProviderRegistrations();
+            List<Type> providerFormatters = providers.Formatters;
+            List<Type> providerRootMarshals = providers.RootMarshals;
             List<string> failures = new();
             foreach (OmittedValueRow row in OmittedValueInventory.Rows)
             {

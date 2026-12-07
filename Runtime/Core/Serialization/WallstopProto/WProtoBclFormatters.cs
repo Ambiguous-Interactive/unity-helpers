@@ -240,18 +240,24 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
         /// <summary>Registers the nested and root encodings for every supported BCL value type.</summary>
         internal static void RegisterAll()
         {
-            WProtoFormatterProvider.Register(WProtoDateTimeFormatter.Instance);
-            WProtoFormatterProvider.Register(WProtoTimeSpanFormatter.Instance);
-            WProtoFormatterProvider.Register(WProtoGuidFormatter.Instance);
-            WProtoFormatterProvider.Register(WProtoDecimalFormatter.Instance);
-            WProtoFormatterProvider.Register(WProtoUriFormatter.Instance);
+            Install(WProtoProviderRegistrar.Instance);
+        }
 
-            WProtoRootMarshalProvider.Register(DateTimeRoot);
-            WProtoRootMarshalProvider.Register(TimeSpanRoot);
-            WProtoRootMarshalProvider.Register(GuidRoot);
-            WProtoRootMarshalProvider.Register(DecimalRoot);
-            WProtoRootMarshalProvider.Register(UriRoot);
-            WProtoRootMarshalProvider.Register(CharRoot);
+        /// <summary>Hands the nested and root encodings for every supported BCL value type to <paramref name="registrar"/>.</summary>
+        internal static void Install(IWProtoBuiltInRegistrar registrar)
+        {
+            registrar.RegisterFormatter(WProtoDateTimeFormatter.Instance);
+            registrar.RegisterFormatter(WProtoTimeSpanFormatter.Instance);
+            registrar.RegisterFormatter(WProtoGuidFormatter.Instance);
+            registrar.RegisterFormatter(WProtoDecimalFormatter.Instance);
+            registrar.RegisterFormatter(WProtoUriFormatter.Instance);
+
+            registrar.RegisterRootMarshal(DateTimeRoot);
+            registrar.RegisterRootMarshal(TimeSpanRoot);
+            registrar.RegisterRootMarshal(GuidRoot);
+            registrar.RegisterRootMarshal(DecimalRoot);
+            registrar.RegisterRootMarshal(UriRoot);
+            registrar.RegisterRootMarshal(CharRoot);
         }
 
         private static bool CheckedMultiply(long value, long unit, out long ticks)

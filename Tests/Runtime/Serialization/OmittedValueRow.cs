@@ -47,6 +47,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
         internal IReadOnlyList<OmittedValueEntryPoint> EntryPoints { get; }
 
+        /// <summary>The <see cref="OmittedValueVolume"/> member a member case reads, or <c>null</c>.</summary>
+        internal Func<OmittedValueVolume, object> Member { get; }
+
+        /// <summary>Decodes a volume whose payload lacks the field, as a reader that skipped it would.</summary>
+        internal Func<OmittedValueVolume> SkippedFieldVolume { get; }
+
         internal OmittedValueRow(
             Type valueType,
             OmittedValueBackend backend,
@@ -61,7 +67,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Func<object> expected,
             Func<object, object, bool> equivalent,
             IReadOnlyList<OmittedValueEntryPoint> entryPoints,
-            string variant = null
+            string variant = null,
+            Func<OmittedValueVolume, object> member = null,
+            Func<OmittedValueVolume> skippedFieldVolume = null
         )
         {
             ValueType = valueType;
@@ -77,6 +85,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Expected = expected;
             Equivalent = equivalent;
             EntryPoints = entryPoints;
+            Member = member;
+            SkippedFieldVolume = skippedFieldVolume;
             Name =
                 "OmittedValue."
                 + backend
