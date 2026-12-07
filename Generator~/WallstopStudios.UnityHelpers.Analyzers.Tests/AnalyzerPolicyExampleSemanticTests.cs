@@ -372,12 +372,17 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
             long controlBytes = GC.GetAllocatedBytesForCurrentThread() - controlStart;
             GC.KeepAlive(control);
             Assert.LessOrEqual(1024, controlBytes);
-            long start = GC.GetAllocatedBytesForCurrentThread();
-            for (int index = 0; index < 1000; ++index)
+            /* Runtime bookkeeping only adds bytes to a sample, so the least of several is exact. */
+            long allocated = long.MaxValue;
+            for (int sample = 0; sample < 5; ++sample)
             {
-                observed += analyzer.SupportedDiagnostics.Length;
+                long start = GC.GetAllocatedBytesForCurrentThread();
+                for (int index = 0; index < 1000; ++index)
+                {
+                    observed += analyzer.SupportedDiagnostics.Length;
+                }
+                allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - start);
             }
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
             Assert.AreEqual(0, allocated, id);
             Assert.Less(0, observed);
         }

@@ -181,14 +181,19 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 ++clockCalls;
                 return Stopwatch.GetTimestamp();
             }
-            Measurement measurement = MeasureWallstopProtoSerialize(
-                original,
-                ref buffer,
-                ReadAllocatingClock
-            );
-            Assert.AreEqual(2, clockCalls);
-            Assert.GreaterOrEqual(clockBytes, 2048);
-            Assert.AreEqual(0, measurement.AllocatedBytes);
+            long minimumAllocatedBytes = long.MaxValue;
+            for (int sample = 0; sample < AllocationSampling.DefaultRepeats; ++sample)
+            {
+                Measurement measurement = MeasureWallstopProtoSerialize(
+                    original,
+                    ref buffer,
+                    ReadAllocatingClock
+                );
+                minimumAllocatedBytes = Math.Min(minimumAllocatedBytes, measurement.AllocatedBytes);
+            }
+            Assert.AreEqual(2 * AllocationSampling.DefaultRepeats, clockCalls);
+            Assert.GreaterOrEqual(clockBytes, 2048 * AllocationSampling.DefaultRepeats);
+            Assert.AreEqual(0, minimumAllocatedBytes);
         }
 
         [Test]

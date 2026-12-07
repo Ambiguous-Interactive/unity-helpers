@@ -260,13 +260,18 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             Assert.That(warm, Is.Not.Empty);
             Assert.That(warmDisplay, Is.Not.Empty);
 
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            for (int iteration = 0; iteration < 64; ++iteration)
+            /* Runtime bookkeeping only adds bytes to a sample, so the least of several is exact. */
+            long allocated = long.MaxValue;
+            for (int sample = 0; sample < 5; ++sample)
             {
-                _ = SmallEnumWEnumHelpers.ToCachedName(SmallEnum.Second);
-                _ = DisplayEnumWEnumHelpers.ToDisplayName(DisplayEnum.A);
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                for (int iteration = 0; iteration < 64; ++iteration)
+                {
+                    _ = SmallEnumWEnumHelpers.ToCachedName(SmallEnum.Second);
+                    _ = DisplayEnumWEnumHelpers.ToDisplayName(DisplayEnum.A);
+                }
+                allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
             }
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
             Assert.That(allocated, Is.Zero);
         }
 

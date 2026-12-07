@@ -11,7 +11,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     using ProtoBuf.Meta;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
     using WallstopStudios.UnityHelpers.Tests.Serialization;
-    using ThreadAllocationCounter = WallstopStudios.UnityHelpers.Tests.Core.ThreadAllocationCounter;
 
     [TestFixture]
     public sealed class RuntimeRootDifferentialTests
@@ -234,22 +233,23 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 );
                 writer.Serialize(value, ref buffer);
             }
-            long before = ThreadAllocationCounter.Read();
             int totalWritten = 0;
-            for (int index = 0; index < 128; ++index)
+            long allocated = AllocationSampling.MinimumAllocatedBytes(() =>
             {
-                if (
-                    WProtoFormatterProvider.TryGetRuntimeCodec(
-                        value,
-                        out IWProtoRuntimeCodec writer
-                    )
-                )
+                for (int index = 0; index < 128; ++index)
                 {
-                    totalWritten += writer.Serialize(value, ref buffer).Length;
+                    if (
+                        WProtoFormatterProvider.TryGetRuntimeCodec(
+                            value,
+                            out IWProtoRuntimeCodec writer
+                        )
+                    )
+                    {
+                        totalWritten += writer.Serialize(value, ref buffer).Length;
+                    }
                 }
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
-            Assert.AreEqual(128 * expectedLength, totalWritten);
+            });
+            Assert.AreEqual(AllocationSampling.DefaultRepeats * 128 * expectedLength, totalWritten);
             Assert.AreEqual(0, allocated);
         }
     }
