@@ -14,6 +14,7 @@ Unity Helpers provides serializable wrappers for types that Unity can't serializ
 - [SerializableType](#serializabletype)
 - [SerializableNullable](#serializablenullable)
 - [SerializableValueTuple](#serializablevaluetuple)
+- [Omitted Field Defaults](#omitted-field-defaults)
 - [Best Practices](#best-practices)
 - [Examples](#examples)
 
@@ -1022,6 +1023,74 @@ than a throw.
 Only two and three components ship. They cover the gameplay cases (`(item, count)`, `(min, max)`,
 `(x, y, z)`), and each additional arity is public API to maintain forever. If you need more, a
 `[Serializable]` struct with named fields is clearer at that size anyway.
+
+## Omitted Field Defaults
+
+A load fills each field the payload leaves out. The tables list what each backend returns when
+every field is omitted: `{}` for a JSON object, `[]` for a JSON array, and an empty message for
+protobuf. An empty protobuf message is zero bytes at the root, or a present sub-message of length
+zero inside a contract. The WallstopProto column also covers the hybrid `Serializer.ProtoSerialize`
+and `Serializer.ProtoDeserialize` routes. A dash means the package ships no converter, surrogate,
+formatter or root marshal for that type on that backend; the type's own `[ProtoContract]` or
+`[WProtoContract]` members, if it has any, decide what an omitted field restores.
+
+### Unity types
+
+| Type                                                        | JSON                                                                                                                       | protobuf-net      | WallstopProto     |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------- |
+| `Vector2`, `Vector3`, `Vector4`, `Vector2Int`, `Vector3Int` | Every component 0                                                                                                          | Every component 0 | Every component 0 |
+| `Quaternion`, `Color`, `Color32`                            | Every component 0, including `w` and alpha                                                                                 | Every component 0 | Every component 0 |
+| `Rect`, `RectInt`, `Bounds`, `BoundsInt`                    | Every field 0                                                                                                              | Every field 0     | Every field 0     |
+| `Matrix4x4`                                                 | Every element 0                                                                                                            | Every element 0   | Every element 0   |
+| `Keyframe`                                                  | Every field 0 inside `AnimationCurve` keys                                                                                 | Every field 0     | Every field 0     |
+| `BoneWeight`                                                | -                                                                                                                          | Every field 0     | Every field 0     |
+| `Resolution`                                                | Width, height and refresh rate 0                                                                                           | Same as JSON      | Same as JSON      |
+| `Plane`                                                     | Normal and distance 0                                                                                                      | -                 | -                 |
+| `Ray`, `Ray2D`, `Pose`, `BoundingSphere`, `RaycastHit`      | Every field 0                                                                                                              | -                 | -                 |
+| `ColorBlock`, `RangeInt`, `LayerMask`                       | Every field 0                                                                                                              | -                 | -                 |
+| `RectOffset`                                                | Every side 0                                                                                                               | -                 | -                 |
+| `ParticleSystem.MinMaxCurve`                                | Constant mode, every value 0, no curves                                                                                    | -                 | -                 |
+| `ParticleSystem.MinMaxGradient`                             | Color mode, clear colors, no gradients                                                                                     | -                 | -                 |
+| `AnimationCurve`                                            | No keys, `ClampForever` wrap modes                                                                                         | -                 | -                 |
+| `Gradient`                                                  | The `new Gradient()` keys and `Blend` mode                                                                                 | -                 | -                 |
+| `RenderTextureDescriptor`                                   | The `new RenderTextureDescriptor(0, 0)` values: `volumeDepth` 1, `msaaSamples` 1, `mipCount` -1, `autoGenerateMips` `true` | -                 | -                 |
+| `Scene`                                                     | An invalid scene                                                                                                           | -                 | -                 |
+| `Hash128`                                                   | All 128 bits 0                                                                                                             | -                 | -                 |
+| `SphericalHarmonicsL2`                                      | All 27 coefficients 0; a present `coefficients` array must hold exactly 27 values                                          | -                 | -                 |
+| `Touch`, `GameObject`                                       | Refused; written for diagnostics only                                                                                      | -                 | -                 |
+
+### Package types
+
+| Type                                 | JSON                                                                                                                                                                       | protobuf-net      | WallstopProto                          |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------- |
+| `FastVector2Int`, `FastVector3Int`   | Every field 0                                                                                                                                                              | Every field 0     | Every field 0                          |
+| `Parabola`                           | Refused; the constructor rejects a zero length                                                                                                                             | Every field 0     | Every field 0                          |
+| `ImmutableBitSet`                    | Capacity 0, empty                                                                                                                                                          | Capacity 0, empty | Capacity 0, empty                      |
+| `BitSet`                             | Capacity 64, no bits set                                                                                                                                                   | -                 | -                                      |
+| `Range<T>`                           | `min` and `max` are `default(T)` (0, `false`, `DateTime.MinValue`), both ends inclusive; an omitted bound throws during load when `T` is a reference type such as `string` | -                 | -                                      |
+| `WGuid`                              | Empty                                                                                                                                                                      | -                 | Empty                                  |
+| `SerializableType`                   | Empty, or no type for `null`                                                                                                                                               | -                 | -                                      |
+| `SerializableNullable<T>`            | `{}` has a value (`HasValue` true) holding `T`'s result for `{}`; only `null` has no value                                                                                 | -                 | -                                      |
+| `SerializableList<T>`                | Empty                                                                                                                                                                      | -                 | -                                      |
+| Sets, dictionaries, `Deque<T>`       | Empty                                                                                                                                                                      | -                 | Empty                                  |
+| `CyclicBuffer<T>`                    | Capacity 0, empty                                                                                                                                                          | -                 | Capacity 0, empty                      |
+| `SparseSet`                          | -                                                                                                                                                                          | -                 | Universe size 1, empty                 |
+| `ValueTuple` with two or three items | -                                                                                                                                                                          | -                 | Numeric items 0, `string` items `null` |
+| `RandomState`                        | -                                                                                                                                                                          | -                 | Every field 0                          |
+
+### Base class library types
+
+WallstopProto, and so the hybrid `Serializer` routes, ship formatters and root marshals for these
+types. The root column is zero bytes; the message column is a present message with no fields, either inside a contract or as field 1 of a root.
+
+| Type       | Zero-byte root      | Empty message                      |
+| ---------- | ------------------- | ---------------------------------- |
+| `DateTime` | `DateTime.MinValue` | 1970-01-01T00:00:00, `Unspecified` |
+| `TimeSpan` | `TimeSpan.Zero`     | `TimeSpan.Zero`                    |
+| `Guid`     | `Guid.Empty`        | `Guid.Empty`                       |
+| `decimal`  | 0                   | 0                                  |
+| `Uri`      | `null`              | `new Uri("", UriKind.Relative)`    |
+| `char`     | `'\0'`              | `'\0'`                             |
 
 ## Best Practices
 

@@ -38,7 +38,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 {
                     if (!haveCoefficients)
                     {
-                        throw new JsonException("SphericalHarmonicsL2 requires 27 coefficients");
+                        return default;
                     }
                     SphericalHarmonicsL2 sh = new();
                     int idx = 0;

@@ -1020,10 +1020,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
     }
 
     /// <summary>
-    /// Reads and writes <see cref="Uri"/> exactly as protobuf-net does: the UTF-8 bytes of
+    /// Writes <see cref="Uri"/> with protobuf-net's wire encoding: the UTF-8 bytes of
     /// <see cref="Uri.OriginalString"/>, with no inner field keys. The measured originals keep
     /// escapes and letter case exactly as constructed, which is what makes them byte-portable
-    /// across runtimes unlike a type name.
+    /// across runtimes unlike a type name. Reading differs in one deliberate case: a present empty
+    /// region decodes to <c>new Uri("", UriKind.Relative)</c>, where protobuf-net returns
+    /// <c>null</c>.
     /// </summary>
     /// <remarks>
     /// The measure deliberately excludes every prefix: callers wrap this payload in a length or a
@@ -1031,8 +1033,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
     /// root form. Writing uses the same forgiving encoder as every other string-shaped field, so
     /// an unpaired surrogate becomes U+FFFD bytes rather than an exception from inside a save;
     /// reading stays strict, because wire bytes that are not valid UTF-8 are corruption to refuse,
-    /// not text to invent. An empty region refuses rather than manufacturing a value no
-    /// constructor could have produced.
+    /// not text to invent. An empty region is the empty relative <see cref="Uri"/> that
+    /// <c>new Uri("", UriKind.Relative)</c> writes; an absent member or a zero-byte root stays
+    /// <c>null</c>.
     /// </remarks>
     public sealed class WProtoUriFormatter : IWProtoFormatter<Uri>
     {
@@ -1057,6 +1060,18 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
         /// <inheritdoc />
         public bool TryRead(ref WProtoReader reader, out Uri value)
         {
+            if (reader.Malformed)
+            {
+                value = null;
+                return false;
+            }
+
+            if (reader.End)
+            {
+                value = new Uri(string.Empty, UriKind.Relative);
+                return true;
+            }
+
             if (!reader.TryReadRemaining(out ReadOnlySpan<byte> payload))
             {
                 reader.MarkMalformed();

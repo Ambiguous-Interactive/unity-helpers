@@ -1,0 +1,748 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Tests.Serialization
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Reflection;
+    using System.Text;
+    using System.Text.Json.Serialization;
+    using NUnit.Framework;
+    using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
+    using WallstopStudios.UnityHelpers.Core.Math;
+    using WallstopStudios.UnityHelpers.Core.Random;
+    using WallstopStudios.UnityHelpers.Core.Serialization;
+    using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
+    using WallstopStudios.UnityHelpers.Tests.Core;
+
+    /// <summary>
+    /// Holds <see cref="OmittedValueInventory"/> to the shipped registrations and to what each
+    /// public entry point restores from an empty payload.
+    /// </summary>
+    [TestFixture]
+    [NUnit.Framework.Category("Fast")]
+    [NUnit.Framework.Category("Serialization")]
+    public sealed class OmittedValueContractTests
+    {
+        private const string DefectIgnorePrefix = "#1436 defect: ";
+
+        /* System.Text.Json's own enum converters: their behaviour is not this package's contract. */
+        private static readonly Type[] NotOurConverterFamilies =
+        {
+            typeof(JsonStringEnumConverter),
+            typeof(JsonStringEnumConverter<>),
+            typeof(JsonNumberEnumConverter<>),
+        };
+
+        private static IEnumerable<TestCaseData> RowCases(OmittedValueBackend backend)
+        {
+            foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+            {
+                if (row.Backend != backend)
+                {
+                    continue;
+                }
+
+                TestCaseData data = new TestCaseData(row.Name).SetName(row.Name);
+                if (row.Disposition == OmittedValueDisposition.Defect)
+                {
+                    data = data.Ignore(DefectIgnorePrefix + row.Reason);
+                }
+
+                yield return data;
+            }
+        }
+
+        private static IEnumerable<TestCaseData> JsonRows()
+        {
+            return RowCases(OmittedValueBackend.Json);
+        }
+
+        private static IEnumerable<TestCaseData> ProtobufNetRows()
+        {
+            return RowCases(OmittedValueBackend.ProtobufNet);
+        }
+
+        private static IEnumerable<TestCaseData> WallstopProtoRows()
+        {
+            return RowCases(OmittedValueBackend.WallstopProto);
+        }
+
+        private static IEnumerable<TestCaseData> HybridRows()
+        {
+            return RowCases(OmittedValueBackend.Hybrid);
+        }
+
+        private static OmittedValueRow FindRow(string rowName)
+        {
+            foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+            {
+                if (string.Equals(row.Name, rowName, StringComparison.Ordinal))
+                {
+                    return row;
+                }
+            }
+
+            Assert.Fail($"No inventory row is named {rowName}.");
+            return null;
+        }
+
+        private static bool HasRow(Type type, OmittedValueBackend backend)
+        {
+            Type family = OmittedValueInventory.FamilyOf(type);
+            foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+            {
+                if (
+                    row.Backend == backend
+                    && OmittedValueInventory.FamilyOf(row.ValueType) == family
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsNotOurConverter(JsonConverter converter)
+        {
+            Type family = OmittedValueInventory.FamilyOf(converter.GetType());
+            foreach (Type notOurs in NotOurConverterFamilies)
+            {
+                if (notOurs == family)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static List<Type> WProtoSurrogateFamilies()
+        {
+            List<Type> families = new();
+            foreach (
+                object attribute in typeof(Serializer).Assembly.GetCustomAttributes(
+                    typeof(WProtoSurrogateAttribute),
+                    false
+                )
+            )
+            {
+                families.Add(
+                    OmittedValueInventory.FamilyOf(((WProtoSurrogateAttribute)attribute).RealType)
+                );
+            }
+
+            return families;
+        }
+
+        private static List<Type> WProtoRootMarshalFamilies()
+        {
+            List<Type> families = new();
+            foreach (
+                object attribute in typeof(Serializer).Assembly.GetCustomAttributes(
+                    typeof(WProtoRootMarshalAttribute),
+                    false
+                )
+            )
+            {
+                families.Add(
+                    OmittedValueInventory.FamilyOf(((WProtoRootMarshalAttribute)attribute).RealType)
+                );
+            }
+
+            return families;
+        }
+
+        private static List<Type> WProtoRegisteredFamilies()
+        {
+            List<Type> families = WProtoSurrogateFamilies();
+            families.AddRange(WProtoRootMarshalFamilies());
+            return families;
+        }
+
+        private static void ProbeProviders<T>(List<Type> formatters, List<Type> rootMarshals)
+        {
+            if (WProtoFormatterProvider.IsRegistered<T>())
+            {
+                formatters.Add(typeof(T));
+            }
+
+            if (WProtoRootMarshalProvider.IsRegistered<T>())
+            {
+                rootMarshals.Add(typeof(T));
+            }
+        }
+
+        /*
+         * Startup registrations go through the providers, not through assembly attributes, so they are
+         * found by asking each provider about every value type the runtime could plausibly serve.
+         */
+        private static void ProviderRegistrations(List<Type> formatters, List<Type> rootMarshals)
+        {
+            WProtoBuiltInFormatters.RegisterAll();
+            ProbeProviders<DateTime>(formatters, rootMarshals);
+            ProbeProviders<DateTimeOffset>(formatters, rootMarshals);
+            ProbeProviders<TimeSpan>(formatters, rootMarshals);
+            ProbeProviders<Guid>(formatters, rootMarshals);
+            ProbeProviders<decimal>(formatters, rootMarshals);
+            ProbeProviders<Uri>(formatters, rootMarshals);
+            ProbeProviders<Version>(formatters, rootMarshals);
+            ProbeProviders<char>(formatters, rootMarshals);
+            ProbeProviders<string>(formatters, rootMarshals);
+            ProbeProviders<byte[]>(formatters, rootMarshals);
+            ProbeProviders<bool>(formatters, rootMarshals);
+            ProbeProviders<byte>(formatters, rootMarshals);
+            ProbeProviders<sbyte>(formatters, rootMarshals);
+            ProbeProviders<short>(formatters, rootMarshals);
+            ProbeProviders<ushort>(formatters, rootMarshals);
+            ProbeProviders<int>(formatters, rootMarshals);
+            ProbeProviders<uint>(formatters, rootMarshals);
+            ProbeProviders<long>(formatters, rootMarshals);
+            ProbeProviders<ulong>(formatters, rootMarshals);
+            ProbeProviders<float>(formatters, rootMarshals);
+            ProbeProviders<double>(formatters, rootMarshals);
+            ProbeProviders<WGuid>(formatters, rootMarshals);
+            ProbeProviders<RandomState>(formatters, rootMarshals);
+            ProbeProviders<FastVector2Int>(formatters, rootMarshals);
+            ProbeProviders<FastVector3Int>(formatters, rootMarshals);
+        }
+
+        private static bool ProtobufNetSurrogates(Type type)
+        {
+            ProtobufUnityModel.EnsureInitialized();
+            foreach (Type surrogated in ProtobufUnityModel.Surrogated)
+            {
+                if (surrogated == type)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static string Join(IReadOnlyList<string> failures)
+        {
+            StringBuilder builder = new();
+            for (int i = 0; i < failures.Count; ++i)
+            {
+                builder.AppendLine(failures[i]);
+            }
+
+            return builder.ToString();
+        }
+
+        private static void RequireWProtoAndHybridRows(
+            IReadOnlyList<Type> types,
+            string registration,
+            List<string> failures
+        )
+        {
+            foreach (Type type in types)
+            {
+                if (!HasRow(type, OmittedValueBackend.WallstopProto))
+                {
+                    failures.Add($"{type.Name} has a WallstopProto {registration} but no row.");
+                }
+
+                if (!HasRow(type, OmittedValueBackend.Hybrid))
+                {
+                    failures.Add(
+                        $"{type.Name} has a WallstopProto {registration} served by the hybrid Serializer but no row."
+                    );
+                }
+            }
+        }
+
+        private static void AssertRow(string rowName)
+        {
+            OmittedValueRow row = FindRow(rowName);
+            List<string> failures = new();
+            object expected = row.RefusesEmptyPayload ? null : row.Expected();
+            foreach (OmittedValueEntryPoint entryPoint in row.EntryPoints)
+            {
+                object actual;
+                try
+                {
+                    actual = entryPoint.Decode();
+                }
+                catch (Exception error)
+                {
+                    if (!row.RefusesEmptyPayload)
+                    {
+                        failures.Add(
+                            $"{entryPoint.Name}: expected {OmittedValueInventory.Describe(expected)} but threw {error.GetType().Name}: {error.Message}"
+                        );
+                    }
+                    else if (
+                        entryPoint.ThroughSerializer && !(error is SerializationFailureException)
+                    )
+                    {
+                        failures.Add(
+                            $"{entryPoint.Name}: refused with {error.GetType().Name}, not a {nameof(SerializationFailureException)}: {error.Message}"
+                        );
+                    }
+                    else if (!entryPoint.ThroughSerializer && !(error is InvalidOperationException))
+                    {
+                        /* protobuf-net refuses a type with no contract, and the WallstopProto helper reports a declined payload, both as InvalidOperationException. */
+                        failures.Add(
+                            $"{entryPoint.Name}: refused with {error.GetType().Name}, not an {nameof(InvalidOperationException)}: {error.Message}"
+                        );
+                    }
+
+                    continue;
+                }
+
+                if (row.RefusesEmptyPayload)
+                {
+                    failures.Add(
+                        $"{entryPoint.Name}: expected a refusal but restored {OmittedValueInventory.Describe(actual)}"
+                    );
+                }
+                else if (!row.Equivalent(expected, actual))
+                {
+                    failures.Add(
+                        $"{entryPoint.Name}: expected {OmittedValueInventory.Describe(expected)} but restored {OmittedValueInventory.Describe(actual)}"
+                    );
+                }
+            }
+
+            Assert.That(
+                failures,
+                Is.Empty,
+                row.Name + " (" + row.EmptyPayload + ")\n" + Join(failures)
+            );
+        }
+
+        [TestCaseSource(nameof(JsonRows))]
+        public void JsonEmptyPayloadRestoresTheRecordedValue(string rowName)
+        {
+            AssertRow(rowName);
+        }
+
+        [TestCaseSource(nameof(ProtobufNetRows))]
+        [SkipUnderIL2CPP]
+        public void ProtobufNetEmptyMessageRestoresTheRecordedValue(string rowName)
+        {
+            AssertRow(rowName);
+        }
+
+        [TestCaseSource(nameof(WallstopProtoRows))]
+        public void WallstopProtoEmptyMessageRestoresTheRecordedValue(string rowName)
+        {
+            AssertRow(rowName);
+        }
+
+        [TestCaseSource(nameof(HybridRows))]
+        public void HybridEmptyMessageRestoresTheRecordedValue(string rowName)
+        {
+            AssertRow(rowName);
+        }
+
+        /* The inventory's char row feeds the zero-byte root; this pins the explicit-zero varint a writer may emit. */
+        [TestCase(new byte[] { }, TestName = "CharRoot.ZeroBytes.RestoresU0000")]
+        [TestCase(
+            new byte[] { 0x08, 0x00 },
+            TestName = "CharRoot.ExplicitZeroVarint.RestoresU0000"
+        )]
+        public void CharRootRestoresU0000(byte[] payload)
+        {
+            Assert.That(WProtoFacade.TryDeserialize(payload, out char decoded), Is.True);
+            Assert.That(decoded, Is.EqualTo(default(char)));
+            Assert.That(Serializer.ProtoDeserialize<char>(payload), Is.EqualTo(default(char)));
+        }
+
+        [Test]
+        public void WallstopProtoSupportGapDeclinesTheEmptyPayload()
+        {
+            foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+            {
+                if (
+                    row.Backend == OmittedValueBackend.WallstopProto
+                    && row.Disposition == OmittedValueDisposition.SupportGap
+                )
+                {
+                    Assert.That(
+                        row.ValueType,
+                        Is.EqualTo(typeof(Plane)),
+                        row.Name + " is a WallstopProto support gap this test does not decode."
+                    );
+                }
+            }
+
+            bool served = WProtoFacade.TryDeserialize(Array.Empty<byte>(), out Plane _);
+            Assert.That(served, Is.False);
+        }
+
+        [Test]
+        public void EveryInventoryRowIsClassifiedAndExplained()
+        {
+            HashSet<string> names = new(StringComparer.Ordinal);
+            List<string> failures = new();
+            foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+            {
+                if (!names.Add(row.Name))
+                {
+                    failures.Add($"{row.Name} appears twice.");
+                }
+
+#pragma warning disable CS0618 // Unknown is the unclassified sentinel this check refuses.
+                if (row.Backend == OmittedValueBackend.Unknown)
+                {
+                    failures.Add($"{row.Name} names no backend.");
+                }
+
+                if (row.Disposition == OmittedValueDisposition.Unknown)
+                {
+                    failures.Add($"{row.Name} has no disposition.");
+                }
+#pragma warning restore CS0618
+
+                if (
+                    string.IsNullOrWhiteSpace(row.ConstructionDefault)
+                    || string.IsNullOrWhiteSpace(row.EmptyPayloadResult)
+                    || string.IsNullOrWhiteSpace(row.WireDefault)
+                    || string.IsNullOrWhiteSpace(row.SupportLimits)
+                    || string.IsNullOrWhiteSpace(row.Reason)
+                    || row.EntryPoints.Count == 0
+                )
+                {
+                    failures.Add($"{row.Name} leaves an inventory column empty.");
+                }
+
+                bool matches = row.Disposition == OmittedValueDisposition.Matches;
+                if (
+                    matches
+                    != (
+                        string.Equals(
+                            row.Reason,
+                            OmittedValueInventory.MatchesReason,
+                            StringComparison.Ordinal
+                        )
+                    )
+                )
+                {
+                    failures.Add(
+                        $"{row.Name}: only a matching row may use the matching reason, and every other row needs its own."
+                    );
+                }
+
+                if (matches && row.RefusesEmptyPayload)
+                {
+                    failures.Add($"{row.Name}: a refusal cannot match a construction default.");
+                }
+
+                if (
+                    row.Disposition == OmittedValueDisposition.SupportGap
+                    && !row.RefusesEmptyPayload
+                )
+                {
+                    failures.Add($"{row.Name}: a support gap must be witnessed by a refusal.");
+                }
+
+                if (!row.RefusesEmptyPayload && row.Expected == null)
+                {
+                    failures.Add($"{row.Name} records no expected value.");
+                }
+            }
+
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void EveryRegisteredJsonConverterHasAnInventoryRow()
+        {
+            List<string> failures = new();
+            int ours = 0;
+            bool sawVector3 = false;
+            foreach (JsonConverter converter in Serializer.CreateNormalJsonOptions().Converters)
+            {
+                if (converter == null || IsNotOurConverter(converter))
+                {
+                    continue;
+                }
+
+                ++ours;
+                sawVector3 = sawVector3 || converter is Vector3Converter;
+
+                bool claimed = false;
+                foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+                {
+                    if (
+                        row.Backend == OmittedValueBackend.Json
+                        && converter.CanConvert(row.ValueType)
+                    )
+                    {
+                        claimed = true;
+                        break;
+                    }
+                }
+
+                if (!claimed)
+                {
+                    failures.Add(
+                        $"{converter.GetType().Name} is a shipped JSON converter with no {nameof(OmittedValueInventory)} row."
+                    );
+                }
+            }
+
+            Assert.That(
+                ours,
+                Is.GreaterThan(0),
+                "The shipped JSON options carry none of our converters."
+            );
+            Assert.That(
+                sawVector3,
+                Is.True,
+                $"The shipped JSON options no longer carry {nameof(Vector3Converter)}; discovery is looking at the wrong list."
+            );
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        [SkipUnderIL2CPP]
+        public void EveryTypeLevelJsonConverterHasAnInventoryRow()
+        {
+            List<Type> runtimeTypes = new();
+            try
+            {
+                runtimeTypes.AddRange(typeof(Serializer).Assembly.GetTypes());
+            }
+            catch (ReflectionTypeLoadException loadFailure)
+            {
+                StringBuilder loaderErrors = new();
+                foreach (Exception loaderError in loadFailure.LoaderExceptions)
+                {
+                    if (loaderError != null)
+                    {
+                        loaderErrors.AppendLine(loaderError.Message);
+                    }
+                }
+
+                Assert.Fail(
+                    "The runtime assembly did not load every type, so type-level discovery would be partial:\n"
+                        + loaderErrors
+                );
+            }
+
+            List<string> failures = new();
+            List<Type> attributed = new();
+            foreach (Type type in runtimeTypes)
+            {
+                if (type == null || !type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
+                {
+                    continue;
+                }
+
+                attributed.Add(type);
+                if (!HasRow(type, OmittedValueBackend.Json))
+                {
+                    failures.Add(
+                        $"{type.Name} carries [{nameof(JsonConverterAttribute)}] but has no JSON inventory row."
+                    );
+                }
+            }
+
+            Assert.That(
+                attributed,
+                Does.Contain(typeof(SerializableList<>)),
+                $"No [{nameof(JsonConverterAttribute)}] type was found on {nameof(SerializableList<int>)}; discovery is looking at the wrong assembly."
+            );
+
+            List<Type> generated = new();
+
+            foreach (
+                object attribute in typeof(Serializer).Assembly.GetCustomAttributes(
+                    typeof(WJsonConverterAttribute),
+                    false
+                )
+            )
+            {
+                Type serialized = ((WJsonConverterAttribute)attribute).SerializedType;
+                generated.Add(OmittedValueInventory.FamilyOf(serialized));
+                if (!HasRow(serialized, OmittedValueBackend.Json))
+                {
+                    failures.Add(
+                        $"{serialized.Name} has a generated JSON converter registration but no JSON inventory row."
+                    );
+                }
+            }
+
+#if WALLSTOP_DISABLE_GENERATED_JSON_CONVERTERS
+            Assert.That(
+                generated,
+                Is.Empty,
+                "WALLSTOP_DISABLE_GENERATED_JSON_CONVERTERS is defined but generated registrations remain."
+            );
+#else
+            Assert.That(
+                generated,
+                Does.Contain(typeof(Range<>)),
+                $"No generated JSON registration was found for {nameof(Range<int>)}; discovery is looking at the wrong assembly."
+            );
+#endif
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void EveryProtobufSurrogateHasAnInventoryRowPerBackend()
+        {
+            ProtobufUnityModel.EnsureInitialized();
+            List<string> failures = new();
+            Assert.That(
+                ProtobufUnityModel.Surrogated,
+                Does.Contain(typeof(Vector3)),
+                "The protobuf-net model surrogates no Vector3; discovery is looking at the wrong list."
+            );
+            foreach (Type surrogated in ProtobufUnityModel.Surrogated)
+            {
+                if (!HasRow(surrogated, OmittedValueBackend.ProtobufNet))
+                {
+                    failures.Add($"{surrogated.Name} has a protobuf-net surrogate but no row.");
+                }
+
+                if (!HasRow(surrogated, OmittedValueBackend.WallstopProto))
+                {
+                    failures.Add(
+                        $"{surrogated.Name} shares its surrogate with WallstopProto but has no row."
+                    );
+                }
+
+                if (!HasRow(surrogated, OmittedValueBackend.Hybrid))
+                {
+                    failures.Add(
+                        $"{surrogated.Name} is served by the hybrid Serializer but has no row."
+                    );
+                }
+            }
+
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void EveryWallstopProtoSurrogateHasAnInventoryRowPerBackend()
+        {
+            List<Type> families = WProtoSurrogateFamilies();
+            Assert.That(
+                families,
+                Does.Contain(typeof(Vector3)),
+                $"No [{nameof(WProtoSurrogateAttribute)}] was found for Vector3; discovery is looking at the wrong assembly."
+            );
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(families, "surrogate", failures);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void EveryWallstopProtoRootMarshalAttributeHasAnInventoryRowPerBackend()
+        {
+            List<Type> families = WProtoRootMarshalFamilies();
+            Assert.That(
+                families,
+                Does.Contain(typeof(Vector3)),
+                $"No [{nameof(WProtoRootMarshalAttribute)}] was found for Vector3; discovery is looking at the wrong assembly."
+            );
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(families, "root marshal attribute", failures);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void EveryWallstopProtoProviderFormatterHasAnInventoryRowPerBackend()
+        {
+            List<Type> formatters = new();
+            List<Type> rootMarshals = new();
+            ProviderRegistrations(formatters, rootMarshals);
+            Assert.That(
+                formatters,
+                Does.Contain(typeof(WGuid)),
+                $"{nameof(WProtoFormatterProvider)} reports no WGuid formatter; the probe is not reaching the startup registrations."
+            );
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(formatters, "provider formatter", failures);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void EveryWallstopProtoProviderRootMarshalHasAnInventoryRowPerBackend()
+        {
+            List<Type> formatters = new();
+            List<Type> rootMarshals = new();
+            ProviderRegistrations(formatters, rootMarshals);
+            Assert.That(
+                rootMarshals,
+                Does.Contain(typeof(DateTime)),
+                $"{nameof(WProtoRootMarshalProvider)} reports no DateTime root marshal; the probe is not reaching the startup registrations."
+            );
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(rootMarshals, "provider root marshal", failures);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void EveryInventoryRowNamesAShippedRegistration()
+        {
+            List<JsonConverter> converters = new();
+            foreach (JsonConverter converter in Serializer.CreateNormalJsonOptions().Converters)
+            {
+                if (converter != null)
+                {
+                    converters.Add(converter);
+                }
+            }
+
+            List<Type> wprotoFamilies = WProtoRegisteredFamilies();
+            List<Type> providerFormatters = new();
+            List<Type> providerRootMarshals = new();
+            ProviderRegistrations(providerFormatters, providerRootMarshals);
+            List<string> failures = new();
+            foreach (OmittedValueRow row in OmittedValueInventory.Rows)
+            {
+                bool registered;
+                switch (row.Backend)
+                {
+                    case OmittedValueBackend.Json:
+                        registered =
+                            row.ValueType.IsDefined(typeof(JsonConverterAttribute), false)
+                            || OmittedValueInventory
+                                .FamilyOf(row.ValueType)
+                                .IsDefined(typeof(JsonConverterAttribute), false);
+                        for (int i = 0; i < converters.Count && !registered; ++i)
+                        {
+                            registered =
+                                !IsNotOurConverter(converters[i])
+                                && converters[i].CanConvert(row.ValueType);
+                        }
+
+                        break;
+                    case OmittedValueBackend.ProtobufNet:
+                        registered = ProtobufNetSurrogates(row.ValueType);
+                        break;
+                    default:
+                        registered =
+                            wprotoFamilies.Contains(OmittedValueInventory.FamilyOf(row.ValueType))
+                            || providerFormatters.Contains(row.ValueType)
+                            || providerRootMarshals.Contains(row.ValueType)
+                            || ProtobufNetSurrogates(row.ValueType);
+                        break;
+                }
+
+                bool gap = row.Disposition == OmittedValueDisposition.SupportGap;
+                if (registered == gap)
+                {
+                    failures.Add(
+                        gap
+                            ? $"{row.Name} is recorded as a support gap but the backend now registers it; record its real defaults."
+                            : $"{row.Name} names a type the backend does not register."
+                    );
+                }
+            }
+
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+    }
+}

@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "sourceRevision": "1053338b435a8f706e1d52970469695acbc3af66",
   "scope": "Reviewed WProto guide capability claims and explicit limitations; source witness additions after this revision are unqualified until fresh ordinary artifacts are verified.",
-  "guideSha256": "cab1ff142b32d32de4ac4f0ce29c49e49c92b489e532a2ba570cf191d9eaa36d",
+  "guideSha256": "6a68fe21b3d6cc78fda32b9e9d3fc9e2597783c6d7f76945aa60eef965c990af",
   "qualificationPolicy": "This catalog records no current qualification. Complete means complete declared selector coverage, not semantic/backend acceptance. Fixture receipts are verified separately; missing or partial lane requirements prevent full-catalog completion.",
   "lanes": [
     {
@@ -5768,7 +5768,7 @@
         "BclDifferentialTests.BclRootFormattersMatchProtobufNet",
         "BclDifferentialTests.EveryBclShapeEncodesExactlyAsProtobufNetDoes"
       ],
-      "limitations": "Uri corpus and corresponding equality branch are excluded from v2. Passing the shared method in v2 supplies no Uri evidence; its v3 execution is required for this claim.",
+      "limitations": "Uri corpus and corresponding equality branch are excluded from v2. Passing the shared method in v2 supplies no Uri evidence; its v3 execution is required for this claim. An empty region has identical bytes but reads as an empty relative Uri here and as null in protobuf-net (#1459).",
       "gapIds": [],
       "status": "supported-with-witness",
       "laneRequirements": [
@@ -5828,7 +5828,7 @@
         "WProtoFormatterFailureTests.ValidTemporalKindsRemainAccepted",
         "WProtoFormatterFailureTests.MaximumDecimalScaleRemainsAccepted"
       ],
-      "limitations": "Semantic failure controls and valid URI/kind/scale controls were added in 1053338b. Known integer narrowing and empty-URI policies remain unchanged; no new oracle equivalence is inferred.",
+      "limitations": "Semantic failure controls and valid URI/kind/scale controls were added in 1053338b. Known integer narrowing policy remains unchanged; an empty URI region decodes as an empty relative Uri since #1459. No new oracle equivalence is inferred.",
       "gapIds": ["G010"],
       "status": "supported-with-witness",
       "laneRequirements": [

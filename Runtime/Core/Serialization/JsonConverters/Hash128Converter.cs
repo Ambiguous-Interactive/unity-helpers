@@ -54,13 +54,19 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             if (reader.TokenType == JsonTokenType.StartObject)
             {
                 string s = null;
+                bool haveValue = false;
                 while (reader.Read())
                 {
                     if (reader.TokenType == JsonTokenType.EndObject)
                     {
+                        if (!haveValue)
+                        {
+                            return default;
+                        }
+
                         if (!TryParseHash128(s, out Hash128 h))
                         {
-                            throw new JsonException("Invalid or missing Hash128 value");
+                            throw new JsonException("Invalid Hash128 value");
                         }
                         return h;
                     }
@@ -70,6 +76,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                         {
                             reader.Read();
                             s = reader.GetString();
+                            haveValue = true;
                         }
                         else
                         {

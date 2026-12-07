@@ -949,15 +949,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        public void Matrix4X4ConverterMissingPropertyThrowsException()
-        {
-            string incompleteJson = "{\"m00\":1.0,\"m01\":0.0,\"m02\":0.0,\"m03\":0.0}";
-            Assert.Throws<SerializationCorruptDataException>(() =>
-                Serializer.JsonDeserialize<Matrix4x4>(incompleteJson)
-            );
-        }
-
-        [Test]
         public void Matrix4X4ConverterInvalidPropertyValueThrowsException()
         {
             string invalidJson =
