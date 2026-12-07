@@ -47,23 +47,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                 catch (Exception) { }
             }
 
-            error = null;
-            for (int attempt = 1; attempt <= WriteAttemptLimit; ++attempt)
+            for (int attempt = 1; ; ++attempt)
             {
                 if (DurableFile.TryWriteAllBytes(path, serialized, out error))
                 {
                     return true;
                 }
 
-                if (!IsTransient(error, path) || attempt == WriteAttemptLimit)
+                if (attempt >= WriteAttemptLimit || !IsTransient(error, path))
                 {
                     return false;
                 }
 
                 Thread.Sleep(WriteRetryDelayMilliseconds * attempt);
             }
-
-            return false;
         }
 
         /* A sharing violation surfaces as IOException or, for some replace paths on Windows, as
