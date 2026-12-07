@@ -36,8 +36,9 @@ including hysteresis and spike threshold. **Per-Type Pool Settings** has a separ
 Any normalized defaults are saved after the Editor becomes idle.
 
 On Windows, a save waits up to about 2 seconds while another process (an indexer, antivirus or
-backup tool) briefly holds the settings file open. Any other write failure, such as a read-only file
-that version control has not checked out, is logged at once without retrying.
+backup tool) briefly holds the settings file open or keeps it from being replaced. Any other write
+failure, such as a read-only file that version control has not checked out, is logged at once
+without retrying.
 
 ![Project Settings window showing Unity Helpers settings](../../images/inspector/unity-helper-settings.png)
 
