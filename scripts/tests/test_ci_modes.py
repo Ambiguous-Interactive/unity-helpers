@@ -978,8 +978,10 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
     ("log_text", "named"),
     [
         (
-            "[Licensing::Client] Successfully resolved entitlement details\n"
-            "License revoked: Unity Pro and Asset Store licenses have been revoked.\n",
+            (
+                "[Licensing::Client] Successfully resolved entitlement details\n"
+                "License revoked: Unity Pro and Asset Store licenses have been revoked.\n"
+            ),
             True,
         ),
         ("[Licensing::Client] Successfully resolved entitlement details\nTests failed\n", False),
