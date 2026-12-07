@@ -343,9 +343,9 @@ workspace height below the toolbar. The window has four tabs:
   or Manual trigger. It also controls the frame budget, build gate and failure threshold, report
   exports and suppression restoration.
 
-Profiles and authored rules live in `ProjectSettings/UnityHelpersValidation.asset`. A change that
-cannot be written to that file is undone; a save waits briefly while another process holds the file
-open on Windows. Rule enablement
+Profiles and authored rules live in `ProjectSettings/UnityHelpersValidation.asset`. An edit to these
+settings that cannot be written to that file is rolled back; a save after Undo or Redo that fails is
+not. On Windows, a save waits briefly while another process holds the file open. Rule enablement
 and severity preferences are shared across profiles; each profile owns its trigger matrix and build
 gate. Changing a rule's enablement or severity immediately updates Issues, the toolbar, Scene overlay
 and Inspector status. Suppression stays applied, and removing an override restores the rule's original
