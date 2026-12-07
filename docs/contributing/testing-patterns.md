@@ -32,7 +32,8 @@ using Unity's allocation constraint. `ProfilerAllocationCounter.Measure` counts 
 allocation events, warms the action first, and rejects truncated results and invalid bounds.
 It returns the least count over five recorder windows, so one-off runtime noise is filtered
 while an allocation made on every call is still counted exactly; assert the size of any state
-the action grows, because growth that skips a window is not reported.
+the action grows, because growth that skips a window is not reported. Pass `samples: 1` for
+one contiguous window when the action exposes no state size to assert.
 Run a retained-allocation positive control before interpreting a zero count. The count is events,
 not allocated bytes; neither helper makes an unsupported player measurable.
 

@@ -59,7 +59,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 map.TryAdd(key << 32, (int)key);
                 set.TryAdd(key << 32);
             }
-            using KeyedObjectPool<int, Texture2D> pool = new(_ => Track(new Texture2D(1, 1)));
+            int resultCapacity = result.Capacity;
+            int indicesCapacity = setIndices.Capacity;
+            int mapCapacity = map.Capacity;
+            int setCapacity = set.Capacity;
+            int produced = 0;
+            using KeyedObjectPool<int, Texture2D> pool = new(_ =>
+            {
+                ++produced;
+                return Track(new Texture2D(1, 1));
+            });
             Action subject = shape switch
             {
                 0 => () =>
@@ -131,11 +140,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                     }
                 },
             };
-            for (int trial = 0; trial < 3; ++trial)
-            {
-                Assert.That(Measure(subject), Is.Zero, $"Shape {shape}, trial {trial}");
-            }
+            Assert.That(Measure(subject), Is.Zero, $"Shape {shape}");
             Assert.That(sum, Is.Not.Zero);
+            Assert.AreEqual(resultCapacity, result.Capacity);
+            Assert.AreEqual(indicesCapacity, setIndices.Capacity);
+            Assert.AreEqual(mapCapacity, map.Capacity);
+            Assert.AreEqual(64, map.Count);
+            Assert.AreEqual(setCapacity, set.Capacity);
+            Assert.AreEqual(64, set.Count);
+            bool pooled = shape == 4;
+            Assert.AreEqual(pooled ? 1 : 0, pool.PoolCount);
+            Assert.AreEqual(pooled ? 1 : 0, produced);
+            Assert.IsTrue(pool.TryTake(1, out Texture2D first));
+            Assert.IsTrue(pool.TryTake(1, out Texture2D second));
+            Assert.AreNotSame(first, second, "The pool retained one item more than once.");
+            Assert.AreEqual(2, produced, "Two takes must reuse at most the one idle item.");
+            Assert.IsTrue(pool.Release(first));
+            Assert.IsTrue(pool.Release(second));
             GC.KeepAlive(retained);
         }
     }

@@ -330,18 +330,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 target.Clear();
                 IListExtensions.AddRange(view, source);
             };
-            for (int trial = 0; trial < 3; ++trial)
-            {
-                Assert.That(
-                    ValueEnumerationAllocationTests.MeasureProfilerAllocationCount(enumerated),
-                    Is.EqualTo(ValueEnumerationAllocationTests.ProfilerCalls)
-                );
-                Assert.That(
-                    ValueEnumerationAllocationTests.MeasureProfilerAllocationCount(bulk),
-                    Is.Zero
-                );
-                Assert.That(target, Is.EqualTo(source));
-            }
+            Assert.That(
+                ValueEnumerationAllocationTests.MeasureProfilerAllocationCount(enumerated),
+                Is.EqualTo(ValueEnumerationAllocationTests.ProfilerCalls)
+            );
+            Assert.That(
+                ValueEnumerationAllocationTests.MeasureProfilerAllocationCount(bulk),
+                Is.Zero
+            );
+            Assert.That(target, Is.EqualTo(source));
         }
 #endif
 

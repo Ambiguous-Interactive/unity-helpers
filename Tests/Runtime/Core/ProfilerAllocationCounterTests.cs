@@ -89,6 +89,49 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         }
 
         [Test]
+        public void SingleWindowReportsAOneOffAllocation()
+        {
+            IgnoreUnlessPerCallAllocationsAreObserved();
+            object[] retained = new object[1];
+            int allocatingCall = Warmup + Iterations / 2;
+            int calls = 0;
+            Action oneOff = () =>
+            {
+                if (calls == allocatingCall)
+                {
+                    retained[0] = new object();
+                }
+                ++calls;
+            };
+            long events = ProfilerAllocationCounter.Measure(
+                oneOff,
+                Iterations,
+                Capacity,
+                Warmup,
+                samples: 1
+            );
+            Assert.AreEqual(Warmup + Iterations, calls);
+            Assert.AreEqual(1, events);
+            GC.KeepAlive(retained);
+        }
+
+        [TestCase(0, TestName = "WindowCount.Zero.IsRefused")]
+        [TestCase(-1, TestName = "WindowCount.Negative.IsRefused")]
+        [TestCase(
+            ProfilerAllocationCounter.MinimumSampleCount + 1,
+            TestName = "WindowCount.AboveMaximum.IsRefused"
+        )]
+        public void OutOfRangeWindowCountIsRefused(int samples)
+        {
+            int calls = 0;
+            Action count = () => ++calls;
+            Assert.Throws<AssertionException>(() =>
+                ProfilerAllocationCounter.Measure(count, Iterations, Capacity, Warmup, samples)
+            );
+            Assert.AreEqual(0, calls);
+        }
+
+        [Test]
         public void TruncatedWindowIsRefused()
         {
             IgnoreUnlessPerCallAllocationsAreObserved();

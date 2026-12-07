@@ -19,17 +19,23 @@ namespace WallstopStudios.UnityHelpers.TestSupport
         private const int MaximumIterations = 20000;
         private const int MaximumWarmup = 1024;
 
-        /// <summary>Returns the least event count over <see cref="MinimumSampleCount"/> windows, refusing unavailable or truncated recorder results.</summary>
+        /// <summary>Returns the least event count over <paramref name="samples"/> windows, refusing unavailable or truncated recorder results.</summary>
         /// <remarks>
-        /// Accepts 1–20000 iterations, 1–131072 sample slots, and 0–1024 warmup calls. Each window
-        /// invokes the action <paramref name="iterations"/> times, so the action runs
-        /// <c>warmup + iterations * MinimumSampleCount</c> times in all. Runtime bookkeeping on the
-        /// measuring thread only adds events to a window, so the least window still reports an
-        /// allocation every call makes exactly. Amortized growth that skips a window is not
-        /// reported; assert the size of any state the action grows. Run a retained-allocation
-        /// positive control before interpreting zero events.
+        /// Accepts 1–20000 iterations, 1–131072 sample slots, 0–1024 warmup calls, and 1–5 windows.
+        /// Each window invokes the action <paramref name="iterations"/> times, so the action runs
+        /// <c>warmup + iterations * samples</c> times in all. Runtime bookkeeping on the measuring
+        /// thread only adds events to a window, so the least window still reports an allocation
+        /// every call makes exactly. Amortized growth that skips a window is not reported: assert
+        /// the size of any state the action can grow, or pass one window when no size is observable.
+        /// Run a retained-allocation positive control before interpreting zero events.
         /// </remarks>
-        public static long Measure(Action action, int iterations, int capacity, int warmup = 64)
+        public static long Measure(
+            Action action,
+            int iterations,
+            int capacity,
+            int warmup = 64,
+            int samples = MinimumSampleCount
+        )
         {
             if (
                 action == null
@@ -39,6 +45,8 @@ namespace WallstopStudios.UnityHelpers.TestSupport
                 || MaximumCapacity < capacity
                 || warmup < 0
                 || MaximumWarmup < warmup
+                || samples < 1
+                || MinimumSampleCount < samples
             )
             {
                 Assert.Fail("The profiler measurement requires bounded inputs and an action.");
@@ -48,7 +56,7 @@ namespace WallstopStudios.UnityHelpers.TestSupport
                 action();
             }
             long minimum = long.MaxValue;
-            for (int window = 0; window < MinimumSampleCount; ++window)
+            for (int window = 0; window < samples; ++window)
             {
                 long count = MeasureWindow(action, iterations, capacity);
                 if (count < minimum)

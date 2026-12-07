@@ -199,15 +199,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 ProfilerCapacity
             );
             Assert.AreEqual(0, negative);
+            /*
+                One window each: the scopes expose no state size to assert, so a minimum over
+                windows could hide amortized growth that a single contiguous window catches.
+            */
+            const int singleWindow = 1;
             long baseline = ProfilerAllocationCounter.Measure(
                 ManualOperation,
                 ProfilerIterations,
-                ProfilerCapacity
+                ProfilerCapacity,
+                samples: singleWindow
             );
             long candidate = ProfilerAllocationCounter.Measure(
                 ScopedOperation,
                 ProfilerIterations,
-                ProfilerCapacity
+                ProfilerCapacity,
+                samples: singleWindow
             );
             TestContext.WriteLine(
                 $"EDITOR_SCOPES baseline={baseline} scoped={candidate} control={positive}"

@@ -15,13 +15,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             .MinimumSampleCount;
 
         /// <summary>Measures the least allocation event count over the shared bounded recorder's windows.</summary>
-        public static long Measure(Action action, int iterations, int capacity, int warmup = 64)
+        public static long Measure(
+            Action action,
+            int iterations,
+            int capacity,
+            int warmup = 64,
+            int samples = MinimumSampleCount
+        )
         {
             return TestSupport.ProfilerAllocationCounter.Measure(
                 action,
                 iterations,
                 capacity,
-                warmup
+                warmup,
+                samples
             );
         }
     }
