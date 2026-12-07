@@ -150,7 +150,8 @@ misreads a wrapper containing null slots; upgrade every reader before writing th
 
 A payload that omits a nullable value decodes it as null, because it carries no presence to
 reconstruct. Writes record null and present-default values distinctly, so a legacy comparer hash
-for a nullable map differs from one computed over a payload without presence. Use the save
+for a nullable map that holds a null or default value can differ from one computed over a
+payload without presence. Use the save
 API for retained data rather than persisting comparer hashes. Generated map members also support
 nullable keys and values; nullable repeated collection elements remain unsupported. Fresh stripped-player qualification remains tracked in
 [#953](https://github.com/Ambiguous-Interactive/unity-helpers/issues/953).
