@@ -54,7 +54,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                     return true;
                 }
 
-                if (attempt >= WriteAttemptLimit || !IsTransient(error, path))
+                if (WriteAttemptLimit <= attempt || !IsTransient(error, path))
                 {
                     return false;
                 }
