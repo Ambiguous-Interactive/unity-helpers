@@ -117,10 +117,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             IgnoreWithoutWorkerThreads();
             long steps = 0;
             /*
-                The worker cannot finish until the timed call has returned, so a caller that pauses
-                before that call cannot see the worker already done.
+                The worker cannot finish until the timed call has returned, however long the caller
+                pauses before it: it waits without a timeout, and the finally block always releases
+                it. The event is disposed only once the worker has exited, so a worker that outlasts
+                the bounded cleanup wait never touches a disposed event.
             */
-            using ManualResetEventSlim timedCallReturned = new(false);
+            ManualResetEventSlim timedCallReturned = new(false);
             Action body = () =>
             {
                 for (int step = 0; step < ProgressingSteps; ++step)
@@ -128,25 +130,48 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                     Thread.Sleep(ProgressingStepMilliseconds);
                     Interlocked.Increment(ref steps);
                 }
-                timedCallReturned.Wait(GenerousHardCap);
+                timedCallReturned.Wait();
             };
 
-            bool joinedInTime;
-            bool workerExited;
-            if (useTasks)
+            bool joinedInTime = false;
+            bool workerExited = false;
+            Task task = null;
+            Thread thread = null;
+            try
             {
-                Task worker = Task.Run(body);
-                joinedInTime = worker.Wait(StallTimeout);
-                timedCallReturned.Set();
-                workerExited = worker.Wait(GenerousHardCap);
+                if (useTasks)
+                {
+                    task = Task.Run(body);
+                    joinedInTime = task.Wait(StallTimeout);
+                }
+                else
+                {
+                    Thread started = new(() => body()) { IsBackground = true };
+                    started.Start();
+                    thread = started;
+                    joinedInTime = thread.Join(StallTimeout);
+                }
             }
-            else
+            finally
             {
-                Thread worker = new(() => body()) { IsBackground = true };
-                worker.Start();
-                joinedInTime = worker.Join(StallTimeout);
                 timedCallReturned.Set();
-                workerExited = worker.Join(GenerousHardCap);
+                if (task != null)
+                {
+                    workerExited = task.Wait(GenerousHardCap);
+                }
+                else if (thread != null)
+                {
+                    workerExited = thread.Join(GenerousHardCap);
+                }
+                else
+                {
+                    workerExited = true;
+                }
+
+                if (workerExited)
+                {
+                    timedCallReturned.Dispose();
+                }
             }
 
             Assert.That(
