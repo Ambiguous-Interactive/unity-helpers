@@ -21,6 +21,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
     {
         private const int LockHoldMilliseconds = 1000;
 
+        // Only Windows enforces FileShare.None against a rename over the locked file.
+        private static void RequireWindowsFileSharing()
+        {
+            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                Assert.Ignore("Windows file-sharing locks are required.");
+            }
+        }
+
         [Test]
         public void TryPersistRetriesPastABriefLockAndWritesTheAsset()
         {
@@ -196,15 +205,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                 settings._failedTestsOutputDirectory = originalDirectory;
                 settings.WGroupFoldoutsStartCollapsed = originalStartCollapsed;
                 settings.SaveSettings();
-            }
-        }
-
-        // Only Windows enforces FileShare.None against a rename over the locked file.
-        private static void RequireWindowsFileSharing()
-        {
-            if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                Assert.Ignore("Windows file-sharing locks are required.");
             }
         }
     }
