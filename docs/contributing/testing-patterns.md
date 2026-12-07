@@ -30,6 +30,9 @@ run, so callbacks cannot reenter cleanup or register more resources.
 `AllocationProbe.IgnoreWhenUnmeasurable()` requires a known allocation to be observable before
 using Unity's allocation constraint. `ProfilerAllocationCounter.Measure` counts current-thread
 allocation events, warms the action first, and rejects truncated results and invalid bounds.
+It returns the least count over five recorder windows, so one-off runtime noise is filtered
+while an allocation made on every call is still counted exactly; assert the size of any state
+the action grows, because growth that skips a window is not reported.
 Run a retained-allocation positive control before interpreting a zero count. The count is events,
 not allocated bytes; neither helper makes an unsupported player measurable.
 

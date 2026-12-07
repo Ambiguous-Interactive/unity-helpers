@@ -283,7 +283,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 capacity,
                 warmup
             );
-            Assert.AreEqual(iterations + warmup, referenceSuccesses);
+            Assert.AreEqual(
+                warmup + iterations * ProfilerAllocationCounter.MinimumSampleCount,
+                referenceSuccesses
+            );
             Assert.AreEqual(referenceSuccesses, directSuccesses);
             Assert.AreEqual(reference, direct);
             if (referenceEvents == 0)

@@ -350,7 +350,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             };
             long events = ProfilerAllocationCounter.Measure(enumerate, iterations, capacity);
             Assert.That(events, Is.Zero);
-            Assert.That(sum, Is.EqualTo((iterations + 64) * 6));
+            Assert.That(
+                sum,
+                Is.EqualTo((64 + iterations * ProfilerAllocationCounter.MinimumSampleCount) * 6)
+            );
         }
 
         [Test]

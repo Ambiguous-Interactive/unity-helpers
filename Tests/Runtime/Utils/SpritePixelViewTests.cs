@@ -218,8 +218,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             const int warmup = 8;
             long ownedEvents = ProfilerAllocationCounter.Measure(withCopy, calls, 256, warmup);
             long viewEvents = ProfilerAllocationCounter.Measure(withoutCopy, calls, 256, warmup);
-            Assert.AreEqual(calls + warmup, ownedSuccesses);
-            Assert.AreEqual(calls + warmup, viewSuccesses);
+            int expectedCalls = warmup + calls * ProfilerAllocationCounter.MinimumSampleCount;
+            Assert.AreEqual(expectedCalls, ownedSuccesses);
+            Assert.AreEqual(expectedCalls, viewSuccesses);
             Assert.Less(0, alphaSum);
             if (ownedEvents == 0)
             {
