@@ -230,6 +230,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return value;
         }
 
+        private static OmittedValueVolume DecodeVolume(OmittedValueBackend backend, byte[] bytes)
+        {
+            switch (backend)
+            {
+                case OmittedValueBackend.ProtobufNet:
+                    return ProtobufNetDecode<OmittedValueVolume>(bytes);
+                case OmittedValueBackend.WallstopProto:
+                    return WProtoDecode<OmittedValueVolume>(bytes);
+                default:
+                    return Serializer.ProtoDeserialize<OmittedValueVolume>(bytes);
+            }
+        }
+
         /* Each payload names the bytes it feeds, so one row can cover several encodings of "empty". */
         private static OmittedValueEntryPoint[] ProtoEntryPoints<T>(
             OmittedValueBackend backend,
@@ -393,7 +406,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 expected == null ? null : () => expected(),
                 Typed(equivalent),
                 ProtoEntryPoints(backend, member, fieldNumber, zeroByteRoot, emptyRootField),
-                variant
+                variant,
+                member == null ? null : volume => member(volume),
+                member == null ? null : () => DecodeVolume(backend, Array.Empty<byte>())
             );
         }
 
@@ -1079,43 +1094,48 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         private static void AddSurrogateRows(List<OmittedValueRow> rows)
         {
             const string Zero = "every field 0";
-            Surrogated(rows, volume => volume.vector2, 1, Zero);
-            Surrogated(rows, volume => volume.vector3, 2, Zero);
-            Surrogated(rows, volume => volume.vector4, 3, Zero);
-            Surrogated(rows, volume => volume.matrix4x4, 4, "every element 0");
+            Surrogated(rows, volume => volume.vector2.Value, 1, Zero);
+            Surrogated(rows, volume => volume.vector3.Value, 2, Zero);
+            Surrogated(rows, volume => volume.vector4.Value, 3, Zero);
+            Surrogated(rows, volume => volume.matrix4x4.Value, 4, "every element 0");
             Surrogated(
                 rows,
-                volume => volume.keyframe,
+                volume => volume.keyframe.Value,
                 5,
                 "time, value, tangents and weights 0, weightedMode None"
             );
-            Surrogated(rows, volume => volume.boneWeight, 6, "weights and bone indices 0");
-            Surrogated(rows, volume => volume.quaternion, 7, Zero);
-            Surrogated(rows, volume => volume.color, 8, Zero);
-            Surrogated(rows, volume => volume.color32, 9, Zero);
-            Surrogated(rows, volume => volume.rect, 10, Zero);
-            Surrogated(rows, volume => volume.rectInt, 11, Zero);
+            Surrogated(rows, volume => volume.boneWeight.Value, 6, "weights and bone indices 0");
+            Surrogated(rows, volume => volume.quaternion.Value, 7, Zero);
+            Surrogated(rows, volume => volume.color.Value, 8, Zero);
+            Surrogated(rows, volume => volume.color32.Value, 9, Zero);
+            Surrogated(rows, volume => volume.rect.Value, 10, Zero);
+            Surrogated(rows, volume => volume.rectInt.Value, 11, Zero);
             Surrogated(
                 rows,
-                volume => volume.bounds,
+                volume => volume.bounds.Value,
                 12,
                 Zero,
                 limits: "finite extents above float.MaxValue / 2 use extent tags 7-9"
             );
-            Surrogated(rows, volume => volume.boundsInt, 13, Zero);
-            Surrogated(rows, volume => volume.vector2Int, 14, Zero);
-            Surrogated(rows, volume => volume.vector3Int, 15, Zero);
+            Surrogated(rows, volume => volume.boundsInt.Value, 13, Zero);
+            Surrogated(rows, volume => volume.vector2Int.Value, 14, Zero);
+            Surrogated(rows, volume => volume.vector3Int.Value, 15, Zero);
             Surrogated(
                 rows,
-                volume => volume.resolution,
+                volume => volume.resolution.Value,
                 16,
                 "width, height and refresh rate 0",
                 limits: "Unity 2021.3 keeps only the rounded whole-hertz rate"
             );
             Surrogated<FastVector2Int>(rows, null, 0, Zero, limits: NotAGeneratedMemberLimit);
             Surrogated<FastVector3Int>(rows, null, 0, Zero, limits: NotAGeneratedMemberLimit);
-            Surrogated(rows, volume => volume.parabola, 17, "length, coefficients and height 0");
-            Surrogated(rows, volume => volume.immutableBitSet, 18, "capacity 0, no bits set");
+            Surrogated(
+                rows,
+                volume => volume.parabola.Value,
+                17,
+                "length, coefficients and height 0"
+            );
+            Surrogated(rows, volume => volume.immutableBitSet.Value, 18, "capacity 0, no bits set");
         }
 
         private static void AddMarshalRows(List<OmittedValueRow> rows)

@@ -61,14 +61,21 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
                     return;
                 }
 
-                WProtoFormatterProvider.Register(FastVector2Int.WProtoFormatter.Instance);
-                WProtoFormatterProvider.Register(FastVector3Int.WProtoFormatter.Instance);
-                WProtoFormatterProvider.Register(WGuid.WProtoFormatter.Instance);
-                WProtoFormatterProvider.Register(RandomState.WProtoFormatter.Instance);
-                WProtoBcl.RegisterAll();
+                Install(WProtoProviderRegistrar.Instance);
 
                 Volatile.Write(ref _registered, true);
             }
+        }
+
+        /// <summary>Hands every built-in formatter and root marshal to <paramref name="registrar"/>.</summary>
+        /// <param name="registrar">Receives each registration in installation order.</param>
+        internal static void Install(IWProtoBuiltInRegistrar registrar)
+        {
+            registrar.RegisterFormatter(FastVector2Int.WProtoFormatter.Instance);
+            registrar.RegisterFormatter(FastVector3Int.WProtoFormatter.Instance);
+            registrar.RegisterFormatter(WGuid.WProtoFormatter.Instance);
+            registrar.RegisterFormatter(RandomState.WProtoFormatter.Instance);
+            WProtoBcl.Install(registrar);
         }
     }
 }
