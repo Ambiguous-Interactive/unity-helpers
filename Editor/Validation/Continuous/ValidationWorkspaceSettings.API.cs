@@ -6,10 +6,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 #if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
-    using System.IO;
     using UnityEditor;
-    using UnityEditorInternal;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Editor.Settings;
     using UnityEngine;
 
     public sealed partial class ValidationWorkspaceSettings
@@ -419,43 +418,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
         private bool TryPersist(out string error)
         {
-            string stagedPath =
-                "ProjectSettings/.UnityHelpersValidation." + Guid.NewGuid().ToString("N") + ".tmp";
-            try
-            {
-                InternalEditorUtility.SaveToSerializedFileAndForget(
-                    new UnityEngine.Object[] { this },
-                    stagedPath,
-                    true
-                );
-                byte[] serialized = File.ReadAllBytes(stagedPath);
-                if (
-                    !DurableFile.TryWriteAllBytes(
-                        "ProjectSettings/UnityHelpersValidation.asset",
-                        serialized,
-                        out Exception failure
-                    )
+            if (
+                SettingsAssetPersistence.TryPersist(
+                    this,
+                    "ProjectSettings/UnityHelpersValidation.asset",
+                    out Exception failure
                 )
-                {
-                    error = failure?.Message ?? "Could not persist validation workspace settings.";
-                    return false;
-                }
+            )
+            {
                 error = null;
                 return true;
             }
-            catch (Exception exception)
-            {
-                error = exception.Message;
-                return false;
-            }
-            finally
-            {
-                try
-                {
-                    File.Delete(stagedPath);
-                }
-                catch (Exception) { }
-            }
+
+            error = failure?.Message ?? "Could not persist validation workspace settings.";
+            return false;
         }
 
         private bool TryChange(string operation, Action mutation, out string error)

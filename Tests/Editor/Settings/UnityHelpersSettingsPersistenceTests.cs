@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
 {
 #if UNITY_EDITOR
     using System;
+    using System.Diagnostics;
     using System.IO;
     using System.Threading;
     using System.Threading.Tasks;
@@ -18,6 +19,73 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
     public sealed class UnityHelpersSettingsPersistenceTests : CommonTestBase
     {
         private const int LockHoldMilliseconds = 1000;
+
+        [Test]
+        [UnityPlatform(RuntimePlatform.WindowsEditor)]
+        public void TryPersistRetriesPastABriefLockAndWritesTheAsset()
+        {
+            string marker = $"SharedPersistenceProbe{Guid.NewGuid():N}";
+            TextAsset asset = Track(new TextAsset(marker));
+            string path = $"Temp/SettingsAssetPersistenceProbe{Guid.NewGuid():N}.asset";
+            File.WriteAllText(path, "seed");
+            Task release = null;
+
+            try
+            {
+                FileStream holder = new(path, FileMode.Open, FileAccess.Read, FileShare.None);
+                release = Task.Run(() =>
+                {
+                    Thread.Sleep(LockHoldMilliseconds);
+                    holder.Dispose();
+                });
+
+                Stopwatch elapsed = Stopwatch.StartNew();
+                bool persisted = SettingsAssetPersistence.TryPersist(
+                    asset,
+                    path,
+                    out Exception error
+                );
+                elapsed.Stop();
+
+                Assert.IsTrue(
+                    persisted,
+                    $"TryPersist failed after {elapsed.ElapsedMilliseconds} ms: {error}"
+                );
+                Assert.IsNull(error);
+                Assert.That(
+                    elapsed.ElapsedMilliseconds,
+                    Is.GreaterThanOrEqualTo(LockHoldMilliseconds / 2)
+                );
+                StringAssert.Contains(marker, File.ReadAllText(path));
+            }
+            finally
+            {
+                release?.Wait();
+                File.Delete(path);
+            }
+        }
+
+        [Test]
+        public void TryPersistFailsWithoutRetryingANonTransientError()
+        {
+            TextAsset asset = Track(new TextAsset("probe"));
+
+            Stopwatch elapsed = Stopwatch.StartNew();
+            bool persisted = SettingsAssetPersistence.TryPersist(
+                asset,
+                "Temp/bad\0name.asset",
+                out Exception error
+            );
+            elapsed.Stop();
+
+            Assert.IsFalse(persisted);
+            Assert.IsNotNull(error);
+            Assert.That(
+                elapsed.ElapsedMilliseconds,
+                Is.LessThan(SettingsAssetPersistence.WriteRetryDelayMilliseconds * 10),
+                $"Non-transient {error?.GetType().Name} was retried."
+            );
+        }
 
         [Test]
         public void SaveSettingsWritesInMemoryValuesToProjectSettingsFile()
