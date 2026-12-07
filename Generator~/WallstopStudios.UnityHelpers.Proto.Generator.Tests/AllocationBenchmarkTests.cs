@@ -182,7 +182,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 return Stopwatch.GetTimestamp();
             }
             long minimumAllocatedBytes = long.MaxValue;
-            for (int sample = 0; sample < AllocationSampling.DefaultRepeats; ++sample)
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
             {
                 Measurement measurement = MeasureWallstopProtoSerialize(
                     original,
@@ -191,8 +191,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 );
                 minimumAllocatedBytes = Math.Min(minimumAllocatedBytes, measurement.AllocatedBytes);
             }
-            Assert.AreEqual(2 * AllocationSampling.DefaultRepeats, clockCalls);
-            Assert.GreaterOrEqual(clockBytes, 2048 * AllocationSampling.DefaultRepeats);
+            Assert.AreEqual(2 * ThreadAllocationCounter.MinimumSampleCount, clockCalls);
+            Assert.GreaterOrEqual(clockBytes, 2048 * ThreadAllocationCounter.MinimumSampleCount);
             Assert.AreEqual(0, minimumAllocatedBytes);
         }
 

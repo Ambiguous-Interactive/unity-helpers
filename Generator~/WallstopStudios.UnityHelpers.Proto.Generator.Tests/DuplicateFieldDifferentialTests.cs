@@ -169,7 +169,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             Assert.Less(controlStart, ThreadAllocationCounter.Read());
 
             int checksum = 0;
-            long allocated = AllocationSampling.MinimumAllocatedBytes(() =>
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
                 for (int index = 0; index < 128; ++index)
                 {
@@ -180,7 +180,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                     }
                 }
             });
-            Assert.AreEqual(AllocationSampling.DefaultRepeats * 128, checksum);
+            Assert.AreEqual(ThreadAllocationCounter.MinimumSampleCount * 128, checksum);
             Assert.AreEqual(0, allocated);
         }
 

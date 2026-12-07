@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
     using System.Collections.Generic;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Extension;
+    using ThreadAllocationCounter = WallstopStudios.UnityHelpers.Tests.Core.ThreadAllocationCounter;
 
     [TestFixture]
     public sealed class GeneratorFastPathTests
@@ -260,18 +261,14 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             Assert.That(warm, Is.Not.Empty);
             Assert.That(warmDisplay, Is.Not.Empty);
 
-            /* Runtime bookkeeping only adds bytes to a sample, so the least of several is exact. */
-            long allocated = long.MaxValue;
-            for (int sample = 0; sample < 5; ++sample)
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                long before = GC.GetAllocatedBytesForCurrentThread();
                 for (int iteration = 0; iteration < 64; ++iteration)
                 {
                     _ = SmallEnumWEnumHelpers.ToCachedName(SmallEnum.Second);
                     _ = DisplayEnumWEnumHelpers.ToDisplayName(DisplayEnum.A);
                 }
-                allocated = Math.Min(allocated, GC.GetAllocatedBytesForCurrentThread() - before);
-            }
+            });
             Assert.That(allocated, Is.Zero);
         }
 

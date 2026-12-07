@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     using System.Text;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
+    using ThreadAllocationCounter = WallstopStudios.UnityHelpers.Tests.Core.ThreadAllocationCounter;
 
     /// <summary>
     /// Pins <c>[WProtoInclude]</c> polymorphism against protobuf-net 3.2.56.
@@ -415,15 +416,18 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             Action presentLoop = ReadListLoop(formatter, storage, payloadLength, iterations);
             Action absentLoop = ReadListLoop(formatter, storage, absentLength, iterations);
             Action collectionLoop = NewListLoop(count, iterations);
-            long[] presentSamples = new long[AllocationSampling.DefaultRepeats];
-            long[] absentSamples = new long[AllocationSampling.DefaultRepeats];
-            long[] collectionSamples = new long[AllocationSampling.DefaultRepeats];
-            long presentBytes = AllocationSampling.MinimumAllocatedBytes(
+            long[] presentSamples = new long[ThreadAllocationCounter.MinimumSampleCount];
+            long[] absentSamples = new long[ThreadAllocationCounter.MinimumSampleCount];
+            long[] collectionSamples = new long[ThreadAllocationCounter.MinimumSampleCount];
+            long presentBytes = ThreadAllocationCounter.MinimumAllocatedBytes(
                 presentLoop,
                 presentSamples
             );
-            long absentBytes = AllocationSampling.MinimumAllocatedBytes(absentLoop, absentSamples);
-            long collectionBytes = AllocationSampling.MinimumAllocatedBytes(
+            long absentBytes = ThreadAllocationCounter.MinimumAllocatedBytes(
+                absentLoop,
+                absentSamples
+            );
+            long collectionBytes = ThreadAllocationCounter.MinimumAllocatedBytes(
                 collectionLoop,
                 collectionSamples
             );

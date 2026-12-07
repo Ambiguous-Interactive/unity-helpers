@@ -25,8 +25,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             };
             using AllocationMeasurementScope scope = AllocationMeasurementScope.Start();
             Assert.AreEqual(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
-            long allocated = AllocationSampling.MinimumAllocatedBytes(body);
-            Assert.AreEqual(AllocationSampling.DefaultRepeats * 49_995_000L, sum);
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(body);
+            Assert.AreEqual(ThreadAllocationCounter.MinimumSampleCount * 49_995_000L, sum);
             Assert.AreEqual(0, allocated);
         }
 

@@ -38,6 +38,10 @@
       Include="../../Editor/Tools/AnalyzerPolicyExamples.cs"
       Link="AnalyzerPolicyExamples.cs"
     />
+    <Compile
+      Include="../../Tests/Core/ThreadAllocationCounter.cs"
+      Link="ThreadAllocationCounter.cs"
+    />
   </ItemGroup>
 
   <ItemGroup>
