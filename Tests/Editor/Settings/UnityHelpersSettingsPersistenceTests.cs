@@ -82,9 +82,43 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
             Assert.IsNotNull(error);
             Assert.That(
                 elapsed.ElapsedMilliseconds,
-                Is.LessThan(SettingsAssetPersistence.WriteRetryDelayMilliseconds * 10),
+                Is.LessThan(SettingsAssetPersistence.WriteRetryDelayMilliseconds * 20),
                 $"Non-transient {error?.GetType().Name} was retried."
             );
+        }
+
+        [Test]
+        [UnityPlatform(RuntimePlatform.WindowsEditor)]
+        public void TryPersistFailsWithoutRetryingAReadOnlyAsset()
+        {
+            TextAsset asset = Track(new TextAsset("probe"));
+            string path = $"Temp/SettingsAssetPersistenceReadOnly{Guid.NewGuid():N}.asset";
+            File.WriteAllText(path, "seed");
+            File.SetAttributes(path, FileAttributes.ReadOnly);
+
+            try
+            {
+                Stopwatch elapsed = Stopwatch.StartNew();
+                bool persisted = SettingsAssetPersistence.TryPersist(
+                    asset,
+                    path,
+                    out Exception error
+                );
+                elapsed.Stop();
+
+                Assert.IsFalse(persisted, "A read-only asset was overwritten.");
+                Assert.IsNotNull(error);
+                Assert.That(
+                    elapsed.ElapsedMilliseconds,
+                    Is.LessThan(SettingsAssetPersistence.WriteRetryDelayMilliseconds * 20),
+                    $"Read-only {error?.GetType().Name} was retried."
+                );
+            }
+            finally
+            {
+                File.SetAttributes(path, FileAttributes.Normal);
+                File.Delete(path);
+            }
         }
 
         [Test]

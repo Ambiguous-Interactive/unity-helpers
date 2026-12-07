@@ -55,7 +55,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                     return true;
                 }
 
-                if (!IsTransient(error) || attempt == WriteAttemptLimit)
+                if (!IsTransient(error, path) || attempt == WriteAttemptLimit)
                 {
                     return false;
                 }
@@ -67,16 +67,31 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         }
 
         /* A sharing violation surfaces as IOException or, for some replace paths on Windows, as
-           UnauthorizedAccessException. Bad arguments and missing directories never clear. */
-        private static bool IsTransient(Exception error)
+           UnauthorizedAccessException. Bad arguments, missing directories, a read-only asset
+           (for example one a version-control client has not checked out) and a directory at
+           the destination never clear, so they fail at once. */
+        private static bool IsTransient(Exception error, string path)
         {
-            return error is UnauthorizedAccessException
-                || (
-                    error is IOException
-                    && error is not DirectoryNotFoundException
-                    && error is not PathTooLongException
-                    && error is not DriveNotFoundException
-                );
+            if (error is UnauthorizedAccessException)
+            {
+                try
+                {
+                    return !Directory.Exists(path)
+                        && (
+                            !File.Exists(path)
+                            || (File.GetAttributes(path) & FileAttributes.ReadOnly) == 0
+                        );
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+
+            return error is IOException
+                && error is not DirectoryNotFoundException
+                && error is not PathTooLongException
+                && error is not DriveNotFoundException;
         }
     }
 #endif
