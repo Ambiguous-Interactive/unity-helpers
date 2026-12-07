@@ -343,7 +343,9 @@ workspace height below the toolbar. The window has four tabs:
   or Manual trigger. It also controls the frame budget, build gate and failure threshold, report
   exports and suppression restoration.
 
-Profiles and authored rules live in `ProjectSettings/UnityHelpersValidation.asset`. Rule enablement
+Profiles and authored rules live in `ProjectSettings/UnityHelpersValidation.asset`. An edit to these
+settings that cannot be written to that file is rolled back; a save after Undo or Redo that fails is
+not. On Windows, a save waits briefly while another process holds the file open. Rule enablement
 and severity preferences are shared across profiles; each profile owns its trigger matrix and build
 gate. Changing a rule's enablement or severity immediately updates Issues, the toolbar, Scene overlay
 and Inspector status. Suppression stays applied, and removing an override restores the rule's original
@@ -396,9 +398,11 @@ if (!workspace.TryConfigureProfile(release, out error))
 ```
 
 Call these operations on the editor thread. Successful changes persist the existing Unity
-settings format and enter Unity's Undo history; undo and redo persist their restored values even
-when Sentinel is disabled. Writes stage Unity's serialized data before publishing it. Failed
-writes restore the previous in-memory values. File replacement has the platform durability limits
+settings format and enter Unity's Undo history; undo and redo try to persist their restored values
+even when Sentinel is disabled, until the next domain reload. Writes stage Unity's serialized data
+before publishing it. When a change through these operations fails to write, the previous in-memory
+values are restored; when a save after Undo or Redo fails, the in-memory values stay as Undo left
+them and can differ from the file. File replacement has the platform durability limits
 of `DurableFile`; unrelated external edits to the settings file are outside Unity Undo's guarantees.
 
 ### Authoring and fixing rules

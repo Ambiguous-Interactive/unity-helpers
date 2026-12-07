@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
     using UnityEngine.Serialization;
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
+    using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.CustomDrawers;
     using WallstopStudios.UnityHelpers.Editor.Utils;
@@ -26,10 +27,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
     /// <remarks>
     /// Currently exposes pagination defaults for <see cref="CustomDrawers.StringInListDrawer"/> and companion editor tooling (SerializableSet, WEnumToggleButtons, WButton trays, duplicate highlighting).
     /// </remarks>
-    [FilePath(
-        "ProjectSettings/UnityHelpersSettings.asset",
-        FilePathAttribute.Location.ProjectFolder
-    )]
+    [FilePath(ProjectSettingsPath, FilePathAttribute.Location.ProjectFolder)]
     public sealed class UnityHelpersSettings : ScriptableSingleton<UnityHelpersSettings>
     {
         public const int MinPageSize = 5;
@@ -137,6 +135,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         /// </summary>
         public const string DefaultFailedTestsOutputDirectory = "";
         internal const string PoolPurgingFoldoutKey = "PoolPurging";
+        internal const string ProjectSettingsPath = "ProjectSettings/UnityHelpersSettings.asset";
 
         private const float SettingsLabelWidth = 260f;
         private const float SettingsMinFieldWidth = 110f;
@@ -3862,7 +3861,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             EnsureWButtonCustomColorDefaults();
             EnsureWEnumToggleButtonsCustomColorDefaults();
             ApplyRuntimeConfiguration();
-            Save(true);
+            PersistToProjectSettings();
             OnSettingsSaved?.Invoke();
         }
 
@@ -4231,6 +4230,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             }
 
             SaveSettings();
+        }
+
+        private void PersistToProjectSettings()
+        {
+            if (
+                !SettingsAssetPersistence.TryPersist(this, ProjectSettingsPath, out Exception error)
+            )
+            {
+                this.LogError($"Could not write {ProjectSettingsPath}.", error);
+            }
         }
 
         private void InvalidateSerializableTypePatternCache()
