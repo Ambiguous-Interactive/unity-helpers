@@ -19,6 +19,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
     {
         internal const int WriteAttemptLimit = 10;
         internal const int WriteRetryDelayMilliseconds = 50;
+        private const int ErrorSharingViolation = 32;
+        private const int ErrorLockViolation = 33;
 
         internal static bool TryPersist(UnityEngine.Object asset, string path, out Exception error)
         {
@@ -54,7 +56,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                     return true;
                 }
 
-                if (WriteAttemptLimit <= attempt || !IsTransient(error, path))
+                if (WriteAttemptLimit <= attempt || !IsTransient(error))
                 {
                     return false;
                 }
@@ -63,32 +65,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             }
         }
 
-        /* A sharing violation surfaces as IOException or, for some replace paths on Windows, as
-           UnauthorizedAccessException. Bad arguments, missing directories, a read-only asset
-           (for example one a version-control client has not checked out) and a directory at
-           the destination never clear, so they fail at once. */
-        private static bool IsTransient(Exception error, string path)
+        /* Measured on Windows: a held lock fails DurableFile's replace with IOException
+           HResult 0x80070020 (sharing violation) whatever the holder's share mode, while a
+           read-only target fails with UnauthorizedAccessException. Only sharing and lock
+           violations can clear on their own; everything else fails at once. */
+        private static bool IsTransient(Exception error)
         {
-            if (error is UnauthorizedAccessException)
+            if (error is not IOException)
             {
-                try
-                {
-                    return !Directory.Exists(path)
-                        && (
-                            !File.Exists(path)
-                            || (File.GetAttributes(path) & FileAttributes.ReadOnly) == 0
-                        );
-                }
-                catch (Exception)
-                {
-                    return false;
-                }
+                return false;
             }
 
-            return error is IOException
-                && error is not DirectoryNotFoundException
-                && error is not PathTooLongException
-                && error is not DriveNotFoundException;
+            int code = error.HResult & 0xFFFF;
+            return code == ErrorSharingViolation || code == ErrorLockViolation;
         }
     }
 #endif
