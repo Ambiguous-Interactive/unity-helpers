@@ -428,7 +428,7 @@
     },
     {
       "name": "unity-mcp-fixture-runner",
-      "sha256": "0886f9b2d30df5e6be67ce0a211291254813a7c2981030336545aadb6ccd8c18",
+      "sha256": "d9c1b274a27ee731c0dcd48ab35418819913fa5528111bedd5ab1436cd408a7d",
       "parts": [
         "unity-mcp-fixture-runner-part-1.md",
         "unity-mcp-fixture-runner-part-2.md",

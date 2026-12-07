@@ -115,7 +115,7 @@ Disclosure identifies authorship; it never grants permission to answer an outsid
 - Treat line comments as potentially general policy: fix the line, sweep the class, and decide
   whether a durable rule is warranted.
 - Before merging, verify the head SHA and required checks; after, the merge commit, then fetch `main`.
-  Never wait on a rate-limited CodeRabbit: answer its findings, then `@coderabbitai approve` or dismiss.
+  Never wait on a rate-limited CodeRabbit: answer its findings, then dismiss its stale review (REST).
 
 ## Checks and Workflow Runs
 
