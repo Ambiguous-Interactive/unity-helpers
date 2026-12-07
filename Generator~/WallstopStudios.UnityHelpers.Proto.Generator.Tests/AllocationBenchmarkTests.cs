@@ -24,6 +24,18 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         private const int MeasurementWarmupRounds = 64;
         private const int ShapeIterations = 2_000;
 
+        /* A per-operation allocation appears in every round; one-off runtime bookkeeping does not. */
+        private static long LeastAllocatedBytes(Measurement[] measurements)
+        {
+            long least = long.MaxValue;
+            foreach (Measurement measurement in measurements)
+            {
+                least = Math.Min(least, measurement.AllocatedBytes);
+            }
+
+            return least;
+        }
+
         private static Measurement Summarize(Measurement[] measurements)
         {
             long maximumAllocatedBytes = 0;
@@ -181,14 +193,19 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 ++clockCalls;
                 return Stopwatch.GetTimestamp();
             }
-            Measurement measurement = MeasureWallstopProtoSerialize(
-                original,
-                ref buffer,
-                ReadAllocatingClock
-            );
-            Assert.AreEqual(2, clockCalls);
-            Assert.GreaterOrEqual(clockBytes, 2048);
-            Assert.AreEqual(0, measurement.AllocatedBytes);
+            long minimumAllocatedBytes = long.MaxValue;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                Measurement measurement = MeasureWallstopProtoSerialize(
+                    original,
+                    ref buffer,
+                    ReadAllocatingClock
+                );
+                minimumAllocatedBytes = Math.Min(minimumAllocatedBytes, measurement.AllocatedBytes);
+            }
+            Assert.AreEqual(2 * ThreadAllocationCounter.MinimumSampleCount, clockCalls);
+            Assert.GreaterOrEqual(clockBytes, 2048 * ThreadAllocationCounter.MinimumSampleCount);
+            Assert.AreEqual(0, minimumAllocatedBytes);
         }
 
         [Test]
@@ -307,7 +324,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
 
             Assert.AreEqual(
                 0,
-                wallstopProtoSerialize.AllocatedBytes,
+                LeastAllocatedBytes(wallstopProtoSerializeRounds),
                 "Serialization into a reusable buffer must remain allocation-free after warmup."
             );
             Assert.Less(

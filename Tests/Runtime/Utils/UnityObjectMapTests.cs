@@ -298,18 +298,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                     "The allocation counter cannot observe the retained positive control."
                 );
             }
-            long before = ThreadAllocationCounter.Read();
-            for (int iteration = 0; iteration < 128; ++iteration)
+            long bytes = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                foreach (KeyValuePair<GameObject, int> pair in map)
+                for (int iteration = 0; iteration < 128; ++iteration)
                 {
-                    sum += pair.Value;
+                    foreach (KeyValuePair<GameObject, int> pair in map)
+                    {
+                        sum += pair.Value;
+                    }
+                    sum += map.GetOrAdd(live, factory, 4);
                 }
-                sum += map.GetOrAdd(live, factory, 4);
-            }
-            long bytes = ThreadAllocationCounter.Read() - before;
+            });
             Assert.That(bytes, Is.Zero);
-            Assert.That(sum, Is.EqualTo(129 * 6));
+            Assert.That(
+                sum,
+                Is.EqualTo((1 + 128 * ThreadAllocationCounter.MinimumSampleCount) * 6)
+            );
         }
 
         [Test]

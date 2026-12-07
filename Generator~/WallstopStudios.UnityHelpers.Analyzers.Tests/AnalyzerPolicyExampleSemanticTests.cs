@@ -13,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
     using NUnit.Framework;
 #if UNITY_EDITOR
     using WallstopStudios.UnityHelpers.Editor.Tools;
+    using ThreadAllocationCounter = WallstopStudios.UnityHelpers.Tests.Core.ThreadAllocationCounter;
 #endif
 
 #if UNITY_EDITOR
@@ -372,12 +373,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random {
             long controlBytes = GC.GetAllocatedBytesForCurrentThread() - controlStart;
             GC.KeepAlive(control);
             Assert.LessOrEqual(1024, controlBytes);
-            long start = GC.GetAllocatedBytesForCurrentThread();
-            for (int index = 0; index < 1000; ++index)
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                observed += analyzer.SupportedDiagnostics.Length;
-            }
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+                for (int index = 0; index < 1000; ++index)
+                {
+                    observed += analyzer.SupportedDiagnostics.Length;
+                }
+            });
             Assert.AreEqual(0, allocated, id);
             Assert.Less(0, observed);
         }

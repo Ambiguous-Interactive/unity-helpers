@@ -234,22 +234,26 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 );
                 writer.Serialize(value, ref buffer);
             }
-            long before = ThreadAllocationCounter.Read();
             int totalWritten = 0;
-            for (int index = 0; index < 128; ++index)
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                if (
-                    WProtoFormatterProvider.TryGetRuntimeCodec(
-                        value,
-                        out IWProtoRuntimeCodec writer
-                    )
-                )
+                for (int index = 0; index < 128; ++index)
                 {
-                    totalWritten += writer.Serialize(value, ref buffer).Length;
+                    if (
+                        WProtoFormatterProvider.TryGetRuntimeCodec(
+                            value,
+                            out IWProtoRuntimeCodec writer
+                        )
+                    )
+                    {
+                        totalWritten += writer.Serialize(value, ref buffer).Length;
+                    }
                 }
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
-            Assert.AreEqual(128 * expectedLength, totalWritten);
+            });
+            Assert.AreEqual(
+                ThreadAllocationCounter.MinimumSampleCount * 128 * expectedLength,
+                totalWritten
+            );
             Assert.AreEqual(0, allocated);
         }
     }

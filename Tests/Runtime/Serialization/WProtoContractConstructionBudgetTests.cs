@@ -711,9 +711,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     "The allocation counter missed the positive allocation control."
                 );
             }
-            before = ThreadAllocationCounter.Read();
-            bool accepted = ExerciseAllowance(limits);
-            long allocated = ThreadAllocationCounter.Read() - before;
+            bool accepted = true;
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+            {
+                if (!ExerciseAllowance(limits))
+                {
+                    accepted = false;
+                }
+            });
             Assert.IsTrue(accepted);
             Assert.AreEqual(0, allocated);
             before = ThreadAllocationCounter.Read();

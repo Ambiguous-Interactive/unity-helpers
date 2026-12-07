@@ -54,12 +54,14 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             {
                 operation();
             }
-            long before = ThreadAllocationCounter.Read();
-            for (int repetition = 0; repetition < 128; ++repetition)
+            Action measured = () =>
             {
-                operation();
-            }
-            return ThreadAllocationCounter.Read() - before;
+                for (int repetition = 0; repetition < 128; ++repetition)
+                {
+                    operation();
+                }
+            };
+            return ThreadAllocationCounter.MinimumAllocatedBytes(measured);
 #endif
         }
 

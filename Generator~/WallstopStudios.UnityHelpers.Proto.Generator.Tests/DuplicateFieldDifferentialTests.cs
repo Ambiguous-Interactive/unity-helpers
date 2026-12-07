@@ -169,17 +169,18 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             Assert.Less(controlStart, ThreadAllocationCounter.Read());
 
             int checksum = 0;
-            long before = ThreadAllocationCounter.Read();
-            for (int index = 0; index < 128; ++index)
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                WProtoMessageAccumulator accumulator = default;
-                if (accumulator.TryAdd(occurrence))
+                for (int index = 0; index < 128; ++index)
                 {
-                    checksum += accumulator.Payload[1];
+                    WProtoMessageAccumulator accumulator = default;
+                    if (accumulator.TryAdd(occurrence))
+                    {
+                        checksum += accumulator.Payload[1];
+                    }
                 }
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
-            Assert.AreEqual(128, checksum);
+            });
+            Assert.AreEqual(ThreadAllocationCounter.MinimumSampleCount * 128, checksum);
             Assert.AreEqual(0, allocated);
         }
 

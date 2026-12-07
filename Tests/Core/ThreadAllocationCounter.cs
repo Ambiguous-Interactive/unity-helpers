@@ -13,6 +13,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         public const string UnavailableReason =
             "The thread allocation counter is unsafe in IL2CPP players or failed its retained-allocation control. Allocation evidence is unavailable.";
 
+        /// <summary>Counts the samples a minimum-of-samples allocation measurement takes.</summary>
+        public const int MinimumSampleCount = 5;
+
         private const int ControlLength = 4096;
 
         /// <summary>Reports whether this backend safely observes a retained allocation.</summary>
@@ -39,6 +42,39 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
 #else
             return GC.GetAllocatedBytesForCurrentThread();
 #endif
+        }
+
+        /// <summary>Measures a body's allocation as the least of <see cref="MinimumSampleCount"/> samples.</summary>
+        /// <remarks>
+        /// Runtime bookkeeping on the measuring thread (JIT, tiering, type loading) only ever adds
+        /// bytes to a sample, so the least sample is the body's own allocation and can be compared
+        /// exactly. Create the delegate before calling; only its invocation is measured.
+        /// </remarks>
+        public static long MinimumAllocatedBytes(Action body)
+        {
+            return MinimumAllocatedBytes(body, new long[MinimumSampleCount]);
+        }
+
+        /// <summary>Measures a body once per sample slot, records each sample, and returns the least.</summary>
+        public static long MinimumAllocatedBytes(Action body, long[] samples)
+        {
+            Assert.IsTrue(body != null);
+            Assert.IsTrue(samples != null);
+            Assert.Greater(samples.Length, 0, "An allocation measurement needs one sample.");
+            long minimum = long.MaxValue;
+            for (int sample = 0; sample < samples.Length; ++sample)
+            {
+                long before = Read();
+                body();
+                long allocated = Read() - before;
+                samples[sample] = allocated;
+                if (allocated < minimum)
+                {
+                    minimum = allocated;
+                }
+            }
+
+            return minimum;
         }
 
         private static long? MeasureRetainedControl()

@@ -15,17 +15,18 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         [Test]
         public void ScopeKeepsAnAllocationFreeLoopInsideANoGcRegion()
         {
+            long sum = 0;
+            Action body = () =>
+            {
+                for (int index = 0; index < 10_000; ++index)
+                {
+                    sum += index;
+                }
+            };
             using AllocationMeasurementScope scope = AllocationMeasurementScope.Start();
             Assert.AreEqual(GCLatencyMode.NoGCRegion, GCSettings.LatencyMode);
-            long before = ThreadAllocationCounter.Read();
-            long sum = 0;
-            for (int index = 0; index < 10_000; ++index)
-            {
-                sum += index;
-            }
-
-            long allocated = ThreadAllocationCounter.Read() - before;
-            Assert.AreEqual(49_995_000, sum);
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(body);
+            Assert.AreEqual(ThreadAllocationCounter.MinimumSampleCount * 49_995_000L, sum);
             Assert.AreEqual(0, allocated);
         }
 

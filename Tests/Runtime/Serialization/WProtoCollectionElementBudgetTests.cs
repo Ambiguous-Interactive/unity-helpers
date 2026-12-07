@@ -551,9 +551,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 );
             }
             Assert.IsTrue(ExerciseDisabledAllowance(limits));
-            before = ThreadAllocationCounter.Read();
-            bool completed = ExerciseDisabledAllowance(limits);
-            long allocated = ThreadAllocationCounter.Read() - before;
+            bool completed = true;
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+            {
+                if (!ExerciseDisabledAllowance(limits))
+                {
+                    completed = false;
+                }
+            });
             Assert.IsTrue(completed);
             Assert.AreEqual(0, allocated);
         }

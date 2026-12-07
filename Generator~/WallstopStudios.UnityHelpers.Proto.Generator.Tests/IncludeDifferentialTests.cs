@@ -83,25 +83,39 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             return restored;
         }
 
-        private static long ReadListAllocations(
+        private static Action ReadListLoop(
             IWProtoFormatter<PolyListBase> formatter,
-            ReadOnlySpan<byte> payload,
+            byte[] storage,
+            int length,
             int iterations
         )
         {
-            PolyListBase restored = null;
-            long before = ThreadAllocationCounter.Read();
-            for (int iteration = 0; iteration < iterations; ++iteration)
+            return () =>
             {
-                WProtoReader reader = new WProtoReader(payload);
-                if (!formatter.TryRead(ref reader, out restored))
+                PolyListBase restored = null;
+                for (int iteration = 0; iteration < iterations; ++iteration)
                 {
-                    Assert.Fail("The polymorphic list payload must decode.");
+                    WProtoReader reader = new WProtoReader(storage.AsSpan(0, length));
+                    if (!formatter.TryRead(ref reader, out restored))
+                    {
+                        Assert.Fail("The polymorphic list payload must decode.");
+                    }
                 }
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
-            GC.KeepAlive(restored);
-            return allocated;
+                GC.KeepAlive(restored);
+            };
+        }
+
+        private static Action NewListLoop(int count, int iterations)
+        {
+            return () =>
+            {
+                List<int> materialized = null;
+                for (int iteration = 0; iteration < iterations; ++iteration)
+                {
+                    materialized = new List<int>(count);
+                }
+                GC.KeepAlive(materialized);
+            };
         }
 
         [Test]
@@ -389,29 +403,40 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             {
                 Assert.IsTrue(writer.TryWriteInt32(0));
             }
-            ReadOnlySpan<byte> payload = storage.AsSpan(0, writer.Position);
-            ReadOnlySpan<byte> absent = storage.AsSpan(0, 3);
+            int payloadLength = writer.Position;
+            const int absentLength = 3;
             IWProtoFormatter<PolyListBase> formatter = WProtoFormatterProvider.Get<PolyListBase>();
             for (int iteration = 0; iteration < 256; ++iteration)
             {
-                WProtoReader warm = new WProtoReader(payload);
+                WProtoReader warm = new WProtoReader(storage.AsSpan(0, payloadLength));
                 Assert.IsTrue(formatter.TryRead(ref warm, out PolyListBase _));
             }
 
             const int iterations = 1024;
-            long presentBytes = ReadListAllocations(formatter, payload, iterations);
-            long absentBytes = ReadListAllocations(formatter, absent, iterations);
-            long before = ThreadAllocationCounter.Read();
-            List<int> materialized = null;
-            for (int iteration = 0; iteration < iterations; ++iteration)
-            {
-                materialized = new List<int>(count);
-            }
-            long collectionBytes = ThreadAllocationCounter.Read() - before;
-            GC.KeepAlive(materialized);
+            Action presentLoop = ReadListLoop(formatter, storage, payloadLength, iterations);
+            Action absentLoop = ReadListLoop(formatter, storage, absentLength, iterations);
+            Action collectionLoop = NewListLoop(count, iterations);
+            long[] presentSamples = new long[ThreadAllocationCounter.MinimumSampleCount];
+            long[] absentSamples = new long[ThreadAllocationCounter.MinimumSampleCount];
+            long[] collectionSamples = new long[ThreadAllocationCounter.MinimumSampleCount];
+            long presentBytes = ThreadAllocationCounter.MinimumAllocatedBytes(
+                presentLoop,
+                presentSamples
+            );
+            long absentBytes = ThreadAllocationCounter.MinimumAllocatedBytes(
+                absentLoop,
+                absentSamples
+            );
+            long collectionBytes = ThreadAllocationCounter.MinimumAllocatedBytes(
+                collectionLoop,
+                collectionSamples
+            );
             Assert.Greater(collectionBytes, 0, "The allocation counter must observe fresh lists.");
             TestContext.WriteLine(
-                $"count={count}: read delta={(presentBytes - absentBytes) / iterations}, returned list={collectionBytes / iterations} bytes/op"
+                $"count={count}: read delta={(presentBytes - absentBytes) / iterations}, returned list={collectionBytes / iterations} bytes/op; "
+                    + $"present samples=[{string.Join(", ", presentSamples)}], "
+                    + $"absent samples=[{string.Join(", ", absentSamples)}], "
+                    + $"returned list samples=[{string.Join(", ", collectionSamples)}]"
             );
             Assert.AreEqual(collectionBytes, presentBytes - absentBytes);
         }

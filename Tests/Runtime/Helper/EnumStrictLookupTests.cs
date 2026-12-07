@@ -196,16 +196,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             {
                 Assert.Ignore("The allocation counter did not observe a retained allocation.");
             }
-            long before = ThreadAllocationCounter.Read();
             bool matched = true;
-            for (int i = 0; i < 256; ++i)
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                bool dense = EnumValues<IntValues>.IsDefined(IntValues.First);
-                bool sparse = EnumValues<ULongValues>.IsDefined(ULongValues.High);
-                bool parsed = EnumNameCache<AliasedValues>.TryParse("Alias".AsSpan(), out _);
-                matched = matched && dense && sparse && parsed;
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
+                for (int i = 0; i < 256; ++i)
+                {
+                    bool dense = EnumValues<IntValues>.IsDefined(IntValues.First);
+                    bool sparse = EnumValues<ULongValues>.IsDefined(ULongValues.High);
+                    bool parsed = EnumNameCache<AliasedValues>.TryParse("Alias".AsSpan(), out _);
+                    matched = matched && dense && sparse && parsed;
+                }
+            });
             Assert.That(matched, Is.True);
             Assert.That(allocated, Is.Zero);
         }

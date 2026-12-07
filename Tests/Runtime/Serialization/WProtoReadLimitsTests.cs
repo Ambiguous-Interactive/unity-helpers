@@ -99,6 +99,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return before.HasValue ? ThreadAllocationCounter.Read() - before.Value : (long?)null;
         }
 
+        private static long? LeastAllocation(long? least, long? sample)
+        {
+            if (!sample.HasValue)
+            {
+                return least;
+            }
+
+            return !least.HasValue || sample.Value < least.Value ? sample : least;
+        }
+
         private static void AssertNoAllocationWhenMeasured(long? allocated)
         {
             if (!allocated.HasValue)
@@ -182,13 +192,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             WProtoMessageAccumulator warm = default;
             Assert.IsTrue(warm.TryAdd(first, ref warmParent));
             Assert.IsFalse(warm.TryAdd(second, ref warmParent));
-            WProtoReader parent = new WProtoReader(default, limits);
+            WProtoReader parent = default;
             WProtoMessageAccumulator accumulator = default;
-            Assert.IsTrue(accumulator.TryAdd(first, ref parent));
-            long? before = BeginAllocationMeasurement();
-            bool accepted = accumulator.TryAdd(second, ref parent);
-            long? allocated = EndAllocationMeasurement(before);
-            Assert.IsFalse(accepted);
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                parent = new WProtoReader(default, limits);
+                accumulator = default;
+                Assert.IsTrue(accumulator.TryAdd(first, ref parent));
+                long? before = BeginAllocationMeasurement();
+                bool accepted = accumulator.TryAdd(second, ref parent);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+                Assert.IsFalse(accepted);
+            }
             AssertNoAllocationWhenMeasured(allocated);
             Assert.IsTrue(parent.Malformed);
             CollectionAssert.AreEqual(first, accumulator.Payload.ToArray());
@@ -260,14 +276,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void ParentAwareAccumulatorBorrowsFirstOccurrenceWithoutAllocation()
         {
             byte[] occurrence = { 0x08, 1 };
-            WProtoReader parent = new WProtoReader(default);
-            WProtoMessageAccumulator warm = default;
-            Assert.IsTrue(warm.TryAdd(occurrence, ref parent));
             WProtoMessageAccumulator accumulator = default;
-            long? before = BeginAllocationMeasurement();
-            bool accepted = accumulator.TryAdd(occurrence, ref parent);
-            long? allocated = EndAllocationMeasurement(before);
-            Assert.IsTrue(accepted);
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                WProtoReader parent = new WProtoReader(default);
+                WProtoMessageAccumulator warm = default;
+                Assert.IsTrue(warm.TryAdd(occurrence, ref parent));
+                accumulator = default;
+                long? before = BeginAllocationMeasurement();
+                bool accepted = accumulator.TryAdd(occurrence, ref parent);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+                Assert.IsTrue(accepted);
+            }
             AssertNoAllocationWhenMeasured(allocated);
             occurrence[1] = 7;
             Assert.AreEqual(7, accumulator.Payload[1]);
@@ -345,17 +366,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void DuplicateBoundaryBudgetRefusesGrowthWithoutChangingAcceptedPayload()
         {
             byte[] occurrence = { 0x08, 1 };
-            WProtoReader parent = new WProtoReader(
-                default,
-                new WProtoReadLimits().WithTotalFieldCount(2)
-            );
+            WProtoReader parent = default;
             WProtoMessageAccumulator accumulator = default;
-            Assert.IsTrue(accumulator.TryAdd(occurrence, ref parent));
-            Assert.IsTrue(accumulator.TryAdd(occurrence, ref parent));
-            long? before = BeginAllocationMeasurement();
-            bool accepted = accumulator.TryAdd(occurrence, ref parent);
-            long? allocated = EndAllocationMeasurement(before);
-            Assert.IsFalse(accepted);
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                parent = new WProtoReader(default, new WProtoReadLimits().WithTotalFieldCount(2));
+                accumulator = default;
+                Assert.IsTrue(accumulator.TryAdd(occurrence, ref parent));
+                Assert.IsTrue(accumulator.TryAdd(occurrence, ref parent));
+                long? before = BeginAllocationMeasurement();
+                bool accepted = accumulator.TryAdd(occurrence, ref parent);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+                Assert.IsFalse(accepted);
+            }
             AssertNoAllocationWhenMeasured(allocated);
             Assert.IsTrue(parent.Malformed);
             CollectionAssert.AreEqual(
@@ -1434,17 +1458,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void ZeroMergeCopyBudgetPreservesBorrowingAndEmptyOccurrences()
         {
             byte[] occurrence = { 0x08, 1 };
-            WProtoReader parent = new WProtoReader(
-                default,
-                new WProtoReadLimits().WithMessageMergeCopyBytes(0)
-            );
-            WProtoMessageAccumulator warm = default;
-            Assert.IsTrue(warm.TryAdd(occurrence, ref parent));
+            WProtoReader parent = default;
             WProtoMessageAccumulator accumulator = default;
-            long? before = BeginAllocationMeasurement();
-            bool accepted = accumulator.TryAdd(occurrence, ref parent);
-            long? allocated = EndAllocationMeasurement(before);
-            Assert.IsTrue(accepted);
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                parent = new WProtoReader(
+                    default,
+                    new WProtoReadLimits().WithMessageMergeCopyBytes(0)
+                );
+                WProtoMessageAccumulator warm = default;
+                Assert.IsTrue(warm.TryAdd(occurrence, ref parent));
+                accumulator = default;
+                long? before = BeginAllocationMeasurement();
+                bool accepted = accumulator.TryAdd(occurrence, ref parent);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+                Assert.IsTrue(accepted);
+            }
             AssertNoAllocationWhenMeasured(allocated);
             occurrence[1] = 7;
             Assert.AreEqual(7, accumulator.Payload[1]);
@@ -1601,17 +1631,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 Assert.IsTrue(warm.TryAdd(occurrence, ref warmParent));
             }
             Assert.IsFalse(warm.TryAdd(occurrence, ref warmParent));
-            WProtoReader parent = new WProtoReader(default, limits);
+            WProtoReader parent = default;
             WProtoMessageAccumulator accumulator = default;
-            for (int index = 0; index < acceptedOccurrences; ++index)
+            byte[] beforePayload = null;
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
             {
-                Assert.IsTrue(accumulator.TryAdd(occurrence, ref parent));
+                parent = new WProtoReader(default, limits);
+                accumulator = default;
+                for (int index = 0; index < acceptedOccurrences; ++index)
+                {
+                    Assert.IsTrue(accumulator.TryAdd(occurrence, ref parent));
+                }
+                beforePayload = accumulator.Payload.ToArray();
+                long? before = BeginAllocationMeasurement();
+                bool accepted = accumulator.TryAdd(occurrence, ref parent);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+                Assert.IsFalse(accepted);
             }
-            byte[] beforePayload = accumulator.Payload.ToArray();
-            long? before = BeginAllocationMeasurement();
-            bool accepted = accumulator.TryAdd(occurrence, ref parent);
-            long? allocated = EndAllocationMeasurement(before);
-            Assert.IsFalse(accepted);
             AssertNoAllocationWhenMeasured(allocated);
             CollectionAssert.AreEqual(beforePayload, accumulator.Payload.ToArray());
             WProtoFormatterFailureTests.AssertCannotContinue(ref parent);
@@ -1771,9 +1808,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 .WithMessageMergeCopyBytes(long.MaxValue);
             WProtoReader warm = new WProtoReader(payload, limits);
             Assert.IsTrue(warm.TryReadTag(out _, out _));
-            long? before = BeginAllocationMeasurement();
-            WProtoReader reader = new WProtoReader(payload, limits);
-            long? allocated = EndAllocationMeasurement(before);
+            WProtoReader reader = default;
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                long? before = BeginAllocationMeasurement();
+                reader = new WProtoReader(payload, limits);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+            }
             AssertNoAllocationWhenMeasured(allocated);
             Assert.IsTrue(reader.TryReadTag(out int tag, out int wire));
             Assert.AreEqual(1, tag);
@@ -1803,10 +1845,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             WProtoReader warm =
                 construction == 0 ? new WProtoReader(payload) : new WProtoReader(payload, limits);
             Assert.IsTrue(warm.TryReadTag(out _, out _));
-            long? before = BeginAllocationMeasurement();
-            WProtoReader reader =
-                construction == 0 ? new WProtoReader(payload) : new WProtoReader(payload, limits);
-            long? allocated = EndAllocationMeasurement(before);
+            WProtoReader reader = default;
+            long? allocated = null;
+            for (int sample = 0; sample < ThreadAllocationCounter.MinimumSampleCount; ++sample)
+            {
+                long? before = BeginAllocationMeasurement();
+                reader =
+                    construction == 0
+                        ? new WProtoReader(payload)
+                        : new WProtoReader(payload, limits);
+                allocated = LeastAllocation(allocated, EndAllocationMeasurement(before));
+            }
             AssertNoAllocationWhenMeasured(allocated);
             Assert.IsTrue(reader.TryReadTag(out int tag, out int wire));
             Assert.AreEqual(1, tag);

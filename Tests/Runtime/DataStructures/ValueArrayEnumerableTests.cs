@@ -193,12 +193,13 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             {
                 Assert.Ignore("The control did not observe Array enumerator allocation.");
             }
-            before = ThreadAllocationCounter.Read();
-            for (int repetition = 0; repetition < 128; ++repetition)
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
             {
-                Consume(source, true);
-            }
-            long allocated = ThreadAllocationCounter.Read() - before;
+                for (int repetition = 0; repetition < 128; ++repetition)
+                {
+                    Consume(source, true);
+                }
+            });
             Assert.AreEqual(0, allocated);
             Assert.AreEqual(2, _observedCount);
 #endif
