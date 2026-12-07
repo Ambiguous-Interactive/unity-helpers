@@ -32,6 +32,7 @@ from run_ci_modes import (
     describe_exit,
     git,
     isolate_sources,
+    log_contains,
     publish_isolated_evidence,
     read_log_tail,
     read_selection,
@@ -984,9 +985,16 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
             ),
             True,
         ),
+        (
+            (
+                "License revoked: Unity Pro and Asset Store licenses have been revoked.\n"
+                + "shutdown output\n" * (4 * WORKER_LOG_TAIL_BYTES // 16)
+            ),
+            True,
+        ),
         ("[Licensing::Client] Successfully resolved entitlement details\nTests failed\n", False),
     ],
-    ids=["revoked", "ordinary failure"],
+    ids=["revoked", "revoked before a long shutdown", "ordinary failure"],
 )
 def test_failed_worker_names_a_revoked_license_as_its_cause(
     tmp_path: Path, log_text: str, named: bool, capsys: pytest.CaptureFixture[str]
@@ -1005,6 +1013,15 @@ def test_failed_worker_names_a_revoked_license_as_its_cause(
         assert lines.index(cause) < next(
             i for i, x in enumerate(lines) if x.startswith("::group::")
         )
+
+
+@pytest.mark.parametrize("split", [0, 1, 7, 15])
+def test_log_contains_finds_a_marker_split_across_chunks(tmp_path: Path, split: int) -> None:
+    marker = "License revoked:"
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"x" * (64 - split) + marker.encode("utf-8") + b"y" * 64)
+    assert log_contains(log, marker, chunk_bytes=64)
+    assert not log_contains(log, "License restored:", chunk_bytes=64)
 
 
 class RefusingStream:
