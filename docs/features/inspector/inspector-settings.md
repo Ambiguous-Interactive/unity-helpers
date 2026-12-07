@@ -35,6 +35,10 @@ pool purging options. The **Pool Purging** foldout keeps all nine global options
 including hysteresis and spike threshold. **Per-Type Pool Settings** has a separate foldout.
 Any normalized defaults are saved after the Editor becomes idle.
 
+On Windows, a save waits up to about 2 seconds while another process (an indexer, antivirus or
+backup tool) briefly holds the settings file open. Any other write failure, such as a read-only file
+that version control has not checked out, is logged at once and the file on disk is left unchanged.
+
 ![Project Settings window showing Unity Helpers settings](../../images/inspector/unity-helper-settings.png)
 
 ---
