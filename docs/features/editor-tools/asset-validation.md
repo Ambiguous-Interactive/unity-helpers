@@ -399,10 +399,10 @@ if (!workspace.TryConfigureProfile(release, out error))
 
 Call these operations on the editor thread. Successful changes persist the existing Unity
 settings format and enter Unity's Undo history; undo and redo try to persist their restored values
-even when Sentinel is disabled, until the next domain reload. Writes stage Unity's serialized data
-before publishing it. When a change through these operations fails to write, the previous in-memory
-values are restored; when a save after Undo or Redo fails, the in-memory values stay as Undo left
-them and can differ from the file. File replacement has the platform durability limits
+even when Sentinel is disabled. Writes stage Unity's serialized data before publishing it. When a
+change through these operations fails to write, the previous in-memory values are restored; when a
+save after Undo or Redo fails, the in-memory values stay as Undo left them and can differ from the
+file. File replacement has the platform durability limits
 of `DurableFile`; unrelated external edits to the settings file are outside Unity Undo's guarantees.
 
 ### Authoring and fixing rules
