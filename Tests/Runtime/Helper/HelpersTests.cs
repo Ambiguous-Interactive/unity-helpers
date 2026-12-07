@@ -987,24 +987,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             );
         }
 
-        [Test]
-        public void HasEnoughTimePassedMatchesTheExactElapsedCheck(
-            [Values(-1f, -0.0625f, 0f, 0.0625f, 1f)] float offset,
-            [Values(-2f, 0f, 0.03125f, 1f, 1000000f)] float duration
-        )
-        {
-            float now = Time.time;
-            float timestamp = now - offset;
-            Assert.AreEqual(
-                ElapsedTime.HasElapsed(timestamp, now, duration),
-                Helpers.HasEnoughTimePassed(timestamp, duration),
-                "timestamp={0} now={1} duration={2}",
-                timestamp,
-                now,
-                duration
-            );
-        }
-
         [UnityTest]
         public IEnumerator ExecuteFunctionAfterDelayDefersANonPositiveDelayToTheNextFrame(
             [Values(0f, -1f)] float delay

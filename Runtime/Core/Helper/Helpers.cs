@@ -735,7 +735,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         /// <summary>Schedules one action after the requested delay.</summary>
-        /// <remarks>Inactive GameObjects return null; disabled components on active GameObjects can host work.</remarks>
+        /// <remarks>
+        /// The action runs once at least <paramref name="delay"/> seconds of <c>Time.time</c> have
+        /// passed, and never before the next frame, even for a zero or negative delay.
+        /// Inactive GameObjects return null; disabled components on active GameObjects can host work.
+        /// </remarks>
         /// <exception cref="ArgumentNullException">The owner is missing or destroyed, or the action is null.</exception>
         public static Coroutine ExecuteFunctionAfterDelay(
             this MonoBehaviour monoBehaviour,
