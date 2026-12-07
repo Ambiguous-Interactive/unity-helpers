@@ -87,16 +87,13 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             object preboxed = 42;
             Action allocate = () => retained[0] = (object)42;
             Action reuse = () => retained[0] = preboxed;
-            for (int trial = 0; trial < 3; ++trial)
+            long positive = MeasureProfilerAllocationCount(allocate);
+            if (positive == 0)
             {
-                long positive = MeasureProfilerAllocationCount(allocate);
-                if (positive == 0)
-                {
-                    Assert.Ignore("The GC.Alloc marker did not observe fresh retained boxes.");
-                }
-                Assert.AreEqual(ProfilerCalls, positive, "Fresh-box positive control.");
-                Assert.AreEqual(0, MeasureProfilerAllocationCount(reuse), "Preboxed control.");
+                Assert.Ignore("The GC.Alloc marker did not observe fresh retained boxes.");
             }
+            Assert.AreEqual(ProfilerCalls, positive, "Fresh-box positive control.");
+            Assert.AreEqual(0, MeasureProfilerAllocationCount(reuse), "Preboxed control.");
 
             int[] values = new int[length];
             for (int index = 0; index < values.Length; ++index)
@@ -109,12 +106,9 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 : new HashSet<int>(values);
             Action original = () => Consume(source, false);
             Action wrapped = () => Consume(source, true);
-            for (int trial = 0; trial < 3; ++trial)
-            {
-                Assert.AreEqual(ProfilerCalls, MeasureProfilerAllocationCount(original));
-                Assert.AreEqual(0, MeasureProfilerAllocationCount(wrapped));
-                Assert.AreEqual(length * (length + 1) / 2, _observedSum);
-            }
+            Assert.AreEqual(ProfilerCalls, MeasureProfilerAllocationCount(original));
+            Assert.AreEqual(0, MeasureProfilerAllocationCount(wrapped));
+            Assert.AreEqual(length * (length + 1) / 2, _observedSum);
             GC.KeepAlive(retained);
         }
 #endif

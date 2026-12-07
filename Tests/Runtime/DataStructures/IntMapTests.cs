@@ -483,7 +483,21 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 ),
                 Is.Zero
             );
-            Assert.That(sum, Is.EqualTo((iterations + 64) * 360));
+            Assert.That(
+                sum,
+                Is.EqualTo(
+                    (
+                        64
+                        + iterations
+                            * global::WallstopStudios
+                                .UnityHelpers
+                                .Tests
+                                .Core
+                                .ProfilerAllocationCounter
+                                .MinimumSampleCount
+                    ) * 360
+                )
+            );
             Assert.That(map.Capacity, Is.EqualTo(64));
         }
 #endif

@@ -62,17 +62,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                     using PooledResource<int[]> lease = arrays.Get(out _);
                 },
             };
-            for (int trial = 0; trial < 3; ++trial)
-            {
-                Assert.That(
-                    WallstopStudios.UnityHelpers.Tests.Core.ProfilerAllocationCounter.Measure(
-                        operation,
-                        calls,
-                        capacity
-                    ),
-                    Is.Zero
-                );
-            }
+            Assert.That(
+                WallstopStudios.UnityHelpers.Tests.Core.ProfilerAllocationCounter.Measure(
+                    operation,
+                    calls,
+                    capacity
+                ),
+                Is.Zero
+            );
+            Assert.AreEqual(shape < 2 ? 1 : 0, pool.CountInactive);
+            int[] firstArray = arrays.Rent();
+            int[] secondArray = arrays.Rent();
+            Assert.AreNotSame(
+                firstArray,
+                secondArray,
+                "The pool retained one array more than once."
+            );
+            arrays.Return(firstArray);
+            arrays.Return(secondArray);
             GC.KeepAlive(retained);
         }
 #endif

@@ -9,14 +9,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
     /// <summary>Preserves the package test assembly's profiler-counter entry point.</summary>
     public static class ProfilerAllocationCounter
     {
-        /// <summary>Measures allocation events using the shared bounded recorder.</summary>
-        public static long Measure(Action action, int iterations, int capacity, int warmup = 64)
+        /// <summary>Counts the recorder windows whose least event count a measurement returns.</summary>
+        public const int MinimumSampleCount = TestSupport
+            .ProfilerAllocationCounter
+            .MinimumSampleCount;
+
+        /// <summary>Measures the least allocation event count over the shared bounded recorder's windows.</summary>
+        public static long Measure(
+            Action action,
+            int iterations,
+            int capacity,
+            int warmup = 64,
+            int samples = MinimumSampleCount
+        )
         {
             return TestSupport.ProfilerAllocationCounter.Measure(
                 action,
                 iterations,
                 capacity,
-                warmup
+                warmup,
+                samples
             );
         }
     }

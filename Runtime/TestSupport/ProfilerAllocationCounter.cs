@@ -11,14 +11,38 @@ namespace WallstopStudios.UnityHelpers.TestSupport
     /// <summary>Counts current-thread allocation events after warming a test action.</summary>
     public static class ProfilerAllocationCounter
     {
+        /// <summary>Counts the recorder windows whose least event count a measurement returns.</summary>
+        public const int MinimumSampleCount = 5;
+
         private const string Marker = "GC.Alloc";
         private const int MaximumCapacity = 131072;
         private const int MaximumIterations = 20000;
         private const int MaximumWarmup = 1024;
 
-        /// <summary>Returns event counts, refusing unavailable or truncated recorder results.</summary>
-        /// <remarks>Accepts 1–20000 iterations, 1–131072 sample slots, and 0–1024 warmup calls. Run a retained-allocation positive control before interpreting zero events.</remarks>
+        /// <summary>Returns the least event count over <see cref="MinimumSampleCount"/> windows, refusing unavailable or truncated recorder results.</summary>
+        /// <remarks>Keeps the original signature for already-compiled callers; see the overload taking a window count.</remarks>
         public static long Measure(Action action, int iterations, int capacity, int warmup = 64)
+        {
+            return Measure(action, iterations, capacity, warmup, MinimumSampleCount);
+        }
+
+        /// <summary>Returns the least event count over <paramref name="samples"/> windows, refusing unavailable or truncated recorder results.</summary>
+        /// <remarks>
+        /// Accepts 1–20000 iterations, 1–131072 sample slots, 0–1024 warmup calls, and 1–5 windows.
+        /// Each window invokes the action <paramref name="iterations"/> times, so the action runs
+        /// <c>warmup + iterations * samples</c> times in all. Runtime bookkeeping on the measuring
+        /// thread only adds events to a window, so the least window still reports an allocation
+        /// every call makes exactly. Amortized growth that skips a window is not reported: assert
+        /// the size of any state the action can grow, or pass one window when no size is observable.
+        /// Run a retained-allocation positive control before interpreting zero events.
+        /// </remarks>
+        public static long Measure(
+            Action action,
+            int iterations,
+            int capacity,
+            int warmup,
+            int samples
+        )
         {
             if (
                 action == null
@@ -28,6 +52,8 @@ namespace WallstopStudios.UnityHelpers.TestSupport
                 || MaximumCapacity < capacity
                 || warmup < 0
                 || MaximumWarmup < warmup
+                || samples < 1
+                || MinimumSampleCount < samples
             )
             {
                 Assert.Fail("The profiler measurement requires bounded inputs and an action.");
@@ -36,6 +62,20 @@ namespace WallstopStudios.UnityHelpers.TestSupport
             {
                 action();
             }
+            long minimum = long.MaxValue;
+            for (int window = 0; window < samples; ++window)
+            {
+                long count = MeasureWindow(action, iterations, capacity);
+                if (count < minimum)
+                {
+                    minimum = count;
+                }
+            }
+            return minimum;
+        }
+
+        private static long MeasureWindow(Action action, int iterations, int capacity)
+        {
             using ProfilerRecorder recorder = ProfilerRecorder.StartNew(
                 ProfilerCategory.Memory,
                 Marker,

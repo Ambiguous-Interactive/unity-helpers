@@ -235,7 +235,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Random
             Action sample = () => sum += table.Next(random) + table.NextByRace(random);
             long measured = ProfilerAllocationCounter.Measure(sample, 128, 256, 16);
             Assert.That(measured, Is.Zero);
-            Assert.That(sum, Is.InRange(288, 864));
+            int draws = 16 + 128 * ProfilerAllocationCounter.MinimumSampleCount;
+            Assert.That(sum, Is.InRange(2 * draws, 6 * draws));
         }
 
         [Test]
