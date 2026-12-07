@@ -18,6 +18,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
     [NUnit.Framework.Category("Fast")]
     public sealed class PairedMeasurementTests
     {
+        /*
+            Order and arithmetic need no real collection. A full one pays for every earlier test's
+            garbage and finalizer queue; it once took 75 s and failed this fixture's 60 s timeout.
+        */
+        private static void SkipSettle() { }
+
         private static CalibratedBenchmarkMeasurement CreateSamples(
             double[] reference,
             double[] subject
@@ -1074,10 +1080,40 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
                 {
                     observed.Append('B');
                     return 1;
-                }
+                },
+                settle: SkipSettle
             );
 
             Assert.AreEqual(BenchmarkProtocol.BatchOrder(), observed.ToString());
+        }
+
+        [Test]
+        public void ASettleRunsBeforeEverySlot()
+        {
+            StringBuilder observed = new();
+            BenchmarkProtocol.MeasurePaired(
+                () =>
+                {
+                    observed.Append('A');
+                    return 1;
+                },
+                () =>
+                {
+                    observed.Append('B');
+                    return 1;
+                },
+                batches: 2,
+                settle: () => observed.Append('S')
+            );
+
+            StringBuilder expected = new();
+            string order = BenchmarkProtocol.BatchOrder() + BenchmarkProtocol.BatchOrder();
+            foreach (char slot in order)
+            {
+                expected.Append('S').Append(slot);
+            }
+
+            Assert.AreEqual(expected.ToString(), observed.ToString());
         }
 
         [Test]
@@ -1095,7 +1131,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
                     observed.Append('B');
                     return 2;
                 },
-                batches: 2
+                batches: 2,
+                settle: SkipSettle
             );
 
             Assert.AreEqual(
@@ -1125,7 +1162,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
                     double sample = 100.0 * trueRatio * drift;
                     drift *= decayPerSlot;
                     return sample;
-                }
+                },
+                settle: SkipSettle
             );
 
             Assert.IsTrue(paired.IsUsable);

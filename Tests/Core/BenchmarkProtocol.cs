@@ -221,6 +221,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         /// <param name="reference">The side every ratio is expressed against.</param>
         /// <param name="subject">The side being compared.</param>
         /// <param name="batches">How many <c>ABBABAAB</c> batches to run. One is the default.</param>
+        /// <param name="settle">
+        /// Runs before every slot. Null means <see cref="Settle"/>, the full collection a timed slot
+        /// needs. A test of order or arithmetic passes its own, because a full collection has no
+        /// time bound: it pays for whatever every earlier test left on the heap.
+        /// </param>
         /// <returns>
         /// The comparison, or <see cref="PairedMeasurement.Unusable"/> when a delegate is missing,
         /// <paramref name="batches"/> is outside 1 through 1024, or any slot reported a throughput that is
@@ -229,13 +234,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         public static PairedMeasurement MeasurePaired(
             Func<double> reference,
             Func<double> subject,
-            int batches = 1
+            int batches = 1,
+            Action settle = null
         )
         {
             if (reference == null || subject == null || batches <= 0 || 1024 < batches)
             {
                 return PairedMeasurement.Unusable;
             }
+
+            settle ??= Settle;
 
             int cycles = batches * CyclesPerBatch;
             double[] referenceCycles = new double[cycles];
@@ -247,7 +255,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             {
                 foreach (bool batchSlotsElement in BatchSlots)
                 {
-                    Settle();
+                    settle();
                     if (batchSlotsElement)
                     {
                         subjectCycles[subjectCount++] = subject();
