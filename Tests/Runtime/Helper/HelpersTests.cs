@@ -972,6 +972,55 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void HasEnoughTimePassedCountsAnElapsedTimeEqualToTheDuration()
+        {
+            float now = Time.time;
+            Assert.IsTrue(
+                Helpers.HasEnoughTimePassed(now, 0f),
+                "A zero duration has passed at its own timestamp; now={0}",
+                now
+            );
+            Assert.IsFalse(
+                Helpers.HasEnoughTimePassed(now, float.Epsilon),
+                "A positive duration has not passed at its own timestamp; now={0}",
+                now
+            );
+        }
+
+        [Test]
+        public void HasEnoughTimePassedMatchesTheExactElapsedCheck(
+            [Values(-1f, -0.0625f, 0f, 0.0625f, 1f)] float offset,
+            [Values(-2f, 0f, 0.03125f, 1f, 1000000f)] float duration
+        )
+        {
+            float now = Time.time;
+            float timestamp = now - offset;
+            Assert.AreEqual(
+                ElapsedTime.HasElapsed(timestamp, now, duration),
+                Helpers.HasEnoughTimePassed(timestamp, duration),
+                "timestamp={0} now={1} duration={2}",
+                timestamp,
+                now,
+                duration
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator ExecuteFunctionAfterDelayDefersANonPositiveDelayToTheNextFrame(
+            [Values(0f, -1f)] float delay
+        )
+        {
+            CoroutineHost host = CreateHost();
+
+            Coroutine coroutine = host.ExecuteFunctionAfterDelay(host.Increment, delay);
+            Assert.AreEqual(0, host.InvocationCount, "delay={0} ran inside StartCoroutine", delay);
+            yield return null;
+            Assert.AreEqual(1, host.InvocationCount, "delay={0}", delay);
+
+            host.StopCoroutine(coroutine);
+        }
+
+        [Test]
         public void OppositeReturnsNegatedVector()
         {
             Vector2 v2 = new(1.5f, -2f);

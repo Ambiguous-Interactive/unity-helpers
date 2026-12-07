@@ -42,6 +42,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             return -NextDoubleUp(-value);
         }
 
+        [Test]
+        public void FloatClockAtOneMillionSecondsCountsAWaitTheRoundedSumMisses()
+        {
+            // At 2^20 seconds a float clock steps by 0.0625 s, so the sum 1000000 + 0.04 rounds up
+            // to the next tick and a `timestamp + duration < now` check misses the frame.
+            float timestamp = 1000000f;
+            float duration = 0.04f;
+            float now = NextFloatUp(timestamp);
+            Assert.AreEqual(0.0625f, now - timestamp);
+            float roundedDeadline = timestamp + duration;
+            Assert.IsFalse(roundedDeadline < now, "precondition: the float sum rounds up");
+            Assert.IsTrue(ElapsedTime.HasElapsed(timestamp, now, duration));
+        }
+
         [TestCase(1.5d, 4d, 2.5d, ExpectedResult = true, TestName = "Double.Boundary.Exact.True")]
         [TestCase(
             1d,

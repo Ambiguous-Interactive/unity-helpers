@@ -856,9 +856,18 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        /// <summary>
+        /// Reports whether at least <paramref name="desiredDuration"/> seconds of <c>Time.time</c>
+        /// have passed since <paramref name="timestamp"/>.
+        /// </summary>
+        /// <remarks>
+        /// The comparison is exact and inclusive, with the semantics of
+        /// <see cref="ElapsedTime.HasElapsed(double, double, double)"/>: an elapsed time equal to the
+        /// duration counts as passed, and large clock values do not round the result.
+        /// </remarks>
         public static bool HasEnoughTimePassed(float timestamp, float desiredDuration)
         {
-            return timestamp + desiredDuration < Time.time;
+            return ElapsedTime.HasElapsed(timestamp, Time.time, desiredDuration);
         }
 
         public static Vector2 Opposite(this Vector2 vector)
@@ -1394,10 +1403,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private static IEnumerator FunctionDelayAsCoroutine(Action action, float delay)
         {
             float startTime = Time.time;
-            while (!HasEnoughTimePassed(startTime, delay))
+            // Always yield first: Time.time is fixed within a frame, so the action never runs
+            // inside the StartCoroutine call that schedules it.
+            do
             {
                 yield return null;
-            }
+            } while (!HasEnoughTimePassed(startTime, delay));
 
             action();
         }
