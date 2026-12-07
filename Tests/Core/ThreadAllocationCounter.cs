@@ -58,8 +58,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         /// <summary>Measures a body once per sample slot, records each sample, and returns the least.</summary>
         public static long MinimumAllocatedBytes(Action body, long[] samples)
         {
-            Assert.IsNotNull(body);
-            Assert.IsNotNull(samples);
+            Assert.IsTrue(body != null);
+            Assert.IsTrue(samples != null);
             Assert.Greater(samples.Length, 0, "An allocation measurement needs one sample.");
             long minimum = long.MaxValue;
             for (int sample = 0; sample < samples.Length; ++sample)
