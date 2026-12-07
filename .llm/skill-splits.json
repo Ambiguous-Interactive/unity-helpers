@@ -428,13 +428,13 @@
     },
     {
       "name": "unity-mcp-fixture-runner",
-      "sha256": "e2b648cd79091e61490eab53185e1ee6f11769fd979daaf5de3aa534cf629d31",
+      "sha256": "d9c1b274a27ee731c0dcd48ab35418819913fa5528111bedd5ab1436cd408a7d",
       "parts": [
         "unity-mcp-fixture-runner-part-1.md",
         "unity-mcp-fixture-runner-part-2.md",
         "unity-mcp-fixture-runner-part-3.md"
       ],
-      "routerSha256": "48c07aaf137cdb9c6912a2b75d0d8265f29baf50d1686557484c23c82c16fd4c"
+      "routerSha256": "cb47f85001384da2a8c04ee3a33095b08fc6fc975ea95973dbfcfbff352a58bb"
     },
     {
       "name": "unity-performance-patterns",

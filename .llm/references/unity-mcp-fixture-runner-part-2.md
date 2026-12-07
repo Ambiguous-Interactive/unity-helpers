@@ -174,3 +174,23 @@ executed partially`. `SerializableDictionary<,>.Add` and `Serializer.JsonSeriali
   `EditorPrefs.GetBool("DirectoryMonitoring", false)` returns `False` -- the key is unset, so both
   answers are the default that was passed. The hypothesis is neither confirmed nor refuted by that
   route ([#656](https://github.com/Ambiguous-Interactive/unity-helpers/issues/656)).
+
+### Never provoke a native failure path in the interactive editor
+
+The MCP editor is someone's interactive editor, not a batch process. A probe that makes Unity's
+own native code fail, such as holding `ProjectSettings/*.asset` locked while a `Save` runs, can raise
+a modal dialog. The editor then stops answering every MCP call until a person clears it. This
+happened on 2026-12-06 (#1462): a 5 s file lock around `SaveSettings()` through `script_eval` ended
+local Unity verification for the session. Reproduce native failure paths in batch mode
+(`-batchmode`, the CLI runner, or CI) only. In the shared editor, run tests that exercise
+the fixed path.
+
+A git worktree is not what this editor compiles: it compiles the main checkout. To run a worktree's
+branch, take the agent lock (`mkdir progress/.unity-overlay.lock` in the main checkout; an existing
+lock means another agent holds the editor), and record `git status --porcelain` and `HEAD` in it.
+Overlay only paths that `git status --porcelain --ignored -- <paths>` reports clean, and no added
+path that already exists: restoring would discard someone's edits or ignored files. Copy the
+branch's modified and added paths in and delete the paths it deletes
+(`git diff --name-status <base> <branch>`), so Unity compiles the branch's source state. Run, restore
+with `git checkout HEAD -- <modified and deleted paths>`, delete the added paths, confirm the status
+and `HEAD` match the record, then remove the lock and recompile.
