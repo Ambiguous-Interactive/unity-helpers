@@ -10,6 +10,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -27,13 +28,13 @@ from project_workspace import workspace
 from run_ci_modes import (
     ROOT,
     WORKER_LOG_TAIL_BYTES,
+    ExitEvidence,
     Mode,
     Worker,
     build_modes,
     capture_exit_evidence,
     describe_exit,
     exit_cause,
-    exit_evidence_capture,
     git,
     isolate_sources,
     log_contains,
@@ -1125,32 +1126,34 @@ def test_a_failing_evidence_capture_never_escapes_the_exit_note(
     )
 
 
-def test_exit_evidence_is_captured_once_and_only_within_the_budget(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_exit_evidence_runs_once_without_blocking_the_wait_loop(tmp_path: Path) -> None:
+    release = threading.Event()
     ran: list[list[str]] = []
 
     def runner(command: list[str]) -> tuple[str, str]:
         ran.append(command)
+        assert release.wait(10)
         return f"{command[0]} output\n", ""
 
     first = Worker(Mode("standalone", {"ArtifactsPath": str(tmp_path / "a")}), StubProcess(-1), 0.0)
     second = Worker(Mode("playmode", {"ArtifactsPath": str(tmp_path / "b")}), StubProcess(-1), 0.0)
-    capture = exit_evidence_capture({"snapshot.json": ["snapshot"]}, 1000.0, runner, lambda: 0.0)
-    capture(first)
-    capture(second)
+    evidence = ExitEvidence({"snapshot.json": ["snapshot"]}, runner)
+    started = time.monotonic()
+    evidence(first)
+    evidence(second)
+    # The caller (wait()) returns at once while the capture is still blocked.
+    assert time.monotonic() - started < 1
+    assert not (tmp_path / "a/snapshot.json").exists()
+    release.set()
+    evidence.join()
     assert ran == [["snapshot"]]
     assert (tmp_path / "a/snapshot.json").read_text(encoding="utf-8") == "snapshot output\n"
     assert not (tmp_path / "a/snapshot.json.stderr.txt").exists()
     assert not (tmp_path / "b").exists()
 
-    late = exit_evidence_capture({"snapshot.json": ["snapshot"]}, 1000.0, runner, lambda: 900.0)
-    late(second)
-    assert ran == [["snapshot"]]
-    assert not (tmp_path / "b").exists()
-    assert "Host evidence for playmode skipped: mode budget nearly spent." in (
-        capsys.readouterr().out
-    )
+
+def test_exit_evidence_join_without_a_capture_returns() -> None:
+    ExitEvidence({"snapshot.json": ["snapshot"]}).join()
 
 
 def test_exit_evidence_capture_records_failures_apart_and_redacts(tmp_path: Path) -> None:
@@ -1181,9 +1184,8 @@ def test_exit_evidence_capture_records_failures_apart_and_redacts(tmp_path: Path
 
 
 def test_a_killed_real_worker_is_named_as_killed_when_it_dies(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(run_ci_modes, "EXIT_EVIDENCE_RESERVE_SECONDS", 0)
     modes, preparation, environment, shell = make_control(tmp_path)
     environment["CONTROL_KILLED"] = "standalone"
     environment["CONTROL_SLOW"] = "editmode"

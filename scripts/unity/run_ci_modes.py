@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from dataclasses import dataclass, replace
@@ -440,6 +441,14 @@ def describe_exit(code: int | None) -> str:
     return f"exited {code}"
 
 
+POSIX_SIGNALS = {
+    1: "SIGHUP",
+    2: "SIGINT",
+    6: "SIGABRT",
+    9: "SIGKILL",
+    11: "SIGSEGV",
+    15: "SIGTERM",
+}
 # The worker script exits only 0 or 1, so any other Windows status names what ended it.
 WINDOWS_EXIT_CAUSES = {
     0xFFFFFFFF: (
@@ -461,18 +470,13 @@ def exit_cause(code: int | None, platform: str = sys.platform) -> str | None:
     if platform == "win32":
         return WINDOWS_EXIT_CAUSES.get(code & 0xFFFFFFFF)
     if code < 0:
-        try:
-            name = signal.Signals(-code).name
-        except ValueError:
-            name = f"signal {-code}"
+        # Named from a fixed table: the host's signal module lacks POSIX names on Windows.
+        name = POSIX_SIGNALS.get(-code, f"signal {-code}")
         return f"another process or the system killed it with {name}"
     return None
 
 
 EXIT_EVIDENCE_SECONDS = 20
-# Evidence is skipped when less than this much of the mode budget remains, so a capture never
-# turns one failed worker into a controller timeout that fails every outcome.
-EXIT_EVIDENCE_RESERVE_SECONDS = 120
 EVENT_LOG_QUERY = (
     "*[System[Provider[@Name='.NET Runtime' or @Name='Application Error' or "
     "@Name='Windows Error Reporting' or @Name='Application Hang'] and "
@@ -546,29 +550,41 @@ def capture_exit_evidence(
                 print(f"Could not save {file_name} for {worker.mode.key}: {error}", flush=True)
 
 
-def exit_evidence_capture(
-    commands: dict[str, list[str]],
-    deadline: float,
-    runner: Callable[[list[str]], tuple[str, str]] = run_evidence_command,
-    clock: Callable[[], float] = time.monotonic,
-) -> Callable[[Worker], None]:
-    """Capture host evidence once per run, and only while the mode budget can absorb it."""
-    taken = False
+class ExitEvidence:
+    """Capture host evidence once per run on its own thread, so wait() keeps polling and
+    refilling while the capture runs and the capture cannot spend the workers' deadline."""
 
-    def capture(worker: Worker) -> None:
-        nonlocal taken
-        if taken:
-            return
-        taken = True
-        if deadline - clock() < EXIT_EVIDENCE_RESERVE_SECONDS:
-            print(
-                f"Host evidence for {worker.mode.key} skipped: mode budget nearly spent.",
-                flush=True,
-            )
-            return
-        capture_exit_evidence(worker, commands, runner)
+    def __init__(
+        self,
+        commands: dict[str, list[str]],
+        runner: Callable[[list[str]], tuple[str, str]] = run_evidence_command,
+    ) -> None:
+        self._commands = commands
+        self._runner = runner
+        self._thread: threading.Thread | None = None
 
-    return capture
+    def __call__(self, worker: Worker) -> None:
+        if self._thread is not None:
+            return
+        self._thread = threading.Thread(
+            target=self._capture, args=(worker,), name="uh-exit-evidence", daemon=True
+        )
+        self._thread.start()
+
+    def _capture(self, worker: Worker) -> None:
+        try:
+            capture_exit_evidence(worker, self._commands, self._runner)
+        except Exception as error:
+            with contextlib.suppress(OSError, ValueError):
+                print(
+                    f"Host evidence for {worker.mode.key} failed: {type(error).__name__}",
+                    flush=True,
+                )
+
+    def join(self) -> None:
+        """Wait, bounded by the commands' own timeouts, before evidence folders move."""
+        if self._thread is not None:
+            self._thread.join(len(self._commands) * EXIT_EVIDENCE_SECONDS + 10)
 
 
 def note_worker_exit(worker: Worker, capture: Callable[[Worker], None] | None = None) -> None:
@@ -721,6 +737,7 @@ def run(
     completed = False
     cleanup_failed = False
     windows_job = None
+    evidence: ExitEvidence | None = None
     try:
         # Editors can connect to a licensing client started by a different
         # mode. Keep the shared process tree until all modes have finished.
@@ -786,15 +803,16 @@ def run(
                     worker_logs[mode.key] = stream
                     workers.append(launch(mode, private, shell, environment, stream, windows_job))
 
-            capture = None
             if windows_job is not None:
-                capture = exit_evidence_capture(exit_evidence_commands(shell), started + timeout)
+                evidence = ExitEvidence(exit_evidence_commands(shell))
             wait(
                 workers,
                 started + timeout,
                 fill_available_slots,
-                lambda worker: note_worker_exit(worker, capture),
+                lambda worker: note_worker_exit(worker, evidence),
             )
+            if evidence is not None:
+                evidence.join()
             if windows_job is not None:
                 job, windows_job = windows_job, None
                 try:
@@ -866,6 +884,9 @@ def run(
             except OSError as error:
                 cleanup_failed = True
                 print(f"Could not reap the Unity controller job: {error}", file=sys.stderr)
+        if evidence is not None:
+            # Already joined on the normal path; after a fault, finish before the upload.
+            evidence.join()
         outcomes = dict.fromkeys((mode.outcome_key for mode in modes), "failure")
         if completed and not cleanup_failed:
             for name in outcomes:
