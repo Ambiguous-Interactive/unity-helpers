@@ -137,8 +137,8 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
                 }
                 sleep(pollMilliseconds);
             }
-            // Join orders the worker's writes before the caller's reads; keep that for callers that
-            // read the worker's results next.
+            /* Join orders the worker's writes before the caller's reads; keep that for callers that
+               read the worker's results next. */
             Thread.MemoryBarrier();
             diagnostic = string.Empty;
             return true;
