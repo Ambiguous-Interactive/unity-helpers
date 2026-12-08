@@ -445,7 +445,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "cspell": "10.6.0",
+    "cspell": "10.7.0",
     "markdownlint-cli": "0.50.1",
     "oxfmt": "0.82.0",
     "smol-toml": "1.9.1"
