@@ -772,7 +772,9 @@ def run(
 
             def fill_available_slots() -> None:
                 while pending:
-                    active = sum(worker.process.poll() is None for worker in workers)
+                    # Count exits wait() has recorded, so a slot frees only after the
+                    # finished worker's end time is stamped and the receipt never overlaps.
+                    active = sum(worker.ended is None for worker in workers)
                     if active >= max_workers:
                         return
                     if started + timeout <= time.monotonic():
