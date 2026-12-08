@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -312,4 +314,45 @@ def test_directory_links_are_checked_only_within_repository(
         pytest.skip("The host cannot create directory symlinks")
     assert main(["--repo-root", str(repository), "--paths", str(linked / "config.yml")]) == (
         1 if inside_repository else 0
+    )
+
+
+PINNED_ACTION = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+@[0-9a-f]{40}")
+FIXTURE_SHA = "0123456789abcdef0123456789abcdef01234567"
+
+
+def dependabot_pins() -> list[str]:
+    """Return the pinned action SHAs and exact Python pins Dependabot bumps."""
+    pins: set[str] = set()
+    for workflow in sorted((ROOT / ".github").rglob("*.yml")):
+        for match in PINNED_ACTION.finditer(workflow.read_text(encoding="utf-8")):
+            pins.add(match.group(0).rsplit("@", 1)[1])
+    project = tomllib.loads((ROOT / "scripts/python~/pyproject.toml").read_text(encoding="utf-8"))
+    groups = project.get("dependency-groups", {})
+    requirements = list(project.get("project", {}).get("dependencies", []))
+    for group in groups.values():
+        requirements.extend(item for item in group if isinstance(item, str))
+    pins.update(item for item in requirements if "==" in item)
+    return sorted(pins)
+
+
+def test_contract_tests_do_not_hard_code_dependabot_bumped_pins() -> None:
+    """A test that repeats a bumped pin turns every Dependabot PR red (#1482, #1483)."""
+    pins = dependabot_pins()
+    assert pins, (
+        "No pinned actions or exact Python pins were found; the scan is looking at nothing."
+    )
+    offenders: list[str] = []
+    for path in sorted((ROOT / "scripts/tests").rglob("*")):
+        if path.suffix not in (".js", ".py", ".ps1") or "fixtures" in path.parts:
+            continue
+        text = path.read_text(encoding="utf-8")
+        offenders.extend(
+            f"{path.relative_to(ROOT).as_posix()}: {pin}"
+            for pin in pins
+            if pin in text and pin != FIXTURE_SHA
+        )
+    assert offenders == [], (
+        "Assert a pin's shape (a 40-character SHA, an exact == pin), not its current value:\n"
+        + "\n".join(offenders)
     )

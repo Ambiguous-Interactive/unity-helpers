@@ -29,7 +29,7 @@ assert.equal(job["timeout-minutes"], 5);
 assert.deepEqual(job.permissions, { actions: "write" });
 assert.equal(job.steps.length, 1);
 const step = job.steps[0];
-assert.equal(step.uses, "actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3");
+assert.match(step.uses, /^actions\/github-script@[0-9a-f]{40}$/);
 assert.equal(step["continue-on-error"], undefined);
 assert.equal(step.with["github-token"], undefined);
 assert.doesNotMatch(source, /secrets\.|secrets\[|actions\/checkout@|self-hosted|\bUNITY_SERIAL\b/);

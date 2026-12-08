@@ -167,7 +167,9 @@ def test_proof_environment_policy() -> None:
         tomllib.loads((ROOT / "scripts/python~/pyproject.toml").read_text(encoding="utf-8"))
     )
     groups = object_map(settings["dependency-groups"])
-    assert groups["proof"] == ["z3-solver==5.4.1.0"]
+    proof = object_list(groups["proof"])
+    assert len(proof) == 1, proof
+    assert re.fullmatch(r"z3-solver==\d+(?:\.\d+)+", str(proof[0])), proof
 
     def proto_defines(path: str) -> list[dict[str, object]]:
         return [
