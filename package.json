@@ -445,9 +445,9 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "cspell": "10.6.0",
+    "cspell": "10.7.0",
     "markdownlint-cli": "0.50.1",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "smol-toml": "1.9.1"
   },
   "overrides": {
