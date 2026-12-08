@@ -1111,6 +1111,20 @@ def test_worker_exit_is_reported_when_it_happens(
     assert line.endswith(f": {cause}." if cause else "started.")
 
 
+def test_a_failing_evidence_capture_never_escapes_the_exit_note(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    worker = Worker(Mode("standalone", {"ArtifactsPath": str(tmp_path)}), StubProcess(-1), 0.0, 1.0)
+
+    def capture(_worker: Worker) -> None:
+        raise UnicodeEncodeError("cp1252", "\u2603", 0, 1, "unmappable")
+
+    note_worker_exit(worker, capture)
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        "Host evidence for standalone failed: UnicodeEncodeError"
+    )
+
+
 def test_exit_evidence_is_captured_once_and_only_within_the_budget(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

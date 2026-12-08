@@ -480,10 +480,9 @@ EVENT_LOG_QUERY = (
 )
 # Command lines are left out: Unity activation passes -username and -password on them.
 PROCESS_SNAPSHOT = (
-    "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
     "Get-CimInstance Win32_Process -OperationTimeoutSec 15 | "
     "Select-Object ProcessId, ParentProcessId, Name, CreationDate, ExecutablePath | "
-    "ConvertTo-Json -Depth 2"
+    "ConvertTo-Json -Depth 2 -EscapeHandling EscapeNonAscii"
 )
 
 
@@ -562,7 +561,10 @@ def exit_evidence_capture(
             return
         taken = True
         if deadline - clock() < EXIT_EVIDENCE_RESERVE_SECONDS:
-            print(f"Host evidence for {worker.mode.key} skipped: mode budget nearly spent.")
+            print(
+                f"Host evidence for {worker.mode.key} skipped: mode budget nearly spent.",
+                flush=True,
+            )
             return
         capture_exit_evidence(worker, commands, runner)
 
@@ -585,7 +587,15 @@ def note_worker_exit(worker: Worker, capture: Callable[[Worker], None] | None = 
     )
     # Exit 1 is the worker script's own failure path; other codes need host evidence.
     if capture is not None and code != 1:
-        capture(worker)
+        # A diagnostic must never fail the outcomes it is explaining.
+        try:
+            capture(worker)
+        except Exception as error:
+            with contextlib.suppress(OSError, ValueError):
+                print(
+                    f"Host evidence for {worker.mode.key} failed: {type(error).__name__}",
+                    flush=True,
+                )
 
 
 def report_failed_workers(workers: list[Worker]) -> None:
