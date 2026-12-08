@@ -1425,7 +1425,7 @@ function Invoke-NodeToolOnPaths {
     }
 }
 
-function Invoke-Prettier {
+function Invoke-Oxfmt {
     param(
         [Parameter(Mandatory = $true)]
         [string]$RepoRoot,
@@ -1434,14 +1434,14 @@ function Invoke-Prettier {
         [switch]$SuppressOutput
     )
 
-    $prettierCommand = [Environment]::GetEnvironmentVariable('AGENT_PREFLIGHT_PRETTIER_COMMAND')
+    $oxfmtCommand = [Environment]::GetEnvironmentVariable('AGENT_PREFLIGHT_OXFMT_COMMAND')
     Push-Location $RepoRoot
     try {
-        if (-not [string]::IsNullOrWhiteSpace($prettierCommand)) {
-            $output = & $prettierCommand @Arguments 2>&1
+        if (-not [string]::IsNullOrWhiteSpace($oxfmtCommand)) {
+            $output = & $oxfmtCommand @Arguments 2>&1
         }
         else {
-            $output = & node (Join-Path $RepoRoot 'scripts/run-prettier.js') @Arguments 2>&1
+            $output = & node (Join-Path $RepoRoot 'scripts/run-oxfmt.js') @Arguments 2>&1
         }
 
         $exitCode = $LASTEXITCODE
@@ -1457,7 +1457,7 @@ function Invoke-Prettier {
     }
 }
 
-function Test-PrettierAvailable {
+function Test-OxfmtAvailable {
     param(
         [Parameter(Mandatory = $true)]
         [string]$RepoRoot,
@@ -1467,37 +1467,37 @@ function Test-PrettierAvailable {
         [ref]$FailureCount
     )
 
-    $prettierCommand = [Environment]::GetEnvironmentVariable('AGENT_PREFLIGHT_PRETTIER_COMMAND')
-    if ([string]::IsNullOrWhiteSpace($prettierCommand) -and -not (Get-Command node -ErrorAction SilentlyContinue)) {
-        Write-ErrorMsg 'Node.js is required to run the repo-local Prettier launcher.'
+    $oxfmtCommand = [Environment]::GetEnvironmentVariable('AGENT_PREFLIGHT_OXFMT_COMMAND')
+    if ([string]::IsNullOrWhiteSpace($oxfmtCommand) -and -not (Get-Command node -ErrorAction SilentlyContinue)) {
+        Write-ErrorMsg 'Node.js is required to run the repo-local oxfmt launcher.'
         Write-Host 'Install Node.js/npm, then run: npm install' -ForegroundColor Cyan
         $FailureCount.Value++
         return $false
     }
 
-    if ((-not [string]::IsNullOrWhiteSpace($prettierCommand)) -and -not (Get-Command $prettierCommand -ErrorAction SilentlyContinue)) {
-        Write-ErrorMsg "Configured Prettier command '$prettierCommand' was not found."
+    if ((-not [string]::IsNullOrWhiteSpace($oxfmtCommand)) -and -not (Get-Command $oxfmtCommand -ErrorAction SilentlyContinue)) {
+        Write-ErrorMsg "Configured oxfmt command '$oxfmtCommand' was not found."
         $FailureCount.Value++
         return $false
     }
 
-    $exitCode = Invoke-Prettier -RepoRoot $RepoRoot -Arguments @('--version') -SuppressOutput
+    $exitCode = Invoke-Oxfmt -RepoRoot $RepoRoot -Arguments @('--version') -SuppressOutput
     if ($exitCode -eq 0) {
-        Write-Info 'repo-local Prettier launcher is available.'
+        Write-Info 'repo-local oxfmt launcher is available.'
         return $true
     }
 
-    if ($Fix -and [string]::IsNullOrWhiteSpace($prettierCommand)) {
+    if ($Fix -and [string]::IsNullOrWhiteSpace($oxfmtCommand)) {
         if (Invoke-NodeDependencyRepair -RepoRoot $RepoRoot) {
-            $exitCode = Invoke-Prettier -RepoRoot $RepoRoot -Arguments @('--version') -SuppressOutput
+            $exitCode = Invoke-Oxfmt -RepoRoot $RepoRoot -Arguments @('--version') -SuppressOutput
             if ($exitCode -eq 0) {
-                Write-Info 'repo-local Prettier launcher is available after dependency repair.'
+                Write-Info 'repo-local oxfmt launcher is available after dependency repair.'
                 return $true
             }
         }
     }
 
-    Write-ErrorMsg 'Repo-local Prettier is unavailable.'
+    Write-ErrorMsg 'Repo-local oxfmt is unavailable.'
     if ($Fix) {
         Write-Host 'Automatic npm dependency repair failed. Run: npm ci' -ForegroundColor Cyan
     }
@@ -1510,7 +1510,7 @@ function Test-PrettierAvailable {
     return $false
 }
 
-function Invoke-PrettierOnPaths {
+function Invoke-OxfmtOnPaths {
     param(
         [Parameter(Mandatory = $true)]
         [string]$RepoRoot,
@@ -1532,7 +1532,9 @@ function Invoke-PrettierOnPaths {
         return 0
     }
 
-    return Invoke-Prettier -RepoRoot $RepoRoot -Arguments (@($Arguments) + @('--') + @($existingPaths))
+    # Paths that match ignorePatterns are skipped; without this flag oxfmt exits 2 when every
+    # changed path is ignored (generated skill files, PLAN.md), where Prettier reported success.
+    return Invoke-Oxfmt -RepoRoot $RepoRoot -Arguments (@($Arguments) + @('--no-error-on-unmatched-pattern', '--') + @($existingPaths))
 }
 
 function New-LicenseYearCache {
@@ -1935,7 +1937,7 @@ if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
 
 $failureCount = 0
 $availableNodeTools = @{}
-$prettierAvailable = $false
+$oxfmtAvailable = $false
 $script:NodeDependencyRepairAttempted = $false
 $script:NodeDependencyRepairSucceeded = $false
 
@@ -2021,7 +2023,7 @@ $llmSizeTargets = @(
         $_ -eq '.llm/context.md' -or $_ -like '.llm/skills/*.md' -or $_ -like '.llm/references/*.md'
     }
 )
-$prettierTargets = @(
+$oxfmtTargets = @(
     $relativePaths | Where-Object {
         $_ -like '*.md' -or
         $_ -like '*.markdown' -or
@@ -2078,9 +2080,9 @@ if ($spellingTargets.Count -gt 0) {
     $requiredNodeTools['cspell'] = 'spelling validation for changed Markdown/JSON/YAML/JavaScript/C# files'
 }
 
-if ($prettierTargets.Count -gt 0) {
-    Write-Host '[agent-preflight] Verifying repo-local Prettier...' -ForegroundColor Blue
-    $prettierAvailable = Test-PrettierAvailable -RepoRoot $repoRoot -Fix:$Fix -FailureCount ([ref]$failureCount)
+if ($oxfmtTargets.Count -gt 0) {
+    Write-Host '[agent-preflight] Verifying repo-local oxfmt...' -ForegroundColor Blue
+    $oxfmtAvailable = Test-OxfmtAvailable -RepoRoot $repoRoot -Fix:$Fix -FailureCount ([ref]$failureCount)
 }
 
 if ($requiredNodeTools.Count -gt 0) {
@@ -2153,33 +2155,33 @@ if ($csharpTargets.Count -gt 0) {
         -Fix:$Fix
 }
 
-if ($prettierTargets.Count -gt 0) {
-    if ($prettierAvailable) {
+if ($oxfmtTargets.Count -gt 0) {
+    if ($oxfmtAvailable) {
         if ($Fix) {
-            Write-Host '[agent-preflight] Formatting changed Markdown/JSON/YAML/JavaScript files with Prettier...' -ForegroundColor Blue
+            Write-Host '[agent-preflight] Formatting changed Markdown/JSON/YAML/JavaScript files with oxfmt...' -ForegroundColor Blue
             if (-not (Test-CanRunWholeFileAutoFixOnStagedTargets `
                         -RepoRoot $repoRoot `
-                        -Paths $prettierTargets `
+                        -Paths $oxfmtTargets `
                         -InitiallyUnstagedPaths $initiallyUnstagedPaths `
-                        -Context 'Prettier formatting')) {
+                        -Context 'oxfmt formatting')) {
                 $failureCount++
             }
             else {
-                $prettierExit = Invoke-PrettierOnPaths `
+                $oxfmtExit = Invoke-OxfmtOnPaths `
                     -RepoRoot $repoRoot `
-                    -Arguments @('--write', '--log-level', 'warn') `
-                    -Paths $prettierTargets
-                if ($prettierExit -ne 0) {
-                    Write-ErrorMsg "Prettier formatting failed with exit code $prettierExit."
+                    -Arguments @('--write') `
+                    -Paths $oxfmtTargets
+                if ($oxfmtExit -ne 0) {
+                    Write-ErrorMsg "oxfmt formatting failed with exit code $oxfmtExit."
                     $failureCount++
                 }
                 else {
                     $stagedPaths = Get-GitStagedPaths -RepoRoot $repoRoot
-                    $stagedPrettierTargets = @($prettierTargets | Where-Object { $stagedPaths.Contains($_) })
-                    if ($stagedPrettierTargets.Count -gt 0) {
-                        if (-not (Add-PathsToGitIndexWithRetry -RepoRoot $repoRoot -Paths $stagedPrettierTargets -InitiallyUnstagedPaths $initiallyUnstagedPaths -Context 'Prettier formatting')) {
-                            Write-ErrorMsg 'Failed to stage Prettier-formatted files. Git index.lock contention or another git error is likely.'
-                            foreach ($path in $stagedPrettierTargets) {
+                    $stagedOxfmtTargets = @($oxfmtTargets | Where-Object { $stagedPaths.Contains($_) })
+                    if ($stagedOxfmtTargets.Count -gt 0) {
+                        if (-not (Add-PathsToGitIndexWithRetry -RepoRoot $repoRoot -Paths $stagedOxfmtTargets -InitiallyUnstagedPaths $initiallyUnstagedPaths -Context 'oxfmt formatting')) {
+                            Write-ErrorMsg 'Failed to stage oxfmt-formatted files. Git index.lock contention or another git error is likely.'
+                            foreach ($path in $stagedOxfmtTargets) {
                                 Write-Host "  $path" -ForegroundColor Yellow
                             }
                             Write-Host 'Close other git operations, then re-run npm run agent:preflight:fix.' -ForegroundColor Cyan
@@ -2190,13 +2192,13 @@ if ($prettierTargets.Count -gt 0) {
             }
         }
         else {
-            Write-Host '[agent-preflight] Checking changed Markdown/JSON/YAML/JavaScript formatting with Prettier...' -ForegroundColor Blue
-            $prettierExit = Invoke-PrettierOnPaths `
+            Write-Host '[agent-preflight] Checking changed Markdown/JSON/YAML/JavaScript formatting with oxfmt...' -ForegroundColor Blue
+            $oxfmtExit = Invoke-OxfmtOnPaths `
                 -RepoRoot $repoRoot `
                 -Arguments @('--check') `
-                -Paths $prettierTargets
-            if ($prettierExit -ne 0) {
-                Write-ErrorMsg 'Prettier found formatting issues in changed files.'
+                -Paths $oxfmtTargets
+            if ($oxfmtExit -ne 0) {
+                Write-ErrorMsg 'oxfmt found formatting issues in changed files.'
                 Write-Host 'Run: npm run agent:preflight:fix' -ForegroundColor Cyan
                 $failureCount++
             }
@@ -2401,13 +2403,13 @@ if ($cspellConfigChanged) {
                     $failureCount++
                 }
                 else {
-                    if ($prettierAvailable) {
-                        $cspellPrettierExit = Invoke-PrettierOnPaths `
+                    if ($oxfmtAvailable) {
+                        $cspellOxfmtExit = Invoke-OxfmtOnPaths `
                             -RepoRoot $repoRoot `
-                            -Arguments @('--write', '--log-level', 'warn') `
+                            -Arguments @('--write') `
                             -Paths @('cspell.json')
-                        if ($cspellPrettierExit -ne 0) {
-                            Write-ErrorMsg "Prettier formatting failed for cspell.json after configuration auto-fix with exit code $cspellPrettierExit."
+                        if ($cspellOxfmtExit -ne 0) {
+                            Write-ErrorMsg "oxfmt formatting failed for cspell.json after configuration auto-fix with exit code $cspellOxfmtExit."
                             $failureCount++
                         }
                     }

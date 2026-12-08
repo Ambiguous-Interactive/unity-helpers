@@ -534,7 +534,7 @@ function buildJsonPayload(result, options, meta) {
 // --- Output ----------------------------------------------------------------
 
 function writeFileClean(filePath, content) {
-  // Always end with exactly one trailing newline (prettier-clean).
+  // Always end with exactly one trailing newline (oxfmt-clean).
   const normalized = content.endsWith("\n") ? content : `${content}\n`;
   fs.writeFileSync(filePath, normalized, "utf8");
 }

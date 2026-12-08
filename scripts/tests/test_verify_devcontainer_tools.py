@@ -224,7 +224,7 @@ def test_missing_system_tools_only_warn_outside_the_container(
         (verifier.Version(0, "3.10.1"), "3.10.1 (via npx)", verifier.Outcome.PASSED),
         (
             verifier.Version(124, ""),
-            "TIMED OUT - npx prettier --version",
+            "TIMED OUT - npx oxfmt --version",
             verifier.Outcome.REQUIRED_FAILURE,
         ),
         (verifier.Version(1, "missing script"), "npm install", verifier.Outcome.REQUIRED_FAILURE),
@@ -238,13 +238,11 @@ def test_package_probe_uses_local_resolution(
     expected_status: verifier.Outcome,
 ) -> None:
     def probe(command: str, *args: str) -> verifier.Version | None:
-        assert (command, *args) == ("npx", "--no-install", "prettier", "--version")
+        assert (command, *args) == ("npx", "--no-install", "oxfmt", "--version")
         return reply
 
     monkeypatch.setattr(verifier, "probe", probe)
-    message, status = verifier.check(
-        verifier.Tool("prettier", "prettier", "npm"), inside_container=True
-    )
+    message, status = verifier.check(verifier.Tool("oxfmt", "oxfmt", "npm"), inside_container=True)
     assert expected_suffix in message
     assert status is expected_status
 

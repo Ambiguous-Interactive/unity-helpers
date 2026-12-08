@@ -189,7 +189,7 @@ fixture, configuration, and harness inputs. An unrelated formatter edit no longe
 self-test; changing their own implementation or shared harness still does. Unknown paths still
 select the full registry.
 
-The redundant formatting aggregate no longer runs in Repo Lint: its Prettier and final-newline
+The redundant formatting aggregate no longer runs in Repo Lint: its oxfmt and final-newline
 checks already have individual registry entries. Its manual compatibility command remains tested
 by the existing hook regressions.
 
@@ -248,7 +248,7 @@ publication requires all older versions for the same source.
 Default manual Unity Tests qualification retains the full matrix. An explicit manual version selects
 that named editor. After changing canonical Unity jobs, regenerate the compatibility workflow with
 `uv run --project scripts/python~ --locked --no-dev python scripts/unity/generate_compatibility_workflow.py`.
-The renderer uses the repository-pinned Prettier YAML formatter, and the contract tests reject
+The renderer uses the repository-pinned oxfmt YAML formatter, and the contract tests reject
 drift. Licensed setup, lock, result and cleanup steps have one maintained source in
 `unity-tests.yml`.
 Documentation retains latest editor validation pending a qualified conditional gate. Job summaries

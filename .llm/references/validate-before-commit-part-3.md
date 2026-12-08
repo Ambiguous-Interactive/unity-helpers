@@ -21,9 +21,9 @@ The `npm run validate:local` command runs these checks:
 1. **validate:content** — Documentation and formatting
    - `lint:docs` — Markdown links (no backtick `.md` refs)
    - `lint:markdown` — Markdownlint rules
-   - `format:md:check` — Prettier markdown formatting
-   - `format:json:check` — Prettier JSON/asmdef formatting
-   - `format:yaml:check` — Prettier YAML formatting
+   - `format:md:check` — oxfmt markdown formatting
+   - `format:json:check` — oxfmt JSON/asmdef formatting
+   - `format:yaml:check` — oxfmt YAML formatting
    - `validate:lint-error-codes` — cspell coverage for every `^[A-Z]{2,}\d{3}$` prefix emitted by `scripts/lint-*.{ps1,js}`, `scripts/tests/test-lint-*.{ps1,js,sh}`, or `.githooks/*`
 
 2. **lint:spelling** — CSpell validation on the repository
@@ -58,12 +58,12 @@ Key requirements:
 
 Before completing ANY task:
 
-### Prettier Self-Check (MANDATORY)
+### oxfmt Self-Check (MANDATORY)
 
-- [ ] Did I run `node scripts/run-prettier.js --write -- <file>` IMMEDIATELY after EVERY non-C# file?
-- [ ] Did I verify each file with `node scripts/run-prettier.js --check -- <file>`?
+- [ ] Did I run `node scripts/run-oxfmt.js --write -- <file>` IMMEDIATELY after EVERY non-C# file?
+- [ ] Did I verify each file with `node scripts/run-oxfmt.js --check -- <file>`?
 - [ ] Did I check config files too? (`.devcontainer/devcontainer.json`, `package.json`, etc.)
-- [ ] Final check: `node scripts/run-prettier.js --check -- .` passes?
+- [ ] Final check: `node scripts/run-oxfmt.js --check -- .` passes?
 
 ### For New Features
 
@@ -100,7 +100,7 @@ If `validate:content` and `lint:csharp-naming` pass, your changes are ready.
 
 ## CLI Argument Safety
 
-When passing file lists to CLI tools (prettier, markdownlint, yamllint, etc.), ALWAYS use a `--` end-of-options separator before the file arguments.
+When passing file lists to CLI tools (oxfmt, markdownlint, yamllint, etc.), ALWAYS use a `--` end-of-options separator before the file arguments.
 
 ### Why
 
@@ -110,15 +110,15 @@ Without `--`, a staged filename like `--plugin=./evil.js` or `--config=malicious
 
 ```bash
 # WRONG - filenames can be interpreted as options
-node scripts/run-prettier.js --write "${FILES[@]}"
+node scripts/run-oxfmt.js --write "${FILES[@]}"
 
 # CORRECT - `--` prevents filenames from being treated as options
-node scripts/run-prettier.js --write -- "${FILES[@]}"
+node scripts/run-oxfmt.js --write -- "${FILES[@]}"
 ```
 
 This applies to ALL tools that accept file arguments:
 
-- `node scripts/run-prettier.js --write -- "${FILES[@]}"`
+- `node scripts/run-oxfmt.js --write -- "${FILES[@]}"`
 - `node scripts/run-node-bin.js markdownlint --fix --config X -- "${FILES[@]}"`
 - `yamllint -c config.yaml -- "${FILES[@]}"`
 
@@ -135,7 +135,7 @@ $cmdArgs = @((Join-Path $repoRoot 'scripts/run-node-bin.js'), 'markdownlint', '-
 - [linter-reference](../skills/linter-reference.md) — Detailed linter commands and configurations
 - [validation-troubleshooting](../skills/validation-troubleshooting.md) — Common errors and fixes
 - [update-documentation](../skills/update-documentation.md) — Documentation requirements
-- [formatting](../skills/formatting.md) — CSharpier, Prettier, markdownlint workflow
+- [formatting](../skills/formatting.md) — CSharpier, oxfmt, markdownlint workflow
 - [markdown-reference](../skills/markdown-reference.md) — Link formatting, structural rules
 - [create-test](../skills/create-test.md) — Test file requirements
 - [test-data-driven](../skills/test-data-driven.md) — Data-driven testing patterns

@@ -11,7 +11,7 @@
       "input": "",
       "code": 2,
       "stdout": "",
-      "stderr": "Usage: node scripts/run-node-bin.js <prettier, cspell, markdownlint> [args...]\n"
+      "stderr": "Usage: node scripts/run-node-bin.js <oxfmt, cspell, markdownlint> [args...]\n"
     },
     {
       "name": "unknown-tool",
@@ -21,41 +21,41 @@
       "input": "",
       "code": 2,
       "stdout": "",
-      "stderr": "Usage: node scripts/run-node-bin.js <prettier, cspell, markdownlint> [args...]\n"
+      "stderr": "Usage: node scripts/run-node-bin.js <oxfmt, cspell, markdownlint> [args...]\n"
     },
     {
       "name": "missing-package",
-      "args": ["prettier"],
+      "args": ["oxfmt"],
       "manifest": null,
       "body": null,
       "input": "",
       "code": 127,
       "stdout": "",
-      "stderr": "prettier is not installed in this repository. Run `npm install` on the same host that runs git hooks.\n"
+      "stderr": "oxfmt is not installed in this repository. Run `npm install` on the same host that runs git hooks.\n"
     },
     {
       "name": "invalid-json",
-      "args": ["prettier"],
+      "args": ["oxfmt"],
       "manifest": "{",
       "body": null,
       "input": "",
       "code": 1,
       "stdout": "",
-      "stderr": "Failed to read $ROOT/node_modules/prettier/package.json: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n"
+      "stderr": "Failed to read $ROOT/node_modules/oxfmt/package.json: Expected property name or '}' in JSON at position 1 (line 1 column 2)\n"
     },
     {
       "name": "no-bin",
-      "args": ["prettier"],
+      "args": ["oxfmt"],
       "manifest": {},
       "body": null,
       "input": "",
       "code": 1,
       "stdout": "",
-      "stderr": "prettier does not declare a 'prettier' bin entry.\n"
+      "stderr": "oxfmt does not declare a 'oxfmt' bin entry.\n"
     },
     {
       "name": "null-bin",
-      "args": ["prettier"],
+      "args": ["oxfmt"],
       "manifest": {
         "bin": null
       },
@@ -63,11 +63,11 @@
       "input": "",
       "code": 1,
       "stdout": "",
-      "stderr": "prettier does not declare a 'prettier' bin entry.\n"
+      "stderr": "oxfmt does not declare a 'oxfmt' bin entry.\n"
     },
     {
       "name": "missing-entry",
-      "args": ["prettier"],
+      "args": ["oxfmt"],
       "manifest": {
         "bin": {}
       },
@@ -75,11 +75,11 @@
       "input": "",
       "code": 1,
       "stdout": "",
-      "stderr": "prettier does not declare a 'prettier' bin entry.\n"
+      "stderr": "oxfmt does not declare a 'oxfmt' bin entry.\n"
     },
     {
       "name": "missing-file",
-      "args": ["prettier"],
+      "args": ["oxfmt"],
       "manifest": {
         "bin": "absent.js"
       },
@@ -87,11 +87,11 @@
       "input": "",
       "code": 127,
       "stdout": "",
-      "stderr": "prettier bin entry does not exist at $ROOT/node_modules/prettier/absent.js. Run `npm install`.\n"
+      "stderr": "oxfmt bin entry does not exist at $ROOT/node_modules/oxfmt/absent.js. Run `npm install`.\n"
     },
     {
       "name": "string-bin",
-      "args": ["prettier", "a b", "--", "quote\"x"],
+      "args": ["oxfmt", "a b", "--", "quote\"x"],
       "manifest": {
         "bin": "cli.js"
       },
@@ -103,10 +103,10 @@
     },
     {
       "name": "map-bin",
-      "args": ["prettier", "--version"],
+      "args": ["oxfmt", "--version"],
       "manifest": {
         "bin": {
-          "prettier": "cli.js"
+          "oxfmt": "cli.js"
         }
       },
       "body": "echo",
@@ -117,7 +117,7 @@
     },
     {
       "name": "check-install",
-      "args": ["prettier", "--check-install", "ignored"],
+      "args": ["oxfmt", "--check-install", "ignored"],
       "manifest": {
         "bin": "cli.js"
       },
@@ -129,7 +129,7 @@
     },
     {
       "name": "return-seven",
-      "args": ["prettier"],
+      "args": ["oxfmt"],
       "manifest": {
         "bin": "cli.js"
       },
@@ -141,7 +141,7 @@
     },
     {
       "name": "stdin",
-      "args": ["prettier", "--stdin"],
+      "args": ["oxfmt", "--stdin"],
       "manifest": {
         "bin": "cli.js"
       },

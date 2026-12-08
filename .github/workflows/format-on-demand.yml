@@ -93,13 +93,10 @@ jobs:
         if: ${{ steps.meta.outputs.ready == 'true' }}
         run: dotnet tool restore
 
-      - name: Apply Prettier fixes
+      - name: Apply oxfmt fixes
         if: ${{ steps.meta.outputs.ready == 'true' }}
         run: |
-          npx --yes prettier@3.7.4 --write -- "**/*.{md,markdown}"
-          npx --yes prettier@3.7.4 --write -- "**/*.{json,jsonc,asmdef,asmref}"
-          npx --yes prettier@3.7.4 --write -- "**/*.js"
-          npx --yes prettier@3.7.4 --write -- "**/*.{yml,yaml}"
+          npx --yes oxfmt@0.82.0 --write -- "**/*.{md,markdown}" "**/*.{json,jsonc,asmdef,asmref}" "**/*.{js,jslib}" "**/*.{yml,yaml}"
 
       - name: Apply markdownlint fixes
         if: ${{ steps.meta.outputs.ready == 'true' }}
@@ -167,7 +164,7 @@ jobs:
             const {owner, repo} = context.repo;
             const title = `chore(format): Apply formatting to PR #${prNumber}`;
             const body = [
-              `This automated PR applies Prettier/markdownlint/CSharpier formatting to the changes from PR #${prNumber}.`,
+              `This automated PR applies oxfmt/markdownlint/CSharpier formatting to the changes from PR #${prNumber}.`,
               '',
               `- Source PR (fork): #${prNumber}`,
               `- Target branch: ${baseRef}`,
@@ -258,13 +255,10 @@ jobs:
         if: ${{ steps.meta.outputs.ready == 'true' }}
         run: dotnet tool restore
 
-      - name: Apply Prettier fixes
+      - name: Apply oxfmt fixes
         if: ${{ steps.meta.outputs.ready == 'true' }}
         run: |
-          npx --yes prettier@3.7.4 --write -- "**/*.{md,markdown}"
-          npx --yes prettier@3.7.4 --write -- "**/*.{json,jsonc,asmdef,asmref}"
-          npx --yes prettier@3.7.4 --write -- "**/*.js"
-          npx --yes prettier@3.7.4 --write -- "**/*.{yml,yaml}"
+          npx --yes oxfmt@0.82.0 --write -- "**/*.{md,markdown}" "**/*.{json,jsonc,asmdef,asmref}" "**/*.{js,jslib}" "**/*.{yml,yaml}"
 
       - name: Apply markdownlint fixes
         if: ${{ steps.meta.outputs.ready == 'true' }}
@@ -332,7 +326,7 @@ jobs:
             const {owner, repo} = context.repo;
             const title = `chore(format): Apply formatting to PR #${prNumber}`;
             const body = [
-              `This automated PR applies Prettier/markdownlint/CSharpier formatting to the changes from PR #${prNumber}.`,
+              `This automated PR applies oxfmt/markdownlint/CSharpier formatting to the changes from PR #${prNumber}.`,
               '',
               `- Source PR (fork): #${prNumber}`,
               `- Target branch: ${baseRef}`,

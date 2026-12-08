@@ -33,7 +33,7 @@ Line endings are configured across multiple files that must stay synchronized:
 | File               | Purpose                      |
 | ------------------ | ---------------------------- |
 | `.gitattributes`   | Controls git checkout        |
-| `.prettierrc.json` | Controls Prettier formatting |
+| `.oxfmtrc.json` | Controls oxfmt formatting |
 | `.yamllint.yaml`   | Controls YAML linting        |
 | `.editorconfig`    | Controls IDE behavior        |
 
@@ -55,8 +55,8 @@ If you see line ending errors, verify all config files are synchronized. See [va
 After making changes:
 
 ```bash
-# 1. Format non-C# files with Prettier
-node scripts/run-prettier.js --write -- <file>
+# 1. Format non-C# files with oxfmt
+node scripts/run-oxfmt.js --write -- <file>
 
 # 2. Format C# code with CSharpier
 dotnet tool run csharpier format .
@@ -82,7 +82,7 @@ See [Rule 4: Spell-Check Every Change cspell Covers](../skills/validate-before-c
 
 ### Wrong: Missing Final Newline
 
-Files must end with a newline character. Prettier will reject files without one. The pre-commit hook may add a missing final newline to staged text files, but run the normal checks before relying on hooks:
+Files must end with a newline character. oxfmt will reject files without one. The pre-commit hook may add a missing final newline to staged text files, but run the normal checks before relying on hooks:
 
 ```bash
 # Check for missing final newlines
@@ -107,18 +107,18 @@ npm run test:final-newline
 ### Correct: Format Immediately After Each
 
 ```text
-1. Edit file1.md -> node scripts/run-prettier.js --write -- file1.md
-2. Edit file2.json -> node scripts/run-prettier.js --write -- file2.json
+1. Edit file1.md -> node scripts/run-oxfmt.js --write -- file1.md
+2. Edit file2.json -> node scripts/run-oxfmt.js --write -- file2.json
 3. Edit file3.cs -> dotnet tool run csharpier format .
 ```
 
 ### Wrong: Only Formatting One Type
 
-Prettier formats JSON, YAML, and JavaScript too, not just markdown.
+oxfmt formats JSON, YAML, and JavaScript too, not just markdown.
 
 ### Wrong: Forgetting Config Files
 
-Files like `.devcontainer/devcontainer.json`, `.config/dotnet-tools.json`, and `package.json` are all checked by prettier. When these files are updated (by tooling, CI, or manual edits), they must be formatted before committing.
+Files like `.devcontainer/devcontainer.json`, `.config/dotnet-tools.json`, and `package.json` are all checked by oxfmt. When these files are updated (by tooling, CI, or manual edits), they must be formatted before committing.
 
 ### Wrong: Skipping Verification
 
@@ -132,7 +132,7 @@ Always verify with `--check` to confirm formatting succeeded.
 
 If validation fails:
 
-1. Run `node scripts/run-prettier.js --write -- .` to fix non-C# files
+1. Run `node scripts/run-oxfmt.js --write -- .` to fix non-C# files
 2. Run `dotnet tool run csharpier format .` to fix C# files
 3. Run `npm run eol:fix` to fix line endings
 4. Commit the formatting changes

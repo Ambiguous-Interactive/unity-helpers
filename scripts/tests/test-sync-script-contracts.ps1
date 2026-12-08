@@ -969,16 +969,16 @@ function Run-HookInstallContractTests {
     -Message 'Expected PowerShell installer to detect missing pwsh accurately and fail hook installation.'
 }
 
-function Run-RepoLocalPrettierContractTests {
+function Run-RepoLocalOxfmtContractTests {
   Write-Host ""
   Write-Host "Repo-local Node tool invocation contracts:" -ForegroundColor Magenta
   Write-Host ""
 
   $repoRoot = Get-RepoRoot
-  $launcherPath = Join-Path $repoRoot 'scripts/run-prettier.js'
+  $launcherPath = Join-Path $repoRoot 'scripts/run-oxfmt.js'
   $packageJsonPath = Join-Path $repoRoot 'package.json'
-  $prettierConfigPath = Join-Path $repoRoot '.prettierrc.json'
-  $formatStagedPath = Join-Path $repoRoot 'scripts/format-staged-prettier.ps1'
+  $oxfmtConfigPath = Join-Path $repoRoot '.oxfmtrc.json'
+  $formatStagedPath = Join-Path $repoRoot 'scripts/format-staged-oxfmt.ps1'
   $agentPreflightPath = Join-Path $repoRoot 'scripts/agent-preflight.ps1'
   $validateLintErrorCodesPath = Join-Path $repoRoot 'scripts/validate-lint-error-codes.ps1'
   $preCommitPath = Join-Path $repoRoot '.githooks/pre-commit'
@@ -986,7 +986,7 @@ function Run-RepoLocalPrettierContractTests {
   $prePushPath = Join-Path $repoRoot '.githooks/pre-push'
 
   Write-TestResult `
-    -TestName 'repo-local Prettier launcher exists' `
+    -TestName 'repo-local oxfmt launcher exists' `
     -Passed (Test-Path $launcherPath) `
     -Message "Missing file: $launcherPath"
 
@@ -1001,40 +1001,40 @@ function Run-RepoLocalPrettierContractTests {
     'format:yaml',
     'format:yaml:check'
   )
-  $repoLocalPrettierCommandPattern = '^(?:node\s+\./scripts/run-prettier\.js|uv\s+run\s+--quiet\s+--project\s+scripts/python~\s+--locked\s+--no-dev\s+python\s+scripts/run_node_bin\.py\s+prettier)(?:\s|$)'
+  $repoLocalOxfmtCommandPattern = '^(?:node\s+\./scripts/run-oxfmt\.js|uv\s+run\s+--quiet\s+--project\s+scripts/python~\s+--locked\s+--no-dev\s+python\s+scripts/run_node_bin\.py\s+oxfmt)(?:\s|$)'
   foreach ($control in @(
-      @{ Name = 'Legacy'; Command = 'node ./scripts/run-prettier.js --check -- x.md'; Expected = $true },
-      @{ Name = 'Typed'; Command = 'uv run --quiet --project scripts/python~ --locked --no-dev python scripts/run_node_bin.py prettier --check -- x.md'; Expected = $true },
-      @{ Name = 'Unlocked'; Command = 'uv run --quiet --project scripts/python~ --no-dev python scripts/run_node_bin.py prettier --check -- x.md'; Expected = $false },
-      @{ Name = 'HostPath'; Command = 'prettier --check x.md'; Expected = $false },
-      @{ Name = 'Npx'; Command = 'npx prettier --check x.md'; Expected = $false }
+      @{ Name = 'Legacy'; Command = 'node ./scripts/run-oxfmt.js --check -- x.md'; Expected = $true },
+      @{ Name = 'Typed'; Command = 'uv run --quiet --project scripts/python~ --locked --no-dev python scripts/run_node_bin.py oxfmt --check -- x.md'; Expected = $true },
+      @{ Name = 'Unlocked'; Command = 'uv run --quiet --project scripts/python~ --no-dev python scripts/run_node_bin.py oxfmt --check -- x.md'; Expected = $false },
+      @{ Name = 'HostPath'; Command = 'oxfmt --check x.md'; Expected = $false },
+      @{ Name = 'Npx'; Command = 'npx oxfmt --check x.md'; Expected = $false }
     )) {
-    $isAcceptedLauncher = $control.Command -match $repoLocalPrettierCommandPattern
-    Write-TestResult -TestName "Prettier launcher admission: $($control.Name)" -Passed ($isAcceptedLauncher -eq $control.Expected)
+    $isAcceptedLauncher = $control.Command -match $repoLocalOxfmtCommandPattern
+    Write-TestResult -TestName "oxfmt launcher admission: $($control.Name)" -Passed ($isAcceptedLauncher -eq $control.Expected)
   }
   $formatScriptDrift = @()
   foreach ($scriptName in $formatScripts) {
     $scriptValue = [string]$packageJson.scripts.PSObject.Properties[$scriptName].Value
-    if ($scriptValue -notmatch $repoLocalPrettierCommandPattern) {
+    if ($scriptValue -notmatch $repoLocalOxfmtCommandPattern) {
       $formatScriptDrift += "${scriptName}: ${scriptValue}"
     }
   }
 
   Write-TestResult `
-    -TestName 'package format scripts use repo-local Prettier launcher' `
+    -TestName 'package format scripts use repo-local oxfmt launcher' `
     -Passed ($formatScriptDrift.Count -eq 0) `
     -Message "Drifted scripts: $($formatScriptDrift -join '; ')"
 
-  if (-not (Test-Path $prettierConfigPath)) {
+  if (-not (Test-Path $oxfmtConfigPath)) {
     Write-TestResult `
-      -TestName '.prettierrc.json exists for EOL parity contract' `
+      -TestName '.oxfmtrc.json exists for EOL parity contract' `
       -Passed $false `
-      -Message "Missing file: $prettierConfigPath"
+      -Message "Missing file: $oxfmtConfigPath"
   }
   else {
-    $prettierConfig = Get-Content -Path $prettierConfigPath -Raw | ConvertFrom-Json
+    $oxfmtConfig = Get-Content -Path $oxfmtConfigPath -Raw | ConvertFrom-Json
     $lfOverrideFiles = New-Object System.Collections.Generic.List[string]
-    foreach ($override in @($prettierConfig.overrides)) {
+    foreach ($override in @($oxfmtConfig.overrides)) {
       $endOfLineProperty = $override.options.PSObject.Properties['endOfLine']
       if ($null -eq $endOfLineProperty -or [string]$endOfLineProperty.Value -ne 'lf') {
         continue
@@ -1046,28 +1046,28 @@ function Run-RepoLocalPrettierContractTests {
     }
 
     Write-TestResult `
-      -TestName 'Prettier LF overrides include .github/** to match .gitattributes' `
+      -TestName 'oxfmt LF overrides include .github/** to match .gitattributes' `
       -Passed ($lfOverrideFiles -contains '.github/**') `
       -Message "LF override files: $($lfOverrideFiles -join ', ')"
   }
 
-  $prettierRequiredFiles = @($formatStagedPath, $agentPreflightPath)
+  $oxfmtRequiredFiles = @($formatStagedPath, $agentPreflightPath)
   $requiredFiles = @($formatStagedPath, $agentPreflightPath, $validateLintErrorCodesPath, $prePushPath)
   $launcherDrift = @()
-  foreach ($file in $prettierRequiredFiles) {
+  foreach ($file in $oxfmtRequiredFiles) {
     if (-not (Test-Path $file)) {
       $launcherDrift += "missing: $file"
       continue
     }
 
     $content = Get-Content -Path $file -Raw
-    if ($content -notmatch 'run-prettier\.js|run_prettier') {
+    if ($content -notmatch 'run-oxfmt\.js|run_oxfmt') {
       $launcherDrift += $file
     }
   }
 
   Write-TestResult `
-    -TestName 'Prettier validation surfaces route through repo-local launcher' `
+    -TestName 'oxfmt validation surfaces route through repo-local launcher' `
     -Passed ($launcherDrift.Count -eq 0) `
     -Message "Missing launcher reference: $($launcherDrift -join '; ')"
 
@@ -1110,7 +1110,7 @@ function Run-RepoLocalPrettierContractTests {
   if (Test-Path $preCommitImplPath) {
     $preCommitContent = Get-Content -Path $preCommitImplPath -Raw
     $forbiddenPreCommitWork = @(
-      'run-prettier\.js',
+      'run-oxfmt\.js',
       'markdownlint',
       'cspell\s+(lint|--no-progress)',
       'run-doc-link-lint',
@@ -1180,7 +1180,7 @@ function Run-RepoLocalPrettierContractTests {
 
     $lines = @(Get-Content -Path $file)
     for ($i = 0; $i -lt $lines.Count; $i++) {
-      if ($lines[$i] -match 'npx\s+(--yes\s+)?(--no-install\s+)?(prettier|markdownlint|cspell)') {
+      if ($lines[$i] -match 'npx\s+(--yes\s+)?(--no-install\s+)?(oxfmt|markdownlint|cspell)') {
         $forbiddenHits += "${file}:$($i + 1): $($lines[$i].Trim())"
       }
     }
@@ -1197,17 +1197,17 @@ function Run-RepoLocalPrettierContractTests {
     $lines = @(Get-Content -Path $file.FullName)
     for ($i = 0; $i -lt $lines.Count; $i++) {
       $line = $lines[$i]
-      if ($line -match 'npx\s+(--yes\s+)?(--no-install\s+)?(prettier|markdownlint|cspell)') {
+      if ($line -match 'npx\s+(--yes\s+)?(--no-install\s+)?(oxfmt|markdownlint|cspell)') {
         $llmForbiddenHits += "$($file.FullName):$($i + 1): $($line.Trim())"
         continue
       }
 
-      if ($line -match '^\s*(prettier|markdownlint|cspell)\s+(--|lint|stdin|--write|--check|--config)') {
+      if ($line -match '^\s*(oxfmt|markdownlint|cspell)\s+(--|lint|stdin|--write|--check|--config)') {
         $llmForbiddenHits += "$($file.FullName):$($i + 1): $($line.Trim())"
         continue
       }
 
-      if ($line -match '`(prettier|markdownlint|cspell)\s+(--|lint|stdin|--write|--check|--config)') {
+      if ($line -match '`(oxfmt|markdownlint|cspell)\s+(--|lint|stdin|--write|--check|--config)') {
         $llmForbiddenHits += "$($file.FullName):$($i + 1): $($line.Trim())"
       }
     }
@@ -1243,7 +1243,7 @@ function Run-PrePushLastResortGuidanceContractTests {
 
     $forbiddenHookChecks = @(
       'audit-license-years\.sh',
-      'run-prettier\.js',
+      'run-oxfmt\.js',
       'cspell\s+lint',
       'run-doc-link-lint',
       'lint-meta-files',
@@ -2878,7 +2878,7 @@ Run-UnityCiScriptContractTests
 Run-TestFixtureTempFolderContractTests
 Run-OptionalOdinIntegrationContractTests
 Run-HookInstallContractTests
-Run-RepoLocalPrettierContractTests
+Run-RepoLocalOxfmtContractTests
 Run-PrePushLastResortGuidanceContractTests
 Run-DocumentationWorkflowContractTests
 Run-ReleaseDrafterChangelogVersionContractTests

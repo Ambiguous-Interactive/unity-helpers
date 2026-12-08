@@ -37,7 +37,7 @@ def install(root: Path, case: Case) -> Path:
     scripts.mkdir(parents=True)
     shutil.copyfile(Path(runner.__file__), scripts / "run_node_bin.py")
     shutil.copyfile(Path(runner.__file__).with_name("cli_encoding.py"), scripts / "cli_encoding.py")
-    package = root / "node_modules/prettier"
+    package = root / "node_modules/oxfmt"
     package.mkdir(parents=True)
     manifest = case["manifest"]
     if manifest is not None:
@@ -92,16 +92,16 @@ def test_original_cli_observations(case: Case, tmp_path: Path) -> None:
         None,
         3,
         {"bin": 3},
-        {"bin": {"prettier": []}},
+        {"bin": {"oxfmt": []}},
         {"bin": "bad\0path"},
-        {"bin": {"prettier": "bad\0path"}},
+        {"bin": {"oxfmt": "bad\0path"}},
     ],
 )
 def test_invalid_bin_shapes_fail_without_traceback(manifest: object, tmp_path: Path) -> None:
-    package = tmp_path / "node_modules/prettier"
+    package = tmp_path / "node_modules/oxfmt"
     package.mkdir(parents=True)
     (package / "package.json").write_text(json.dumps(manifest), encoding="utf-8")
-    assert runner.main(["prettier"], root=tmp_path) == 1
+    assert runner.main(["oxfmt"], root=tmp_path) == 1
 
 
 def test_missing_node_fails_after_install_check(
@@ -111,15 +111,15 @@ def test_missing_node_fails_after_install_check(
     install(tmp_path, case)
     monkeypatch.delenv("UH_NODE_EXECUTABLE", raising=False)
     monkeypatch.setenv("PATH", "")
-    assert runner.main(["prettier", "--check-install"], root=tmp_path) == 0
-    assert runner.main(["prettier"], root=tmp_path) == 1
+    assert runner.main(["oxfmt", "--check-install"], root=tmp_path) == 0
+    assert runner.main(["oxfmt"], root=tmp_path) == 1
 
 
 def test_node_start_failure_returns_one(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     case = next(case for case in cases() if case["name"] == "string-bin")
     install(tmp_path, case)
     monkeypatch.setenv("UH_NODE_EXECUTABLE", str(tmp_path / "absent-node"))
-    assert runner.main(["prettier"], root=tmp_path) == 1
+    assert runner.main(["oxfmt"], root=tmp_path) == 1
 
 
 def test_forwarded_arguments_are_never_shell_commands(tmp_path: Path) -> None:
@@ -129,7 +129,7 @@ def test_forwarded_arguments_are_never_shell_commands(tmp_path: Path) -> None:
     environment = dict(os.environ)
     environment["PYTHONUTF8"] = "1"
     result = subprocess.run(
-        [sys.executable, str(script), "prettier", *arguments],
+        [sys.executable, str(script), "oxfmt", *arguments],
         capture_output=True,
         encoding="utf-8",
         env=environment,
@@ -148,5 +148,5 @@ def test_manifest_access_failure_returns_a_diagnostic(
         raise PermissionError("Metadata access denied")
 
     monkeypatch.setattr(Path, "exists", denied)
-    assert runner.main(["prettier"], root=tmp_path) == 1
+    assert runner.main(["oxfmt"], root=tmp_path) == 1
     assert "Failed to read" in capsys.readouterr().err

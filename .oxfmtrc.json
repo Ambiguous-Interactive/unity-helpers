@@ -1,0 +1,61 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  "tabWidth": 2,
+  "useTabs": false,
+  "semi": true,
+  "singleQuote": false,
+  "trailingComma": "none",
+  "bracketSpacing": true,
+  "proseWrap": "preserve",
+  "endOfLine": "crlf",
+  "sortPackageJson": false,
+  "overrides": [
+    {
+      "files": [
+        ".github/**",
+        "*.yml",
+        "*.yaml",
+        "*.md",
+        "*.sh",
+        "package.json",
+        "package-lock.json",
+        "_includes/*.html"
+      ],
+      "options": {
+        "endOfLine": "lf"
+      }
+    }
+  ],
+  "associations": [
+    {
+      "files": ["*.jslib"],
+      "language": "javascript"
+    },
+    {
+      "files": ["*.asmdef", "*.asmref"],
+      "language": "json"
+    }
+  ],
+  "ignorePatterns": [
+    "node_modules/",
+    ".pytest_cache/",
+    "Library/",
+    "obj/",
+    "Temp/",
+    "Logs/",
+    "Samples~/",
+    "perf-results/**",
+    ".llm/skills/index.md",
+    ".llm/references/*-part-*.md",
+    ".agents/skills/**",
+    ".claude/skills/**",
+    "PLAN.md",
+    "BACKUP_PLAN.md",
+    "**/*.meta",
+    "**/*.unity",
+    "**/*.prefab",
+    "**/*.mat",
+    "**/*.asset"
+  ]
+}

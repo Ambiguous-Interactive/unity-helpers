@@ -80,7 +80,7 @@ Preferred commit prep order:
 | File Type       | Formatter | Command                                          |
 | --------------- | --------- | ------------------------------------------------ |
 | C# (`.cs`)      | CSharpier | `dotnet tool run csharpier format .`             |
-| Everything else | Prettier  | `node scripts/run-prettier.js --write -- <file>` |
+| Everything else | oxfmt  | `node scripts/run-oxfmt.js --write -- <file>` |
 
 ### Rule 2: Run Linters IMMEDIATELY After Every Change
 
@@ -107,9 +107,9 @@ Preferred commit prep order:
 
 **Correct** (format immediately after each):
 
-1. Edit markdown -> `node scripts/run-prettier.js --write -- <file>` -> `npm run lint:markdown`
+1. Edit markdown -> `node scripts/run-oxfmt.js --write -- <file>` -> `npm run lint:markdown`
 2. Edit C# -> `dotnet tool run csharpier format .`
-3. Edit YAML -> `node scripts/run-prettier.js --write -- <file>` -> `pwsh -NoProfile -File scripts/lint-yaml.ps1 -Paths <file>`
+3. Edit YAML -> `node scripts/run-oxfmt.js --write -- <file>` -> `pwsh -NoProfile -File scripts/lint-yaml.ps1 -Paths <file>`
 4. Edit test file -> `pwsh -NoProfile -File scripts/lint-tests.ps1` -> `dotnet tool run csharpier format .`
 
 For detailed workflow patterns and more examples, see [formatting](../skills/formatting.md).

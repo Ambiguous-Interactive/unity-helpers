@@ -15,6 +15,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cli_encoding import configure_output
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ".github/workflows/unity-tests.yml"
 TARGET = ".github/workflows/unity-compatibility.yml"
@@ -175,11 +178,9 @@ def generated_workflow(root: Path) -> bytes:
         [
             sys.executable,
             str(ROOT / "scripts/run_node_bin.py"),
-            "prettier",
-            "--parser",
-            "yaml",
-            "--no-config",
-            "--no-editorconfig",
+            "oxfmt",
+            "--stdin-filepath",
+            str(ROOT / TARGET),
         ],
         input=content.encode("utf-8"),
         capture_output=True,
@@ -189,7 +190,7 @@ def generated_workflow(root: Path) -> bytes:
     )
     if result.returncode:
         message = result.stderr.decode("utf-8", errors="replace").strip()
-        raise ValueError(message or f"Prettier exited with status {result.returncode}.")
+        raise ValueError(message or f"oxfmt exited with status {result.returncode}.")
     return result.stdout
 
 
@@ -212,6 +213,7 @@ def publish_workflow(target: Path, content: bytes) -> None:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
+    configure_output()
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     mode = parser.add_mutually_exclusive_group()

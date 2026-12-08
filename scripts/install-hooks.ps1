@@ -63,7 +63,7 @@ function Show-Help {
     Write-Host ""
     Write-Host "This script installs:"
     Write-Host "  1. Git hooks (pre-commit, pre-push)"
-    Write-Host "  2. Node.js dependencies (prettier, markdownlint-cli, cspell)"
+    Write-Host "  2. Node.js dependencies (oxfmt, markdownlint-cli, cspell)"
     Write-Host "  3. .NET tools (CSharpier)"
     Write-Host "  4. Optional tools info (yamllint, lychee, actionlint)"
 }
@@ -269,17 +269,17 @@ function Test-Status {
         Write-Success "node_modules: installed"
         
         # Check specific packages
-        if (Test-Path (Join-Path $nodeModulesPath "prettier")) {
+        if (Test-Path (Join-Path $nodeModulesPath "oxfmt")) {
             try {
-                $prettierVer = node (Join-Path $RepoRoot "scripts/run-prettier.js") --version 2>$null
-                Write-Success "prettier: $prettierVer"
+                $oxfmtVer = node (Join-Path $RepoRoot "scripts/run-oxfmt.js") --version 2>$null
+                Write-Success "oxfmt: $oxfmtVer"
             }
             catch {
-                Write-Success "prettier: installed"
+                Write-Success "oxfmt: installed"
             }
         }
         else {
-            Write-Warning "prettier: NOT INSTALLED"
+            Write-Warning "oxfmt: NOT INSTALLED"
         }
         
         if (Test-Path (Join-Path $nodeModulesPath "markdownlint-cli")) {
@@ -462,9 +462,9 @@ function Install-NodeDeps {
         Write-Info "Installed tools:"
         
         try {
-            $prettierVer = node (Join-Path $RepoRoot "scripts/run-prettier.js") --version 2>$null
-            if ($prettierVer) {
-                Write-Success "  prettier: $prettierVer"
+            $oxfmtVer = node (Join-Path $RepoRoot "scripts/run-oxfmt.js") --version 2>$null
+            if ($oxfmtVer) {
+                Write-Success "  oxfmt: $oxfmtVer"
             }
         }
         catch { }
@@ -564,7 +564,7 @@ function Main {
     Write-Host ""
     Write-Host "This script will install:"
     Write-Host "  • Git hooks (pre-commit, pre-push)"
-    Write-Host "  • Node.js dependencies (prettier, markdownlint-cli, cspell)"
+    Write-Host "  • Node.js dependencies (oxfmt, markdownlint-cli, cspell)"
     Write-Host "  • .NET tools (CSharpier)"
     Write-Host ""
     

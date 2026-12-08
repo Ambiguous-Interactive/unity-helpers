@@ -37,9 +37,9 @@ npm run validate:local
 | `npm run lint:pwsh-invocations`                 | Bash->PowerShell invocation anti-patterns    |
 | `npm run validate:lint-error-codes`             | cspell coverage for lint-error-code prefixes |
 | `npm run lint:csharp-naming`                    | C# naming conventions (method casing, etc.)  |
-| `npm run format:md:check`                       | Check markdown formatting (Prettier)         |
-| `npm run format:json:check`                     | Check JSON/ASMDEF formatting (Prettier)      |
-| `npm run format:yaml:check`                     | Check YAML formatting (Prettier)             |
+| `npm run format:md:check`                       | Check markdown formatting (oxfmt)         |
+| `npm run format:json:check`                     | Check JSON/ASMDEF formatting (oxfmt)      |
+| `npm run format:yaml:check`                     | Check YAML formatting (oxfmt)             |
 | `npm run eol:check`                             | Line endings (CRLF) and BOM check            |
 | `npm run lint:tests`                            | Test lifecycle lint (Track() usage)          |
 | `npm run validate:tests:fast`                   | Fast repository contract suites              |
@@ -125,7 +125,7 @@ These rules are disabled in this project:
 
 | Rule    | Description                  | Why Disabled           |
 | ------- | ---------------------------- | ---------------------- |
-| `MD013` | Line length                  | Prettier handles this  |
+| `MD013` | Line length                  | oxfmt handles this  |
 | `MD041` | First line should be heading | Some files have badges |
 | `MD033` | Inline HTML                  | Needed for formatting  |
 | `MD024` | Duplicate headings           | Allowed in this repo   |

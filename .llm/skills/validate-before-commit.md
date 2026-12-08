@@ -74,7 +74,7 @@
 
 [Read section](../references/validate-before-commit-part-3.md#documentation-checklist)
 
-### [Prettier Self-Check (MANDATORY)](../references/validate-before-commit-part-3.md#prettier-self-check-mandatory)
+### [oxfmt Self-Check (MANDATORY)](../references/validate-before-commit-part-3.md#oxfmt-self-check-mandatory)
 
 ### [For New Features](../references/validate-before-commit-part-3.md#for-new-features)
 

@@ -683,7 +683,7 @@ function Test-UnityLockCleanupIsGated {
         # drift between the ensure and return pins inside one job). The pinned
         # version must stay identical to `release` in .github/unity-versions.json,
         # which matrix-config's drift assert and the release workflow enforce.
-        # Quoting is prettier's canonical double-quote form; the contract checks
+        # Quoting is the formatter's canonical double-quote form; the contract checks
         # the literal pin, not the quote style.
         $expectedVersion = switch ($job.Key) {
             'benchmarks' { '"6000.6.0f1"' }

@@ -151,7 +151,7 @@ def test_write_then_check_reuses_identical_bytes(checkout: Path) -> None:
             "  renamed-aggregate:",
             "Canonical Unity workflow is missing unity-tests-aggregate.",
         ),
-        ("mode: [playmode]", "mode: [playmode", "SyntaxError"),
+        ("mode: [playmode]", "mode: [playmode", "Syntax error"),
     ],
 )
 def test_render_and_formatter_failure_preserve_the_target(

@@ -21,20 +21,20 @@ WORD_WHITESPACE = re.compile(
 
 def format_config(path: Path) -> None:
     node = shutil.which("node")
-    formatter = ROOT / "scripts/run-prettier.js"
+    formatter = ROOT / "scripts/run-oxfmt.js"
     if node is None or not formatter.is_file():
-        print("[prettier] skipped: Node or repository formatter is unavailable", file=sys.stderr)
+        print("[oxfmt] skipped: Node or repository formatter is unavailable", file=sys.stderr)
         return
     try:
         result = subprocess.run(  # noqa: S603 - fixed formatter and isolated pathname arguments.
-            [node, str(formatter), "--write", "--", str(path)],
+            [node, str(formatter), "--write", "--no-error-on-unmatched-pattern", "--", str(path)],
             cwd=ROOT,
             check=False,
             timeout=120,
         )
-        print("[prettier] ok" if result.returncode == 0 else "[prettier] skipped: formatter failed")
+        print("[oxfmt] ok" if result.returncode == 0 else "[oxfmt] skipped: formatter failed")
     except (OSError, subprocess.TimeoutExpired) as error:
-        print(f"[prettier] skipped: {error}", file=sys.stderr)
+        print(f"[oxfmt] skipped: {error}", file=sys.stderr)
 
 
 def add_words(path: Path, bucket: str, words: list[str], *, dry_run: bool = False) -> int:

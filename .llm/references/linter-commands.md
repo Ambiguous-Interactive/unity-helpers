@@ -24,9 +24,9 @@ Read [What It Fixes](./linter-commands-part-1.md).
 
 Read [Troubleshooting](./linter-commands-part-1.md).
 
-## Prettier (Markdown, JSON, YAML)
+## oxfmt (Markdown, JSON, YAML)
 
-Read [Prettier (Markdown, JSON, YAML)](./linter-commands-part-1.md).
+Read [oxfmt (Markdown, JSON, YAML)](./linter-commands-part-1.md).
 
 ### Commands
 

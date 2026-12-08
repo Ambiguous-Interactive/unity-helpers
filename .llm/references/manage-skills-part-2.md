@@ -124,5 +124,5 @@ After creating or modifying any skill file:
 
 - [update-documentation](../skills/update-documentation.md) - Documentation requirements
 - [validate-before-commit](../skills/validate-before-commit.md) - Pre-commit validation workflow
-- [formatting](../skills/formatting.md) - Prettier formatting for markdown files
+- [formatting](../skills/formatting.md) - oxfmt formatting for markdown files
 - [markdown-reference](../skills/markdown-reference.md) - Link formatting, structural rules

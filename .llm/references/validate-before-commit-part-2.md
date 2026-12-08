@@ -62,7 +62,7 @@ Also verify license headers on new or modified files — see [license-headers](.
 
 ```bash
 # After EVERY .md file modification:
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- <file>
 npm run lint:spelling    # 🚨 #1 CI failure cause!
 npm run lint:docs         # Validates links
 npm run lint:markdown     # Structural rules
@@ -84,7 +84,7 @@ devcontainer and takes about 40 seconds, which is far cheaper than finding out o
 
 ```bash
 # After EVERY CHANGELOG.md / package.json / asmdef / asmref edit:
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- <file>
 npm run lint:spelling    # 🚨 validate:local/CI spell-check CHANGELOG + JSON
 ```
 
@@ -92,7 +92,7 @@ npm run lint:spelling    # 🚨 validate:local/CI spell-check CHANGELOG + JSON
 
 ```bash
 # After EVERY .yml/.yaml file modification:
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- <file>
 pwsh -NoProfile -File scripts/lint-yaml.ps1 -Paths <changed files>
 
 # For workflow files (.github/workflows/*.yml), also run:
@@ -125,7 +125,7 @@ npm run lint:spelling    # 🚨 MANDATORY — cspell lints test comments + strin
 pwsh -NoProfile -File scripts/lint-asmdef.ps1
 
 # Also run standard JSON formatting:
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- <file>
 ```
 
 **CRITICAL**: The asmdef linter checks JSON shape, references, and Unity version-define grammar. For optional Odin code, also run `pwsh -NoProfile -File scripts/tests/test-sync-script-contracts.ps1`; it verifies that Sirenix references stay behind `WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR` and that runtime Odin base aliases keep Unity fallbacks. See [manage-assembly-definitions](../skills/manage-assembly-definitions.md).
@@ -141,7 +141,7 @@ pwsh -NoProfile -File scripts/lint-skill-sizes.ps1
 npm run agent:preflight
 
 # Also run standard markdown formatting:
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- <file>
 npm run lint:markdown
 ```
 
@@ -167,7 +167,7 @@ pwsh -NoProfile -File scripts/lint-llm-instructions.ps1
 pwsh -NoProfile -File scripts/lint-llm-instructions.ps1 -Fix
 ```
 
-**CRITICAL**: The skills index is the generated [Skills Index](../skills/index.md) file (linked from the [LLM context file](../context.md)), NOT an embedded block. It is byte-for-byte deterministic across OS (ordinal sort, UTF-8 no BOM, LF) and Prettier-ignored — regenerate it with the generator, never hand-edit it. Trigger descriptions MUST be ASCII (use `-`, not an em-dash); a non-ASCII trigger is the cross-OS drift class the lint rejects. The lint also verifies the context file keeps exactly one H1 and links to the index.
+**CRITICAL**: The skills index is the generated [Skills Index](../skills/index.md) file (linked from the [LLM context file](../context.md)), NOT an embedded block. It is byte-for-byte deterministic across OS (ordinal sort, UTF-8 no BOM, LF) and oxfmt-ignored — regenerate it with the generator, never hand-edit it. Trigger descriptions MUST be ASCII (use `-`, not an em-dash); a non-ASCII trigger is the cross-OS drift class the lint rejects. The lint also verifies the context file keeps exactly one H1 and links to the index.
 
 **Tests**: Run `pwsh -NoProfile -File scripts/tests/test-llm-instructions-lint.ps1` to verify the lint script itself (test cases covering generator output validation, lint correctness, H1/H2 detection, and pattern matching).
 

@@ -1,6 +1,6 @@
 # Skill: Formatting and Linting
 
-<!-- trigger: format, lint, prettier, pre-commit, markdown-table | Before committing, after editing files | Core -->
+<!-- trigger: format, lint, oxfmt, pre-commit, markdown-table | Before committing, after editing files | Core -->
 
 **Trigger**: Before committing any changes or when CI formatting checks fail.
 
@@ -9,7 +9,7 @@
 ## Quick Fix for Formatting Failures
 
 ```bash
-# Fix ALL Prettier formatting issues at once
+# Fix ALL oxfmt formatting issues at once
 npm run format:fix
 
 # Or use the validation script with auto-fix
@@ -57,7 +57,7 @@ Byte captures may intentionally lack a final newline. Read attributes from the i
 an attribute lookup failure must fail the check instead of permitting a write. Query only files
 that actually lack a final newline.
 
-Pre-commit intentionally does not run Prettier, CSharpier, cspell,
+Pre-commit intentionally does not run oxfmt, CSharpier, cspell,
 markdownlint, documentation link lint, EOL normalization, test lint,
 duplicate-using lint, or broad license audits. Those checks belong in
 `npm run agent:preflight:fix`,
@@ -95,14 +95,14 @@ See [formatting-and-linting](./formatting-and-linting.md) for details.
 ### Markdown Files
 
 ```bash
-node scripts/run-prettier.js --write -- "path/to/file.md"
+node scripts/run-oxfmt.js --write -- "path/to/file.md"
 ```
 
 ### JSON / Assembly Definition Files
 
 ```bash
-node scripts/run-prettier.js --write -- "path/to/file.json"
-node scripts/run-prettier.js --write -- "path/to/file.asmdef"
+node scripts/run-oxfmt.js --write -- "path/to/file.json"
+node scripts/run-oxfmt.js --write -- "path/to/file.asmdef"
 ```
 
 ### All Files at Once
@@ -115,11 +115,11 @@ npm run format:fix
 
 ## Common Formatting Pitfalls with Markdown Tables
 
-Markdown tables are the most common source of Prettier failures. Prettier enforces:
+Markdown tables are the most common source of oxfmt failures. oxfmt enforces:
 
 ### 1. Consistent Column Padding
 
-Prettier pads all cells to the width of the widest entry in each column:
+oxfmt pads all cells to the width of the widest entry in each column:
 
 ```markdown
 <!-- Wrong: inconsistent padding -->
@@ -128,7 +128,7 @@ Prettier pads all cells to the width of the widest entry in each column:
 | ----- | ----------- |
 | x     | A value     |
 
-<!-- Right: Prettier-formatted -->
+<!-- Right: oxfmt-formatted -->
 
 | Short | Description |
 | ----- | ----------- |
@@ -157,7 +157,7 @@ Literal pipe characters inside table cells must be escaped as `\|`:
 
 Backtick-wrapped code in tables is fine, but watch for:
 
-- Long inline code stretching columns (Prettier preserves it but realigns padding)
+- Long inline code stretching columns (oxfmt preserves it but realigns padding)
 - Backticks containing pipes don't need escaping: `` `A|B` `` is OK inside backticks
 
 ### 4. Multi-line Content
@@ -183,7 +183,7 @@ Markdown tables don't support multi-line cells. If you need complex content, con
 
 ## Related Skills
 
-- [formatting](./formatting.md) - Detailed formatter usage (CSharpier, Prettier, markdownlint)
+- [formatting](./formatting.md) - Detailed formatter usage (CSharpier, oxfmt, markdownlint)
 - [validate-before-commit](./validate-before-commit.md) - Full pre-commit validation workflow
 - [linter-reference](./linter-reference.md) - All linter commands and configurations
 - [validation-troubleshooting](./validation-troubleshooting.md) - Common errors and fixes

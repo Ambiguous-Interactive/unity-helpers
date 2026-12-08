@@ -77,10 +77,10 @@ When passing staged file lists to CLI tools in hooks, ALWAYS place `--` between 
 
 ```bash
 # WRONG - filenames can be interpreted as options
-node scripts/run-prettier.js --write "${FILES[@]}"
+node scripts/run-oxfmt.js --write "${FILES[@]}"
 
 # CORRECT - `--` prevents option injection from filenames
-node scripts/run-prettier.js --write -- "${FILES[@]}"
+node scripts/run-oxfmt.js --write -- "${FILES[@]}"
 node scripts/run-node-bin.js markdownlint --fix --config .markdownlint.json -- "${FILES[@]}"
 yamllint -c .yamllint.yaml -- "${FILES[@]}"
 ```

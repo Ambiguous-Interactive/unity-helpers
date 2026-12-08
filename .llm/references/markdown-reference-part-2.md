@@ -2,30 +2,30 @@
 
 ## Split Content
 
-## Prettier vs Markdownlint
+## oxfmt vs Markdownlint
 
-> **CRITICAL**: Prettier and markdownlint catch DIFFERENT issues. You MUST run BOTH.
+> **CRITICAL**: oxfmt and markdownlint catch DIFFERENT issues. You MUST run BOTH.
 
 | Tool         | Catches                                                  | Misses                             |
 | ------------ | -------------------------------------------------------- | ---------------------------------- |
-| Prettier     | Formatting: spacing, indentation, line wrapping          | Structural rules like MD028, MD031 |
+| oxfmt     | Formatting: spacing, indentation, line wrapping          | Structural rules like MD028, MD031 |
 | markdownlint | Structural: heading hierarchy, blank lines, code context | Formatting/spacing issues          |
 
 **Workflow for ALL markdown changes:**
 
 ```bash
-# STEP 1: Format with Prettier
-node scripts/run-prettier.js --write -- <file>
+# STEP 1: Format with oxfmt
+node scripts/run-oxfmt.js --write -- <file>
 
 # STEP 2: Check structural rules with markdownlint
 npm run lint:markdown
 
-# STEP 3: Fix any markdownlint errors, then re-run Prettier if you made changes
+# STEP 3: Fix any markdownlint errors, then re-run oxfmt if you made changes
 ```
 
 ---
 
-## Common Structural Mistakes (Prettier Won't Fix)
+## Common Structural Mistakes (oxfmt Won't Fix)
 
 ### MD028: Blank Line Inside Blockquote
 
@@ -169,7 +169,7 @@ npm run lint:spelling
 ## Auto-Fix Commands
 
 ```bash
-# Auto-fix Prettier formatting issues
+# Auto-fix oxfmt formatting issues
 npm run format:md
 
 # Markdownlint issues usually require manual fixes

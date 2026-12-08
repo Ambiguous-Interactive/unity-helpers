@@ -516,7 +516,7 @@ def test_both_typecheck_phases_bootstrap_python_before_commands() -> None:
 
 
 def test_fork_formatter_bootstraps_pinned_uv_before_node_launcher() -> None:
-    phase_steps = steps(as_mapping(workflow("prettier-autofix.yml")["jobs"])["autofix_fork"])
+    phase_steps = steps(as_mapping(workflow("format-autofix.yml")["jobs"])["autofix_fork"])
     python_setup = [
         index
         for index, step in enumerate(phase_steps)

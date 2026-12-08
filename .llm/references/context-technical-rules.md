@@ -72,7 +72,7 @@
 - Any new all-caps token or acronym (lint error code, abbreviation, API name) goes in the right cspell dictionary before committing; a new lint-error-code family (`UNH001`, `PWS002`) also needs its 2+ letter prefix in `cspell.json`'s root `words`. `npm run agent:preflight` catches the first, `npm run validate:lint-error-codes` the second, with a copy-pasteable patch on drift
 - Verify GitHub Actions config files exist AND are on default branch
 - Never use `((var++))` in bash with `set -e`; use `var=$((var + 1))`
-- Line endings must be synchronized across `.gitattributes`, `.prettierrc.json`, `.yamllint.yaml`, `.editorconfig`
+- Line endings must be synchronized across `.gitattributes`, `.oxfmtrc.json`, `.yamllint.yaml`, `.editorconfig`
 - Git hook regex patterns use single backslashes, not double-escaped
 - Devcontainer Codex lifecycle changes must keep `.devcontainer/install-codex.sh`, `post-create.sh`, `post-start.sh` and `scripts/tests/test-post-create.sh` in sync (package, command, retry behavior, lifecycle wiring)
 - Codex login is browser-first (no device-auth fallback); keep it aligned with `scripts/codex-login.sh`, `devcontainer.json` port `1455`, and `scripts/tests/test-post-create.sh`. Use `npm run codex:yolo` for yolo flows in scripts or non-TTY contexts -- raw `codex --yolo` is interactive-only

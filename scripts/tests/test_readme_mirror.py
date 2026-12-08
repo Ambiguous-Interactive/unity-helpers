@@ -18,12 +18,12 @@ from readme_mirror import (
     BANNER,
     ROOT,
     build_mirror,
+    formatter_binary,
     fragment_map,
     github_slug,
     headings_of,
     main,
     mkdocs_slug,
-    prettier_binary,
     publish_mirror,
 )
 
@@ -244,7 +244,7 @@ def test_retained_test_launcher_forwards_selection(tmp_path: Path) -> None:
     ("metadata", "valid"),
     [
         ('{"bin":"./cli.cjs"}', True),
-        ('{"bin":{"prettier":"./cli.cjs"}}', True),
+        ('{"bin":{"oxfmt":"./cli.cjs"}}', True),
         ("[]", False),
         ('{"bin":null}', False),
         ('{"bin":{"other":"./cli.cjs"}}', False),
@@ -253,16 +253,16 @@ def test_retained_test_launcher_forwards_selection(tmp_path: Path) -> None:
     ],
 )
 def test_formatter_metadata_is_checked(tmp_path: Path, metadata: str, valid: bool) -> None:
-    package = tmp_path / "node_modules/prettier"
+    package = tmp_path / "node_modules/oxfmt"
     package.mkdir(parents=True)
     (package / "package.json").write_text(metadata, encoding="utf-8")
     (package / "cli.cjs").write_text("", encoding="utf-8")
     (package.parent / "outside.cjs").write_text("", encoding="utf-8")
     if valid:
-        assert prettier_binary(tmp_path) == package / "cli.cjs"
+        assert formatter_binary(tmp_path) == package / "cli.cjs"
     else:
-        with pytest.raises(ValueError, match="Prettier"):
-            prettier_binary(tmp_path)
+        with pytest.raises(ValueError, match="oxfmt"):
+            formatter_binary(tmp_path)
 
 
 def test_compatibility_generator_receives_extra_literal_arguments(

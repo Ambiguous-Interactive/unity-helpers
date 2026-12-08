@@ -13,7 +13,7 @@ from typing import cast
 from cli_encoding import configure_output
 
 TOOLS = {
-    "prettier": ("prettier", "prettier"),
+    "oxfmt": ("oxfmt", "oxfmt"),
     "cspell": ("cspell", "cspell"),
     "markdownlint": ("markdownlint-cli", "markdownlint"),
 }

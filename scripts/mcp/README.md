@@ -213,7 +213,7 @@ overrides. Windows relay overrides also require a native executable.
    endpoint and a stale agent session look identical from the outside.
 4. **Did the Pipeline package load?** A `cli`-backend bridge that handshakes but exposes no tools
    reports the fix through an error on the first tool listing: run `unity pipeline install
---project-path <project>` on the host, confirm `unity status` and
+   --project-path <project>` on the host, confirm `unity status` and
    `unity list --project-path <project>` return a nonempty catalog, and check compilation.
 
 `probe` diagnoses this directly: an endpoint that handshakes but exposes no `editor_status` tools

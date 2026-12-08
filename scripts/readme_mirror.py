@@ -219,34 +219,32 @@ def build_mirror(source: str, read_doc: Callable[[str], str], root: Path) -> tup
     return BANNER + "\n\n" + "".join(pieces), problems
 
 
-def prettier_binary(repository: Path) -> Path:
-    metadata = repository / "node_modules/prettier/package.json"
+def formatter_binary(repository: Path) -> Path:
+    metadata = repository / "node_modules/oxfmt/package.json"
     settings: object = json.loads(metadata.read_text(encoding="utf-8"))
     if not isinstance(settings, dict):
-        raise ValueError("Prettier package metadata must be an object")
+        raise ValueError("oxfmt package metadata must be an object")
     entry = cast("dict[str, object]", settings).get("bin")
     if isinstance(entry, dict):
-        entry = cast("dict[str, object]", entry).get("prettier")
+        entry = cast("dict[str, object]", entry).get("oxfmt")
     if not isinstance(entry, str) or not entry.strip():
-        raise ValueError("Prettier does not declare its executable")
+        raise ValueError("oxfmt does not declare its executable")
     binary = (metadata.parent / entry).resolve()
     if not binary.is_relative_to(metadata.parent.resolve()) or not binary.is_file():
-        raise ValueError("Prettier executable is missing or outside its installed package")
+        raise ValueError("oxfmt executable is missing or outside its installed package")
     return binary
 
 
 def format_mirror(content: str, mirror: Path) -> str:
     node = shutil.which("node")
     if node is None:
-        raise ValueError("Node is required to run the repository's Prettier formatter")
+        raise ValueError("Node is required to run the repository's oxfmt formatter")
     result = subprocess.run(  # noqa: S603 - fixed formatter, stdin content and literal path.
         [
             node,
-            str(prettier_binary(ROOT)),
+            str(formatter_binary(ROOT)),
             "--stdin-filepath",
             str(mirror),
-            "--parser",
-            "markdown",
         ],
         input=content,
         text=True,
@@ -257,7 +255,7 @@ def format_mirror(content: str, mirror: Path) -> str:
         check=False,
     )
     if result.returncode:
-        raise ValueError("Prettier failed: " + result.stderr.strip())
+        raise ValueError("oxfmt failed: " + result.stderr.strip())
     return result.stdout
 
 

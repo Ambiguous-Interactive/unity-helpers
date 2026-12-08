@@ -32,7 +32,7 @@ Invoke these skills for specific tasks.
 | [editor-multi-object-editing](./editor-multi-object-editing.md) | Multi-object editing patterns and undo support for editor code |
 | [editor-singleton-patterns](./editor-singleton-patterns.md) | Singleton asset management patterns for Editor code |
 | [editor-undo-complete](./editor-undo-complete.md) | Complete undo policy for editor tooling with enforceable scope boundaries |
-| [formatting](./formatting.md) | After ANY file change (CSharpier/Prettier) |
+| [formatting](./formatting.md) | After ANY file change (CSharpier/oxfmt) |
 | [formatting-and-linting](./formatting-and-linting.md) | Before committing, after editing files |
 | [git-hook-lifecycle-debugging](./git-hook-lifecycle-debugging.md) | Hook validation philosophy, framework config, PowerShell exit codes, debugging |
 | [git-hook-patterns](./git-hook-patterns.md) | Git hook safety, syntax, and debugging patterns (hub) |

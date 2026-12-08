@@ -44,9 +44,7 @@ _llm_*.meta
 .gitattributes
 .gitignore
 .yamllint.yaml
-.prettierrc
-.prettierrc.json
-.prettierignore
+.oxfmtrc.json
 .npmignore.meta
 _config.yml
 _config.yml.meta

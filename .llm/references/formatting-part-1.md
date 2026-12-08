@@ -19,10 +19,10 @@
 | File Type                | Formatter | Command                                          |
 | ------------------------ | --------- | ------------------------------------------------ |
 | C#, MSBuild, XML         | CSharpier | `dotnet tool run csharpier format <file>`        |
-| Markdown (`.md`)         | Prettier  | `node scripts/run-prettier.js --write -- <file>` |
-| JSON (`.json`,`.asmdef`) | Prettier  | `node scripts/run-prettier.js --write -- <file>` |
-| YAML (`.yml`,`.yaml`)    | Prettier  | `node scripts/run-prettier.js --write -- <file>` |
-| Config files             | Prettier  | `node scripts/run-prettier.js --write -- <file>` |
+| Markdown (`.md`)         | oxfmt  | `node scripts/run-oxfmt.js --write -- <file>` |
+| JSON (`.json`,`.asmdef`) | oxfmt  | `node scripts/run-oxfmt.js --write -- <file>` |
+| YAML (`.yml`,`.yaml`)    | oxfmt  | `node scripts/run-oxfmt.js --write -- <file>` |
+| Config files             | oxfmt  | `node scripts/run-oxfmt.js --write -- <file>` |
 
 ---
 
@@ -74,9 +74,9 @@ dotnet tool restore
 
 ---
 
-## Prettier (Non-C# Files)
+## oxfmt (Non-C# Files)
 
-> **CRITICAL**: `npm run agent:preflight`, `npm run validate:local`, and CI/CD REJECT commits with Prettier issues. The local pre-push hook stays fast and does not run formatters. Run Prettier IMMEDIATELY after editing ANY non-C# file.
+> **CRITICAL**: `npm run agent:preflight`, `npm run validate:local`, and CI/CD REJECT commits with oxfmt issues. The local pre-push hook stays fast and does not run formatters. Run oxfmt IMMEDIATELY after editing ANY non-C# file.
 
 ### When to Run
 
@@ -88,31 +88,31 @@ Run **IMMEDIATELY** after editing:
 - `.js`, `.ts`, `.jsx`, `.tsx` - JavaScript/TypeScript
 - `.css`, `.scss` - Stylesheets
 - `.html` - HTML files
-- Config files (`.prettierrc`, `.eslintrc`)
+- Config files (`.oxfmtrc`, `.eslintrc`)
 - **`.devcontainer/devcontainer.json`** - Dev container configuration (often missed!)
 
 ### Commands
 
 ```bash
 # Format a single file (RECOMMENDED)
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- <file>
 
 # Verify formatting
-node scripts/run-prettier.js --check -- <file>
+node scripts/run-oxfmt.js --check -- <file>
 
 # Check all files
-node scripts/run-prettier.js --check -- .
+node scripts/run-oxfmt.js --check -- .
 
 # Fix all files (emergency only)
-node scripts/run-prettier.js --write -- .
+node scripts/run-oxfmt.js --write -- .
 ```
 
 ### Workflow Pattern
 
 ```text
 1. Edit the file
-2. Run: node scripts/run-prettier.js --write -- <path/to/file>
-3. Verify: node scripts/run-prettier.js --check -- <path/to/file>
+2. Run: node scripts/run-oxfmt.js --write -- <path/to/file>
+3. Verify: node scripts/run-oxfmt.js --check -- <path/to/file>
 4. Move to next file
 5. Repeat for each file
 ```
@@ -121,28 +121,28 @@ node scripts/run-prettier.js --write -- .
 
 ## Markdownlint (Structural Rules)
 
-> **CRITICAL**: Prettier handles formatting but does NOT fix structural markdown issues. Run BOTH Prettier AND markdownlint on markdown files.
+> **CRITICAL**: oxfmt handles formatting but does NOT fix structural markdown issues. Run BOTH oxfmt AND markdownlint on markdown files.
 
 ### What Each Tool Catches
 
 | Tool         | Catches                                          | Misses                          |
 | ------------ | ------------------------------------------------ | ------------------------------- |
-| Prettier     | Spacing, indentation, line wrapping              | Structural rules (MD028, MD031) |
+| oxfmt     | Spacing, indentation, line wrapping              | Structural rules (MD028, MD031) |
 | markdownlint | Heading hierarchy, blank lines, code block rules | Formatting/spacing issues       |
 
 ### Required Workflow for Markdown
 
 ```bash
-# STEP 1: Format with Prettier IMMEDIATELY after editing
-node scripts/run-prettier.js --write -- <file>
+# STEP 1: Format with oxfmt IMMEDIATELY after editing
+node scripts/run-oxfmt.js --write -- <file>
 
 # STEP 2: Check structural rules
 npm run lint:markdown
 
-# STEP 3: Fix any errors, then re-run Prettier if you made changes
+# STEP 3: Fix any errors, then re-run oxfmt if you made changes
 
 # STEP 4: Verify both pass
-node scripts/run-prettier.js --check -- <file>
+node scripts/run-oxfmt.js --check -- <file>
 npm run lint:markdown
 ```
 

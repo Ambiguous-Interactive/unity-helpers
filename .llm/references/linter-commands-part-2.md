@@ -26,8 +26,8 @@ npm run lint:yaml
 ### Workflow for YAML Files
 
 ```bash
-# Step 1: Format with Prettier
-node scripts/run-prettier.js --write -- <file>
+# Step 1: Format with oxfmt
+node scripts/run-oxfmt.js --write -- <file>
 
 # Step 2: Run yamllint
 npm run lint:yaml
@@ -109,7 +109,7 @@ npm run lint:spelling
 #    - Add valid terms to cspell.json
 
 # 3. Format cspell.json
-node scripts/run-prettier.js --write -- cspell.json
+node scripts/run-oxfmt.js --write -- cspell.json
 
 # 4. Re-run to verify
 npm run lint:spelling

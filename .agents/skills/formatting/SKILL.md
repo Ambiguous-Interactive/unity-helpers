@@ -1,6 +1,6 @@
 ---
 name: formatting
-description: "After ANY file change (CSharpier/Prettier)"
+description: "After ANY file change (CSharpier/oxfmt)"
 ---
 
 # Formatting

@@ -455,7 +455,7 @@ jobs:
           set -euo pipefail
           # Commit raw NUnit results to a TOP-LEVEL perf-results/ dir (NOT under
           # docs/ or any other Unity-asset source root), so they need no Unity
-          # .meta companions and fall outside the prettier/markdown/cspell scan
+          # .meta companions and fall outside the oxfmt/markdown/cspell scan
           # globs (none scan .xml). Committing under docs/** would break
           # meta-file-lint (every tracked docs file/dir requires a .meta) on the
           # next push; perf-results/ sidesteps that entirely.
@@ -603,8 +603,8 @@ jobs:
           commit_message: "chore(perf): refresh CI perf results [skip ci]"
           # Commit current measurement documentation, generated reports, and raw XML.
           # The canonical acceptance baseline stays read-only.
-          # perf-results/** is in .prettierignore and cspell's ignorePaths, so
-          # these generated files never trip the prettier/cspell CI checks.
+          # perf-results/** is in .oxfmtrc.json ignorePatterns and cspell's ignorePaths, so
+          # these generated files never trip the oxfmt/cspell CI checks.
           file_pattern: perf-results/** docs/performance/baseline-tests-performance.md
           commit_user_name: "github-actions[bot]"
           commit_user_email: "41898282+github-actions[bot]@users.noreply.github.com"

@@ -676,8 +676,8 @@ test_bash_newline_staged_byte_attributes() {
                 mkdir -p "$sandbox/scripts/tests" "$sandbox/node_modules"
                 cp "$REPO_ROOT/$consumer" "$sandbox/$consumer"
                 copy_newline_policy "$consumer" "$sandbox"
-                # Isolate newline behavior from Prettier; its four calls are outside this contract.
-                printf 'process.exit(0);\n' > "$sandbox/scripts/run-prettier.js"
+                # Isolate newline behavior from oxfmt; its four calls are outside this contract.
+                printf 'process.exit(0);\n' > "$sandbox/scripts/run-oxfmt.js"
                 git -C "$sandbox" init -q
                 git -C "$sandbox" config core.autocrlf false
                 local capture='captured sample.txt'
@@ -739,7 +739,7 @@ test_newline_attribute_lookup_failure() {
         cp "$REPO_ROOT/$consumer" "$sandbox/$consumer"
         copy_newline_policy "$consumer" "$sandbox"
         cp "$REPO_ROOT/scripts/git-staging-helpers.ps1" "$sandbox/scripts/git-staging-helpers.ps1"
-        printf 'process.exit(0);\n' > "$sandbox/scripts/run-prettier.js"
+        printf 'process.exit(0);\n' > "$sandbox/scripts/run-oxfmt.js"
         git -C "$sandbox" init -q
         printf 'unchanged bytes' > "$sandbox/captured.txt"
         git -C "$sandbox" add -- captured.txt

@@ -66,7 +66,7 @@ error handling, and debugging lock issues.
 - [git-safe-operations](./git-safe-operations.md) - Core git safety patterns and critical rules
 - [git-staging-helpers](./git-staging-helpers.md) - PowerShell/Bash helper functions reference
 - [validate-before-commit](./validate-before-commit.md) - Pre-commit validation commands
-- [formatting](./formatting.md) - CSharpier, Prettier, markdownlint workflow
+- [formatting](./formatting.md) - CSharpier, oxfmt, markdownlint workflow
 - [optimize-git-hooks](./optimize-git-hooks.md) - Performance optimization patterns for hooks
 
 ## Related Files

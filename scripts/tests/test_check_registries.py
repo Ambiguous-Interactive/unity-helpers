@@ -183,7 +183,7 @@ def test_expensive_tooling_controls_follow_their_implementation_inputs(
 
     checks = load_checks("lint")
     assert identifier not in {
-        check.id for check in affected_checks(checks, ["scripts/run-prettier.js"])
+        check.id for check in affected_checks(checks, ["scripts/run-oxfmt.js"])
     }
     for file in (owned, "package.json", "scripts/git-staging-helpers.ps1"):
         assert identifier in {check.id for check in affected_checks(checks, [file])}
@@ -222,9 +222,9 @@ def test_developer_configuration_inputs_keep_their_ci_gate(file: str) -> None:
         ),
         ("contracts", "Tests/Runtime/SingletonTests.cs", ("sync-script-contracts",)),
         ("contracts", "Runtime/WallstopStudios.UnityHelpers.asmdef", ("sync-script-contracts",)),
-        ("lint", ".prettierrc.json", ("format-md", "format-json", "format-js", "format-yaml")),
-        ("lint", ".prettierrc.yaml", ("format-md", "format-json", "format-js", "format-yaml")),
-        ("lint", "prettier.config.js", ("format-md", "format-json", "format-js", "format-yaml")),
+        ("lint", ".oxfmtrc.json", ("format-md", "format-json", "format-js", "format-yaml")),
+        ("lint", ".oxfmtrc.jsonc", ("format-md", "format-json", "format-js", "format-yaml")),
+        ("lint", "oxfmt.config.ts", ("format-md", "format-json", "format-js", "format-yaml")),
         ("lint", "Runtime/Assembly.asmdef", ("format-json",)),
         ("lint", "Runtime/Assembly.asmref", ("format-json",)),
         ("lint", "Runtime/settings.jsonc", ("format-json",)),

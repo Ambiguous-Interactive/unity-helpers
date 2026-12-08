@@ -14,7 +14,7 @@ const result = spawnSync(
     "--no-dev",
     "python",
     path.join(root, "scripts/run_node_bin.py"),
-    "prettier",
+    "oxfmt",
     ...process.argv.slice(2)
   ],
   {

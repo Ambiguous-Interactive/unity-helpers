@@ -21,22 +21,22 @@ For detailed linter commands, see [linter-reference](../skills/linter-reference.
 2. **Add to dictionary** — add the word to `cspell.json` `"words"` array
 3. **Inline ignore** for single occurrences: `<!-- cspell:ignore someword -->`
 
-### 2. Prettier Formatting Failures
+### 2. oxfmt Formatting Failures
 
 **Symptom**: `format:md:check`, `format:json:check`, or `format:yaml:check` fails
 
-**Fix**: Run Prettier to auto-fix:
+**Fix**: Run oxfmt to auto-fix:
 
 ```bash
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- <file>
 # Or fix all:
-node scripts/run-prettier.js --write -- .
+node scripts/run-oxfmt.js --write -- .
 ```
 
 **Common gotchas**:
 
-- **Missing final newline**: Prettier requires files to end with a newline. Fix with `node scripts/run-prettier.js --write -- <file>` or `printf '\n' >> <file>`
-- **devcontainer.json**: Arrays within `printWidth: 100` get collapsed. Fix with `node scripts/run-prettier.js --write -- .devcontainer/devcontainer.json`
+- **Missing final newline**: oxfmt requires files to end with a newline. Fix with `node scripts/run-oxfmt.js --write -- <file>` or `printf '\n' >> <file>`
+- **devcontainer.json**: Arrays within `printWidth: 100` get collapsed. Fix with `node scripts/run-oxfmt.js --write -- .devcontainer/devcontainer.json`
 - **dotnet-tools.json**: LF line endings from Linux. Fix with `npm run format:json -- .config/dotnet-tools.json`; if persists, run `pwsh -NoProfile -File scripts/normalize-eol.ps1 -VerboseOutput`
 
 ### 3. Markdownlint Violations

@@ -45,7 +45,7 @@ GROUPS = (
     ),
     (
         "npm-based Tools (via package.json)",
-        tuple(Tool(name, name, "npm") for name in ("markdownlint", "prettier", "cspell")),
+        tuple(Tool(name, name, "npm") for name in ("markdownlint", "oxfmt", "cspell")),
     ),
     (".NET Tools", (Tool("csharpier", "csharpier", "dotnet"),)),
     (
