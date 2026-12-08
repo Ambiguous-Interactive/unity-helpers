@@ -175,7 +175,7 @@ pwsh -NoProfile -File scripts/generate-skills-index.ps1
 
 This rewrites the generated [Skills Index](../skills/index.md) catalog (linked from the
 [LLM context file](../context.md)). The file is byte-for-byte deterministic across every OS
-(ordinal sort, UTF-8 without BOM, LF line endings) and is excluded from Prettier — never
+(ordinal sort, UTF-8 without BOM, LF line endings) and is excluded from oxfmt — never
 hand-edit it; always regenerate. Trigger descriptions MUST be ASCII (use `-`, not an
 em-dash, and straight quotes): a non-ASCII description is the cross-OS drift class, and
 `scripts/lint-llm-instructions.ps1` rejects it.

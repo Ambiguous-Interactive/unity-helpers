@@ -133,9 +133,9 @@ When passing file arguments to CLI tools, a `--` (end-of-options) separator MUST
 
 | Forbidden                                                                               | Use Instead                                                                                | Reason                                       |
 | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------- |
-| `node scripts/run-prettier.js --write "**/*.md"`                                        | `node scripts/run-prettier.js --write -- "**/*.md"`                                        | Glob results could contain option-like names |
+| `node scripts/run-oxfmt.js --write "**/*.md"`                                        | `node scripts/run-oxfmt.js --write -- "**/*.md"`                                        | Glob results could contain option-like names |
 | `node scripts/run-node-bin.js markdownlint "**/*.md" --config .markdownlint.json --fix` | `node scripts/run-node-bin.js markdownlint --config .markdownlint.json --fix -- "**/*.md"` | Options must precede `--`                    |
-| `third-party-formatter --write "**/*.{yml,yaml}"`                                       | `node scripts/run-prettier.js --write -- "**/*.{yml,yaml}"`                                | Use the repo-pinned local tool               |
+| `third-party-formatter --write "**/*.{yml,yaml}"`                                       | `node scripts/run-oxfmt.js --write -- "**/*.{yml,yaml}"`                                | Use the repo-pinned local tool               |
 | `yamllint -c .yamllint.yaml "${FILES[@]}"`                                              | `yamllint -c .yamllint.yaml -- "${FILES[@]}"`                                              | Array expansion can contain malicious names  |
 | `lychee --no-progress "**/*.md"`                                                        | `lychee --no-progress -- "**/*.md"`                                                        | Any tool accepting file lists is vulnerable  |
 
@@ -143,7 +143,7 @@ When passing file arguments to CLI tools, a `--` (end-of-options) separator MUST
 
 1. ALL options/flags MUST come BEFORE `--`
 2. ALL file paths/globs MUST come AFTER `--`
-3. This applies to: `prettier`, `markdownlint`, `yamllint`, `eslint`, `lychee`, `cspell`, and any tool accepting file arguments
+3. This applies to: `oxfmt`, `markdownlint`, `yamllint`, `eslint`, `lychee`, `cspell`, and any tool accepting file arguments
 4. This applies in ALL contexts: shell scripts, GitHub Actions workflows, npm scripts, PowerShell scripts
 
 ### Where This Is Enforced

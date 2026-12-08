@@ -399,15 +399,15 @@ echo ""
 echo "=== Testing validation-only behavior ==="
 
 run_test
-# Check that the hook does not EXECUTE Prettier with --write (auto-fix)
+# Check that the hook does not EXECUTE the formatter with --write (auto-fix)
 # Mentioning it in user-facing hints is fine.
 # Captured rather than piped into `grep -q`: under `set -o pipefail` the short-circuiting
 # consumer SIGPIPEs the producer and the pipeline reports 141 on a successful match.
 pre_push_code="$(grep -v '^[[:space:]]*#' "$PRE_PUSH_IMPL" || true)"
-if grep -Eiq '(prettier|run-prettier\.js).*--write' <<<"$pre_push_code"; then
-    fail "No prettier --write execution in pre-push" "no auto-fix" "prettier --write found"
+if grep -Eiq '(oxfmt|run-oxfmt\.js).*--write' <<<"$pre_push_code"; then
+    fail "No formatter --write execution in pre-push" "no auto-fix" "formatter --write found"
 else
-    pass "No prettier --write execution in pre-push (validation-only)"
+    pass "No formatter --write execution in pre-push (validation-only)"
 fi
 
 run_test

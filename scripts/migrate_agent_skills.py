@@ -260,9 +260,7 @@ def format_manifest(manifest: dict[str, object], root: Path) -> str:
             [
                 sys.executable,
                 str(ROOT / "scripts/run_node_bin.py"),
-                "prettier",
-                "--parser",
-                "json",
+                "oxfmt",
                 "--ignore-path",
                 str(ignore),
                 "--with-node-modules",

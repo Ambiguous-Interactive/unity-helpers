@@ -171,10 +171,10 @@ async function main() {
     legacy.stdout
   );
 
-  const runner = await runProbe([path.join("scripts", "run-node-bin.js"), "prettier", "--version"]);
+  const runner = await runProbe([path.join("scripts", "run-node-bin.js"), "oxfmt", "--version"]);
   checkCleanProbe("runner exits 0 with unread, open stdin", runner);
   check(
-    "runner reports the prettier version",
+    "runner reports the oxfmt version",
     /^\d+\.\d+\.\d+/.test(runner.stdout.trim()),
     `${runner.stdout} ${runner.stderr}`
   );

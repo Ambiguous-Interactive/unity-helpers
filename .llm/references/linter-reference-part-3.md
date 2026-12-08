@@ -98,8 +98,8 @@ Retained PowerShell implementations use `comment-stripping.ps1`; avoid adding an
 | ------------ | -------------------- | ---------------------- |
 | CSpell       | `cspell.json`        | Spell check dictionary |
 | Markdownlint | `.markdownlint.json` | Markdown rules         |
-| Prettier     | `.prettierrc.json`   | Formatting options     |
-| Prettier     | `.prettierignore`    | Ignored files          |
+| oxfmt     | `.oxfmtrc.json`   | Formatting options     |
+| oxfmt     | `.oxfmtrc.json` `ignorePatterns`    | Ignored files          |
 | CSharpier    | `.csharpierrc.json`  | C# formatting options  |
 | ESLint       | `.eslintrc.json`     | JavaScript linting     |
 | EditorConfig | `.editorconfig`      | Editor settings        |
@@ -108,6 +108,6 @@ Retained PowerShell implementations use `comment-stripping.ps1`; avoid adding an
 
 - [validate-before-commit](../skills/validate-before-commit.md) — Quick validation workflow
 - [validation-troubleshooting](../skills/validation-troubleshooting.md) — Common errors and fixes
-- [formatting](../skills/formatting.md) — CSharpier, Prettier, markdownlint workflow
+- [formatting](../skills/formatting.md) — CSharpier, oxfmt, markdownlint workflow
 - [markdown-reference](../skills/markdown-reference.md) — Link formatting, structural rules
 - [license-headers](../skills/license-headers.md) — License header year rules and auto-fix

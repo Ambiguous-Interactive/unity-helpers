@@ -1,4 +1,4 @@
-name: Prettier Auto Fix
+name: Format Auto Fix
 
 on:
   pull_request:
@@ -42,7 +42,7 @@ jobs:
             npm i --no-audit --no-fund
           fi
 
-      - name: Run Prettier (write fixes)
+      - name: Run oxfmt (write fixes)
         if: ${{ github.event.pull_request.user.login == 'dependabot[bot]' }}
         run: |
           npm run format:md
@@ -58,7 +58,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login == 'dependabot[bot]' }}
         uses: stefanzweifel/git-auto-commit-action@d0b01107b5db882071f96de5dd4b54961ea93f4c
         with:
-          commit_message: "chore(format): apply Prettier/markdownlint fixes"
+          commit_message: "chore(format): apply oxfmt/markdownlint fixes"
           branch: ${{ github.head_ref }}
           file_pattern: |
             **/*.md
@@ -71,16 +71,16 @@ jobs:
             **/*.yml
             **/*.yaml
 
-      - name: Prettier check (Markdown)
+      - name: oxfmt check (Markdown)
         run: npm run format:md:check
 
-      - name: Prettier check (JSON / asmdef / asmref)
+      - name: oxfmt check (JSON / asmdef / asmref)
         run: npm run format:json:check
 
-      - name: Prettier check (YAML)
+      - name: oxfmt check (YAML)
         run: npm run format:yaml:check
 
-      - name: Prettier check (JS)
+      - name: oxfmt check (JS)
         run: npm run format:js:check
 
       - name: Markdown lint (CI gate)
@@ -126,7 +126,7 @@ jobs:
             npm i --no-audit --no-fund
           fi
 
-      - name: Run Prettier (write fixes)
+      - name: Run oxfmt (write fixes)
         run: |
           npm run format:md
           npm run format:json
@@ -154,13 +154,13 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          BRANCH="bot/prettier/pr-${{ github.event.pull_request.number }}"
+          BRANCH="bot/format/pr-${{ github.event.pull_request.number }}"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git checkout -B "$BRANCH"
           # Stage only files we format; avoid workflows to prevent permission issues
           git add '**/*.md' '**/*.markdown' '**/*.json' '**/*.jsonc' '**/*.js' '**/*.asmdef' '**/*.asmref' '**/*.yml' '**/*.yaml'
-          git commit -m "chore(format): apply Prettier/markdownlint fixes for PR #${{ github.event.pull_request.number }}"
+          git commit -m "chore(format): apply oxfmt/markdownlint fixes for PR #${{ github.event.pull_request.number }}"
           git remote add upstream "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
           git fetch upstream
           git push upstream "$BRANCH" --force
@@ -173,11 +173,11 @@ jobs:
           script: |
             const prNumber = context.payload.pull_request.number;
             const baseRef = context.payload.pull_request.base.ref;
-            const headBranch = `bot/prettier/pr-${prNumber}`;
+            const headBranch = `bot/format/pr-${prNumber}`;
             const {owner, repo} = context.repo;
-            const title = `chore(format): Apply Prettier/markdownlint to PR #${prNumber}`;
+            const title = `chore(format): Apply oxfmt/markdownlint to PR #${prNumber}`;
             const body = [
-              `This automated PR applies Prettier and markdownlint fixes to the changes from PR #${prNumber}.`,
+              `This automated PR applies oxfmt and markdownlint fixes to the changes from PR #${prNumber}.`,
               '',
               `- Source PR (fork): #${prNumber}`,
               `- Target branch: ${baseRef}`,
@@ -198,11 +198,11 @@ jobs:
           script: |
             const prNumber = context.payload.pull_request.number;
             const {owner, repo} = context.repo;
-            const headBranch = `bot/prettier/pr-${prNumber}`;
+            const headBranch = `bot/format/pr-${prNumber}`;
             const resp = await github.rest.pulls.list({ owner, repo, state: 'open', head: `${owner}:${headBranch}` });
             if (resp.data.length > 0) {
               const fmtPr = resp.data[0];
-              const body = `A formatting PR has been opened: #${fmtPr.number} (applies Prettier/markdownlint fixes to this PR).`;
+              const body = `A formatting PR has been opened: #${fmtPr.number} (applies oxfmt/markdownlint fixes to this PR).`;
               const comments = await github.rest.issues.listComments({ owner, repo, issue_number: prNumber, per_page: 50 });
               const already = comments.data.some(
                 (c) =>

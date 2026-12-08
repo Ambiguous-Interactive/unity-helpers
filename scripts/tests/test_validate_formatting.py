@@ -74,7 +74,7 @@ def git(root: Path, *arguments: str) -> bytes:
 def setup(root: Path, *, checkout: bool = True) -> None:
     (root / "scripts").mkdir()
     shutil.copyfile(ROOT / POLICY, root / POLICY)
-    (root / "scripts/run-prettier.js").write_text(NODE_FIXTURE, encoding="utf-8")
+    (root / "scripts/run-oxfmt.js").write_text(NODE_FIXTURE, encoding="utf-8")
     (root / "node_modules").mkdir()
     if checkout:
         git(root, "init", "--quiet")
@@ -392,7 +392,7 @@ def test_report_refuses_a_redirected_tracked_file(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("option", ["--help", "-h", "--unknown"])
-def test_formatter_help_precedes_prettier_bootstrap(tmp_path: Path, option: str) -> None:
+def test_formatter_help_precedes_formatter_bootstrap(tmp_path: Path, option: str) -> None:
     setup(tmp_path)
     (tmp_path / "node_modules").rmdir()
     result = run_policy(tmp_path, "format", "foreign-format-launcher.sh", option)
@@ -440,7 +440,7 @@ def test_fix_preserves_child_output_order_and_reports_failure(tmp_path: Path) ->
     )
     assert result.returncode == 1
     assert result.stdout.index(b"Markdown (*.md") < result.stdout.index(b"wrote **/*.{md,markdown}")
-    assert b"prettier --write failed" in result.stdout
+    assert b"oxfmt --write failed" in result.stdout
     assert b"Checks: 4/5 passed" in result.stdout
     assert len(read_calls(tmp_path)) == 5
 

@@ -137,9 +137,9 @@
     },
     {
       "name": "formatting",
-      "sha256": "e847bc44b7c38f467e0ab364b0da3cde34f0610837400792c453e73fd16a27d1",
+      "sha256": "a14d9675610d55ae0f12ec405e2cb5173027183232a6200ebba2d5ca81cd755f",
       "parts": ["formatting-part-1.md", "formatting-part-2.md"],
-      "routerSha256": "b0630668a19f5417e169caac274bea181fd12a9f1e42a0a162cc32bf70ce72ce"
+      "routerSha256": "6a015f24b780a651ab95d9f7258f20386bda7378aaa2e6ad4e862ae06149ee81"
     },
     {
       "name": "gc-architecture-unity",
@@ -155,13 +155,13 @@
     },
     {
       "name": "git-hook-syntax-portability",
-      "sha256": "2cb4ee6ce7f046385c3e7a54e75fb1bc158d1d018a710dbbd7d06555774c312e",
+      "sha256": "44dbbe29a6e51ba64f9ed151700a04b0bd3c7507e4a679fe97483ece6df91b73",
       "parts": ["git-hook-syntax-portability-part-1.md", "git-hook-syntax-portability-part-2.md"],
       "routerSha256": "c0d1f5f6d59b681e1b72b69dd15ab3de730e731a2ea513a812171111bfaf96e7"
     },
     {
       "name": "git-safe-operations",
-      "sha256": "e6b37a99828d6bd1baceab5b0932ca6015317953db671f5c864f886c03663ff2",
+      "sha256": "297a33a7b98d2b32fca59e2e598e67280b9ea21e7c91f051b2a613c023c201ce",
       "parts": ["git-safe-operations-part-1.md", "git-safe-operations-part-2.md"],
       "routerSha256": "c7b6df73087a90fed3760731c78a182736147a7ff5b54dd2240b23e7a9b6e396"
     },
@@ -173,7 +173,7 @@
     },
     {
       "name": "github-actions-shell-foundations",
-      "sha256": "ad170065a8d77c7481c25fad5126c87856009b5e13ddc8110c57ee6eebd7306f",
+      "sha256": "80234ed0114240b3f234911c2d11ebbf36e2924f45cb1705012c4a64820b483b",
       "parts": [
         "github-actions-shell-foundations-part-1.md",
         "github-actions-shell-foundations-part-2.md",
@@ -192,7 +192,7 @@
     },
     {
       "name": "github-pages",
-      "sha256": "ba3bd6fe1e82a3008ee497f6be954cfffbc0625c155b63bbac7ef07773abea49",
+      "sha256": "2ff9de6eaf78c11508ccf6953b06b2466ca537d19282ef71bf7718ec82070f65",
       "parts": ["github-pages-part-1.md", "github-pages-part-2.md"],
       "routerSha256": "6e36607eaf8dbb96084c782bc771ce8133896f0a71c62d29efeff501facde975"
     },
@@ -204,7 +204,7 @@
     },
     {
       "name": "github-workflow-permissions",
-      "sha256": "281ad146d75e21e931e018566fbfdb57e666a04a816635a2d21a8980d905d06a",
+      "sha256": "01d48fd2db28cf1b18e23ee2475b417c9ebe6f19a1b3e75b6ea555e0d33648c7",
       "parts": ["github-workflow-permissions-part-1.md", "github-workflow-permissions-part-2.md"],
       "routerSha256": "f0ee7909631fd91992ee3d0563f9a3820f5da5ba7bb4cf97255dac0964d73e6e"
     },
@@ -250,29 +250,29 @@
     },
     {
       "name": "linter-reference",
-      "sha256": "eb3dec89af14f2677e2204e0fbf4beb61145454293416d3539e4c2db4408c94f",
+      "sha256": "7cb79bd9ac9d0914370b9f5cbbaa4e26ef1b159e31fd91efb35bc993e7313c3c",
       "parts": [
         "linter-reference-part-1.md",
         "linter-reference-part-2.md",
         "linter-reference-part-3.md"
       ],
-      "routerSha256": "fd88da3739e671e3f43c8d34c5c72098cc10f70a7e636bc147bc0208a6e85bc9"
+      "routerSha256": "2e3a67bc6ddb36a8b3b8213058b1f47cfd2b0a0e5a3265cda4cf0665dd222a7d"
     },
     {
       "name": "manage-skills",
-      "sha256": "fa33cba337e40f4f792540806447ae1e438832f698aca7904648b71768aa0551",
+      "sha256": "49b9903894f709154497b0288bcc53749f6cf7111bc22660547d72f331ec9792",
       "parts": ["manage-skills-part-1.md", "manage-skills-part-2.md"],
       "routerSha256": "94d8d8dd1d43f6fde5dddf4ead2118a369216a82d98ef7dbc2ae85b75157cb04"
     },
     {
       "name": "markdown-reference",
-      "sha256": "30ad8a962978768e3e028aa3b4095db84edf763c8355d9877687b2d3d328ff2e",
+      "sha256": "d96b90087b5fd9816dcc8be79a732b721fcd7b2bd25803e9c2a677e427047e98",
       "parts": [
         "markdown-reference-part-1.md",
         "markdown-reference-part-2.md",
         "markdown-reference-part-3.md"
       ],
-      "routerSha256": "4acc67fbab652263512bd09fbceaed311efeaa26fbc7a1ce518bafe2027b3ea2"
+      "routerSha256": "f8fda9b7c3dbecc0212485429d50ffa2a63bd625c352e57531352a1f978b0adb"
     },
     {
       "name": "memory-allocation-traps",
@@ -586,23 +586,23 @@
     },
     {
       "name": "validate-before-commit",
-      "sha256": "6f66d820bd971fcee25e85a87f2746c1e1e05258f0cc1883e82750b2455e36a3",
+      "sha256": "ba2dd5421326e8e9bd1a051047359506d46f7830a52e4e757632b7d98c97a608",
       "parts": [
         "validate-before-commit-part-1.md",
         "validate-before-commit-part-2.md",
         "validate-before-commit-part-3.md"
       ],
-      "routerSha256": "7b7cedfd5c5b92811516ee6a55821311e371aaf5dbb4fa3df074957ab1e8a532"
+      "routerSha256": "18644c7841604a384ea3c2f61b82288e437daa3422bb69c8673b58f3cf10e947"
     },
     {
       "name": "validation-troubleshooting",
-      "sha256": "7f29d22d62c5518eae824c7e97961410bde4a348cfd130cd52aea9ead121cc38",
+      "sha256": "a6fd4868d96cea026aa4e67f5115f31033e367c53989c442825931264e3a52af",
       "parts": [
         "validation-troubleshooting-part-1.md",
         "validation-troubleshooting-part-2.md",
         "validation-troubleshooting-part-3.md"
       ],
-      "routerSha256": "f0aa5f3d2580badef7eb10929ad7d30409d87981d29e29a94f23865e7cc6a10e"
+      "routerSha256": "cd05f1d437bd5eb5c87bcb1f4b9119360413b663353c1a6064f7812e7006670e"
     },
     {
       "name": "wiki-generation",

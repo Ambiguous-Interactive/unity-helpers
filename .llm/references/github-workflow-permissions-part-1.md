@@ -118,7 +118,7 @@ Used in: `update-dotnet-tools.yml`
 
 ### Pattern 2: actions/github-script
 
-Used in: `csharpier-autofix.yml`, `prettier-autofix.yml`
+Used in: `csharpier-autofix.yml`, `format-autofix.yml`
 
 ```yaml
 - name: Create PR

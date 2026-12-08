@@ -24,17 +24,17 @@ Check if a warning exists on main before fixing (see [`check_preexisting`](../co
 
 ### Conflicts Between Linters
 
-Resolution priority: **Prettier** (formatting) > **Markdownlint** (structure) > **CSpell** (spelling — always fix or add to dictionary).
+Resolution priority: **oxfmt** (formatting) > **Markdownlint** (structure) > **CSpell** (spelling — always fix or add to dictionary).
 
 ### Files That Should Be Ignored
 
-Add files to `.prettierignore`, `.markdownlintignore`, or `cspell.json` `ignorePaths` as appropriate.
+Add files to `.oxfmtrc.json` `ignorePatterns`, `.markdownlintignore`, or `cspell.json` `ignorePaths` as appropriate.
 
 ---
 
 ## PowerShell Exit Code Linter (Potential Safeguard)
 
-Several `scripts/*.ps1` files end without an explicit `exit 0` on their success paths (e.g., `format-staged-csharp.ps1`, `format-staged-prettier.ps1`). A static linter could check that every script-level `.ps1` file (excluding libraries like `git-staging-helpers.ps1`) has an explicit `exit` as the last statement.
+Several `scripts/*.ps1` files end without an explicit `exit 0` on their success paths (e.g., `format-staged-csharp.ps1`, `format-staged-oxfmt.ps1`). A static linter could check that every script-level `.ps1` file (excluding libraries like `git-staging-helpers.ps1`) has an explicit `exit` as the last statement.
 
 **Simple heuristic**: Parse each `.ps1`, skip trailing whitespace/comments/closing braces, and verify the last meaningful statement is `exit $something` or `exit <number>`. Scripts ending with a closing `}` from an `if` block that contains `exit` on both branches pass, but scripts that fall through after a conditional exit fail.
 
@@ -45,7 +45,7 @@ Several `scripts/*.ps1` files end without an explicit `exit 0` on their success 
 ## Quick Recovery Commands
 
 See [`quick_recovery`](../code-samples/patterns/ValidationFixPatterns.sh) for the full script, or run individually:
-`node scripts/run-prettier.js --write -- .` | `npm run eol:fix` | `dotnet tool run csharpier format .` | `npm run validate:local`
+`node scripts/run-oxfmt.js --write -- .` | `npm run eol:fix` | `dotnet tool run csharpier format .` | `npm run validate:local`
 
 ---
 
@@ -53,5 +53,5 @@ See [`quick_recovery`](../code-samples/patterns/ValidationFixPatterns.sh) for th
 
 - [validate-before-commit](../skills/validate-before-commit.md) — Quick validation workflow
 - [linter-reference](../skills/linter-reference.md) — Detailed linter commands
-- [formatting](../skills/formatting.md) — CSharpier, Prettier, markdownlint workflow
+- [formatting](../skills/formatting.md) — CSharpier, oxfmt, markdownlint workflow
 - [markdown-reference](../skills/markdown-reference.md) — Link formatting, structural rules

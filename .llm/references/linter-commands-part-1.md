@@ -5,7 +5,7 @@
 | Tool         | File Types                | Check Command                                  | Fix Command                                      |
 | ------------ | ------------------------- | ---------------------------------------------- | ------------------------------------------------ |
 | CSharpier    | `.cs`                     | `npm run format:csharp:check`                  | `npm run format:csharp`                          |
-| Prettier     | `.md`, `.json`, `.yml`    | `node scripts/run-prettier.js --check -- .`    | `node scripts/run-prettier.js --write -- <file>` |
+| oxfmt     | `.md`, `.json`, `.yml`    | `node scripts/run-oxfmt.js --check -- .`    | `node scripts/run-oxfmt.js --write -- <file>` |
 | markdownlint | `.md`                     | `npm run lint:markdown`                        | Manual fixes required                            |
 | yamllint     | `.yml`, `.yaml`           | `npm run lint:yaml`                            | Manual fixes required                            |
 | actionlint   | `.github/workflows/*.yml` | `actionlint`                                   | Manual fixes required                            |
@@ -53,7 +53,7 @@ dotnet tool restore
 
 ---
 
-## Prettier (Markdown, JSON, YAML)
+## oxfmt (Markdown, JSON, YAML)
 
 **File Types**: `.md`, `.json`, `.asmdef`, `.asmref`, `.yml`, `.yaml`, config files
 
@@ -63,29 +63,29 @@ dotnet tool restore
 
 ```bash
 # Format a specific file (RECOMMENDED)
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- <file>
 
 # Verify a specific file
-node scripts/run-prettier.js --check -- <file>
+node scripts/run-oxfmt.js --check -- <file>
 
 # Check all files for formatting issues
-node scripts/run-prettier.js --check -- .
+node scripts/run-oxfmt.js --check -- .
 
 # Format all files (use only if needed)
-node scripts/run-prettier.js --write -- .
+node scripts/run-oxfmt.js --write -- .
 ```
 
 ### Examples
 
 ```bash
-node scripts/run-prettier.js --write -- .llm/skills/create-test.md
-node scripts/run-prettier.js --write -- package.json
-node scripts/run-prettier.js --write -- .github/workflows/ci.yml
+node scripts/run-oxfmt.js --write -- .llm/skills/create-test.md
+node scripts/run-oxfmt.js --write -- package.json
+node scripts/run-oxfmt.js --write -- .github/workflows/ci.yml
 ```
 
 ### Line Endings
 
-Prettier uses settings from `.prettierrc.json`:
+oxfmt uses settings from `.oxfmtrc.json`:
 
 | File Type                           | Line Ending |
 | ----------------------------------- | ----------- |

@@ -65,7 +65,7 @@ def split_fixture(root: Path, case: dict[str, object]) -> Path:
     source = root / ".llm/skills/demo.md"
     assert isinstance(case["source"], str)
     source.write_bytes(case["source"].encode("utf-8"))
-    shutil.copyfile(ROOT / ".prettierrc.json", root / ".prettierrc.json")
+    shutil.copyfile(ROOT / ".oxfmtrc.json", root / ".oxfmtrc.json")
     return source
 
 
@@ -197,7 +197,7 @@ def test_read_only_index_gate_keeps_git_and_empty_scope_guards(
 def test_formatter_failure_preserves_unsplit_inputs(tmp_path: Path) -> None:
     source = split_fixture(tmp_path, SPLIT_CASES[0])
     before = source.read_bytes()
-    (tmp_path / ".prettierrc.json").write_text("{", encoding="utf-8")
+    (tmp_path / ".oxfmtrc.json").write_text("{", encoding="utf-8")
     with pytest.raises(ValueError, match="formatting failed"):
         migration.run("--write", tmp_path)
     assert source.read_bytes() == before
@@ -214,7 +214,7 @@ def test_owned_manifest_formatting_ignores_repository_exclusions(
     assert migration.run("--write", root) == 0
     expected = mapping(SPLIT_CASES[0]["files"])[".llm/skill-splits.json"]
     assert (root / ".llm/skill-splits.json").read_bytes().decode("utf-8") == expected
-    (root / ".prettierrc.json").write_text("{", encoding="utf-8")
+    (root / ".oxfmtrc.json").write_text("{", encoding="utf-8")
     before = (root / ".llm/skill-splits.json").read_bytes()
     with pytest.raises(ValueError, match="formatting failed"):
         migration.run("--refresh", root)
@@ -778,7 +778,7 @@ def guidance_template(tmp_path_factory: pytest.TempPathFactory) -> Path:
             "CLAUDE.md",
             ".cursorrules",
             ".github/copilot-instructions.md",
-            ".prettierrc.json",
+            ".oxfmtrc.json",
             "scripts/pr_feedback.py",
             "scripts/generate_skills_index.py",
             "scripts/generate_agent_skill_stubs.py",

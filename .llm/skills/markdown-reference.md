@@ -38,13 +38,13 @@
 
 [Read section](../references/markdown-reference-part-1.md#pipe-characters-in-markdown-tables)
 
-## Prettier vs Markdownlint
+## oxfmt vs Markdownlint
 
-[Read section](../references/markdown-reference-part-2.md#prettier-vs-markdownlint)
+[Read section](../references/markdown-reference-part-2.md#oxfmt-vs-markdownlint)
 
-## Common Structural Mistakes (Prettier Won't Fix)
+## Common Structural Mistakes (oxfmt Won't Fix)
 
-[Read section](../references/markdown-reference-part-2.md#common-structural-mistakes-prettier-wont-fix)
+[Read section](../references/markdown-reference-part-2.md#common-structural-mistakes-oxfmt-wont-fix)
 
 ### [MD028: Blank Line Inside Blockquote](../references/markdown-reference-part-2.md#md028-blank-line-inside-blockquote)
 

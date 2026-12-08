@@ -17,13 +17,13 @@ crlf_aware_append_newline() {
     fi
 }
 
-# --- Fix Prettier Formatting ---
+# --- Fix oxfmt Formatting ---
 # Fix a single file or all files
-prettier_fix_file() {
-    node scripts/run-prettier.js --write -- "$1"
+oxfmt_fix_file() {
+    node scripts/run-oxfmt.js --write -- "$1"
 }
-prettier_fix_all() {
-    node scripts/run-prettier.js --write -- .
+oxfmt_fix_all() {
+    node scripts/run-oxfmt.js --write -- .
 }
 
 # --- Fix Line Endings ---
@@ -50,7 +50,7 @@ check_preexisting() {
 
 # --- Quick Recovery (run all fixes) ---
 quick_recovery() {
-    node scripts/run-prettier.js --write -- .           # Fix all formatting
+    node scripts/run-oxfmt.js --write -- .           # Fix all formatting
     npm run eol:fix                     # Fix line endings
     dotnet tool run csharpier format .  # Format C#
     npm run validate:local            # Full validation

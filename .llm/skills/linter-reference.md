@@ -1,6 +1,6 @@
 # Skill: Linter Reference
 
-<!-- trigger: lint, linter, csharpier, prettier, cspell | Detailed linter commands, configurations | Core -->
+<!-- trigger: lint, linter, csharpier, oxfmt, cspell | Detailed linter commands, configurations | Core -->
 
 ## Reference Parts
 
@@ -58,9 +58,9 @@
 
 ### [Link Format Requirements](../references/linter-reference-part-1.md#link-format-requirements)
 
-## Prettier
+## oxfmt
 
-[Read section](../references/linter-reference-part-2.md#prettier)
+[Read section](../references/linter-reference-part-2.md#oxfmt)
 
 ### [Commands](../references/linter-reference-part-2.md#commands)
 

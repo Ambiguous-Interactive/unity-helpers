@@ -23,7 +23,7 @@ BLUE = "\x1b[0;34m"
 RESET = "\x1b[0m"
 CONFIG_FILES = (
     "package.json",
-    ".prettierrc.json",
+    ".oxfmtrc.json",
     ".editorconfig",
     ".markdownlint.json",
     ".yamllint.yaml",
@@ -377,9 +377,9 @@ This script mirrors the CI formatting checks so you can
 catch issues before pushing.""")
 
 
-def prettier(root: Path, node: str, args: list[str], *, stdout: int | None = None) -> int:
+def formatter(root: Path, node: str, args: list[str], *, stdout: int | None = None) -> int:
     result = subprocess.run(  # noqa: S603 - resolved Node and owned formatter entry point.
-        [node, "scripts/run-prettier.js", *args],
+        [node, "scripts/run-oxfmt.js", *args],
         cwd=root,
         stdout=stdout,
         stderr=subprocess.DEVNULL,
@@ -404,8 +404,8 @@ def show_formatting(root: Path, caller: str, option: str) -> int:
     if not (root / "node_modules").is_dir():
         print(f"{RED}Error: node_modules not found. Run 'npm install' first.{RESET}")
         return 1
-    if prettier(root, node, ["--version"], stdout=subprocess.DEVNULL):
-        print(f"{RED}Error: prettier not found. Run 'npm install' first.{RESET}")
+    if formatter(root, node, ["--version"], stdout=subprocess.DEVNULL):
+        print(f"{RED}Error: oxfmt not found. Run 'npm install' first.{RESET}")
         return 1
 
     fix = option == "--fix"
@@ -424,14 +424,14 @@ def show_formatting(root: Path, caller: str, option: str) -> int:
     for label, pattern in FORMAT_CHECKS:
         if fix:
             print(f"{BLUE}  INFO{RESET} {label}: auto-fixing...", flush=True)
-            if prettier(root, node, ["--write", "--", pattern]):
-                print(f"{RED}  FAIL{RESET} {label}: prettier --write failed")
+            if formatter(root, node, ["--write", "--", pattern]):
+                print(f"{RED}  FAIL{RESET} {label}: oxfmt --write failed")
                 continue
-        elif prettier(root, node, ["--check", "--", pattern], stdout=subprocess.DEVNULL):
+        elif formatter(root, node, ["--check", "--", pattern], stdout=subprocess.DEVNULL):
             print(f"{RED}  FAIL{RESET} {label}")
             print("         Failing files:")
             result = subprocess.run(  # noqa: S603 - resolved Node, fixed formatter command and patterns.
-                [node, "scripts/run-prettier.js", "--list-different", "--", pattern],
+                [node, "scripts/run-oxfmt.js", "--list-different", "--", pattern],
                 cwd=root,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
@@ -443,7 +443,7 @@ def show_formatting(root: Path, caller: str, option: str) -> int:
             if result.returncode and (result.returncode != 1 or not result.stdout.strip()):
                 return result.returncode if result.returncode > 0 else 128 - result.returncode
             print(
-                f'         Fix with: {YELLOW}node scripts/run-prettier.js --write -- "{pattern}"{RESET}'
+                f'         Fix with: {YELLOW}node scripts/run-oxfmt.js --write -- "{pattern}"{RESET}'
             )
             continue
         print(f"{GREEN}  PASS{RESET} {label}")

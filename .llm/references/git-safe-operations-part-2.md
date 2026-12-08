@@ -128,7 +128,7 @@ However, for consistency, you may still use the helpers in CI scripts. The overh
 - [git-staging-helpers](../skills/git-staging-helpers.md) - PowerShell/Bash helper functions reference
 - [git-hook-patterns](../skills/git-hook-patterns.md) - Pre-commit hook safety and configuration
 - [validate-before-commit](../skills/validate-before-commit.md) - Pre-commit validation commands
-- [formatting](../skills/formatting.md) - CSharpier, Prettier, markdownlint workflow
+- [formatting](../skills/formatting.md) - CSharpier, oxfmt, markdownlint workflow
 - [ship-changes Step 9: Push to Remote](../skills/ship-changes.md#step-9-push-to-remote) - push.autoSetupRemote policy, forbidden output redirection, hook bypass ban
 
 ## Related Files

@@ -14,7 +14,7 @@
 
 ### [1. Spelling Errors (Most Frequent)](../references/validation-troubleshooting-part-1.md#1-spelling-errors-most-frequent)
 
-### [2. Prettier Formatting Failures](../references/validation-troubleshooting-part-1.md#2-prettier-formatting-failures)
+### [2. oxfmt Formatting Failures](../references/validation-troubleshooting-part-1.md#2-oxfmt-formatting-failures)
 
 ### [3. Markdownlint Violations](../references/validation-troubleshooting-part-1.md#3-markdownlint-violations)
 

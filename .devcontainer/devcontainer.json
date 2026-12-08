@@ -86,7 +86,7 @@
   // Run any post-create commands (see post-create.sh for details)
   // 1. Fix volume mount permissions (Docker named volumes are root-owned)
   // 2. Restore .NET tools (CSharpier, etc.)
-  // 3. Install npm dependencies (markdownlint-cli, cspell, prettier)
+  // 3. Install npm dependencies (markdownlint-cli, cspell, oxfmt)
   // 4. Bootstrap native agent CLIs and refresh npm-managed tools
   // 5. Check Codex authentication state (advisory)
   // 6. Sync Unity and shared MCP client configs (all agents)
@@ -133,8 +133,8 @@
         "bierner.markdown-mermaid",
         "bierner.github-markdown-preview",
 
-        // ── Formatting (Prettier for MD/JSON/YAML) ──
-        "esbenp.prettier-vscode",
+        // ── Formatting (oxfmt for MD/JSON/YAML/JS) ──
+        "oxc.oxc-vscode",
         "foxundermoon.shell-format",
 
         // ── Git ──
@@ -199,24 +199,24 @@
         "files.eol": "\r\n",
 
         // ── Formatter assignments ──
-        "editor.defaultFormatter": "esbenp.prettier-vscode",
+        "editor.defaultFormatter": "oxc.oxc-vscode",
         "[csharp]": {
           "editor.defaultFormatter": "csharpier.csharpier-vscode"
         },
         "[jsonc]": {
-          "editor.defaultFormatter": "esbenp.prettier-vscode"
+          "editor.defaultFormatter": "oxc.oxc-vscode"
         },
         "[json]": {
-          "editor.defaultFormatter": "esbenp.prettier-vscode"
+          "editor.defaultFormatter": "oxc.oxc-vscode"
         },
         "[yaml]": {
-          "editor.defaultFormatter": "esbenp.prettier-vscode"
+          "editor.defaultFormatter": "oxc.oxc-vscode"
         },
         "[javascript]": {
-          "editor.defaultFormatter": "esbenp.prettier-vscode"
+          "editor.defaultFormatter": "oxc.oxc-vscode"
         },
         "[markdown]": {
-          "editor.defaultFormatter": "esbenp.prettier-vscode",
+          "editor.defaultFormatter": "oxc.oxc-vscode",
           "editor.wordWrap": "on"
         },
         "[xml]": {

@@ -86,7 +86,7 @@ npm run lint:docs         # ← RUN THIS FIRST! Catches link errors early
 # STEP 2: Then run remaining linters:
 npm run lint:markdown     # Check markdownlint rules
 npm run lint:spelling     # Check spelling (MUST PASS)
-npm run format:md:check   # Check Prettier formatting
+npm run format:md:check   # Check oxfmt formatting
 
 # Or run full content validation (includes all above):
 npm run validate:content

@@ -19,11 +19,11 @@ PUBLISH = ".github/workflows/build-publish-devcontainer.yml"
 SELF_VALIDATION = "./scripts/validate-devcontainer-config.ps1 -VerboseOutput"
 LANGUAGES = (
     ("csharp", "*.cs", "csharpier.csharpier-vscode"),
-    ("json", "*.json", "esbenp.prettier-vscode"),
-    ("jsonc", "*.jsonc", "esbenp.prettier-vscode"),
-    ("yaml", "*.yml/*.yaml", "esbenp.prettier-vscode"),
-    ("markdown", "*.md", "esbenp.prettier-vscode"),
-    ("javascript", "*.js", "esbenp.prettier-vscode"),
+    ("json", "*.json", "oxc.oxc-vscode"),
+    ("jsonc", "*.jsonc", "oxc.oxc-vscode"),
+    ("yaml", "*.yml/*.yaml", "oxc.oxc-vscode"),
+    ("markdown", "*.md", "oxc.oxc-vscode"),
+    ("javascript", "*.js", "oxc.oxc-vscode"),
     ("xml", "*.xml", "(formatOnSave: false)"),
     ("shellscript", "*.sh", "(formatOnSave: false)"),
     ("powershell", "*.ps1", "(formatOnSave: false)"),

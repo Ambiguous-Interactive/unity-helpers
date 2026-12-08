@@ -1334,7 +1334,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
 
 ### Formatting Assistance
 
-- Dependabot PRs: Formatting fixes (CSharpier + Prettier + markdownlint) are applied automatically by CI.
+- Dependabot PRs: Formatting fixes (CSharpier + oxfmt + markdownlint) are applied automatically by CI.
 - Contributor PRs: Opt-in formatting is available.
   - Comment on an open PR with only `/format` (aliases: `/autofix`, `/lint-fix`). Commands mentioned in prose do not run formatting.
     - If the PR branch is in this repo, the bot pushes a commit with fixes.

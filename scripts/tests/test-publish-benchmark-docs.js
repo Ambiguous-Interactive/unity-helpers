@@ -243,7 +243,7 @@ test("reported distributions and literal labels do not invent aggregates or inje
   assert.ok(!result.includes("<tag>"));
 });
 
-test("generated documentation with literal raw labels stays Prettier clean and limits spell suppression to the table", async (context) => {
+test("generated documentation with literal raw labels stays oxfmt clean and limits spell suppression to the table", (context) => {
   const input = fixture(context);
   const guide = path.join(__dirname, "../../docs/performance/baseline-tests-performance.md");
   fs.copyFileSync(guide, input.document);
@@ -252,9 +252,13 @@ test("generated documentation with literal raw labels stays Prettier clean and l
   ];
   publish(input);
   const content = fs.readFileSync(input.document, "utf8");
-  const prettier = await import("prettier");
-  const config = await prettier.resolveConfig(guide);
-  assert.equal(content, await prettier.format(content, { ...config, filepath: guide }));
+  const formatter = path.join(__dirname, "../../node_modules/oxfmt/bin/oxfmt");
+  const formatted = spawnSync(process.execPath, [formatter, "--stdin-filepath", guide], {
+    input: content,
+    encoding: "utf8"
+  });
+  assert.equal(formatted.status, 0, formatted.stderr);
+  assert.equal(content, formatted.stdout);
   const disable = content.indexOf("<!-- cspell:disable -->");
   const table = content.indexOf("| Test ", disable);
   const enable = content.indexOf("<!-- cspell:enable -->", table);

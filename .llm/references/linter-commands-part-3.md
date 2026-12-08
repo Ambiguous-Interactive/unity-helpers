@@ -146,11 +146,11 @@ npm run validate:local
 | `npm run lint:yaml`          | Run yamllint                          |
 | `npm run lint:spelling`      | Run cspell spelling check             |
 | `npm run lint:csharp-naming` | Check C# naming conventions           |
-| `npm run format:md`          | Format markdown with Prettier         |
+| `npm run format:md`          | Format markdown with oxfmt         |
 | `npm run format:md:check`    | Check markdown formatting             |
-| `npm run format:json`        | Format JSON with Prettier             |
+| `npm run format:json`        | Format JSON with oxfmt             |
 | `npm run format:json:check`  | Check JSON formatting                 |
-| `npm run format:yaml`        | Format YAML with Prettier             |
+| `npm run format:yaml`        | Format YAML with oxfmt             |
 | `npm run format:yaml:check`  | Check YAML formatting                 |
 | `npm run eol:check`          | Check end-of-line characters          |
 | `npm run eol:fix`            | Fix end-of-line characters            |
@@ -159,6 +159,6 @@ npm run validate:local
 
 ## Related Documentation
 
-- [formatting](../skills/formatting.md) — CSharpier, Prettier, markdownlint workflow
+- [formatting](../skills/formatting.md) — CSharpier, oxfmt, markdownlint workflow
 - [markdown-reference](../skills/markdown-reference.md) — Link formatting, structural rules
 - [validate-before-commit](../skills/validate-before-commit.md) — Complete validation checklist

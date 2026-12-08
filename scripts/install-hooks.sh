@@ -57,7 +57,7 @@ show_help() {
     echo ""
     echo "This script installs:"
     echo "  1. Git hooks (pre-commit, pre-push)"
-    echo "  2. Node.js dependencies (prettier, markdownlint-cli, cspell)"
+    echo "  2. Node.js dependencies (oxfmt, markdownlint-cli, cspell)"
     echo "  3. .NET tools (CSharpier)"
     echo "  4. Optional tools info (yamllint, lychee, actionlint)"
 }
@@ -210,12 +210,12 @@ check_status() {
         print_success "node_modules: installed"
         
         # Check specific packages
-        if [[ -d "$REPO_ROOT/node_modules/prettier" ]]; then
-            local prettier_ver
-            prettier_ver=$(node "$REPO_ROOT/scripts/run-prettier.js" --version 2>/dev/null || echo "unknown")
-            print_success "prettier: $prettier_ver"
+        if [[ -d "$REPO_ROOT/node_modules/oxfmt" ]]; then
+            local oxfmt_ver
+            oxfmt_ver=$(node "$REPO_ROOT/scripts/run-oxfmt.js" --version 2>/dev/null || echo "unknown")
+            print_success "oxfmt: $oxfmt_ver"
         else
-            print_warning "prettier: NOT INSTALLED"
+            print_warning "oxfmt: NOT INSTALLED"
         fi
         
         if [[ -d "$REPO_ROOT/node_modules/markdownlint-cli" ]]; then
@@ -347,7 +347,7 @@ install_node_deps() {
                 print_success "  ${tool_label}: ${tool_version}"
             fi
         }
-        report_tool_version "prettier" node "$REPO_ROOT/scripts/run-prettier.js"
+        report_tool_version "oxfmt" node "$REPO_ROOT/scripts/run-oxfmt.js"
         report_tool_version "markdownlint-cli" node "$REPO_ROOT/scripts/run-node-bin.js" markdownlint
         report_tool_version "cspell" node "$REPO_ROOT/scripts/run-node-bin.js" cspell
     fi
@@ -426,7 +426,7 @@ main() {
     echo ""
     echo "This script will install:"
     echo "  • Git hooks (pre-commit, pre-push)"
-    echo "  • Node.js dependencies (prettier, markdownlint-cli, cspell)"
+    echo "  • Node.js dependencies (oxfmt, markdownlint-cli, cspell)"
     echo "  • .NET tools (CSharpier)"
     echo ""
     

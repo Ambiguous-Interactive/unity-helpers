@@ -49,7 +49,9 @@ def check(path: Path, *, fix: bool = False) -> int:
         warnings = len(duplicates)
         if issues and fix:
             write_config(path, raw, config)
-            print(f"cspell.json: Fixed {issues} case-redundant entries. Run prettier to re-format.")
+            print(
+                f"cspell.json: Fixed {issues} case-redundant entries. Run npm run format:json to re-format."
+            )
             return 0
         if issues:
             print()

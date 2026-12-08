@@ -166,7 +166,7 @@ the clearing threshold. It checks results and emits seven timing rounds per case
    The builder selects a non-development IL2CPP Release build and writes
    `Build/CollectionBenchmark/CollectionBenchmark.exe` under the project.
 5. Run that executable with `-batchmode -nographics -logFile player.log
--uhBenchmarkOutput samples.txt`. Require exit zero, the success message, and
+   -uhBenchmarkOutput samples.txt`. Require exit zero, the success message, and
    exactly 238 samples plus the environment line. Keep the build and player logs.
 6. Freeze each arm's full player directory, record source and binary hashes, and
    alternate three independent baseline and candidate processes with other builds

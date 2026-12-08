@@ -175,11 +175,9 @@ def generated_workflow(root: Path) -> bytes:
         [
             sys.executable,
             str(ROOT / "scripts/run_node_bin.py"),
-            "prettier",
-            "--parser",
-            "yaml",
-            "--no-config",
-            "--no-editorconfig",
+            "oxfmt",
+            "--stdin-filepath",
+            str(ROOT / TARGET),
         ],
         input=content.encode("utf-8"),
         capture_output=True,
@@ -189,7 +187,7 @@ def generated_workflow(root: Path) -> bytes:
     )
     if result.returncode:
         message = result.stderr.decode("utf-8", errors="replace").strip()
-        raise ValueError(message or f"Prettier exited with status {result.returncode}.")
+        raise ValueError(message or f"oxfmt exited with status {result.returncode}.")
     return result.stdout
 
 

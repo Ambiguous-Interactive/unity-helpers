@@ -21,8 +21,8 @@ if (-not (Invoke-EnsureNoIndexLock)) {
   Write-Warning "index.lock still held after waiting. Proceeding anyway, but operations may fail."
 }
 
-$prettierGlobs = @('*.md', '*.markdown', '*.json', '*.jsonc', '*.asmdef', '*.asmref', '*.yml', '*.yaml', '*.js')
-$Paths = Get-StagedPathsForGlobs -DefaultPaths $Paths -Globs $prettierGlobs
+$oxfmtGlobs = @('*.md', '*.markdown', '*.json', '*.jsonc', '*.asmdef', '*.asmref', '*.yml', '*.yaml', '*.js')
+$Paths = Get-StagedPathsForGlobs -DefaultPaths $Paths -Globs $oxfmtGlobs
 
 $existingPaths = Get-ExistingPaths -Candidates $Paths
 
@@ -32,16 +32,16 @@ if ($existingPaths.Count -eq 0) {
 
 $node = Get-Command node -ErrorAction SilentlyContinue
 if (-not $node) {
-  Write-Error "node not found; install Node.js and run npm install to run Prettier."
+  Write-Error "node not found; install Node.js and run npm install to run oxfmt."
   exit 1
 }
 
-$prettierScript = Join-Path -Path $repositoryInfo.RepositoryRoot -ChildPath 'scripts/run-prettier.js'
-$prettierArgs = @($prettierScript, '--write', '--')
-$prettierArgs += $existingPaths
-& node @prettierArgs
+$oxfmtScript = Join-Path -Path $repositoryInfo.RepositoryRoot -ChildPath 'scripts/run-oxfmt.js'
+$oxfmtArgs = @($oxfmtScript, '--write', '--')
+$oxfmtArgs += $existingPaths
+& node @oxfmtArgs
 if ($LASTEXITCODE -ne 0) {
-  Write-Error "Prettier formatting failed with exit code $LASTEXITCODE."
+  Write-Error "oxfmt formatting failed with exit code $LASTEXITCODE."
   exit $LASTEXITCODE
 }
 

@@ -108,10 +108,10 @@ Editor scripts can use `OdinMigrationTool` in
   retained script GUID and requested field types to metadata generated during editor compilation.
   It returns immutable source checksums, original field type spans, and assembly identities.
 - `TryConvertBoundSerializedDictionaries(payload, fields, owningAssetPath, liveReferencedObjects,
-out binding, out yaml, out failure)` combines compiler binding, complete Nodes conversion, and
+  out binding, out yaml, out failure)` combines compiler binding, complete Nodes conversion, and
   live reference validation. Any failure returns both a null binding and a null fragment.
 - `TryVerifyConvertedDictionaries(payload, fields, owningAssetPath, importedOwner,
-liveReferencedObjects, out failure)` checks a loaded imported document against its retained Nodes
+  liveReferencedObjects, out failure)` checks a loaded imported document against its retained Nodes
   values. It checks owner/script identity, keys, entry/list counts, nulls and object addresses.
   Scene prefab references require unique direct source-object and instance fields, and the
   instance must belong to the same scene as the referenced object. Wrapped Unity flow mappings are supported.

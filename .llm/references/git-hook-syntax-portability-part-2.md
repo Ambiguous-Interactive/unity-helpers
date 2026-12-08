@@ -24,7 +24,7 @@ grep -E '^[[:space:]]*#' file.txt
 **Stderr suppression (`2>/dev/null`) rules:**
 
 - **Allowed**: tool detection (`command -v`), process cleanup (`kill`), grep no-match, git exploratory calls, version checks
-- **Forbidden on lint/validation tools**: cspell, prettier, markdownlint, lint-cspell-config.js — their stderr contains actionable diagnostic output
+- **Forbidden on lint/validation tools**: cspell, oxfmt, markdownlint, lint-cspell-config.js — their stderr contains actionable diagnostic output
 
 ### Git Path Parsing Must Not Assume Single-Field Paths
 
@@ -115,4 +115,4 @@ Regression tests: `scripts/tests/test-git-path-helpers.ps1` covers the helper in
 - [git-hook-safety](../skills/git-hook-safety.md) - Index safety, permissions, templates
 - [git-hook-lifecycle-debugging](../skills/git-hook-lifecycle-debugging.md) - Validation, config, errors, debugging
 - [validate-before-commit](../skills/validate-before-commit.md) - Pre-commit validation commands
-- [formatting](../skills/formatting.md) - CSharpier, Prettier, markdownlint workflow
+- [formatting](../skills/formatting.md) - CSharpier, oxfmt, markdownlint workflow

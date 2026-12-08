@@ -116,7 +116,7 @@ CI runs the repository aggregates. Repeating them after each edit wastes the ses
 
 - **Use the smallest targeted check during each edit loop, then run `npm run agent:preflight` once
   before the push.** Format each changed file immediately. A changed Markdown file formats in about
-  0.2 s with `node scripts/run-prettier.js --write -- <file>`; the full changed-file preflight took
+  0.2 s with `node scripts/run-oxfmt.js --write -- <file>`; the full changed-file preflight took
   32 s with eight spell-checkable files on 2026-09-26. A warm default runtime typecheck took 9 s
   on that same mixed-change tree. These are local observations, not CI timing claims. Use the
   relevant focused test or compile gate while editing, and keep all final gates. **Preflight inspects only CHANGED files,

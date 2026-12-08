@@ -172,7 +172,7 @@
       "expected": "is missing 1 explicit formatter assignment",
       "verbose": false,
       "exit": 1,
-      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [json] (*.json) - expected formatter: esbenp.prettier-vscode\n\n",
+      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [json] (*.json) - expected formatter: oxc.oxc-vscode\n\n",
       "stderr": "devcontainer.json is missing 1 explicit formatter assignment(s). See warnings above.\n",
       "rawStdoutSha256": "b5f5fc2a6fa691075cc3ce06f522be512e67504efaeffb8b27776acf18ef5286",
       "rawStderrSha256": "2cac62017eeac6399459454a56cd3965e612d7bd73a1e9797050170234c66381"
@@ -185,7 +185,7 @@
       "expected": "is missing 1 explicit formatter assignment",
       "verbose": false,
       "exit": 1,
-      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [jsonc] (*.jsonc) - expected formatter: esbenp.prettier-vscode\n\n",
+      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [jsonc] (*.jsonc) - expected formatter: oxc.oxc-vscode\n\n",
       "stderr": "devcontainer.json is missing 1 explicit formatter assignment(s). See warnings above.\n",
       "rawStdoutSha256": "773edd49631245d43a0aa546726d13b1180ed6c0541dd8fb522921cc44c4d57a",
       "rawStderrSha256": "2cac62017eeac6399459454a56cd3965e612d7bd73a1e9797050170234c66381"
@@ -198,7 +198,7 @@
       "expected": "is missing 1 explicit formatter assignment",
       "verbose": false,
       "exit": 1,
-      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [yaml] (*.yml/*.yaml) - expected formatter: esbenp.prettier-vscode\n\n",
+      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [yaml] (*.yml/*.yaml) - expected formatter: oxc.oxc-vscode\n\n",
       "stderr": "devcontainer.json is missing 1 explicit formatter assignment(s). See warnings above.\n",
       "rawStdoutSha256": "d40b735c385e5a6ca418cca3c5ef237b0de18ce2b6a72ede1a6841da99b3a863",
       "rawStderrSha256": "2cac62017eeac6399459454a56cd3965e612d7bd73a1e9797050170234c66381"
@@ -211,7 +211,7 @@
       "expected": "is missing 1 explicit formatter assignment",
       "verbose": false,
       "exit": 1,
-      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [markdown] (*.md) - expected formatter: esbenp.prettier-vscode\n\n",
+      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [markdown] (*.md) - expected formatter: oxc.oxc-vscode\n\n",
       "stderr": "devcontainer.json is missing 1 explicit formatter assignment(s). See warnings above.\n",
       "rawStdoutSha256": "e93cb6bfbce3329aeb6848c15a8b54d50bbd7f69e9a6d3e60a69dae7b8b7caa1",
       "rawStderrSha256": "2cac62017eeac6399459454a56cd3965e612d7bd73a1e9797050170234c66381"
@@ -224,7 +224,7 @@
       "expected": "is missing 1 explicit formatter assignment",
       "verbose": false,
       "exit": 1,
-      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [javascript] (*.js) - expected formatter: esbenp.prettier-vscode\n\n",
+      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [javascript] (*.js) - expected formatter: oxc.oxc-vscode\n\n",
       "stderr": "devcontainer.json is missing 1 explicit formatter assignment(s). See warnings above.\n",
       "rawStdoutSha256": "c7ebecf5633b361682a5aef7ccfc9d6ad753e402c4f6430a5014c053e226da4a",
       "rawStderrSha256": "2cac62017eeac6399459454a56cd3965e612d7bd73a1e9797050170234c66381"
@@ -302,7 +302,7 @@
       "expected": "is missing 11 explicit formatter assignment",
       "verbose": false,
       "exit": 1,
-      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [csharp] (*.cs) - expected formatter: csharpier.csharpier-vscode\nWARNING:   [json] (*.json) - expected formatter: esbenp.prettier-vscode\nWARNING:   [jsonc] (*.jsonc) - expected formatter: esbenp.prettier-vscode\nWARNING:   [yaml] (*.yml/*.yaml) - expected formatter: esbenp.prettier-vscode\nWARNING:   [markdown] (*.md) - expected formatter: esbenp.prettier-vscode\nWARNING:   [javascript] (*.js) - expected formatter: esbenp.prettier-vscode\nWARNING:   [xml] (*.xml) - expected formatter: (formatOnSave: false)\nWARNING:   [shellscript] (*.sh) - expected formatter: (formatOnSave: false)\nWARNING:   [powershell] (*.ps1) - expected formatter: (formatOnSave: false)\nWARNING:   [hlsl] (*.hlsl) - expected formatter: (formatOnSave: false)\nWARNING:   [shaderlab] (*.shader) - expected formatter: (formatOnSave: false)\n\n",
+      "stdout": "\nWARNING: The following languages are handled by pre-commit but have no explicit devcontainer.json formatter entry:\nWARNING:   [csharp] (*.cs) - expected formatter: csharpier.csharpier-vscode\nWARNING:   [json] (*.json) - expected formatter: oxc.oxc-vscode\nWARNING:   [jsonc] (*.jsonc) - expected formatter: oxc.oxc-vscode\nWARNING:   [yaml] (*.yml/*.yaml) - expected formatter: oxc.oxc-vscode\nWARNING:   [markdown] (*.md) - expected formatter: oxc.oxc-vscode\nWARNING:   [javascript] (*.js) - expected formatter: oxc.oxc-vscode\nWARNING:   [xml] (*.xml) - expected formatter: (formatOnSave: false)\nWARNING:   [shellscript] (*.sh) - expected formatter: (formatOnSave: false)\nWARNING:   [powershell] (*.ps1) - expected formatter: (formatOnSave: false)\nWARNING:   [hlsl] (*.hlsl) - expected formatter: (formatOnSave: false)\nWARNING:   [shaderlab] (*.shader) - expected formatter: (formatOnSave: false)\n\n",
       "stderr": "devcontainer.json is missing 11 explicit formatter assignment(s). See warnings above.\n",
       "rawStdoutSha256": "e5cfd34657e0fff3be6d32231df5d0fed9cf848ca12beb863f9f767656a948e1",
       "rawStderrSha256": "06ee50ed3f22a5db23fb5a0f2161e006f896667f9cd6452df919098ba894fccd"

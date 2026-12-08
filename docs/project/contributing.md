@@ -484,7 +484,7 @@ against a noncooperating writer between the final check and replacement. Remove 
 journal records that no original file existed. A hard process termination or an operating
 system refusal can require this manual recovery.
 
-Repository-local Prettier, cspell and markdownlint launch through
+Repository-local oxfmt, cspell and markdownlint launch through
 `scripts/run_node_bin.py` in locked uv. The existing Node launchers remain compatible.
 The launcher selects the installed package's declared binary, preserves argument boundaries
 without a shell, inherits standard input without reading it, and propagates child exit status.
@@ -582,7 +582,7 @@ and failed Git reads fail explicitly. A full scan requires nonempty tracked text
 The two PowerShell entry points remain available for existing hooks and callers.
 
 `npm run test:final-newline` checks tracked text and named configuration files. The standalone
-`bash scripts/validate-formatting.sh --fix` uses Prettier for formatting and cached Git
+`bash scripts/validate-formatting.sh --fix` uses oxfmt for formatting and cached Git
 attributes for newline repairs. A repair updates the worktree and leaves the index intact.
 The command refuses linked tracked inputs before repair. Run `--fix` when other tools have
 finished writing the files.
@@ -997,7 +997,7 @@ an update.
 These tools are required and installed via npm/dotnet:
 
 - **markdownlint**: Markdown linter (via npm)
-- **prettier**: Markdown/JSON/YAML formatter (via npm)
+- **oxfmt**: Markdown/JSON/YAML formatter (via npm)
 - **cspell**: Spell checker (via npm)
 - **CSharpier**: C# formatter (via .NET tools)
 - **uv**: Locked Python script environment and analysis tools
@@ -1005,7 +1005,7 @@ These tools are required and installed via npm/dotnet:
 ## Formatting and Linting
 
 - C# formatting: CSharpier (via dotnet tools)
-- Markdown/JSON/YAML formatting: Prettier
+- Markdown/JSON/YAML formatting: oxfmt
 - Markdown linting: markdownlint
 - Link checks: lychee and custom script
 - YAML linting: yamllint
@@ -1097,7 +1097,7 @@ standalone environments; current wiki CI uses the shared uv lock.
 `readme_mirror.py`. `npm run lint:readme-mirror` checks it without writing. Both use
 locked Python and the shared documentation parser; the historical Node commands
 remain compatibility launchers.
-Prettier still formats the generated Markdown. Cross-document fragments map from
+oxfmt still formats the generated Markdown. Cross-document fragments map from
 the target headings; source prose and fenced examples retain their content.
 Missing or empty sources, unsafe output links, and formatter errors fail the
 command. Successful writes replace the complete mirror atomically.
@@ -1170,7 +1170,7 @@ If you want the bot to apply formatting to your PR:
 What gets auto‑fixed:
 
 - C# via CSharpier
-- Markdown/JSON/YAML via Prettier
+- Markdown/JSON/YAML via oxfmt
 - Markdown lint via markdownlint with `--fix`
 
 What does not auto‑fix:

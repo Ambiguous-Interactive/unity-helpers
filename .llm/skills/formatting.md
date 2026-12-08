@@ -1,6 +1,6 @@
 # Skill: Code Formatting
 
-<!-- trigger: format, csharpier, prettier, style | After ANY file change (CSharpier/Prettier) | Core -->
+<!-- trigger: format, csharpier, oxfmt, style | After ANY file change (CSharpier/oxfmt) | Core -->
 
 ## Reference Parts
 
@@ -25,9 +25,9 @@
 
 ### [Troubleshooting](../references/formatting-part-1.md#troubleshooting)
 
-## Prettier (Non-C# Files)
+## oxfmt (Non-C# Files)
 
-[Read section](../references/formatting-part-1.md#prettier-non-c-files)
+[Read section](../references/formatting-part-1.md#oxfmt-non-c-files)
 
 ### [When to Run](../references/formatting-part-1.md#when-to-run-1)
 

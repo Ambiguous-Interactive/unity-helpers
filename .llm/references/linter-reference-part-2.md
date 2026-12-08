@@ -2,23 +2,23 @@
 
 ## Split Content
 
-## Prettier
+## oxfmt
 
 ### Commands
 
 ```bash
 # Check formatting
-node scripts/run-prettier.js --check -- .
-node scripts/run-prettier.js --check -- <file>
+node scripts/run-oxfmt.js --check -- .
+node scripts/run-oxfmt.js --check -- <file>
 
 # Fix formatting
-node scripts/run-prettier.js --write -- .
-node scripts/run-prettier.js --write -- <file>
+node scripts/run-oxfmt.js --write -- .
+node scripts/run-oxfmt.js --write -- <file>
 ```
 
 ### Configuration
 
-Located at `.prettierrc.json`:
+Located at `.oxfmtrc.json`:
 
 ```json
 {
@@ -31,7 +31,7 @@ Located at `.prettierrc.json`:
 
 ### File Coverage
 
-Prettier handles these file types:
+oxfmt handles these file types:
 
 - Markdown (`.md`)
 - JSON (`.json`, `.asmdef`)
@@ -40,7 +40,7 @@ Prettier handles these file types:
 
 ### Ignored Files
 
-See `.prettierignore` for files excluded from formatting.
+See `.oxfmtrc.json` `ignorePatterns` for files excluded from formatting.
 
 ## CSharpier
 

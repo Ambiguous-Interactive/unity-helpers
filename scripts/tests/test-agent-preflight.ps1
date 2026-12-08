@@ -92,7 +92,7 @@ function New-TestRepo {
     # LicenseHeaderDrift_Message assertion below turns red -- so that test is this copy's control.
     Copy-Item (Join-Path $repoRoot 'scripts/license-year-lib.sh') (Join-Path $scriptsDir 'license-year-lib.sh') -Force
     Copy-Item (Join-Path $repoRoot 'scripts/run-node-bin.js') (Join-Path $scriptsDir 'run-node-bin.js') -Force
-    Copy-Item (Join-Path $repoRoot 'scripts/run-prettier.js') (Join-Path $scriptsDir 'run-prettier.js') -Force
+    Copy-Item (Join-Path $repoRoot 'scripts/run-oxfmt.js') (Join-Path $scriptsDir 'run-oxfmt.js') -Force
     Copy-Item (Join-Path $repoRoot 'scripts/fix-markdown-fence-languages.ps1') (Join-Path $scriptsDir 'fix-markdown-fence-languages.ps1') -Force
     Copy-Item (Join-Path $repoRoot 'scripts/lint-duplicate-usings.ps1') (Join-Path $scriptsDir 'lint-duplicate-usings.ps1') -Force
     foreach ($name in @('lint_duplicate_usings.py', 'lint_unity_file_naming.py', 'csharp_sources.py')) {
@@ -289,16 +289,16 @@ function Get-StagedPaths {
     }
 }
 
-function Add-FakePrettierPackage {
+function Add-FakeOxfmtPackage {
     param(
         [Parameter(Mandatory = $true)]
         [string]$RepoPath
     )
 
-    $prettierBinDir = Join-Path $RepoPath 'node_modules/prettier/bin'
-    New-Item -ItemType Directory -Path $prettierBinDir -Force | Out-Null
-    Set-Content -Path (Join-Path $RepoPath 'node_modules/prettier/package.json') -Value '{"bin":"./bin/prettier.cjs"}' -Encoding ascii
-    $prettierBin = Join-Path $prettierBinDir 'prettier.cjs'
+    $oxfmtBinDir = Join-Path $RepoPath 'node_modules/oxfmt/bin'
+    New-Item -ItemType Directory -Path $oxfmtBinDir -Force | Out-Null
+    Set-Content -Path (Join-Path $RepoPath 'node_modules/oxfmt/package.json') -Value '{"bin":"./bin/oxfmt.cjs"}' -Encoding ascii
+    $oxfmtBin = Join-Path $oxfmtBinDir 'oxfmt.cjs'
     $script = @'
 #!/usr/bin/env node
 if (process.argv.includes("--version")) {
@@ -306,7 +306,7 @@ if (process.argv.includes("--version")) {
 }
 process.exit(0);
 '@
-    Set-Content -Path $prettierBin -Value $script -Encoding ascii
+    Set-Content -Path $oxfmtBin -Value $script -Encoding ascii
 }
 
 function Add-FakeMarkdownlintPackage {
@@ -410,17 +410,17 @@ if ($Arguments.Count -lt 1 -or $Arguments[0] -ne 'ci') {
     exit 2
 }
 
-$prettierBinDir = Join-Path (Get-Location).Path 'node_modules/prettier/bin'
-New-Item -ItemType Directory -Path $prettierBinDir -Force | Out-Null
-Set-Content -Path (Join-Path (Get-Location).Path 'node_modules/prettier/package.json') -Value '{"bin":"./bin/prettier.cjs"}' -Encoding ascii
-$prettierScript = @(
+$oxfmtBinDir = Join-Path (Get-Location).Path 'node_modules/oxfmt/bin'
+New-Item -ItemType Directory -Path $oxfmtBinDir -Force | Out-Null
+Set-Content -Path (Join-Path (Get-Location).Path 'node_modules/oxfmt/package.json') -Value '{"bin":"./bin/oxfmt.cjs"}' -Encoding ascii
+$oxfmtScript = @(
     '#!/usr/bin/env node',
     'if (process.argv.includes("--version")) {',
     '  console.log("3.8.3");',
     '}',
     'process.exit(0);'
 ) -join [Environment]::NewLine
-Set-Content -Path (Join-Path $prettierBinDir 'prettier.cjs') -Value $prettierScript -Encoding ascii
+Set-Content -Path (Join-Path $oxfmtBinDir 'oxfmt.cjs') -Value $oxfmtScript -Encoding ascii
 
 $markdownlintDir = Join-Path (Get-Location).Path 'node_modules/markdownlint-cli'
 New-Item -ItemType Directory -Path $markdownlintDir -Force | Out-Null
@@ -665,7 +665,7 @@ function Test-ScopedDestinationTransition {
         $alias = if ($generated) { '.agents/skills/linked/SKILL.md' } else { 'alias.json' }
         $link = Join-Path $repo $alias
         try {
-            Add-FakePrettierPackage -RepoPath $repo
+            Add-FakeOxfmtPackage -RepoPath $repo
             $oldName = if ($generated) { 'old.md' } else { 'old.json' }
             $newName = if ($generated) { 'new.md' } else { 'new.json' }
             $old = Join-Path $repo $oldName
@@ -705,7 +705,7 @@ if (process.argv.includes('--write')) {
 }
 '@
             $destinationJson = ConvertTo-Json -InputObject $actual -Compress
-            [IO.File]::WriteAllText((Join-Path $repo 'node_modules/prettier/bin/prettier.cjs'), $script.Replace('REPLACE_DESTINATION', $destinationJson).Replace('alias.json', $alias))
+            [IO.File]::WriteAllText((Join-Path $repo 'node_modules/oxfmt/bin/oxfmt.cjs'), $script.Replace('REPLACE_DESTINATION', $destinationJson).Replace('alias.json', $alias))
             $result = Invoke-Preflight -RepoPath $repo -Arguments @('-Fix', '-Paths', $selection) -UseCli
             $after = @((Get-FileHash -LiteralPath $actual).Hash, (Get-FileHash -LiteralPath (Join-Path $repo '.git/index')).Hash) -join '|'
             $message = if ($kind -ceq 'Outside') { 'outside the repository' } else { 'safety discovery' }
@@ -725,7 +725,7 @@ function Test-GeneratedPreflightSafety {
     foreach ($generated in @('AgentStub', 'ClaudeStub', 'Analyzer', 'ProtoGenerator', 'OdinMigrationGenerator')) {
         $repo = New-TestRepo -ConfigurePushDefaults
         try {
-            Add-FakePrettierPackage -RepoPath $repo
+            Add-FakeOxfmtPackage -RepoPath $repo
             Add-FakeMarkdownlintPackage -RepoPath $repo
             if ($generated.EndsWith('Stub')) {
                 $selected = '.llm/skills/input.md'
@@ -762,7 +762,7 @@ function Test-RepositoryRootWriteDestination {
             $relativeLink = switch ($kind) { 'SelectedDirectory' { 'root-alias' } 'GeneratedTree' { '.agents/skills' } default { '.agents/skills/linked-root' } }
             $link = Join-Path $repo $relativeLink
             try {
-                Add-FakePrettierPackage -RepoPath $repo
+                Add-FakeOxfmtPackage -RepoPath $repo
                 Add-FakeMarkdownlintPackage -RepoPath $repo
                 [void][IO.Directory]::CreateDirectory((Split-Path $link -Parent))
                 [void][IO.Directory]::CreateDirectory((Join-Path $repo '.llm/skills'))
@@ -772,7 +772,7 @@ function Test-RepositoryRootWriteDestination {
                 $linkKind = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
                 [void](New-Item -ItemType $linkKind -Path $link -Target $repo)
                 if ($poisonGit) { [void](New-Item -ItemType HardLink -Path (Join-Path $repo '.git/unsafe-enumeration') -Target $sentinel) }
-                [IO.File]::WriteAllText((Join-Path $repo 'node_modules/prettier/bin/prettier.cjs'), 'require("fs").writeFileSync("tool-started.marker", "tool ran"); console.log("3.8.3");')
+                [IO.File]::WriteAllText((Join-Path $repo 'node_modules/oxfmt/bin/oxfmt.cjs'), 'require("fs").writeFileSync("tool-started.marker", "tool ran"); console.log("3.8.3");')
                 $before = @((Get-FileHash -LiteralPath $sentinel).Hash, (Get-FileHash -LiteralPath (Join-Path $repo '.git/index')).Hash) -join '|'
                 $selection = if ($kind -ceq 'SelectedDirectory') { $relativeLink } else { '.llm/skills/input.md' }
                 $result = Invoke-Preflight -RepoPath $repo -Arguments @('-Fix', '-Paths', $selection) -UseCli
@@ -931,7 +931,7 @@ function Test-ScopedSafetyDiscovery {
     foreach ($phase in @('--version', '--write')) {
         $repo = New-TestRepo -ConfigurePushDefaults
         try {
-            Add-FakePrettierPackage -RepoPath $repo
+            Add-FakeOxfmtPackage -RepoPath $repo
             $selected = Join-Path $repo 'selected.json'
             [IO.File]::WriteAllText($selected, '{"selected":true}')
             Push-Location $repo
@@ -945,7 +945,7 @@ if (process.argv.includes('REPLACE_PHASE')) {
 }
 if (process.argv.includes('--version')) console.log('3.8.3');
 '@
-            [IO.File]::WriteAllText((Join-Path $repo 'node_modules/prettier/bin/prettier.cjs'), $body.Replace('REPLACE_PHASE', $phase))
+            [IO.File]::WriteAllText((Join-Path $repo 'node_modules/oxfmt/bin/oxfmt.cjs'), $body.Replace('REPLACE_PHASE', $phase))
             $before = (Get-FileHash -LiteralPath $selected).Hash
             $result = Invoke-Preflight -RepoPath $repo -Arguments @('-Fix', '-Paths', 'selected.json') -UseCli
             Write-TestResult "DiscoveryScope_LateFailure_${phase}_StatusAndDiagnostic" ($result.ExitCode -eq 128 -and $result.Output.Contains('index file smaller than expected') -and -not $result.Output.Contains('All relevant changed-file checks passed')) $result.Output
@@ -1261,15 +1261,20 @@ function Test-JavaScriptLibraryPreflight {
     # Use the actual installed formatter and repository configuration: a dummy binary
     # cannot prove that .jslib selection reaches Babel or that syntax errors fail closed.
     $repoRoot = Split-Path -Parent $PSScriptRoot | Split-Path -Parent
-    $prettierPackage = Join-Path $repoRoot 'node_modules/prettier'
+    $oxfmtPackage = Join-Path $repoRoot 'node_modules/oxfmt'
     $repoPath = New-TestRepo -ConfigurePushDefaults -GitIgnorePatterns @('node_modules/')
     try {
-        if (-not (Test-Path -LiteralPath (Join-Path $prettierPackage 'bin/prettier.cjs'))) {
-            Write-TestResult 'Jslib_RealPrettierAvailable' $false 'Run npm ci before the hook regression suite; real Prettier is required.'
+        if (-not (Test-Path -LiteralPath (Join-Path $oxfmtPackage 'bin/oxfmt'))) {
+            Write-TestResult 'Jslib_RealOxfmtAvailable' $false 'Run npm ci before the hook regression suite; real oxfmt is required.'
             return
         }
-        Copy-Item -LiteralPath $prettierPackage -Destination (Join-Path $repoPath 'node_modules/prettier') -Recurse -Force
-        Copy-Item -LiteralPath (Join-Path $repoRoot '.prettierrc.json') -Destination $repoPath
+        # oxfmt loads its native binding (@oxfmt/*) and worker pool (tinypool) from sibling packages.
+        foreach ($package in @('oxfmt', '@oxfmt', 'tinypool')) {
+            $destination = Join-Path $repoPath "node_modules/$package"
+            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+            Copy-Item -LiteralPath (Join-Path $repoRoot "node_modules/$package") -Destination $destination -Recurse -Force
+        }
+        Copy-Item -LiteralPath (Join-Path $repoRoot '.oxfmtrc.json') -Destination $repoPath
         New-Item -ItemType Directory -Path (Join-Path $repoPath 'Runtime') -Force | Out-Null
         $bridgePath = Join-Path $repoPath 'Runtime/Bridge.jslib'
         $original = "mergeInto(LibraryManager.library,{Bridge:function(){return 1;}});`r`n"
@@ -1281,7 +1286,7 @@ function Test-JavaScriptLibraryPreflight {
         finally { Pop-Location }
 
         $check = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Paths', 'Runtime/Bridge.jslib')
-        Write-TestResult 'Jslib_CheckRejectsRealFormattingDrift' ($check.ExitCode -eq 1 -and $check.Output -match 'Prettier found formatting issues') "Expected actual formatting failure. Output: $($check.Output)"
+        Write-TestResult 'Jslib_CheckRejectsRealFormattingDrift' ($check.ExitCode -eq 1 -and $check.Output -match 'oxfmt found formatting issues') "Expected actual formatting failure. Output: $($check.Output)"
         Write-TestResult 'Jslib_CheckDoesNotRewrite' ([System.IO.File]::ReadAllText($bridgePath) -ceq $original) 'Check mode rewrote the input.'
 
         $fix = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Fix', '-Paths', 'Runtime/Bridge.jslib')
@@ -1315,13 +1320,13 @@ function Test-JavaScriptLibraryPreflight {
         $invalid = "mergeInto(LibraryManager.library, { Bridge: function( });`r`n"
         [System.IO.File]::WriteAllText($bridgePath, $invalid)
         $invalidCheck = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Paths', 'Runtime/Bridge.jslib')
-        Write-TestResult 'Jslib_InvalidSyntaxFailsClosed' ($invalidCheck.ExitCode -eq 1 -and $invalidCheck.Output -match 'SyntaxError' -and $invalidCheck.Output -match 'Prettier found formatting issues') "Malformed JavaScript was not rejected by Babel. Output: $($invalidCheck.Output)"
+        Write-TestResult 'Jslib_InvalidSyntaxFailsClosed' ($invalidCheck.ExitCode -eq 1 -and $invalidCheck.Output -match 'SyntaxError' -and $invalidCheck.Output -match 'oxfmt found formatting issues') "Malformed JavaScript was not rejected by Babel. Output: $($invalidCheck.Output)"
         Write-TestResult 'Jslib_InvalidSyntaxBytesPreserved' ([System.IO.File]::ReadAllText($bridgePath) -ceq $invalid) 'Syntax-error check rewrote the invalid input.'
         Push-Location $repoPath
         try { git add -- Runtime/Bridge.jslib }
         finally { Pop-Location }
         $invalidFix = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Fix', '-Paths', 'Runtime/Bridge.jslib')
-        Write-TestResult 'Jslib_InvalidSyntaxFixFailsClosed' ($invalidFix.ExitCode -eq 1 -and $invalidFix.Output -match 'SyntaxError' -and $invalidFix.Output -match 'Prettier formatting failed') "Malformed staged JavaScript was not rejected in fix mode. Output: $($invalidFix.Output)"
+        Write-TestResult 'Jslib_InvalidSyntaxFixFailsClosed' ($invalidFix.ExitCode -eq 1 -and $invalidFix.Output -match 'SyntaxError' -and $invalidFix.Output -match 'oxfmt formatting failed') "Malformed staged JavaScript was not rejected in fix mode. Output: $($invalidFix.Output)"
         Push-Location $repoPath
         try { $stagedInvalid = git show ':Runtime/Bridge.jslib' }
         finally { Pop-Location }
@@ -1837,7 +1842,7 @@ foreach ($case in $changelogCases) {
     foreach ($fixMode in @($false, $true)) {
         $changelogRepo = New-TestRepo -ConfigurePushDefaults
         try {
-            Add-FakePrettierPackage -RepoPath $changelogRepo
+            Add-FakeOxfmtPackage -RepoPath $changelogRepo
             Add-FakeMarkdownlintPackage -RepoPath $changelogRepo
             $changelogPath = Join-Path $changelogRepo 'CHANGELOG.md'
             $readmePath = Join-Path $changelogRepo 'README.md'
@@ -1890,7 +1895,7 @@ Write-Host "`nTest group: spelling checks on changed files" -ForegroundColor Mag
 $repo8 = New-TestRepo -ConfigurePushDefaults
 try {
     Set-Content -Path (Join-Path $repo8 'README.md') -Value 'Spelling check baseline.' -Encoding UTF8
-    Add-FakePrettierPackage -RepoPath $repo8
+    Add-FakeOxfmtPackage -RepoPath $repo8
     Add-FakeMarkdownlintPackage -RepoPath $repo8
     Add-FakeCspellPackage -RepoPath $repo8 -Mode Pass
     $result8 = Invoke-Preflight -RepoPath $repo8 -Arguments @('-Paths', 'README.md')
@@ -1907,7 +1912,7 @@ Write-Host "`nTest group: spelling file list resolves" -ForegroundColor Magenta
 $repo8c = New-TestRepo -ConfigurePushDefaults
 try {
     Set-Content -Path (Join-Path $repo8c 'README.md') -Value 'File list resolution.' -Encoding UTF8
-    Add-FakePrettierPackage -RepoPath $repo8c
+    Add-FakeOxfmtPackage -RepoPath $repo8c
     Add-FakeMarkdownlintPackage -RepoPath $repo8c
     Add-FakeCspellPackage -RepoPath $repo8c -Mode VerifyFileList
     $result8c = Invoke-Preflight -RepoPath $repo8c -Arguments @('-Paths', 'README.md')
@@ -1937,7 +1942,7 @@ Unity (Windows, stdio) -> bridge -> agent
 npm run agent:preflight:fix
 ```
 '@ -Encoding UTF8
-    Add-FakePrettierPackage -RepoPath $repo8b
+    Add-FakeOxfmtPackage -RepoPath $repo8b
     Add-FakeMarkdownlintPackage -RepoPath $repo8b
 
     Push-Location $repo8b
@@ -1977,7 +1982,7 @@ try {
     New-Item -ItemType Directory -Path $progressDir -Force | Out-Null
     $progressPath = Join-Path $progressDir 'session.md'
     Set-Content -Path $progressPath -Value '# Session evidence' -Encoding UTF8
-    Add-FakePrettierPackage -RepoPath $repo8bb
+    Add-FakeOxfmtPackage -RepoPath $repo8bb
     Add-FakeMarkdownlintPackage -RepoPath $repo8bb
 
     Push-Location $repo8bb
@@ -2081,7 +2086,7 @@ Write-Host "`nTest group: spelling failure diagnostics" -ForegroundColor Magenta
 $repo9 = New-TestRepo -ConfigurePushDefaults
 try {
     Set-Content -Path (Join-Path $repo9 'README.md') -Value 'Synthetic spelling failure fixture.' -Encoding UTF8
-    Add-FakePrettierPackage -RepoPath $repo9
+    Add-FakeOxfmtPackage -RepoPath $repo9
     Add-FakeMarkdownlintPackage -RepoPath $repo9
     Add-FakeCspellPackage -RepoPath $repo9 -Mode FailLint
     $result9 = Invoke-Preflight -RepoPath $repo9 -Arguments @('-Paths', 'README.md')
@@ -2099,7 +2104,7 @@ Write-Host "`nTest group: spelling missing dependency diagnostics" -ForegroundCo
 $repo10 = New-TestRepo -ConfigurePushDefaults -SkipFakeCspell
 try {
     Set-Content -Path (Join-Path $repo10 'README.md') -Value 'Spelling check baseline.' -Encoding UTF8
-    Add-FakePrettierPackage -RepoPath $repo10
+    Add-FakeOxfmtPackage -RepoPath $repo10
     Add-FakeMarkdownlintPackage -RepoPath $repo10
     $result10 = Invoke-Preflight -RepoPath $repo10 -Arguments @('-Paths', 'README.md')
 
@@ -2115,7 +2120,7 @@ Write-Host "`nTest group: npm dependency auto-repair" -ForegroundColor Magenta
 $repo10a = New-TestRepo -ConfigurePushDefaults -SkipFakeCspell
 try {
     Set-Content -Path (Join-Path $repo10a 'README.md') -Value 'Spelling check baseline.' -Encoding UTF8
-    Set-Content -Path (Join-Path $repo10a 'package.json') -Value '{"name":"fixture","devDependencies":{"cspell":"10.0.0","markdownlint-cli":"0.48.0","prettier":"3.8.3"}}' -Encoding UTF8
+    Set-Content -Path (Join-Path $repo10a 'package.json') -Value '{"name":"fixture","devDependencies":{"cspell":"10.0.0","markdownlint-cli":"0.48.0","oxfmt":"3.8.3"}}' -Encoding UTF8
     Set-Content -Path (Join-Path $repo10a 'package-lock.json') -Value '{"name":"fixture","lockfileVersion":3,"packages":{}}' -Encoding UTF8
     $fakeNpm = Add-FakeNpmRepairCommand -RepoPath $repo10a
 
@@ -2131,16 +2136,16 @@ finally {
     Remove-Item -Path $repo10a -Recurse -Force -ErrorAction SilentlyContinue
 }
 
-# Test 10b: Missing Prettier should fail before hook-time formatting
-Write-Host "`nTest group: prettier missing dependency diagnostics" -ForegroundColor Magenta
+# Test 10b: Missing oxfmt should fail before hook-time formatting
+Write-Host "`nTest group: oxfmt missing dependency diagnostics" -ForegroundColor Magenta
 $repo10b = New-TestRepo -ConfigurePushDefaults
 try {
     Set-Content -Path (Join-Path $repo10b 'package.json') -Value '{"name":"fixture"}' -Encoding UTF8
     $result10b = Invoke-Preflight -RepoPath $repo10b -Arguments @('-Paths', 'package.json')
 
-    Write-TestResult 'PrettierMissingDependency_ExitCode1' ($result10b.ExitCode -eq 1) "Expected exit code 1 when repo-local Prettier is unavailable, got $($result10b.ExitCode). Output: $($result10b.Output)"
-    Write-TestResult 'PrettierMissingDependency_Message' ($result10b.Output -match 'Repo-local Prettier is unavailable|Prettier is not installed') 'Expected missing-Prettier diagnostic message'
-    Write-TestResult 'PrettierMissingDependency_InstallHint' ($result10b.Output -match 'npm install') 'Expected npm install remediation hint'
+    Write-TestResult 'oxfmtMissingDependency_ExitCode1' ($result10b.ExitCode -eq 1) "Expected exit code 1 when repo-local oxfmt is unavailable, got $($result10b.ExitCode). Output: $($result10b.Output)"
+    Write-TestResult 'oxfmtMissingDependency_Message' ($result10b.Output -match 'Repo-local oxfmt is unavailable|oxfmt is not installed') 'Expected missing-Oxfmt diagnostic message'
+    Write-TestResult 'oxfmtMissingDependency_InstallHint' ($result10b.Output -match 'npm install') 'Expected npm install remediation hint'
 }
 finally {
     Remove-Item -Path $repo10b -Recurse -Force -ErrorAction SilentlyContinue
@@ -2537,7 +2542,7 @@ finally {
 # Test 10f.3: LLM instruction fixer refuses before overwriting generated index with unstaged edits
 $repo10cPartialLlm = New-TestRepo -ConfigurePushDefaults
 try {
-    Add-FakePrettierPackage -RepoPath $repo10cPartialLlm
+    Add-FakeOxfmtPackage -RepoPath $repo10cPartialLlm
     Add-FakeMarkdownlintPackage -RepoPath $repo10cPartialLlm
 
     $llmDir = Join-Path $repo10cPartialLlm '.llm'
@@ -2602,7 +2607,7 @@ $llmSizeCases = @(
 foreach ($sizeCase in $llmSizeCases) {
     $sizeRepo = New-TestRepo -ConfigurePushDefaults
     try {
-        Add-FakePrettierPackage -RepoPath $sizeRepo
+        Add-FakeOxfmtPackage -RepoPath $sizeRepo
         Add-FakeMarkdownlintPackage -RepoPath $sizeRepo
         [void][System.IO.Directory]::CreateDirectory((Join-Path $sizeRepo '.llm/skills'))
         $sizePath = Join-Path $sizeRepo $sizeCase.Path
@@ -2690,7 +2695,7 @@ finally {
 Write-Host "`nTest group: EOL auto-fix" -ForegroundColor Magenta
 $repo10e = New-TestRepo -ConfigurePushDefaults
 try {
-    Add-FakePrettierPackage -RepoPath $repo10e
+    Add-FakeOxfmtPackage -RepoPath $repo10e
     $packagePath = Join-Path $repo10e 'package.json'
     [System.IO.File]::WriteAllBytes(
         $packagePath,
@@ -2728,7 +2733,7 @@ finally {
 Write-Host "`nTest group: cspell config auto-fix" -ForegroundColor Magenta
 $repo10f = New-TestRepo -ConfigurePushDefaults
 try {
-    Add-FakePrettierPackage -RepoPath $repo10f
+    Add-FakeOxfmtPackage -RepoPath $repo10f
     $cspellPath = Join-Path $repo10f 'cspell.json'
     Set-Content -Path $cspellPath -Value @'
 {

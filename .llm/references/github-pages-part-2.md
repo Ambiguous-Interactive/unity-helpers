@@ -76,7 +76,7 @@ npm run lint:docs
 # Check markdown formatting
 npm run lint:markdown
 
-# Check Prettier formatting
+# Check oxfmt formatting
 npm run format:md:check
 
 # Or run full content validation (includes all above):
@@ -118,7 +118,7 @@ When CI fails on documentation PRs, here are the most common causes and fixes:
 | Broken internal link             | `Link target does not exist`              | Fix the path or create missing file → run `npm run lint:docs` |
 | Unescaped example links          | `Link target does not exist` (for demos)  | Wrap example links in code blocks → run `npm run lint:docs`   |
 | Unknown words in spelling check  | `Unknown word: someWord`                  | Add word to `cspell.json` words array                         |
-| Trailing spaces in YAML          | `Delete trailing whitespace`              | Run `node scripts/run-prettier.js --write -- <file>`          |
+| Trailing spaces in YAML          | `Delete trailing whitespace`              | Run `node scripts/run-oxfmt.js --write -- <file>`          |
 | Markdown formatting issues       | Various markdownlint errors               | Run `npm run lint:markdown`                                   |
 | Backtick-wrapped file references | `File reference should not use backticks` | Use markdown links instead of backticks for file references   |
 
@@ -129,10 +129,10 @@ When CI fails on documentation PRs, here are the most common causes and fixes:
 npm run lint:docs          # Check link formats and targets
 npm run lint:spelling      # Check for unknown words
 npm run lint:markdown      # Check markdown formatting
-npm run format:md:check    # Check Prettier formatting
+npm run format:md:check    # Check oxfmt formatting
 
 # Step 2: Auto-fix what can be fixed
-node scripts/run-prettier.js --write -- "**/*.md"
+node scripts/run-oxfmt.js --write -- "**/*.md"
 
 # Step 3: Manual fixes for remaining issues
 # - Add ./  to internal links
@@ -160,4 +160,4 @@ node scripts/run-prettier.js --write -- "**/*.md"
 - [github-pages-theming](../skills/github-pages-theming.md) — CSS theming, accessibility, selectors
 - [markdown-reference](../skills/markdown-reference.md) — Link formatting, escaping, linting rules
 - [update-documentation](../skills/update-documentation.md) — Documentation standards and CHANGELOG format
-- [formatting](../skills/formatting.md) — CSharpier, Prettier, markdownlint workflow
+- [formatting](../skills/formatting.md) — CSharpier, oxfmt, markdownlint workflow
