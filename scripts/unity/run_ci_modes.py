@@ -15,6 +15,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import uuid
 from dataclasses import dataclass, replace
@@ -440,6 +441,182 @@ def describe_exit(code: int | None) -> str:
     return f"exited {code}"
 
 
+UNEXPECTED_EXIT = "an exit code the worker script does not produce"
+POSIX_SIGNALS = {
+    1: "SIGHUP",
+    2: "SIGINT",
+    6: "SIGABRT",
+    9: "SIGKILL",
+    11: "SIGSEGV",
+    15: "SIGTERM",
+}
+# The worker script exits only 0 or 1, so any other Windows status names what ended it.
+WINDOWS_EXIT_CAUSES = {
+    0xFFFFFFFF: (
+        "the code TerminateProcess records for .NET Process.Kill and Stop-Process; "
+        "the worker script itself exits only 0 or 1"
+    ),
+    0xC0000005: "PowerShell crashed with an access violation",
+    0xC00000FD: "PowerShell crashed with a stack overflow",
+    0xC0000409: "PowerShell failed fast (stack buffer overrun or fail-fast request)",
+    0xC0000142: "the process failed to initialize (DLL initialization failed)",
+    0xE0434352: "PowerShell crashed with an unhandled .NET exception",
+}
+
+
+def exit_cause(code: int | None, platform: str = sys.platform) -> str | None:
+    """Name what a worker exit code means when the worker script cannot produce it."""
+    if code is None or code in (0, 1):
+        return None
+    if platform == "win32":
+        return WINDOWS_EXIT_CAUSES.get(code & 0xFFFFFFFF, UNEXPECTED_EXIT)
+    if code < 0:
+        # Named from a fixed table: the host's signal module lacks POSIX names on Windows.
+        name = POSIX_SIGNALS.get(-code, f"signal {-code}")
+        return f"another process or the system killed it with {name}"
+    return UNEXPECTED_EXIT
+
+
+EXIT_EVIDENCE_SECONDS = 20
+EVENT_LOG_QUERY = (
+    "*[System[Provider[@Name='.NET Runtime' or @Name='Application Error' or "
+    "@Name='Windows Error Reporting' or @Name='Application Hang'] and "
+    "TimeCreated[timediff(@SystemTime) <= 1800000]]]"
+)
+# Command lines are left out: Unity activation passes -username and -password on them.
+PROCESS_SNAPSHOT = (
+    "Get-CimInstance Win32_Process -OperationTimeoutSec 15 | "
+    "Select-Object ProcessId, ParentProcessId, Name, CreationDate, ExecutablePath | "
+    "ConvertTo-Json -Depth 2 -EscapeHandling EscapeNonAscii"
+)
+
+
+def exit_evidence_commands(shell: str) -> dict[str, list[str]]:
+    """Commands whose output separates a crash from a kill on the Windows host."""
+    system = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32"
+    return {
+        "worker-exit-processes.json": [
+            shell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            PROCESS_SNAPSHOT,
+        ],
+        "worker-exit-events.txt": [
+            str(system / "wevtutil.exe"),
+            "qe",
+            "Application",
+            "/rd:true",
+            "/c:100",
+            "/f:text",
+            f"/q:{EVENT_LOG_QUERY}",
+        ],
+    }
+
+
+def run_evidence_command(command: list[str]) -> tuple[str, str]:
+    """Return a command's stdout and, separately, its stderr and any failing exit code."""
+    result = subprocess.run(  # noqa: S603 - fixed OS tools and the controller's own shell.
+        command,
+        capture_output=True,
+        check=False,
+        timeout=EXIT_EVIDENCE_SECONDS,
+    )
+    errors = result.stderr.decode("utf-8", "backslashreplace")
+    if result.returncode:
+        errors += f"[command exited {result.returncode}]\n"
+    return result.stdout.decode("utf-8", "backslashreplace"), errors
+
+
+def capture_exit_evidence(
+    worker: Worker,
+    commands: dict[str, list[str]],
+    runner: Callable[[list[str]], tuple[str, str]] = run_evidence_command,
+) -> None:
+    """Save host state at the moment a worker died; a failed capture is recorded, not raised."""
+    folder = Path(str(worker.mode.parameters["ArtifactsPath"]))
+    for name, command in commands.items():
+        try:
+            output, errors = runner(command)
+        except (OSError, subprocess.SubprocessError) as error:
+            output, errors = "", f"[capture failed: {type(error).__name__}: {error}]\n"
+        files = {name: output}
+        if errors:
+            files[name + ".stderr.txt"] = errors
+        for file_name, text in files.items():
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / file_name).write_text(redact_credentials(text)[0], encoding="utf-8")
+            except OSError as error:
+                print(f"Could not save {file_name} for {worker.mode.key}: {error}", flush=True)
+
+
+class ExitEvidence:
+    """Capture host evidence once per run on its own thread, so wait() keeps polling and
+    refilling while the capture runs and the capture cannot spend the workers' deadline."""
+
+    def __init__(
+        self,
+        commands: dict[str, list[str]],
+        runner: Callable[[list[str]], tuple[str, str]] = run_evidence_command,
+    ) -> None:
+        self._commands = commands
+        self._runner = runner
+        self._thread: threading.Thread | None = None
+
+    def __call__(self, worker: Worker) -> None:
+        if self._thread is not None:
+            return
+        thread = threading.Thread(
+            target=self._capture, args=(worker,), name="uh-exit-evidence", daemon=True
+        )
+        # Kept only once started, so a failed start leaves join() a no-op.
+        thread.start()
+        self._thread = thread
+
+    def _capture(self, worker: Worker) -> None:
+        try:
+            capture_exit_evidence(worker, self._commands, self._runner)
+        except Exception as error:
+            with contextlib.suppress(OSError, ValueError):
+                print(
+                    f"Host evidence for {worker.mode.key} failed: {type(error).__name__}",
+                    flush=True,
+                )
+
+    def join(self) -> None:
+        """Wait, bounded by the commands' own timeouts, before evidence folders move."""
+        if self._thread is not None:
+            self._thread.join(len(self._commands) * EXIT_EVIDENCE_SECONDS + 10)
+
+
+def note_worker_exit(worker: Worker, capture: Callable[[Worker], None] | None = None) -> None:
+    """Report a failed worker when it dies, not when the last mode finishes."""
+    code = worker.process.returncode
+    if code == 0:
+        return
+    seconds = cast("float", worker.ended) - worker.started
+    when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    cause = exit_cause(code)
+    detail = f": {cause}" if cause else ""
+    print(
+        f"Unity mode worker {worker.mode.key} {describe_exit(code)} at {when}, "
+        f"{seconds:.0f} s after it started{detail}.",
+        flush=True,
+    )
+    # Exit 1 is the worker script's own failure path; other codes need host evidence.
+    if capture is not None and code != 1:
+        # A diagnostic must never fail the outcomes it is explaining.
+        try:
+            capture(worker)
+        except Exception as error:
+            with contextlib.suppress(OSError, ValueError):
+                print(
+                    f"Host evidence for {worker.mode.key} failed: {type(error).__name__}",
+                    flush=True,
+                )
+
+
 def report_failed_workers(workers: list[Worker]) -> None:
     """Name each failed worker; a reporting fault must never hide the outcomes that follow."""
     try:
@@ -459,6 +636,9 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
         if code == 0 and not worker.forced:
             continue
         status = "was stopped by the controller" if worker.forced else describe_exit(code)
+        cause = None if worker.forced else exit_cause(code)
+        if cause:
+            status += f" ({cause})"
         folder = worker.retained or Path(str(worker.mode.parameters["ArtifactsPath"]))
         log = folder / "mode-controller.log"
         print(
@@ -495,21 +675,29 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
         print("::endgroup::", flush=True)
 
 
-def wait(workers: list[Worker], deadline: float, refill: Callable[[], None] | None = None) -> None:
+def wait(
+    workers: list[Worker],
+    deadline: float,
+    refill: Callable[[], bool] | None = None,
+    on_exit: Callable[[Worker], None] | None = None,
+) -> None:
+    """Poll until every worker has ended and `refill` reports no pending mode."""
     last_report = 0.0
+
+    def record_exits() -> None:
+        for worker in workers:
+            if worker.ended is None and worker.process.poll() is not None:
+                worker.ended = time.monotonic()
+                if on_exit is not None:
+                    on_exit(worker)
+
     while True:
-        for worker in workers:
-            if worker.process.poll() is not None and worker.ended is None:
-                worker.ended = time.monotonic()
-        if refill is not None:
-            refill()
-        running: list[str] = []
-        for worker in workers:
-            if worker.process.poll() is None:
-                running.append(worker.mode.key)
-            elif worker.ended is None:
-                worker.ended = time.monotonic()
-        if not running:
+        record_exits()
+        pending = refill is not None and refill()
+        record_exits()
+        running = [worker.mode.key for worker in workers if worker.ended is None]
+        # A worker refill launched can exit before this check; its slot opens next pass.
+        if not running and not pending:
             return
         now = time.monotonic()
         if deadline <= now:
@@ -553,6 +741,7 @@ def run(
     completed = False
     cleanup_failed = False
     windows_job = None
+    evidence: ExitEvidence | None = None
     try:
         # Editors can connect to a licensing client started by a different
         # mode. Keep the shared process tree until all modes have finished.
@@ -602,16 +791,14 @@ def run(
                     raise RuntimeError(f"Unity project initialization failed for {mode.key}")
             pending = sorted(modes, key=lambda mode: WORKER_PRIORITY.index(mode.name))
 
-            def fill_available_slots() -> None:
+            def fill_available_slots() -> bool:
+                """Launch into free slots; report whether any mode still waits for one."""
                 while pending:
-                    active = 0
-                    for worker in workers:
-                        if worker.process.poll() is None:
-                            active += 1
-                        elif worker.ended is None:
-                            worker.ended = time.monotonic()
+                    # Count exits wait() has recorded, so a slot frees only after the
+                    # finished worker's end time is stamped and the receipt never overlaps.
+                    active = sum(worker.ended is None for worker in workers)
                     if active >= max_workers:
-                        return
+                        return True
                     if started + timeout <= time.monotonic():
                         raise TimeoutError("Unity mode deadline expired before worker launch")
                     mode = pending.pop(0)
@@ -620,8 +807,18 @@ def run(
                     stream = streams.enter_context((folder / "mode-controller.log").open("wb"))
                     worker_logs[mode.key] = stream
                     workers.append(launch(mode, private, shell, environment, stream, windows_job))
+                return False
 
-            wait(workers, started + timeout, fill_available_slots)
+            if windows_job is not None:
+                evidence = ExitEvidence(exit_evidence_commands(shell))
+            wait(
+                workers,
+                started + timeout,
+                fill_available_slots,
+                lambda worker: note_worker_exit(worker, evidence),
+            )
+            if evidence is not None:
+                evidence.join()
             if windows_job is not None:
                 job, windows_job = windows_job, None
                 try:
@@ -693,6 +890,9 @@ def run(
             except OSError as error:
                 cleanup_failed = True
                 print(f"Could not reap the Unity controller job: {error}", file=sys.stderr)
+        if evidence is not None:
+            # Already joined on the normal path; after a fault, finish before the upload.
+            evidence.join()
         outcomes = dict.fromkeys((mode.outcome_key for mode in modes), "failure")
         if completed and not cleanup_failed:
             for name in outcomes:
