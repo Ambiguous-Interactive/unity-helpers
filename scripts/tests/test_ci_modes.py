@@ -1003,7 +1003,7 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
     [
         (0, "win32", None),
         (1, "win32", None),
-        (3, "win32", None),
+        (3, "win32", "an exit code the worker script does not produce"),
         (None, "win32", None),
         (
             -1,
@@ -1023,6 +1023,7 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
         (0xE0434352, "win32", "unhandled .NET exception"),
         (0, "linux", None),
         (1, "linux", None),
+        (37, "linux", "an exit code the worker script does not produce"),
         (-9, "linux", "killed it with SIGKILL"),
         (-15, "linux", "killed it with SIGTERM"),
         (-200, "linux", "killed it with signal 200"),
@@ -1150,6 +1151,20 @@ def test_exit_evidence_runs_once_without_blocking_the_wait_loop(tmp_path: Path) 
     assert (tmp_path / "a/snapshot.json").read_text(encoding="utf-8") == "snapshot output\n"
     assert not (tmp_path / "a/snapshot.json.stderr.txt").exists()
     assert not (tmp_path / "b").exists()
+
+
+def test_exit_evidence_thread_start_failure_leaves_join_a_no_op(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refuse(_self: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr(threading.Thread, "start", refuse)
+    evidence = ExitEvidence({"snapshot.json": ["snapshot"]})
+    worker = Worker(Mode("standalone", {"ArtifactsPath": "unused"}), StubProcess(-1), 0.0, 1.0)
+    with pytest.raises(RuntimeError):
+        evidence(worker)
+    evidence.join()
 
 
 def test_exit_evidence_join_without_a_capture_returns() -> None:
@@ -1404,7 +1419,7 @@ def test_missing_worker_log_still_reports_the_failed_worker(
     mode = Mode("playmode", {"ArtifactsPath": str(tmp_path / "absent")})
     report_failed_workers([Worker(mode, StubProcess(3), 0.0, 1.0)])
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("::error::Unity mode worker playmode exited 3, ")
+    assert lines[0].startswith(f"::error::Unity mode worker playmode exited 3 ({exit_cause(3)}), ")
     assert lines[1].startswith("The playmode worker log is unavailable: ")
     assert len(lines) == 2
 

@@ -441,6 +441,7 @@ def describe_exit(code: int | None) -> str:
     return f"exited {code}"
 
 
+UNEXPECTED_EXIT = "an exit code the worker script does not produce"
 POSIX_SIGNALS = {
     1: "SIGHUP",
     2: "SIGINT",
@@ -468,12 +469,12 @@ def exit_cause(code: int | None, platform: str = sys.platform) -> str | None:
     if code is None or code in (0, 1):
         return None
     if platform == "win32":
-        return WINDOWS_EXIT_CAUSES.get(code & 0xFFFFFFFF)
+        return WINDOWS_EXIT_CAUSES.get(code & 0xFFFFFFFF, UNEXPECTED_EXIT)
     if code < 0:
         # Named from a fixed table: the host's signal module lacks POSIX names on Windows.
         name = POSIX_SIGNALS.get(-code, f"signal {-code}")
         return f"another process or the system killed it with {name}"
-    return None
+    return UNEXPECTED_EXIT
 
 
 EXIT_EVIDENCE_SECONDS = 20
@@ -566,10 +567,12 @@ class ExitEvidence:
     def __call__(self, worker: Worker) -> None:
         if self._thread is not None:
             return
-        self._thread = threading.Thread(
+        thread = threading.Thread(
             target=self._capture, args=(worker,), name="uh-exit-evidence", daemon=True
         )
-        self._thread.start()
+        # Kept only once started, so a failed start leaves join() a no-op.
+        thread.start()
+        self._thread = thread
 
     def _capture(self, worker: Worker) -> None:
         try:
