@@ -678,9 +678,10 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
 def wait(
     workers: list[Worker],
     deadline: float,
-    refill: Callable[[], None] | None = None,
+    refill: Callable[[], bool] | None = None,
     on_exit: Callable[[Worker], None] | None = None,
 ) -> None:
+    """Poll until every worker has ended and `refill` reports no pending mode."""
     last_report = 0.0
 
     def record_exits() -> None:
@@ -692,11 +693,11 @@ def wait(
 
     while True:
         record_exits()
-        if refill is not None:
-            refill()
+        pending = refill is not None and refill()
         record_exits()
         running = [worker.mode.key for worker in workers if worker.ended is None]
-        if not running:
+        # A worker refill launched can exit before this check; its slot opens next pass.
+        if not running and not pending:
             return
         now = time.monotonic()
         if deadline <= now:
@@ -790,13 +791,14 @@ def run(
                     raise RuntimeError(f"Unity project initialization failed for {mode.key}")
             pending = sorted(modes, key=lambda mode: WORKER_PRIORITY.index(mode.name))
 
-            def fill_available_slots() -> None:
+            def fill_available_slots() -> bool:
+                """Launch into free slots; report whether any mode still waits for one."""
                 while pending:
                     # Count exits wait() has recorded, so a slot frees only after the
                     # finished worker's end time is stamped and the receipt never overlaps.
                     active = sum(worker.ended is None for worker in workers)
                     if active >= max_workers:
-                        return
+                        return True
                     if started + timeout <= time.monotonic():
                         raise TimeoutError("Unity mode deadline expired before worker launch")
                     mode = pending.pop(0)
@@ -805,6 +807,7 @@ def run(
                     stream = streams.enter_context((folder / "mode-controller.log").open("wb"))
                     worker_logs[mode.key] = stream
                     workers.append(launch(mode, private, shell, environment, stream, windows_job))
+                return False
 
             if windows_job is not None:
                 evidence = ExitEvidence(exit_evidence_commands(shell))

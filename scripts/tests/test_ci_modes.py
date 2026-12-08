@@ -1127,6 +1127,30 @@ def test_a_failing_evidence_capture_never_escapes_the_exit_note(
     )
 
 
+def test_wait_launches_every_pending_mode_when_workers_exit_at_once(tmp_path: Path) -> None:
+    pending = ["editmode", "editmode_isolated", "playmode", "standalone"]
+    workers: list[Worker] = []
+
+    def refill() -> bool:
+        while pending:
+            if sum(worker.ended is None for worker in workers) >= 1:
+                return True
+            mode = Mode(pending.pop(0), {"ArtifactsPath": str(tmp_path)})
+            # Exits before wait() records anything, like a worker that fails at startup.
+            workers.append(Worker(mode, StubProcess(0), 0.0))
+        return False
+
+    wait(workers, time.monotonic() + 30, refill)
+    assert pending == []
+    assert [worker.mode.name for worker in workers] == [
+        "editmode",
+        "editmode_isolated",
+        "playmode",
+        "standalone",
+    ]
+    assert all(worker.ended is not None for worker in workers)
+
+
 def test_exit_evidence_runs_once_without_blocking_the_wait_loop(tmp_path: Path) -> None:
     release = threading.Event()
     ran: list[list[str]] = []
