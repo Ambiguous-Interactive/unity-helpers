@@ -15,6 +15,9 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from cli_encoding import configure_output
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ".github/workflows/unity-tests.yml"
 TARGET = ".github/workflows/unity-compatibility.yml"
@@ -210,6 +213,7 @@ def publish_workflow(target: Path, content: bytes) -> None:
 
 
 def main(arguments: Sequence[str] | None = None) -> int:
+    configure_output()
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     mode = parser.add_mutually_exclusive_group()
