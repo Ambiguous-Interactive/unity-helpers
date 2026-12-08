@@ -17,6 +17,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using AllocationIs = UnityEngine.TestTools.Constraints.Is;
 #if !SINGLE_THREADED && !UNITY_WEBGL
     using System.Threading;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 #endif
 
     [TestFixture]
@@ -459,7 +460,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 }
             });
             worker.Start();
-            Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(5)));
+            Assert.IsTrue(
+                ProgressJoin.WaitForExit(worker, TimeSpan.FromSeconds(5), out string leak),
+                leak
+            );
             Assert.IsTrue(failure == null, failure?.ToString());
             Assert.IsFalse(found);
             Assert.IsFalse(inScene);

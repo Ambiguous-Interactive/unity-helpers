@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Helper.Logging;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -860,8 +861,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 foreach (Thread worker in workers)
                 {
                     Assert.IsTrue(
-                        worker.Join(TimeSpan.FromSeconds(30)),
-                        "A worker did not finish inside its budget"
+                        ProgressJoin.WaitForExit(worker, TimeSpan.FromSeconds(30), out string leak),
+                        $"A worker did not finish inside its budget. {leak}"
                     );
                 }
             }
@@ -902,7 +903,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                     IsBackground = true,
                 };
                 writer.Start();
-                Assert.IsTrue(writer.Join(TimeSpan.FromSeconds(30)), "writer did not finish");
+                Assert.IsTrue(
+                    ProgressJoin.WaitForExit(writer, TimeSpan.FromSeconds(30), out string leak),
+                    $"writer did not finish. {leak}"
+                );
                 Assert.IsTrue(failure == null, failure?.ToString());
                 Assert.IsFalse(WallstopStudiosLogger.IsGlobalLoggingEnabled());
             }

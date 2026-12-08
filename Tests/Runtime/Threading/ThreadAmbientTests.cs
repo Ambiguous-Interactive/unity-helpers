@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
     using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.Threading;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
     using Is = UnityEngine.TestTools.Constraints.Is;
 
     [TestFixture]
@@ -246,7 +247,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             bool joined = true;
             foreach (Thread worker in workers)
             {
-                bool workerJoined = worker.Join(5000);
+                bool workerJoined = ProgressJoin.WaitForExit(
+                    worker,
+                    TimeSpan.FromSeconds(5),
+                    out _
+                );
                 joined = joined && workerJoined;
             }
             Assert.That(allReady && allInside && joined, Is.True);

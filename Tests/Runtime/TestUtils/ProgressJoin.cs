@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
     using System.Collections.Generic;
     using System.Threading;
     using System.Threading.Tasks;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     /// <summary>
     /// Waits for concurrent workers with a no-progress deadline instead of a fixed wall-clock one: a
@@ -85,6 +86,63 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
                 Task.WaitAll(workers);
             }
             return result;
+        }
+
+        /// <summary>
+        /// Waits up to <paramref name="hardCap"/> for a released worker thread to stop running, and
+        /// returns whether it did. The witness is <see cref="Thread.IsAlive"/>, the same one
+        /// <see cref="JoinAll"/> counts: once it is false the worker runs no more managed code. A
+        /// native <see cref="Thread.Join(int)"/> also waits for the runtime to tear the thread down,
+        /// which a loaded IL2CPP player has been seen to delay past five seconds for a worker whose
+        /// <see cref="Thread.IsAlive"/> was already false (#1479), so it is only used to sleep between
+        /// checks. A worker that is still running at the cap returns false, and
+        /// <paramref name="diagnostic"/> then names its state and the time waited.
+        /// </summary>
+        public static bool WaitForExit(Thread worker, TimeSpan hardCap, out string diagnostic)
+        {
+            if (worker == null)
+            {
+                throw new ArgumentNullException(nameof(worker));
+            }
+            if ((worker.ThreadState & ThreadState.Unstarted) != 0)
+            {
+                throw new ArgumentException("The worker was never started.", nameof(worker));
+            }
+            return WaitForExit(
+                () => worker.IsAlive,
+                milliseconds => worker.Join(milliseconds),
+                () => worker.ThreadState.ToString(),
+                hardCap,
+                out diagnostic
+            );
+        }
+
+        internal static bool WaitForExit(
+            Func<bool> isAlive,
+            Action<int> sleep,
+            Func<string> describe,
+            TimeSpan hardCap,
+            out string diagnostic
+        )
+        {
+            System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
+            int pollMilliseconds = PollMilliseconds(hardCap);
+            while (isAlive())
+            {
+                if (hardCap <= waited.Elapsed)
+                {
+                    diagnostic =
+                        $"The released worker is still running after {waited.Elapsed.TotalMilliseconds:0} ms "
+                        + $"(cap {hardCap.TotalMilliseconds:0} ms, ThreadState {describe()}).";
+                    return false;
+                }
+                sleep(pollMilliseconds);
+            }
+            // Join orders the worker's writes before the caller's reads; keep that for callers that
+            // read the worker's results next.
+            Thread.MemoryBarrier();
+            diagnostic = string.Empty;
+            return true;
         }
 
         private static ProgressJoinResult Wait<TWorkers>(

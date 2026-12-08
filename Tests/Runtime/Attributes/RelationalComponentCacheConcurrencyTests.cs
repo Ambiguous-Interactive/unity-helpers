@@ -13,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
     using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
 #if !SINGLE_THREADED
     using System.Threading;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 #endif
 
     /// <summary>
@@ -207,8 +208,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             foreach (Thread worker in workers)
             {
                 Assert.IsTrue(
-                    worker.Join(ThreadJoinTimeout),
-                    "A worker did not finish within the join timeout, which is a deadlock."
+                    ProgressJoin.WaitForExit(worker, ThreadJoinTimeout, out string leak),
+                    $"A worker did not finish within the join timeout, which is a deadlock. {leak}"
                 );
             }
         }
