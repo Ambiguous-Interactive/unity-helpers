@@ -848,7 +848,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                             _ = Interlocked.CompareExchange(ref failure, e, null);
                         }
                     });
-                    workers[w].IsBackground = true;
                     workers[w].Start();
                 }
 

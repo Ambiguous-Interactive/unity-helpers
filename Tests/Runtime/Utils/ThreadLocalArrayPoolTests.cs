@@ -184,7 +184,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                     failure = exception;
                 }
             });
-            worker.IsBackground = true;
             worker.Start();
             Assert.IsTrue(
                 ProgressJoin.WaitForExit(worker, TimeSpan.FromSeconds(10), out string leak),

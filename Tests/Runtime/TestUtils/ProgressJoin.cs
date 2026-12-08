@@ -130,8 +130,9 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
         /// <see cref="Thread.IsAlive"/> was already false (#1479), so it is only used to sleep between
         /// checks. <see cref="Thread.IsAlive"/> gives no memory ordering, so the worker must come from
         /// <see cref="CreateWorker"/>: its finished flag, read with acquire semantics, makes the
-        /// worker's writes visible to the caller. A worker that is still running at the cap returns
-        /// false, and <paramref name="diagnostic"/> then names its state and the time waited.
+        /// worker's writes visible to the caller. Each sleep is bounded by the time left, rounded up to
+        /// a whole millisecond. A worker that is still running at the cap returns false, and
+        /// <paramref name="diagnostic"/> then names its state and the time waited.
         /// </summary>
         public static bool WaitForExit(Thread worker, TimeSpan hardCap, out string diagnostic)
         {

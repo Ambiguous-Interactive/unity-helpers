@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tests.Threading
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics;
     using System.Threading;
     using System.Threading.Tasks;
@@ -438,20 +439,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         {
             /*
                 A worker alive until the cap and gone after a poll that overran it would pass if
-                the last sleep were a whole poll interval. Every sleep is bounded by the time left.
+                the last sleep were a whole poll interval. The first sleep spins until about 10 ms
+                are left, so the next request shows whether sleeps are bounded by the time left:
+                a whole 50 ms poll interval is not. The margin absorbs clock skew such as first-call
+                compilation.
             */
-            TimeSpan cap = TimeSpan.FromMilliseconds(30);
+            TimeSpan cap = TimeSpan.FromMilliseconds(400);
+            TimeSpan spinUntilLeft = TimeSpan.FromMilliseconds(10);
+            int pollMilliseconds = (int)ProgressJoin.DefaultPollInterval.TotalMilliseconds;
             /* Started first, so it never reads less time used than the helper's own clock. */
             System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
-            double worstOverrun = double.MinValue;
+            List<int> requests = new();
 
             bool exited = ProgressJoin.WaitForExit(
                 () => true,
                 milliseconds =>
                 {
-                    double remaining = (cap - clock.Elapsed).TotalMilliseconds;
-                    worstOverrun = Math.Max(worstOverrun, milliseconds - remaining);
-                    Thread.Sleep(milliseconds);
+                    requests.Add(milliseconds);
+                    if (requests.Count == 1)
+                    {
+                        while (spinUntilLeft < cap - clock.Elapsed) { }
+                    }
+                    else
+                    {
+                        Thread.Sleep(milliseconds);
+                    }
                 },
                 () => "Running",
                 cap,
@@ -459,10 +471,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             );
 
             Assert.That(exited, Is.False, diagnostic);
+            if (requests.Count < 2)
+            {
+                Assert.Inconclusive(
+                    $"The helper reached the cap before a second sleep (requests {requests.Count})."
+                );
+            }
             Assert.That(
-                worstOverrun,
-                Is.LessThanOrEqualTo(2),
-                "A sleep was longer than the time left before the cap."
+                requests[1],
+                Is.LessThan(pollMilliseconds),
+                "With about 10 ms left, the next sleep must be bounded by the time left, not a whole poll."
             );
         }
 

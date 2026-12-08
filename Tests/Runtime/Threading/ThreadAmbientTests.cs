@@ -236,7 +236,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                         Interlocked.CompareExchange(ref failure, exception, null);
                     }
                 });
-                workers[index].IsBackground = true;
                 workers[index].Start();
             }
             bool allReady = ready.Wait(5000);
