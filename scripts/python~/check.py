@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import sys
@@ -53,6 +54,11 @@ def verify_registry(repository: Path, files: list[str], legacy: list[str]) -> bo
     return valid and discovered == expected
 
 
+# Strict pyright dominates this check. Four workers halve its wall time on the 237-file scope;
+# more workers stop helping on shared runners, and small hosts keep one worker per core.
+PYRIGHT_THREADS = max(1, min(4, os.cpu_count() or 1))
+
+
 def main() -> int:
     project = Path(__file__).resolve().parent
     repository = project.parents[1]
@@ -82,7 +88,7 @@ def main() -> int:
         ["ruff", "check", "--config", str(config), *files],
         ["ruff", "format", "--check", "--config", str(config), *files],
         ["mypy", "--config-file", str(config), *files],
-        ["pyright", "--project", str(config)],
+        ["pyright", "--project", str(config), "--threads", str(PYRIGHT_THREADS)],
     ]
     failed = False
     for command in commands:
