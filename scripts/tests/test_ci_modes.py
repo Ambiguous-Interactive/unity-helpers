@@ -29,16 +29,20 @@ from run_ci_modes import (
     Mode,
     Worker,
     build_modes,
+    capture_exit_evidence,
     describe_exit,
+    exit_cause,
     git,
     isolate_sources,
     log_contains,
+    note_worker_exit,
     publish_isolated_evidence,
     read_log_tail,
     read_selection,
     report_failed_workers,
     run,
     stop,
+    wait,
 )
 
 PROFILES = {name: f"Subject.{name}" for name in ("editmode", "playmode", "standalone")}
@@ -297,6 +301,7 @@ def make_control(
             [IO.File]::WriteAllText((Join-Path $env:CONTROL_EVENTS ($workerName + '.child')), [string]$child.Id)
             $child.WaitForExit()
         }
+        if ($env:CONTROL_KILLED -eq $TestMode) { [Diagnostics.Process]::GetCurrentProcess().Kill() }
         if ($env:CONTROL_FAIL -eq $TestMode) { throw 'Controlled mode failure.' }
         if ($env:CONTROL_FAIL_PHASE -eq $EditorPhaseGroup) { throw 'Controlled editor phase failure.' }
         if ($EditorPhaseGroup -eq 'Isolated') {
@@ -803,7 +808,13 @@ CUT_VALUE = "S3cr3tValueThatMustNotAppear0123456789"
             f"{CUT_VALUE}a\n{CUT_VALUE}b\n-----END PRIVATE KEY-----\n",
         ),
     ],
-    ids=["split prefix", "split variable name", "split bearer", "no whitespace", "key body"],
+    ids=[
+        "split prefix",
+        "split variable name",
+        "split bearer",
+        "no whitespace",
+        "key body",
+    ],
 )
 def test_worker_log_tail_redacts_before_cutting_the_window(
     tmp_path: Path, head: str, body: str
@@ -869,7 +880,9 @@ def test_worker_log_tail_redacts_key_bodies_whose_begin_is_outside_the_read(
     assert tail.endswith("tail line\n")
 
 
-def test_worker_log_tail_keeps_ordinary_lines_above_a_mentioned_end_marker(tmp_path: Path) -> None:
+def test_worker_log_tail_keeps_ordinary_lines_above_a_mentioned_end_marker(
+    tmp_path: Path,
+) -> None:
     lines = "".join(f"line {i}: NullReferenceException in Foo.Bar\n" for i in range(300))
     log = tmp_path / "mode-controller.log"
     log.write_bytes(f"{lines}parsing -----END RSA PRIVATE KEY----- ok\nfinal\n".encode())
@@ -964,6 +977,9 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
         assert output == ""
         return
     lines = output.splitlines()
+    cause = None if forced else exit_cause(returncode)
+    if cause:
+        status += f" ({cause})"
     assert lines[0] == (
         f"::error::Unity mode worker st_editmode_isolated {status}, so the st_editmode outcome "
         f"failed whatever results it saved. Worker log: {folder / 'mode-controller.log'}"
@@ -973,6 +989,202 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
     token = lines[2].removeprefix("::stop-commands::")
     assert lines[3:6] == ["::error::injected by the log", "worker tail line", ""]
     assert lines[6:] == [f"::{token}::", "::endgroup::"]
+
+
+@pytest.mark.parametrize(
+    ("code", "platform", "expected"),
+    [
+        (0, "win32", None),
+        (1, "win32", None),
+        (3, "win32", None),
+        (None, "win32", None),
+        (
+            -1,
+            "win32",
+            "another process terminated it: TerminateProcess with exit code -1",
+        ),
+        (
+            0xFFFFFFFF,
+            "win32",
+            "another process terminated it: TerminateProcess with exit code -1",
+        ),
+        (0xC0000005, "win32", "access violation"),
+        (-1073741819, "win32", "access violation"),
+        (0xC00000FD, "win32", "stack overflow"),
+        (0xC0000409, "win32", "failed fast"),
+        (0xC0000142, "win32", "failed to initialize"),
+        (0xE0434352, "win32", "unhandled .NET exception"),
+        (0, "linux", None),
+        (1, "linux", None),
+        (-9, "linux", "killed it with SIGKILL"),
+        (-15, "linux", "killed it with SIGTERM"),
+        (-200, "linux", "killed it with signal 200"),
+    ],
+)
+def test_exit_cause_names_codes_the_worker_script_cannot_produce(
+    code: int | None, platform: str, expected: str | None
+) -> None:
+    cause = exit_cause(code, platform)
+    if expected is None:
+        assert cause is None
+    else:
+        assert cause is not None
+        assert expected in cause
+
+
+class ScriptedProcess(StubProcess):
+    """Running for `polls` polls, then exited with `final`."""
+
+    returncode: int | None
+
+    def __init__(self, final: int, polls: int) -> None:
+        super().__init__(None)
+        self.final = final
+        self.polls = polls
+
+    def poll(self) -> int | None:
+        if self.polls > 0:
+            self.polls -= 1
+            return None
+        self.returncode = self.final
+        return self.final
+
+
+def test_wait_reports_each_exit_once_while_other_workers_still_run(
+    tmp_path: Path,
+) -> None:
+    early = Worker(
+        Mode("standalone", {"ArtifactsPath": str(tmp_path)}),
+        ScriptedProcess(-1, 1),
+        0.0,
+    )
+    late = Worker(Mode("playmode", {"ArtifactsPath": str(tmp_path)}), ScriptedProcess(0, 12), 0.0)
+    seen: list[tuple[str, bool]] = []
+
+    def on_exit(worker: Worker) -> None:
+        running = late.ended is None
+        seen.append((worker.mode.key, running))
+
+    wait([early, late], time.monotonic() + 30, on_exit=on_exit)
+    assert seen == [("standalone", True), ("playmode", False)]
+    assert early.ended is not None
+    assert late.ended is not None
+    assert early.ended <= late.ended
+
+
+@pytest.mark.parametrize(
+    ("returncode", "forced", "reported", "captured"),
+    [
+        (0, False, False, False),
+        (-9, True, False, False),
+        (1, False, True, False),
+        (-1, False, True, True),
+        (0xC0000005, False, True, True),
+    ],
+)
+def test_worker_exit_is_reported_when_it_happens_with_host_evidence(
+    tmp_path: Path,
+    returncode: int,
+    forced: bool,
+    reported: bool,
+    captured: bool,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    folder = tmp_path / "standalone"
+    worker = Worker(
+        Mode("standalone", {"ArtifactsPath": str(folder)}),
+        StubProcess(returncode),
+        5.0,
+        19.0,
+        forced,
+    )
+    commands = {"processes.json": ["snapshot"], "events.txt": ["events"]}
+    ran: list[list[str]] = []
+
+    def runner(command: list[str]) -> str:
+        ran.append(command)
+        return f"{command[0]} output\n"
+
+    note_worker_exit(worker, commands, runner)
+    output = capsys.readouterr().out
+    if not reported:
+        assert output == ""
+        assert ran == []
+        return
+    line = output.splitlines()[0]
+    assert line.startswith(f"Unity mode worker standalone {describe_exit(returncode)} at ")
+    assert ", 14 s after it started" in line
+    cause = exit_cause(returncode)
+    assert line.endswith(f": {cause}." if cause else "started.")
+    if captured:
+        assert ran == [["snapshot"], ["events"]]
+        assert (folder / "processes.json").read_text(encoding="utf-8") == "snapshot output\n"
+        assert (folder / "events.txt").read_text(encoding="utf-8") == "events output\n"
+    else:
+        assert ran == []
+        assert not folder.exists()
+
+
+def test_exit_evidence_capture_records_failures_and_redacts(tmp_path: Path) -> None:
+    worker = Worker(
+        Mode("playmode", {"ArtifactsPath": str(tmp_path / "playmode")}),
+        StubProcess(-1),
+        0.0,
+        1.0,
+    )
+    secret = "ghp_" + "a" * 36
+
+    def runner(command: list[str]) -> str:
+        if command == ["broken"]:
+            raise subprocess.TimeoutExpired("broken", 60)
+        return f"CommandLine: tool --token {secret}\n"
+
+    capture_exit_evidence(worker, {"a.txt": ["broken"], "b.txt": ["fine"]}, runner)
+    failed = (tmp_path / "playmode/a.txt").read_text(encoding="utf-8")
+    assert failed.startswith("[capture failed: TimeoutExpired: ")
+    saved = (tmp_path / "playmode/b.txt").read_text(encoding="utf-8")
+    assert secret not in saved
+    assert saved.startswith("CommandLine: tool --token ")
+
+
+def test_a_killed_real_worker_is_named_as_killed_when_it_dies(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, environment, shell = make_control(tmp_path)
+    environment["CONTROL_KILLED"] = "standalone"
+    success = run(
+        modes,
+        preparation,
+        private=tmp_path,
+        shell=shell,
+        environment=environment,
+        timeout=30,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+    )
+    assert success is False
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"]["standalone"] == "failure"
+    assert receipt["Outcomes"]["editmode"] == "success"
+    code = next(w["ExitCode"] for w in receipt["Workers"] if w["Mode"] == "standalone")
+    # .NET Process.Kill is TerminateProcess(-1) on Windows: the signature of #1452.
+    assert code == (-1 if sys.platform == "win32" else -9)
+    lines = capsys.readouterr().out.splitlines()
+    noted = [i for i, line in enumerate(lines) if line.startswith("Unity mode worker standalone ")]
+    outcomes = next(i for i, line in enumerate(lines) if line.startswith("Unity mode outcomes: "))
+    assert len(noted) == 1
+    assert noted[0] < outcomes
+    assert lines[noted[0]].endswith(f": {exit_cause(code)}.")
+    evidence = [
+        tmp_path / "standalone" / name
+        for name in ("worker-exit-processes.json", "worker-exit-events.txt")
+    ]
+    if sys.platform == "win32":
+        snapshot = evidence[0].read_text(encoding="utf-8")
+        assert '"ProcessId"' in snapshot
+        assert evidence[1].is_file()
+    else:
+        assert not any(path.exists() for path in evidence)
 
 
 @pytest.mark.parametrize(
@@ -992,7 +1204,10 @@ def test_failed_worker_diagnostic_names_worker_and_fences_its_log(
             ),
             True,
         ),
-        ("[Licensing::Client] Successfully resolved entitlement details\nTests failed\n", False),
+        (
+            "[Licensing::Client] Successfully resolved entitlement details\nTests failed\n",
+            False,
+        ),
     ],
     ids=["revoked", "revoked before a long shutdown", "ordinary failure"],
 )

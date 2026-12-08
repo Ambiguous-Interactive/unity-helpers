@@ -440,6 +440,136 @@ def describe_exit(code: int | None) -> str:
     return f"exited {code}"
 
 
+# The worker script exits only 0 or 1, so any other Windows status names what ended it.
+WINDOWS_EXIT_CAUSES = {
+    0xFFFFFFFF: (
+        "another process terminated it: TerminateProcess with exit code -1, "
+        "which .NET Process.Kill and Stop-Process use"
+    ),
+    0xC0000005: "PowerShell crashed with an access violation",
+    0xC00000FD: "PowerShell crashed with a stack overflow",
+    0xC0000409: "PowerShell failed fast (stack buffer overrun or fail-fast request)",
+    0xC0000142: "the process failed to initialize (DLL initialization failed)",
+    0xE0434352: "PowerShell crashed with an unhandled .NET exception",
+}
+
+
+def exit_cause(code: int | None, platform: str = sys.platform) -> str | None:
+    """Name what a worker exit code means when the worker script cannot produce it."""
+    if code is None or code in (0, 1):
+        return None
+    if platform == "win32":
+        return WINDOWS_EXIT_CAUSES.get(code & 0xFFFFFFFF)
+    if code < 0:
+        try:
+            name = signal.Signals(-code).name
+        except ValueError:
+            name = f"signal {-code}"
+        return f"another process or the system killed it with {name}"
+    return None
+
+
+EXIT_EVIDENCE_SECONDS = 60
+EVENT_LOG_QUERY = (
+    "*[System[Provider[@Name='.NET Runtime' or @Name='Application Error' or "
+    "@Name='Windows Error Reporting' or @Name='Application Hang'] and "
+    "TimeCreated[timediff(@SystemTime) <= 1800000]]]"
+)
+PROCESS_SNAPSHOT = (
+    "Get-CimInstance Win32_Process -OperationTimeoutSec 30 | "
+    "Select-Object ProcessId, ParentProcessId, Name, CreationDate, CommandLine | "
+    "ConvertTo-Json -Depth 2"
+)
+
+
+def exit_evidence_commands(shell: str) -> dict[str, list[str]]:
+    """Commands whose output separates a crash from a kill on the Windows host."""
+    system = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32"
+    return {
+        "worker-exit-processes.json": [
+            shell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            PROCESS_SNAPSHOT,
+        ],
+        "worker-exit-events.txt": [
+            str(system / "wevtutil.exe"),
+            "qe",
+            "Application",
+            "/rd:true",
+            "/c:100",
+            "/f:text",
+            f"/q:{EVENT_LOG_QUERY}",
+        ],
+    }
+
+
+def run_evidence_command(command: list[str]) -> str:
+    result = subprocess.run(  # noqa: S603 - fixed OS tools and the controller's own shell.
+        command,
+        capture_output=True,
+        check=False,
+        timeout=EXIT_EVIDENCE_SECONDS,
+    )
+    text = (result.stdout + result.stderr).decode("utf-8", "backslashreplace")
+    if result.returncode:
+        text += f"\n[command exited {result.returncode}]\n"
+    return text
+
+
+def capture_exit_evidence(
+    worker: Worker,
+    commands: dict[str, list[str]],
+    runner: Callable[[list[str]], str] = run_evidence_command,
+) -> None:
+    """Save host state at the moment a worker died; a failed capture is recorded, not raised."""
+    folder = Path(str(worker.mode.parameters["ArtifactsPath"]))
+    for name, command in commands.items():
+        try:
+            text = runner(command)
+        except (OSError, subprocess.SubprocessError) as error:
+            text = f"[capture failed: {type(error).__name__}: {error}]\n"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / name).write_text(redact_credentials(text)[0], encoding="utf-8")
+        except OSError as error:
+            print(
+                f"Could not save {name} for the {worker.mode.key} worker: {error}",
+                flush=True,
+            )
+
+
+def note_worker_exit(
+    worker: Worker,
+    commands: dict[str, list[str]] | None,
+    runner: Callable[[list[str]], str] = run_evidence_command,
+) -> None:
+    """Report a failed worker when it dies, not when the last mode finishes."""
+    code = worker.process.returncode
+    if code == 0 or worker.forced:
+        return
+    try:
+        seconds = cast("float", worker.ended) - worker.started
+        when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        cause = exit_cause(code)
+        detail = f": {cause}" if cause else ""
+        print(
+            f"Unity mode worker {worker.mode.key} {describe_exit(code)} at {when}, "
+            f"{seconds:.0f} s after it started{detail}.",
+            flush=True,
+        )
+        # Exit 1 is the worker script's own failure path; anything else ended it from outside.
+        if commands and code != 1:
+            capture_exit_evidence(worker, commands, runner)
+    except Exception as error:
+        with contextlib.suppress(OSError, ValueError):
+            print(
+                f"Could not record the {worker.mode.key} worker exit: {type(error).__name__}",
+                flush=True,
+            )
+
+
 def report_failed_workers(workers: list[Worker]) -> None:
     """Name each failed worker; a reporting fault must never hide the outcomes that follow."""
     try:
@@ -459,6 +589,9 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
         if code == 0 and not worker.forced:
             continue
         status = "was stopped by the controller" if worker.forced else describe_exit(code)
+        cause = None if worker.forced else exit_cause(code)
+        if cause:
+            status += f" ({cause})"
         folder = worker.retained or Path(str(worker.mode.parameters["ArtifactsPath"]))
         log = folder / "mode-controller.log"
         print(
@@ -495,20 +628,27 @@ def write_failed_worker_reports(workers: list[Worker]) -> None:
         print("::endgroup::", flush=True)
 
 
-def wait(workers: list[Worker], deadline: float, refill: Callable[[], None] | None = None) -> None:
+def wait(
+    workers: list[Worker],
+    deadline: float,
+    refill: Callable[[], None] | None = None,
+    on_exit: Callable[[Worker], None] | None = None,
+) -> None:
     last_report = 0.0
-    while True:
+
+    def record_exits() -> None:
         for worker in workers:
-            if worker.process.poll() is not None and worker.ended is None:
+            if worker.ended is None and worker.process.poll() is not None:
                 worker.ended = time.monotonic()
+                if on_exit is not None:
+                    on_exit(worker)
+
+    while True:
+        record_exits()
         if refill is not None:
             refill()
-        running: list[str] = []
-        for worker in workers:
-            if worker.process.poll() is None:
-                running.append(worker.mode.key)
-            elif worker.ended is None:
-                worker.ended = time.monotonic()
+        record_exits()
+        running = [worker.mode.key for worker in workers if worker.ended is None]
         if not running:
             return
         now = time.monotonic()
@@ -604,12 +744,7 @@ def run(
 
             def fill_available_slots() -> None:
                 while pending:
-                    active = 0
-                    for worker in workers:
-                        if worker.process.poll() is None:
-                            active += 1
-                        elif worker.ended is None:
-                            worker.ended = time.monotonic()
+                    active = sum(worker.process.poll() is None for worker in workers)
                     if active >= max_workers:
                         return
                     if started + timeout <= time.monotonic():
@@ -621,7 +756,13 @@ def run(
                     worker_logs[mode.key] = stream
                     workers.append(launch(mode, private, shell, environment, stream, windows_job))
 
-            wait(workers, started + timeout, fill_available_slots)
+            evidence = exit_evidence_commands(shell) if windows_job is not None else None
+            wait(
+                workers,
+                started + timeout,
+                fill_available_slots,
+                lambda worker: note_worker_exit(worker, evidence),
+            )
             if windows_job is not None:
                 job, windows_job = windows_job, None
                 try:
