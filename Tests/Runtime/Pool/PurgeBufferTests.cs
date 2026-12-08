@@ -264,7 +264,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             List<object> workerReused = null;
             Exception workerFailure = null;
             int workerStage = 0;
-            Thread worker = new(() =>
+            Thread worker = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {
@@ -288,10 +288,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                 {
                     Volatile.Write(ref workerStage, 7);
                 }
-            })
-            {
-                IsBackground = true,
-            };
+            });
             worker.Start();
             bool joined = ProgressJoin.WaitForExit(
                 worker,

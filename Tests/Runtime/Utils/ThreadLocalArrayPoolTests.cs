@@ -167,7 +167,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             int[] workerArray = null;
             transferred[0] = 44;
             Exception failure = null;
-            Thread worker = new(() =>
+            Thread worker = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {

@@ -310,7 +310,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Utils
             int before = DisposalLeases.SlotsCreated;
             int failures = 0;
 
-            Thread producer = new(() =>
+            Thread producer = ProgressJoin.CreateWorker(() =>
             {
                 DisposalLease previous = default;
                 for (int i = 0; i < Count; ++i)

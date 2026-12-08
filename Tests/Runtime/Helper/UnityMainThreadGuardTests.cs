@@ -23,7 +23,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         {
             UnityMainThreadGuard.Capture(Thread.CurrentThread);
             InvalidOperationException captured = null;
-            Thread thread = new(() =>
+            Thread thread = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {
@@ -38,10 +38,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 {
                     captured = exception;
                 }
-            })
-            {
-                IsBackground = true,
-            };
+            });
             thread.Start();
             Assert.IsTrue(
                 ProgressJoin.WaitForExit(thread, TimeSpan.FromSeconds(5), out string leak),

@@ -831,7 +831,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 for (int w = 0; w < workerCount; ++w)
                 {
                     int offset = w;
-                    workers[w] = new Thread(() =>
+                    workers[w] = ProgressJoin.CreateWorker(() =>
                     {
                         try
                         {
@@ -888,7 +888,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             try
             {
                 Exception failure = null;
-                Thread writer = new(() =>
+                Thread writer = ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {
@@ -898,10 +898,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                     {
                         failure = e;
                     }
-                })
-                {
-                    IsBackground = true,
-                };
+                });
                 writer.Start();
                 Assert.IsTrue(
                     ProgressJoin.WaitForExit(writer, TimeSpan.FromSeconds(30), out string leak),

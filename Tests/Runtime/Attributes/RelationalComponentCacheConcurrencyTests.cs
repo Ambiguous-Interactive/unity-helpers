@@ -161,7 +161,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             for (int index = 0; index < LookupThreadCount; ++index)
             {
                 int slot = index;
-                workers[slot] = new Thread(() =>
+                workers[slot] = ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {
@@ -270,7 +270,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             Thread[] workers = new Thread[LookupThreadCount + 1];
             for (int index = 0; index < LookupThreadCount; ++index)
             {
-                workers[index] = new Thread(() =>
+                workers[index] = ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {
@@ -294,7 +294,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
                     }
                 });
             }
-            workers[LookupThreadCount] = new Thread(() =>
+            workers[LookupThreadCount] = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {
@@ -343,7 +343,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             Thread[] workers = new Thread[LookupThreadCount];
             for (int index = 0; index < LookupThreadCount; ++index)
             {
-                workers[index] = new Thread(() =>
+                workers[index] = ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {

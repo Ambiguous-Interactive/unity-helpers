@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
 {
     using System;
     using System.Collections.Generic;
+    using System.Runtime.CompilerServices;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -23,6 +24,39 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
     public static class ProgressJoin
     {
         public static readonly TimeSpan DefaultPollInterval = TimeSpan.FromMilliseconds(50);
+
+        private static readonly ConditionalWeakTable<Thread, StrongBox<int>> FinishedFlags = new();
+
+        /// <summary>
+        /// Creates a background worker thread that <see cref="WaitForExit"/> can wait for. The worker
+        /// sets a finished flag with <see cref="Volatile.Write(ref int, int)"/> as its last action,
+        /// and <see cref="WaitForExit"/> reads it with <see cref="Volatile.Read(ref int)"/>, so every
+        /// write the body made is visible to the caller once the wait returns true.
+        /// </summary>
+        public static Thread CreateWorker(Action body)
+        {
+            if (body == null)
+            {
+                throw new ArgumentNullException(nameof(body));
+            }
+            StrongBox<int> finished = new(0);
+            Thread worker = new(() =>
+            {
+                try
+                {
+                    body();
+                }
+                finally
+                {
+                    Volatile.Write(ref finished.Value, 1);
+                }
+            })
+            {
+                IsBackground = true,
+            };
+            FinishedFlags.Add(worker, finished);
+            return worker;
+        }
 
         public static ProgressJoinResult JoinAll(
             Thread[] workers,
@@ -94,8 +128,10 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
         /// native <see cref="Thread.Join(int)"/> also waits for the runtime to tear the thread down,
         /// which a loaded IL2CPP player has been seen to delay past five seconds for a worker whose
         /// <see cref="Thread.IsAlive"/> was already false (#1479), so it is only used to sleep between
-        /// checks. A worker that is still running at the cap returns false, and
-        /// <paramref name="diagnostic"/> then names its state and the time waited.
+        /// checks. <see cref="Thread.IsAlive"/> gives no memory ordering, so the worker must come from
+        /// <see cref="CreateWorker"/>: its finished flag, read with acquire semantics, makes the
+        /// worker's writes visible to the caller. A worker that is still running at the cap returns
+        /// false, and <paramref name="diagnostic"/> then names its state and the time waited.
         /// </summary>
         public static bool WaitForExit(Thread worker, TimeSpan hardCap, out string diagnostic)
         {
@@ -107,8 +143,15 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
             {
                 throw new ArgumentException("The worker was never started.", nameof(worker));
             }
+            if (!FinishedFlags.TryGetValue(worker, out StrongBox<int> finished))
+            {
+                throw new ArgumentException(
+                    "Create the worker with ProgressJoin.CreateWorker so its writes are ordered before the wait returns.",
+                    nameof(worker)
+                );
+            }
             return WaitForExit(
-                () => worker.IsAlive,
+                () => Volatile.Read(ref finished.Value) == 0 || worker.IsAlive,
                 milliseconds => worker.Join(milliseconds),
                 () => worker.ThreadState.ToString(),
                 hardCap,
@@ -128,18 +171,21 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
             int pollMilliseconds = PollMilliseconds(hardCap);
             while (isAlive())
             {
-                if (hardCap <= waited.Elapsed)
+                TimeSpan remaining = hardCap - waited.Elapsed;
+                if (remaining <= TimeSpan.Zero)
                 {
                     diagnostic =
                         $"The released worker is still running after {waited.Elapsed.TotalMilliseconds:0} ms "
                         + $"(cap {hardCap.TotalMilliseconds:0} ms, ThreadState {describe()}).";
                     return false;
                 }
-                sleep(pollMilliseconds);
+                sleep(
+                    Math.Max(
+                        1,
+                        Math.Min(pollMilliseconds, (int)Math.Ceiling(remaining.TotalMilliseconds))
+                    )
+                );
             }
-            /* Join orders the worker's writes before the caller's reads; keep that for callers that
-               read the worker's results next. */
-            Thread.MemoryBarrier();
             diagnostic = string.Empty;
             return true;
         }

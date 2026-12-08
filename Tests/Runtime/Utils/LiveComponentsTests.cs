@@ -445,7 +445,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             bool inScene = true;
             int count = -1;
             Scene scene = item.gameObject.scene;
-            Thread worker = new(() =>
+            Thread worker = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {

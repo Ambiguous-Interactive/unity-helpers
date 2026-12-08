@@ -200,7 +200,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             for (int index = 0; index < count; ++index)
             {
                 int value = index + 1;
-                workers[index] = new Thread(() =>
+                workers[index] = TestUtils.ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {
