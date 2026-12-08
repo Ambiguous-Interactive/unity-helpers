@@ -337,6 +337,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 () => checks++ < aliveChecks,
                 _ => sleeps++,
                 () => "Running",
+                () => TimeSpan.Zero,
                 GenerousHardCap,
                 out string diagnostic
             );
@@ -355,6 +356,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 () => true,
                 _ => sleeps++,
                 () => "WaitSleepJoin",
+                () => TimeSpan.Zero,
                 TimeSpan.Zero,
                 out string diagnostic
             );
@@ -438,50 +440,60 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         public void WaitForExitNeverSleepsPastTheCap()
         {
             /*
-                A worker alive until the cap and gone after a poll that overran it would pass if
-                the last sleep were a whole poll interval. The first sleep spins until about 10 ms
-                are left, so the next request shows whether sleeps are bounded by the time left:
-                a whole 50 ms poll interval is not. The margin absorbs clock skew such as first-call
-                compilation.
+                The clock advances only by the sleeps the helper asks for, so the result does not
+                depend on the scheduler. A 30 ms cap polls every 7 ms; an unbounded last poll
+                would ask for 7 ms with 2 ms left.
             */
-            TimeSpan cap = TimeSpan.FromMilliseconds(400);
-            TimeSpan spinUntilLeft = TimeSpan.FromMilliseconds(10);
-            int pollMilliseconds = (int)ProgressJoin.DefaultPollInterval.TotalMilliseconds;
-            /* Started first, so it never reads less time used than the helper's own clock. */
-            System.Diagnostics.Stopwatch clock = System.Diagnostics.Stopwatch.StartNew();
+            TimeSpan now = TimeSpan.Zero;
+            TimeSpan cap = TimeSpan.FromMilliseconds(30);
             List<int> requests = new();
 
             bool exited = ProgressJoin.WaitForExit(
                 () => true,
                 milliseconds =>
                 {
+                    Assert.That(
+                        milliseconds,
+                        Is.LessThanOrEqualTo((cap - now).TotalMilliseconds),
+                        "A sleep was longer than the time left before the cap."
+                    );
                     requests.Add(milliseconds);
-                    if (requests.Count == 1)
-                    {
-                        while (spinUntilLeft < cap - clock.Elapsed) { }
-                    }
-                    else
-                    {
-                        Thread.Sleep(milliseconds);
-                    }
+                    now += TimeSpan.FromMilliseconds(milliseconds);
                 },
                 () => "Running",
+                () => now,
                 cap,
                 out string diagnostic
             );
 
             Assert.That(exited, Is.False, diagnostic);
-            if (requests.Count < 2)
-            {
-                Assert.Inconclusive(
-                    $"The helper reached the cap before a second sleep (requests {requests.Count})."
-                );
-            }
-            Assert.That(
-                requests[1],
-                Is.LessThan(pollMilliseconds),
-                "With about 10 ms left, the next sleep must be bounded by the time left, not a whole poll."
+            Assert.That(now, Is.EqualTo(cap));
+            Assert.That(requests, Is.EqualTo(new[] { 7, 7, 7, 7, 2 }));
+        }
+
+        [Test]
+        public void WaitForExitFailsAWorkerThatOutlivesTheCap()
+        {
+            /*
+                The worker stops half a millisecond after the cap. It is still running when the
+                last bounded sleep ends exactly at the cap, so it must count as leaked rather than
+                pass because it exited during an overlong final sleep.
+            */
+            TimeSpan now = TimeSpan.Zero;
+            TimeSpan cap = TimeSpan.FromMilliseconds(30);
+            TimeSpan stopsAt = cap + TimeSpan.FromMilliseconds(0.5);
+
+            bool exited = ProgressJoin.WaitForExit(
+                () => now < stopsAt,
+                milliseconds => now += TimeSpan.FromMilliseconds(milliseconds),
+                () => "Running",
+                () => now,
+                cap,
+                out string diagnostic
             );
+
+            Assert.That(exited, Is.False, "A worker alive at the cap must not pass.");
+            Assert.That(diagnostic, Does.Contain("still running"));
         }
 
         [Test]

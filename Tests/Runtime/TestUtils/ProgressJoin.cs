@@ -151,10 +151,12 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
                     nameof(worker)
                 );
             }
+            System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
             return WaitForExit(
                 () => Volatile.Read(ref finished.Value) == 0 || worker.IsAlive,
                 milliseconds => worker.Join(milliseconds),
                 () => worker.ThreadState.ToString(),
+                () => waited.Elapsed,
                 hardCap,
                 out diagnostic
             );
@@ -164,19 +166,20 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
             Func<bool> isAlive,
             Action<int> sleep,
             Func<string> describe,
+            Func<TimeSpan> elapsed,
             TimeSpan hardCap,
             out string diagnostic
         )
         {
-            System.Diagnostics.Stopwatch waited = System.Diagnostics.Stopwatch.StartNew();
             int pollMilliseconds = PollMilliseconds(hardCap);
             while (isAlive())
             {
-                TimeSpan remaining = hardCap - waited.Elapsed;
+                TimeSpan waited = elapsed();
+                TimeSpan remaining = hardCap - waited;
                 if (remaining <= TimeSpan.Zero)
                 {
                     diagnostic =
-                        $"The released worker is still running after {waited.Elapsed.TotalMilliseconds:0} ms "
+                        $"The released worker is still running after {waited.TotalMilliseconds:0} ms "
                         + $"(cap {hardCap.TotalMilliseconds:0} ms, ThreadState {describe()}).";
                     return false;
                 }
