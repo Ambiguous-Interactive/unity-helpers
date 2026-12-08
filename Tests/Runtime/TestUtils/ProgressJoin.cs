@@ -7,7 +7,6 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
     using System.Collections.Generic;
     using System.Threading;
     using System.Threading.Tasks;
-    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     /// <summary>
     /// Waits for concurrent workers with a no-progress deadline instead of a fixed wall-clock one: a

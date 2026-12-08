@@ -9,7 +9,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
     using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.Threading;
     using WallstopStudios.UnityHelpers.Tests.Core;
-    using WallstopStudios.UnityHelpers.Tests.TestUtils;
     using Is = UnityEngine.TestTools.Constraints.Is;
 
     [TestFixture]
@@ -244,17 +243,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             start.Set();
             bool allInside = inside.Wait(5000);
             release.Set();
-            bool joined = true;
+            string leaks = string.Empty;
             foreach (Thread worker in workers)
             {
-                bool workerJoined = ProgressJoin.WaitForExit(
-                    worker,
-                    TimeSpan.FromSeconds(5),
-                    out _
-                );
-                joined = joined && workerJoined;
+                if (
+                    !TestUtils.ProgressJoin.WaitForExit(
+                        worker,
+                        TimeSpan.FromSeconds(5),
+                        out string leak
+                    )
+                )
+                {
+                    leaks += leak + " ";
+                }
             }
-            Assert.That(allReady && allInside && joined, Is.True);
+            Assert.That(allReady, Is.True, "Workers did not reach the start barrier.");
+            Assert.That(allInside, Is.True, "Workers did not enter their scopes.");
+            Assert.That(leaks, Is.Empty, "A released worker leaked.");
             Assert.That(failure, Is.Null);
             Assert.That(timeouts, Is.EqualTo(0));
             Assert.That(completed, Is.EqualTo(count));
