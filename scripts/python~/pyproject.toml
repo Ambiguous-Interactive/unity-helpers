@@ -6,7 +6,7 @@ dependencies = []
 
 [dependency-groups]
 browser = [
-    "playwright>=1.64.1",
+    "playwright>=1.65.3",
 ]
 dev = [
     { include-group = "documentation" },
@@ -35,7 +35,7 @@ parallel-tests = [
     "pytest-xdist>=3.8.0",
 ]
 proof = [
-    "z3-solver==5.4.1.0",
+    "z3-solver==5.5.0.0",
 ]
 
 [tool.uv]
