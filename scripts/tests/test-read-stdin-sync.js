@@ -175,7 +175,7 @@ async function main() {
   checkCleanProbe("runner exits 0 with unread, open stdin", runner);
   check(
     "runner reports the oxfmt version",
-    /^\d+\.\d+\.\d+/.test(runner.stdout.trim()),
+    /^(?:Version: )?\d+\.\d+\.\d+$/.test(runner.stdout.trim()),
     `${runner.stdout} ${runner.stderr}`
   );
   check("runner emits no stdin diagnostic", !/stdin/i.test(runner.stderr), runner.stderr);

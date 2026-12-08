@@ -1259,7 +1259,7 @@ function Test-LicensePipeDrain {
 
 function Test-JavaScriptLibraryPreflight {
     # Use the actual installed formatter and repository configuration: a dummy binary
-    # cannot prove that .jslib selection reaches Babel or that syntax errors fail closed.
+    # cannot prove that .jslib selection reaches the JavaScript parser or that syntax errors fail closed.
     $repoRoot = Split-Path -Parent $PSScriptRoot | Split-Path -Parent
     $oxfmtPackage = Join-Path $repoRoot 'node_modules/oxfmt'
     $repoPath = New-TestRepo -ConfigurePushDefaults -GitIgnorePatterns @('node_modules/')
@@ -1292,7 +1292,7 @@ function Test-JavaScriptLibraryPreflight {
         $fix = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Fix', '-Paths', 'Runtime/Bridge.jslib')
         Write-TestResult 'Jslib_FixSucceeds' ($fix.ExitCode -eq 0) "Expected formatter and meta repair success. Output: $($fix.Output)"
         $formatted = [System.IO.File]::ReadAllText($bridgePath)
-        Write-TestResult 'Jslib_FixActuallyFormats' ($formatted -cne $original -and $formatted.Contains('Bridge: function ()')) 'The actual Babel formatter did not rewrite the bridge.'
+        Write-TestResult 'Jslib_FixActuallyFormats' ($formatted -cne $original -and $formatted.Contains('Bridge: function ()')) 'The actual oxfmt JavaScript formatter did not rewrite the bridge.'
         $metaPath = "$bridgePath.meta"
         $meta = if (Test-Path -LiteralPath $metaPath) { [System.IO.File]::ReadAllText($metaPath) } else { '' }
         Write-TestResult 'Jslib_RepairUsesWebGLOnlyPluginImporter' ($meta -match '(?m)^PluginImporter:' -and $meta -match 'Any:\r?\n    second:\r?\n      enabled: 0' -and $meta -match 'WebGL: WebGL\r?\n    second:\r?\n      enabled: 1' -and $meta -notmatch 'DefaultImporter:') 'Repair must disable Any and enable only WebGL.'
@@ -1316,17 +1316,35 @@ function Test-JavaScriptLibraryPreflight {
         Write-TestResult 'Jslib_FormattedStagedBytesMatch' (($stagedBridge -join "`n") -ceq (($formatted -replace "`r`n", "`n").TrimEnd("`n"))) 'Formatted worktree and staged content differ.'
         $recheck = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Paths', 'Runtime/Bridge.jslib')
         Write-TestResult 'Jslib_RecheckPasses' ($recheck.ExitCode -eq 0) "Formatted bridge did not pass. Output: $($recheck.Output)"
+        # A changed path that matches ignorePatterns is skipped, not an error: Prettier exited 0 here,
+        # and oxfmt exits 2 ('Expected at least one target file') unless told to tolerate the miss.
+        $ignoredPath = Join-Path $repoPath 'Samples~/Ignored.jslib'
+        New-Item -ItemType Directory -Path (Split-Path -Parent $ignoredPath) -Force | Out-Null
+        $ignoredContent = "mergeInto(LibraryManager.library,{Ignored:function(){return 1;}});`r`n"
+        [System.IO.File]::WriteAllText($ignoredPath, $ignoredContent)
+        Push-Location $repoPath
+        try { git add -- 'Samples~/Ignored.jslib' }
+        finally { Pop-Location }
+        # Fix mode first: it also stages the plugin meta, so the check run isolates the formatter.
+        $ignoredFix = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Fix', '-Paths', 'Samples~/Ignored.jslib')
+        Write-TestResult 'Jslib_IgnoredOnlyPathFixPasses' ($ignoredFix.ExitCode -eq 0 -and [System.IO.File]::ReadAllText($ignoredPath) -ceq $ignoredContent) "Formatter-ignored path failed or was rewritten in fix mode. Output: $($ignoredFix.Output)"
+        $ignoredCheck = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Paths', 'Samples~/Ignored.jslib')
+        Write-TestResult 'Jslib_IgnoredOnlyPathPasses' ($ignoredCheck.ExitCode -eq 0 -and $ignoredCheck.Output -notmatch 'oxfmt found formatting issues') "Formatter-ignored path failed preflight. Output: $($ignoredCheck.Output)"
+        Push-Location $repoPath
+        try { git rm -q --cached -- 'Samples~/Ignored.jslib' 'Samples~/Ignored.jslib.meta' 2>$null | Out-Null }
+        finally { Pop-Location }
+        Remove-Item -LiteralPath (Split-Path -Parent $ignoredPath) -Recurse -Force
 
         $invalid = "mergeInto(LibraryManager.library, { Bridge: function( });`r`n"
         [System.IO.File]::WriteAllText($bridgePath, $invalid)
         $invalidCheck = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Paths', 'Runtime/Bridge.jslib')
-        Write-TestResult 'Jslib_InvalidSyntaxFailsClosed' ($invalidCheck.ExitCode -eq 1 -and $invalidCheck.Output -match 'SyntaxError' -and $invalidCheck.Output -match 'oxfmt found formatting issues') "Malformed JavaScript was not rejected by Babel. Output: $($invalidCheck.Output)"
+        Write-TestResult 'Jslib_InvalidSyntaxFailsClosed' ($invalidCheck.ExitCode -eq 1 -and $invalidCheck.Output -match 'Unexpected token' -and $invalidCheck.Output -match 'oxfmt found formatting issues') "Malformed JavaScript was not rejected by the oxfmt parser. Output: $($invalidCheck.Output)"
         Write-TestResult 'Jslib_InvalidSyntaxBytesPreserved' ([System.IO.File]::ReadAllText($bridgePath) -ceq $invalid) 'Syntax-error check rewrote the invalid input.'
         Push-Location $repoPath
         try { git add -- Runtime/Bridge.jslib }
         finally { Pop-Location }
         $invalidFix = Invoke-Preflight -RepoPath $repoPath -Arguments @('-Fix', '-Paths', 'Runtime/Bridge.jslib')
-        Write-TestResult 'Jslib_InvalidSyntaxFixFailsClosed' ($invalidFix.ExitCode -eq 1 -and $invalidFix.Output -match 'SyntaxError' -and $invalidFix.Output -match 'oxfmt formatting failed') "Malformed staged JavaScript was not rejected in fix mode. Output: $($invalidFix.Output)"
+        Write-TestResult 'Jslib_InvalidSyntaxFixFailsClosed' ($invalidFix.ExitCode -eq 1 -and $invalidFix.Output -match 'Unexpected token' -and $invalidFix.Output -match 'oxfmt formatting failed') "Malformed staged JavaScript was not rejected in fix mode. Output: $($invalidFix.Output)"
         Push-Location $repoPath
         try { $stagedInvalid = git show ':Runtime/Bridge.jslib' }
         finally { Pop-Location }

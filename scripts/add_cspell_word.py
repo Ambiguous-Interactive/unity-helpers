@@ -27,7 +27,7 @@ def format_config(path: Path) -> None:
         return
     try:
         result = subprocess.run(  # noqa: S603 - fixed formatter and isolated pathname arguments.
-            [node, str(formatter), "--write", "--", str(path)],
+            [node, str(formatter), "--write", "--no-error-on-unmatched-pattern", "--", str(path)],
             cwd=ROOT,
             check=False,
             timeout=120,

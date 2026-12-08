@@ -1532,7 +1532,9 @@ function Invoke-OxfmtOnPaths {
         return 0
     }
 
-    return Invoke-Oxfmt -RepoRoot $RepoRoot -Arguments (@($Arguments) + @('--') + @($existingPaths))
+    # Paths that match ignorePatterns are skipped; without this flag oxfmt exits 2 when every
+    # changed path is ignored (generated skill files, PLAN.md), where Prettier reported success.
+    return Invoke-Oxfmt -RepoRoot $RepoRoot -Arguments (@($Arguments) + @('--no-error-on-unmatched-pattern', '--') + @($existingPaths))
 }
 
 function New-LicenseYearCache {
@@ -2167,7 +2169,7 @@ if ($oxfmtTargets.Count -gt 0) {
             else {
                 $oxfmtExit = Invoke-OxfmtOnPaths `
                     -RepoRoot $repoRoot `
-                    -Arguments @('--write', '--log-level', 'warn') `
+                    -Arguments @('--write') `
                     -Paths $oxfmtTargets
                 if ($oxfmtExit -ne 0) {
                     Write-ErrorMsg "oxfmt formatting failed with exit code $oxfmtExit."
@@ -2404,7 +2406,7 @@ if ($cspellConfigChanged) {
                     if ($oxfmtAvailable) {
                         $cspellOxfmtExit = Invoke-OxfmtOnPaths `
                             -RepoRoot $repoRoot `
-                            -Arguments @('--write', '--log-level', 'warn') `
+                            -Arguments @('--write') `
                             -Paths @('cspell.json')
                         if ($cspellOxfmtExit -ne 0) {
                             Write-ErrorMsg "oxfmt formatting failed for cspell.json after configuration auto-fix with exit code $cspellOxfmtExit."

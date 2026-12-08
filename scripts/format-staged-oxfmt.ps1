@@ -37,7 +37,7 @@ if (-not $node) {
 }
 
 $oxfmtScript = Join-Path -Path $repositoryInfo.RepositoryRoot -ChildPath 'scripts/run-oxfmt.js'
-$oxfmtArgs = @($oxfmtScript, '--write', '--')
+$oxfmtArgs = @($oxfmtScript, '--write', '--no-error-on-unmatched-pattern', '--')
 $oxfmtArgs += $existingPaths
 & node @oxfmtArgs
 if ($LASTEXITCODE -ne 0) {
