@@ -443,8 +443,8 @@ def describe_exit(code: int | None) -> str:
 # The worker script exits only 0 or 1, so any other Windows status names what ended it.
 WINDOWS_EXIT_CAUSES = {
     0xFFFFFFFF: (
-        "another process terminated it: TerminateProcess with exit code -1, "
-        "which .NET Process.Kill and Stop-Process use"
+        "the code TerminateProcess records for .NET Process.Kill and Stop-Process; "
+        "the worker script itself exits only 0 or 1"
     ),
     0xC0000005: "PowerShell crashed with an access violation",
     0xC00000FD: "PowerShell crashed with a stack overflow",
@@ -469,15 +469,20 @@ def exit_cause(code: int | None, platform: str = sys.platform) -> str | None:
     return None
 
 
-EXIT_EVIDENCE_SECONDS = 60
+EXIT_EVIDENCE_SECONDS = 20
+# Evidence is skipped when less than this much of the mode budget remains, so a capture never
+# turns one failed worker into a controller timeout that fails every outcome.
+EXIT_EVIDENCE_RESERVE_SECONDS = 120
 EVENT_LOG_QUERY = (
     "*[System[Provider[@Name='.NET Runtime' or @Name='Application Error' or "
     "@Name='Windows Error Reporting' or @Name='Application Hang'] and "
     "TimeCreated[timediff(@SystemTime) <= 1800000]]]"
 )
+# Command lines are left out: Unity activation passes -username and -password on them.
 PROCESS_SNAPSHOT = (
-    "Get-CimInstance Win32_Process -OperationTimeoutSec 30 | "
-    "Select-Object ProcessId, ParentProcessId, Name, CreationDate, CommandLine | "
+    "[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); "
+    "Get-CimInstance Win32_Process -OperationTimeoutSec 15 | "
+    "Select-Object ProcessId, ParentProcessId, Name, CreationDate, ExecutablePath | "
     "ConvertTo-Json -Depth 2"
 )
 
@@ -505,69 +510,82 @@ def exit_evidence_commands(shell: str) -> dict[str, list[str]]:
     }
 
 
-def run_evidence_command(command: list[str]) -> str:
+def run_evidence_command(command: list[str]) -> tuple[str, str]:
+    """Return a command's stdout and, separately, its stderr and any failing exit code."""
     result = subprocess.run(  # noqa: S603 - fixed OS tools and the controller's own shell.
         command,
         capture_output=True,
         check=False,
         timeout=EXIT_EVIDENCE_SECONDS,
     )
-    text = (result.stdout + result.stderr).decode("utf-8", "backslashreplace")
+    errors = result.stderr.decode("utf-8", "backslashreplace")
     if result.returncode:
-        text += f"\n[command exited {result.returncode}]\n"
-    return text
+        errors += f"[command exited {result.returncode}]\n"
+    return result.stdout.decode("utf-8", "backslashreplace"), errors
 
 
 def capture_exit_evidence(
     worker: Worker,
     commands: dict[str, list[str]],
-    runner: Callable[[list[str]], str] = run_evidence_command,
+    runner: Callable[[list[str]], tuple[str, str]] = run_evidence_command,
 ) -> None:
     """Save host state at the moment a worker died; a failed capture is recorded, not raised."""
     folder = Path(str(worker.mode.parameters["ArtifactsPath"]))
     for name, command in commands.items():
         try:
-            text = runner(command)
+            output, errors = runner(command)
         except (OSError, subprocess.SubprocessError) as error:
-            text = f"[capture failed: {type(error).__name__}: {error}]\n"
-        try:
-            folder.mkdir(parents=True, exist_ok=True)
-            (folder / name).write_text(redact_credentials(text)[0], encoding="utf-8")
-        except OSError as error:
-            print(
-                f"Could not save {name} for the {worker.mode.key} worker: {error}",
-                flush=True,
-            )
+            output, errors = "", f"[capture failed: {type(error).__name__}: {error}]\n"
+        files = {name: output}
+        if errors:
+            files[name + ".stderr.txt"] = errors
+        for file_name, text in files.items():
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / file_name).write_text(redact_credentials(text)[0], encoding="utf-8")
+            except OSError as error:
+                print(f"Could not save {file_name} for {worker.mode.key}: {error}", flush=True)
 
 
-def note_worker_exit(
-    worker: Worker,
-    commands: dict[str, list[str]] | None,
-    runner: Callable[[list[str]], str] = run_evidence_command,
-) -> None:
+def exit_evidence_capture(
+    commands: dict[str, list[str]],
+    deadline: float,
+    runner: Callable[[list[str]], tuple[str, str]] = run_evidence_command,
+    clock: Callable[[], float] = time.monotonic,
+) -> Callable[[Worker], None]:
+    """Capture host evidence once per run, and only while the mode budget can absorb it."""
+    taken = False
+
+    def capture(worker: Worker) -> None:
+        nonlocal taken
+        if taken:
+            return
+        taken = True
+        if deadline - clock() < EXIT_EVIDENCE_RESERVE_SECONDS:
+            print(f"Host evidence for {worker.mode.key} skipped: mode budget nearly spent.")
+            return
+        capture_exit_evidence(worker, commands, runner)
+
+    return capture
+
+
+def note_worker_exit(worker: Worker, capture: Callable[[Worker], None] | None = None) -> None:
     """Report a failed worker when it dies, not when the last mode finishes."""
     code = worker.process.returncode
-    if code == 0 or worker.forced:
+    if code == 0:
         return
-    try:
-        seconds = cast("float", worker.ended) - worker.started
-        when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        cause = exit_cause(code)
-        detail = f": {cause}" if cause else ""
-        print(
-            f"Unity mode worker {worker.mode.key} {describe_exit(code)} at {when}, "
-            f"{seconds:.0f} s after it started{detail}.",
-            flush=True,
-        )
-        # Exit 1 is the worker script's own failure path; anything else ended it from outside.
-        if commands and code != 1:
-            capture_exit_evidence(worker, commands, runner)
-    except Exception as error:
-        with contextlib.suppress(OSError, ValueError):
-            print(
-                f"Could not record the {worker.mode.key} worker exit: {type(error).__name__}",
-                flush=True,
-            )
+    seconds = cast("float", worker.ended) - worker.started
+    when = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    cause = exit_cause(code)
+    detail = f": {cause}" if cause else ""
+    print(
+        f"Unity mode worker {worker.mode.key} {describe_exit(code)} at {when}, "
+        f"{seconds:.0f} s after it started{detail}.",
+        flush=True,
+    )
+    # Exit 1 is the worker script's own failure path; other codes need host evidence.
+    if capture is not None and code != 1:
+        capture(worker)
 
 
 def report_failed_workers(workers: list[Worker]) -> None:
@@ -756,12 +774,14 @@ def run(
                     worker_logs[mode.key] = stream
                     workers.append(launch(mode, private, shell, environment, stream, windows_job))
 
-            evidence = exit_evidence_commands(shell) if windows_job is not None else None
+            capture = None
+            if windows_job is not None:
+                capture = exit_evidence_capture(exit_evidence_commands(shell), started + timeout)
             wait(
                 workers,
                 started + timeout,
                 fill_available_slots,
-                lambda worker: note_worker_exit(worker, evidence),
+                lambda worker: note_worker_exit(worker, capture),
             )
             if windows_job is not None:
                 job, windows_job = windows_job, None
