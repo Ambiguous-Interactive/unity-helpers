@@ -84,6 +84,13 @@ tasks only during triage, and record why in the session log.
 
 ## Deliver and Close
 
+- Never rerun a failed CI job, workflow or attempt to reach green, and never call a rerun an
+  "extra sample". Root-cause every red job from its logs and artifacts, record the evidence on
+  the canonical issue, and land a durable fix for the failure class. When the cause is not the
+  pull request, mark the pull request blocked on that issue and take the fix as the next task, or
+  ask the owner. A green result after an unexplained red is not evidence. A job that exits on its
+  stale-head guard after a newer head was pushed is superseded, not a defect: the current head's
+  own run gates the pull request.
 - Run the applicable local checks before publishing. Run the repository feedback backstop after
   every push and before merge. Read inline threads, conversation, review summaries, and check
   annotations. Reproduce findings before changing code. Require applicable CI and required reviews on the current head.
