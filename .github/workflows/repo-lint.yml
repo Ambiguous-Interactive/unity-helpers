@@ -65,7 +65,7 @@ jobs:
       # "Dependencies lock file is not found". Same split as local-gates.yml, for the same reason.
       - name: Setup Node.js (cached)
         if: ${{ hashFiles('package-lock.json') != '' }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "22"
           cache: "npm"
@@ -73,7 +73,7 @@ jobs:
 
       - name: Setup Node.js (no cache)
         if: ${{ hashFiles('package-lock.json') == '' }}
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "22"
 
@@ -110,7 +110,7 @@ jobs:
         id: actionlint
         if: ${{ matrix.shard == 2 }}
         continue-on-error: true
-        uses: raven-actions/actionlint@3d39aea434753780c3b3d4a1a31c854b4dbf49d7
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816
 
       # strict: true and file_or_dir carried over verbatim from the retired yaml-format-lint.yml.
       # Without strict, yamllint's warning-level findings stop failing the job, which would have

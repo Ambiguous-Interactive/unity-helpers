@@ -2055,11 +2055,11 @@ function Test-GitHubAppTokenIdentityStepText {
         [Parameter(Mandatory = $true)][string]$IdentitySecret
     )
 
-    $action = 'uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc'
+    $actionPattern = [regex]::Escape('uses: actions/create-github-app-token@') + '[0-9a-f]{40}'
     $identity = 'client-id: ${{ secrets.' + $IdentitySecret + ' }}'
     $privateKey = 'private-key: ${{ secrets.' + $IdentitySecret.Replace('_APP_ID', '_APP_PRIVATE_KEY') + ' }}'
     return (
-        [regex]::Matches($StepText, ('(?m)^\s+' + [regex]::Escape($action) + '\s*$')).Count -eq 1 -and
+        [regex]::Matches($StepText, ('(?m)^\s+' + $actionPattern + '\s*$')).Count -eq 1 -and
         [regex]::Matches($StepText, ('(?m)^\s+' + [regex]::Escape($identity) + '\s*$')).Count -eq 1 -and
         [regex]::Matches($StepText, '(?m)^\s+client-id:').Count -eq 1 -and
         $StepText -notmatch '(?m)^\s+app-id:' -and

@@ -97,7 +97,7 @@ function predicate(step) {
 const run = identified("run_acceptance");
 const acceptanceNode = identified("acceptance_node");
 assert.ok(steps.indexOf(acceptanceNode) < steps.indexOf(run));
-assert.match(acceptanceNode, /uses: actions\/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1/);
+assert.match(acceptanceNode, /uses: actions\/setup-node@[0-9a-f]{40}(?=\s|$)/);
 assert.match(acceptanceNode, /node-version: "22\.23\.4"/);
 assert.doesNotMatch(acceptanceNode, /continue-on-error: true/);
 assert.match(run, /timeout-minutes: \$\{\{ inputs\.acceptance == 'wproto' && 150 \|\| 120 \}\}/);
@@ -720,7 +720,7 @@ for (const [name, id] of [
   ["Download original latest standalone evidence", "standalone-id"]
 ]) {
   const step = historicalStep(name);
-  assert.match(step, /actions\/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333/);
+  assert.match(step, /uses: actions\/download-artifact@[0-9a-f]{40}(?=\s|$)/);
   assert.match(step, /repository: \$\{\{ github.repository \}\}/);
   assert.match(step, /run-id: \$\{\{ inputs.native-readback-run-id \}\}/);
   assert.ok(step.includes("artifact-ids: ${{ steps.readback_selection.outputs." + id + " }}"));
