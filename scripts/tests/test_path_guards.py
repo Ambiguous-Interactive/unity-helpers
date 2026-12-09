@@ -35,6 +35,11 @@ def wrap(statement: str) -> str:
         ),
         pytest.param("if (String.IsNullOrEmpty(_outputDir)) return;", "_outputDir", id="dir"),
         pytest.param(
+            "if (string.IsNullOrEmpty(settings.IOPath)) return;",
+            "settings.IOPath",
+            id="acronym-path",
+        ),
+        pytest.param(
             "if (Text.IsNullOrEmpty(outputPath)) return;",
             "outputPath",
             id="string-type-alias",
@@ -85,7 +90,7 @@ def production_tree(root: Path) -> None:
 def test_planted_violation_is_red(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     production_tree(tmp_path)
     plant(tmp_path, "Editor/Planted.cs", "if (string.IsNullOrEmpty(assetPath)) return;")
-    assert gate.main(["--root", str(tmp_path)]) == 1
+    assert gate.main(["--root", str(tmp_path), "--ignore-allowlist"]) == 1
     error = capsys.readouterr().err
     assert "file=Editor/Planted.cs,line=5" in error
     assert "use string.IsNullOrWhiteSpace, or add an ALLOWLIST entry" in error
@@ -94,7 +99,17 @@ def test_planted_violation_is_red(tmp_path: Path, capsys: pytest.CaptureFixture[
 def test_tests_tree_is_out_of_scope(tmp_path: Path) -> None:
     production_tree(tmp_path)
     plant(tmp_path, "Tests/Editor/Fixture.cs", "if (string.IsNullOrEmpty(path)) return;")
-    assert gate.main(["--root", str(tmp_path)]) == 0
+    assert gate.main(["--root", str(tmp_path), "--ignore-allowlist"]) == 0
+
+
+def test_ignore_allowlist_isolates_fixture_trees(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    production_tree(tmp_path)
+    monkeypatch.setattr(
+        gate, "ALLOWLIST", {("Runtime/Missing.cs", "filePath"): gate.Allowance(1, "reason")}
+    )
+    assert gate.main(["--root", str(tmp_path), "--ignore-allowlist"]) == 0
 
 
 def allow(monkeypatch: pytest.MonkeyPatch, count: int) -> None:
@@ -138,7 +153,7 @@ def test_stale_allowlist_count_is_red(
 def test_empty_corpus_fails(tmp_path: Path) -> None:
     (tmp_path / "Runtime").mkdir()
     (tmp_path / "Editor").mkdir()
-    assert gate.main(["--root", str(tmp_path)]) == 1
+    assert gate.main(["--root", str(tmp_path), "--ignore-allowlist"]) == 1
 
 
 @pytest.mark.parametrize(
@@ -156,7 +171,13 @@ def test_command_line_reports_through_its_exit_code(
         source = wrap(f"if ({guard}) return;").replace("void M()", "void M(string path)")
         (tmp_path / folder / "Guard.cs").write_text(source, encoding="utf-8")
     result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts/lint_path_guards.py"), "--root", str(tmp_path)],
+        [
+            sys.executable,
+            str(ROOT / "scripts/lint_path_guards.py"),
+            "--root",
+            str(tmp_path),
+            "--ignore-allowlist",
+        ],
         capture_output=True,
         text=True,
         check=False,

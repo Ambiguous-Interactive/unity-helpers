@@ -55,7 +55,11 @@ def final_name(argument: str) -> str | None:
 
 def is_path_name(name: str) -> bool:
     bare = name.lstrip("_")
-    return bare.lower() in WHOLE_NAMES or CAMEL_SUFFIX.search(bare) is not None
+    return (
+        bare.lower() in WHOLE_NAMES
+        or CAMEL_SUFFIX.search(bare) is not None
+        or bare.endswith(PATH_SUFFIXES)
+    )
 
 
 def argument_end(code: str, start: int) -> int | None:
@@ -88,7 +92,10 @@ def analyze_source(relative: str, source: str) -> list[Violation]:
     return violations
 
 
-def scan(root: Path) -> tuple[list[tuple[Violation, int]], list[tuple[str, str, int]], int]:
+def scan(
+    root: Path, allowlist: dict[tuple[str, str], Allowance] | None = None
+) -> tuple[list[tuple[Violation, int]], list[tuple[str, str, int]], int]:
+    selected_allowlist = ALLOWLIST if allowlist is None else allowlist
     files = source_files(root, SOURCE_ROOTS)
     grouped: dict[tuple[str, str], list[Violation]] = {}
     for path in files:
@@ -97,13 +104,13 @@ def scan(root: Path) -> tuple[list[tuple[Violation, int]], list[tuple[str, str, 
             grouped.setdefault((violation.path, violation.argument), []).append(violation)
     found: list[tuple[Violation, int]] = []
     for key, violations in grouped.items():
-        allowance = ALLOWLIST.get(key)
+        allowance = selected_allowlist.get(key)
         allowed = 0 if allowance is None else allowance.count
         if len(violations) > allowed:
             found.extend((violation, allowed) for violation in violations)
     stale = sorted(
         (path, argument, allowance.count)
-        for (path, argument), allowance in ALLOWLIST.items()
+        for (path, argument), allowance in selected_allowlist.items()
         if len(grouped.get((path, argument), [])) < allowance.count
     )
     return found, stale, len(files)
@@ -113,11 +120,13 @@ def main(argv: list[str] | None = None) -> int:
     configure_output()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--ignore-allowlist", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     arguments = parser.parse_args(argv)
     root = arguments.root.resolve()
+    allowlist = {} if arguments.ignore_allowlist else ALLOWLIST
     try:
-        violations, stale, file_count = scan(root)
+        violations, stale, file_count = scan(root, allowlist)
     except ValueError as error:
         print(f"{LABEL} {error}", file=sys.stderr)
         return 1
