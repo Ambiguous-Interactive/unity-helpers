@@ -432,7 +432,7 @@ Use `TrackedDelayExtensions` when an owner has several one-shot callbacks pendin
 `List<Coroutine>` per owner, schedule through `ExecuteTrackedAfterDelay` or
 `TryExecuteTrackedAfterDelay`, and call `StopTrackedDelays` from that owner's `OnDisable` or
 `OnDestroy`. A callback removes its handle before it runs, including when it throws or schedules
-more work. Nonpositive, NaN and infinite delays resume after scaled time advances, like a zero-second delay.
+more work. Nonpositive, NaN and infinite delays all resume on the next frame, even while scaled time is frozen.
 
 `TryExecuteTrackedAfterDelay` returns false for a missing owner, inactive GameObject, missing list
 or missing callback. `ExecuteTrackedAfterDelay` throws `ArgumentNullException` for a missing or

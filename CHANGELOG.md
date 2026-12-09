@@ -72,7 +72,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Change `Helpers.HasEnoughTimePassed` to count an elapsed time equal to the duration as passed, and to stay exact at large `Time.time` values. `ExecuteFunctionAfterDelay` now waits one frame for a negative delay too ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
+- Change `Helpers.HasEnoughTimePassed` to the exact, inclusive elapsed check, so large `Time.time` values no longer round a wait. Zero or negative delays now defer one frame, and `ExecuteOverTime` with zero duration runs its first action immediately ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
+- Change `ExecuteTrackedAfterDelay` with a zero delay to resume on the next frame even while scaled time is frozen ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
 - Change JSON loads of colors, `Color32` and quaternions that omit `a` or `w` to read 0, matching Unity. A hand-written `{"r":1,"g":0,"b":0}` now loads transparent; write `"a":1` (`Color`) or `"a":255` (`Color32`) for opaque ([#1439](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1439)).
 - Move validation workspace mutation snapshots onto typed deep copies, preserving rollback, persistence failure handling and Undo behavior ([#870](https://github.com/Ambiguous-Interactive/unity-helpers/issues/870)).
 - Move dictionary apply recovery records onto the package JSON serializer, preserving numeric enums, field names, recovery hashes and legacy v1/v2 payload reads ([#870](https://github.com/Ambiguous-Interactive/unity-helpers/issues/870)).
