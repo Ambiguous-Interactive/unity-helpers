@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     using System.Collections.Generic;
     using System.Threading;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
     using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
@@ -263,7 +264,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             List<object> workerReused = null;
             Exception workerFailure = null;
             int workerStage = 0;
-            Thread worker = new(() =>
+            Thread worker = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {
@@ -287,14 +288,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                 {
                     Volatile.Write(ref workerStage, 7);
                 }
-            })
-            {
-                IsBackground = true,
-            };
+            });
             worker.Start();
-            bool joined = worker.Join(TimeSpan.FromSeconds(5));
+            bool joined = ProgressJoin.WaitForExit(
+                worker,
+                TimeSpan.FromSeconds(5),
+                out string leak
+            );
             TestContext.WriteLine(
-                $"Worker joined={joined}; stage={Volatile.Read(ref workerStage)}; "
+                $"Worker joined={joined} {leak}; stage={Volatile.Read(ref workerStage)}; "
                     + $"state={worker.ThreadState}; failure={workerFailure}"
             );
             Assert.IsTrue(joined, "Worker must finish its pure managed operations.");

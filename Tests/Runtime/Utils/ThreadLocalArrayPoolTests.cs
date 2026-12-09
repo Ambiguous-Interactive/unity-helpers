@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using WallstopStudios.UnityHelpers.Utils;
 #if !UNITY_WEBGL && !SINGLE_THREADED
     using System.Threading;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 #endif
 
     [TestFixture]
@@ -166,7 +167,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             int[] workerArray = null;
             transferred[0] = 44;
             Exception failure = null;
-            Thread worker = new(() =>
+            Thread worker = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {
@@ -183,9 +184,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                     failure = exception;
                 }
             });
-            worker.IsBackground = true;
             worker.Start();
-            Assert.IsTrue(worker.Join(TimeSpan.FromSeconds(10)), "Worker did not stop.");
+            Assert.IsTrue(
+                ProgressJoin.WaitForExit(worker, TimeSpan.FromSeconds(10), out string leak),
+                $"Worker did not stop. {leak}"
+            );
             Assert.IsTrue(failure == null, failure?.ToString());
             Assert.IsTrue(workerArray != null);
             Assert.AreSame(main, pool.Rent());

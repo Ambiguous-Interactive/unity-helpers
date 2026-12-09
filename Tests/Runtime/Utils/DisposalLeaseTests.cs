@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Utils
 {
+    using System;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Threading;
@@ -309,7 +310,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Utils
             int before = DisposalLeases.SlotsCreated;
             int failures = 0;
 
-            Thread producer = new(() =>
+            Thread producer = ProgressJoin.CreateWorker(() =>
             {
                 DisposalLease previous = default;
                 for (int i = 0; i < Count; ++i)
@@ -348,7 +349,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Utils
                     break;
                 }
             }
-            Assert.IsTrue(producer.Join(10000), "The cross-thread claim worker did not finish.");
+            Assert.IsTrue(
+                ProgressJoin.WaitForExit(producer, TimeSpan.FromSeconds(10), out string leak),
+                $"The cross-thread claim worker did not finish. {leak}"
+            );
 
             Assert.That(failures, Is.Zero);
             Assert.That(

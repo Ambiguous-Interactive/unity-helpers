@@ -200,7 +200,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             for (int index = 0; index < count; ++index)
             {
                 int value = index + 1;
-                workers[index] = new Thread(() =>
+                workers[index] = TestUtils.ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {
@@ -236,20 +236,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                         Interlocked.CompareExchange(ref failure, exception, null);
                     }
                 });
-                workers[index].IsBackground = true;
                 workers[index].Start();
             }
             bool allReady = ready.Wait(5000);
             start.Set();
             bool allInside = inside.Wait(5000);
             release.Set();
-            bool joined = true;
+            string leaks = string.Empty;
             foreach (Thread worker in workers)
             {
-                bool workerJoined = worker.Join(5000);
-                joined = joined && workerJoined;
+                if (
+                    !TestUtils.ProgressJoin.WaitForExit(
+                        worker,
+                        TimeSpan.FromSeconds(5),
+                        out string leak
+                    )
+                )
+                {
+                    leaks += leak + " ";
+                }
             }
-            Assert.That(allReady && allInside && joined, Is.True);
+            Assert.That(allReady, Is.True, "Workers did not reach the start barrier.");
+            Assert.That(allInside, Is.True, "Workers did not enter their scopes.");
+            Assert.That(leaks, Is.Empty, "A released worker leaked.");
             Assert.That(failure, Is.Null);
             Assert.That(timeouts, Is.EqualTo(0));
             Assert.That(completed, Is.EqualTo(count));

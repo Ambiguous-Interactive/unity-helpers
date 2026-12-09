@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tests.Threading
 {
     using System;
+    using System.Collections.Generic;
     using System.Diagnostics;
     using System.Threading;
     using System.Threading.Tasks;
@@ -19,7 +20,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         private static readonly TimeSpan GenerousHardCap = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan ShortHardCap = TimeSpan.FromMilliseconds(200);
 
-        private static (ProgressJoinResult Result, bool WorkerExited) JoinBlockedWorker(
+        private static (
+            ProgressJoinResult Result,
+            bool WorkerExited,
+            string Leak
+        ) JoinBlockedWorker(
             bool useTasks,
             Func<long> progress,
             TimeSpan hardCap,
@@ -38,10 +43,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 }
                 else
                 {
-                    thread = new Thread(() => release.Wait(GenerousHardCap))
-                    {
-                        IsBackground = true,
-                    };
+                    thread = ProgressJoin.CreateWorker(() => release.Wait(GenerousHardCap));
                     thread.Start();
                     result = ProgressJoin.JoinAll(
                         new[] { thread },
@@ -56,8 +58,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 release.Set();
             }
 
-            bool exited = useTasks ? task.Wait(GenerousHardCap) : thread.Join(GenerousHardCap);
-            return (result, exited);
+            string leak = string.Empty;
+            bool exited = useTasks
+                ? task.Wait(GenerousHardCap)
+                : ProgressJoin.WaitForExit(thread, GenerousHardCap, out leak);
+            return (result, exited, leak);
         }
 
         private static void IgnoreWithoutWorkerThreads()
@@ -95,7 +100,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 return call;
             };
 
-            (ProgressJoinResult result, bool workerExited) = JoinBlockedWorker(
+            (ProgressJoinResult result, bool workerExited, string leak) = JoinBlockedWorker(
                 useTasks,
                 progressThenRelease,
                 GenerousHardCap,
@@ -107,7 +112,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             Assert.That(result.HardCapExceeded, Is.False, result.ToString());
             Assert.That(result.Elapsed, Is.GreaterThan(StallTimeout), result.ToString());
             Assert.That(result.PendingWorkers, Is.Empty);
-            Assert.That(workerExited, Is.True);
+            Assert.That(workerExited, Is.True, $"The released worker leaked. {leak}");
         }
 
         [TestCase(false, TestName = "ProgressingWorker.Threads.PlainJoinTimesOut")]
@@ -135,6 +140,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
 
             bool joinedInTime = false;
             bool workerExited = false;
+            string leak = string.Empty;
             Task task = null;
             Thread thread = null;
             try
@@ -146,7 +152,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 }
                 else
                 {
-                    Thread started = new(() => body()) { IsBackground = true };
+                    Thread started = ProgressJoin.CreateWorker(() => body());
                     started.Start();
                     thread = started;
                     joinedInTime = thread.Join(StallTimeout);
@@ -161,7 +167,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 }
                 else if (thread != null)
                 {
-                    workerExited = thread.Join(GenerousHardCap);
+                    workerExited = ProgressJoin.WaitForExit(thread, GenerousHardCap, out leak);
                 }
                 else
                 {
@@ -179,7 +185,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                 Is.False,
                 "A fixed deadline equal to the stall timeout must fail a worker that is still progressing."
             );
-            Assert.That(workerExited, Is.True);
+            Assert.That(workerExited, Is.True, $"The released worker leaked. {leak}");
             Assert.That(Interlocked.Read(ref steps), Is.EqualTo(ProgressingSteps));
         }
 
@@ -191,7 +197,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             using ManualResetEventSlim release = new(false);
             TimeSpan stallBound = TimeSpan.FromTicks(StallTimeout.Ticks * 10);
 
-            (ProgressJoinResult result, bool workerExited) = JoinBlockedWorker(
+            (ProgressJoinResult result, bool workerExited, string leak) = JoinBlockedWorker(
                 useTasks,
                 () => 0,
                 GenerousHardCap,
@@ -205,7 +211,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             Assert.That(result.Elapsed, Is.LessThan(stallBound), result.ToString());
             Assert.That(result.TimeSinceProgress, Is.GreaterThanOrEqualTo(StallTimeout));
             Assert.That(result.PendingWorkers, Is.EqualTo(new[] { 0 }));
-            Assert.That(workerExited, Is.True, "The released worker leaked.");
+            Assert.That(workerExited, Is.True, $"The released worker leaked. {leak}");
         }
 
         [TestCase(false, TestName = "EndlessWorker.Threads.HitsHardCap")]
@@ -216,7 +222,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             using ManualResetEventSlim release = new(false);
             long polls = 0;
 
-            (ProgressJoinResult result, bool workerExited) = JoinBlockedWorker(
+            (ProgressJoinResult result, bool workerExited, string leak) = JoinBlockedWorker(
                 useTasks,
                 () => Interlocked.Increment(ref polls),
                 ShortHardCap,
@@ -229,7 +235,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             Assert.That(result.Elapsed, Is.GreaterThanOrEqualTo(ShortHardCap), result.ToString());
             Assert.That(result.LastProgress, Is.GreaterThan(1));
             Assert.That(result.PendingWorkers, Is.EqualTo(new[] { 0 }));
-            Assert.That(workerExited, Is.True, "The released worker leaked.");
+            Assert.That(workerExited, Is.True, $"The released worker leaked. {leak}");
         }
 
         [Test]
@@ -312,6 +318,182 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
                     GenerousHardCap
                 )
             );
+        }
+
+        [TestCase(0, TestName = "WaitForExit.AlreadyStopped.ReturnsWithoutSleeping")]
+        [TestCase(1, TestName = "WaitForExit.StopsAfterOneTimedOutJoin.Exited")]
+        [TestCase(3, TestName = "WaitForExit.StopsAfterThreeTimedOutJoins.Exited")]
+        public void WaitForExitTrustsIsAliveOverATimedOutJoin(int aliveChecks)
+        {
+            /*
+                Every native wait here "times out" (returns at once), as Thread.Join did for an
+                IL2CPP worker whose IsAlive was already false (#1479). A Join-only check would call
+                each of these workers leaked; the IsAlive witness must not.
+            */
+            int checks = 0;
+            int sleeps = 0;
+
+            bool exited = ProgressJoin.WaitForExit(
+                () => checks++ < aliveChecks,
+                _ => sleeps++,
+                () => "Running",
+                () => TimeSpan.Zero,
+                GenerousHardCap,
+                out string diagnostic
+            );
+
+            Assert.That(exited, Is.True, diagnostic);
+            Assert.That(diagnostic, Is.Empty);
+            Assert.That(sleeps, Is.EqualTo(aliveChecks));
+        }
+
+        [Test]
+        public void WaitForExitReportsAWorkerStillRunningAtTheCap()
+        {
+            int sleeps = 0;
+
+            bool exited = ProgressJoin.WaitForExit(
+                () => true,
+                _ => sleeps++,
+                () => "WaitSleepJoin",
+                () => TimeSpan.Zero,
+                TimeSpan.Zero,
+                out string diagnostic
+            );
+
+            Assert.That(exited, Is.False);
+            Assert.That(sleeps, Is.Zero);
+            Assert.That(diagnostic, Does.Contain("still running"));
+            Assert.That(diagnostic, Does.Contain("WaitSleepJoin"));
+            Assert.That(diagnostic, Does.Contain("cap 0 ms"));
+        }
+
+        [Test]
+        public void WaitForExitRefusesAMissingOrUnstartedWorker()
+        {
+            Assert.Throws<ArgumentNullException>(() =>
+                ProgressJoin.WaitForExit(null, GenerousHardCap, out _)
+            );
+            Assert.Throws<ArgumentException>(() =>
+                ProgressJoin.WaitForExit(new Thread(() => { }), GenerousHardCap, out _)
+            );
+        }
+
+        [Test]
+        public void WaitForExitSeesAReleasedThreadStop()
+        {
+            IgnoreWithoutWorkerThreads();
+            ManualResetEventSlim release = new(false);
+            int observed = 0;
+            Thread worker = ProgressJoin.CreateWorker(() =>
+            {
+                release.Wait();
+                observed = 42;
+            });
+            worker.Start();
+
+            bool exitedWhileBlocked = false;
+            string blocked = string.Empty;
+            bool exited = false;
+            string leak = string.Empty;
+            try
+            {
+                exitedWhileBlocked = ProgressJoin.WaitForExit(worker, ShortHardCap, out blocked);
+            }
+            finally
+            {
+                release.Set();
+                exited = ProgressJoin.WaitForExit(worker, GenerousHardCap, out leak);
+                if (exited)
+                {
+                    release.Dispose();
+                }
+            }
+
+            Assert.That(exitedWhileBlocked, Is.False, "A blocked worker must count as running.");
+            Assert.That(blocked, Does.Contain("still running"));
+            Assert.That(exited, Is.True, leak);
+            Assert.That(worker.IsAlive, Is.False);
+            Assert.That(observed, Is.EqualTo(42), "The worker's last write must be visible.");
+        }
+
+        [Test]
+        public void WaitForExitRefusesAThreadWithoutAFinishedFlag()
+        {
+            IgnoreWithoutWorkerThreads();
+            Thread plain = new(() => { }) { IsBackground = true };
+            plain.Start();
+            try
+            {
+                ArgumentException refused = Assert.Throws<ArgumentException>(() =>
+                    ProgressJoin.WaitForExit(plain, GenerousHardCap, out _)
+                );
+                Assert.That(refused.Message, Does.Contain(nameof(ProgressJoin.CreateWorker)));
+            }
+            finally
+            {
+                plain.Join(GenerousHardCap);
+            }
+        }
+
+        [Test]
+        public void WaitForExitNeverSleepsPastTheCap()
+        {
+            /*
+                The clock advances only by the sleeps the helper asks for, so the result does not
+                depend on the scheduler. A 30 ms cap polls every 7 ms; an unbounded last poll
+                would ask for 7 ms with 2 ms left.
+            */
+            TimeSpan now = TimeSpan.Zero;
+            TimeSpan cap = TimeSpan.FromMilliseconds(30);
+            List<int> requests = new();
+
+            bool exited = ProgressJoin.WaitForExit(
+                () => true,
+                milliseconds =>
+                {
+                    Assert.That(
+                        milliseconds,
+                        Is.LessThanOrEqualTo((cap - now).TotalMilliseconds),
+                        "A sleep was longer than the time left before the cap."
+                    );
+                    requests.Add(milliseconds);
+                    now += TimeSpan.FromMilliseconds(milliseconds);
+                },
+                () => "Running",
+                () => now,
+                cap,
+                out string diagnostic
+            );
+
+            Assert.That(exited, Is.False, diagnostic);
+            Assert.That(now, Is.EqualTo(cap));
+            Assert.That(requests, Is.EqualTo(new[] { 7, 7, 7, 7, 2 }));
+        }
+
+        [Test]
+        public void WaitForExitFailsAWorkerThatOutlivesTheCap()
+        {
+            /*
+                The worker stops half a millisecond after the cap. It is still running when the
+                last bounded sleep ends exactly at the cap, so it must count as leaked rather than
+                pass because it exited during an overlong final sleep.
+            */
+            TimeSpan now = TimeSpan.Zero;
+            TimeSpan cap = TimeSpan.FromMilliseconds(30);
+            TimeSpan stopsAt = cap + TimeSpan.FromMilliseconds(0.5);
+
+            bool exited = ProgressJoin.WaitForExit(
+                () => now < stopsAt,
+                milliseconds => now += TimeSpan.FromMilliseconds(milliseconds),
+                () => "Running",
+                () => now,
+                cap,
+                out string diagnostic
+            );
+
+            Assert.That(exited, Is.False, "A worker alive at the cap must not pass.");
+            Assert.That(diagnostic, Does.Contain("still running"));
         }
 
         [Test]

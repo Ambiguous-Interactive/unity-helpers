@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Helper.Logging;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -830,7 +831,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 for (int w = 0; w < workerCount; ++w)
                 {
                     int offset = w;
-                    workers[w] = new Thread(() =>
+                    workers[w] = ProgressJoin.CreateWorker(() =>
                     {
                         try
                         {
@@ -847,7 +848,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                             _ = Interlocked.CompareExchange(ref failure, e, null);
                         }
                     });
-                    workers[w].IsBackground = true;
                     workers[w].Start();
                 }
 
@@ -860,8 +860,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 foreach (Thread worker in workers)
                 {
                     Assert.IsTrue(
-                        worker.Join(TimeSpan.FromSeconds(30)),
-                        "A worker did not finish inside its budget"
+                        ProgressJoin.WaitForExit(worker, TimeSpan.FromSeconds(30), out string leak),
+                        $"A worker did not finish inside its budget. {leak}"
                     );
                 }
             }
@@ -887,7 +887,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             try
             {
                 Exception failure = null;
-                Thread writer = new(() =>
+                Thread writer = ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {
@@ -897,12 +897,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                     {
                         failure = e;
                     }
-                })
-                {
-                    IsBackground = true,
-                };
+                });
                 writer.Start();
-                Assert.IsTrue(writer.Join(TimeSpan.FromSeconds(30)), "writer did not finish");
+                Assert.IsTrue(
+                    ProgressJoin.WaitForExit(writer, TimeSpan.FromSeconds(30), out string leak),
+                    $"writer did not finish. {leak}"
+                );
                 Assert.IsTrue(failure == null, failure?.ToString());
                 Assert.IsFalse(WallstopStudiosLogger.IsGlobalLoggingEnabled());
             }

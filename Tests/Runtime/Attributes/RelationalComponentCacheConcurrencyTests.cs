@@ -13,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
     using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
 #if !SINGLE_THREADED
     using System.Threading;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 #endif
 
     /// <summary>
@@ -160,7 +161,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             for (int index = 0; index < LookupThreadCount; ++index)
             {
                 int slot = index;
-                workers[slot] = new Thread(() =>
+                workers[slot] = ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {
@@ -207,8 +208,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             foreach (Thread worker in workers)
             {
                 Assert.IsTrue(
-                    worker.Join(ThreadJoinTimeout),
-                    "A worker did not finish within the join timeout, which is a deadlock."
+                    ProgressJoin.WaitForExit(worker, ThreadJoinTimeout, out string leak),
+                    $"A worker did not finish within the join timeout, which is a deadlock. {leak}"
                 );
             }
         }
@@ -269,7 +270,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             Thread[] workers = new Thread[LookupThreadCount + 1];
             for (int index = 0; index < LookupThreadCount; ++index)
             {
-                workers[index] = new Thread(() =>
+                workers[index] = ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {
@@ -293,7 +294,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
                     }
                 });
             }
-            workers[LookupThreadCount] = new Thread(() =>
+            workers[LookupThreadCount] = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {
@@ -342,7 +343,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             Thread[] workers = new Thread[LookupThreadCount];
             for (int index = 0; index < LookupThreadCount; ++index)
             {
-                workers[index] = new Thread(() =>
+                workers[index] = ProgressJoin.CreateWorker(() =>
                 {
                     try
                     {

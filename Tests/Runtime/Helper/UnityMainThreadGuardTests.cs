@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -22,7 +23,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         {
             UnityMainThreadGuard.Capture(Thread.CurrentThread);
             InvalidOperationException captured = null;
-            Thread thread = new(() =>
+            Thread thread = ProgressJoin.CreateWorker(() =>
             {
                 try
                 {
@@ -37,12 +38,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 {
                     captured = exception;
                 }
-            })
-            {
-                IsBackground = true,
-            };
+            });
             thread.Start();
-            Assert.IsTrue(thread.Join(TimeSpan.FromSeconds(5)), "Worker guard did not complete.");
+            Assert.IsTrue(
+                ProgressJoin.WaitForExit(thread, TimeSpan.FromSeconds(5), out string leak),
+                $"Worker guard did not complete. {leak}"
+            );
             Assert.IsTrue(captured != null, "Worker guard must reject access off the main thread.");
             return captured;
         }
