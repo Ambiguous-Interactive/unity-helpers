@@ -109,7 +109,13 @@ jobs:
 
       - name: Install uv
         shell: pwsh
-        run: python -m pip install --disable-pip-version-check uv==0.13.8
+        run: |
+          if (Test-Path scripts/ci/install_uv.py) {
+            python scripts/ci/install_uv.py
+          } else {
+            # A Dependabot head can predate this script; keep the pinned install for that case.
+            python -m pip install --disable-pip-version-check uv==0.13.8
+          }
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce

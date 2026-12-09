@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unity"))
@@ -506,13 +507,18 @@ def test_runtime_metadata_avoids_dev_installs_and_retains_warm_tools(
 
 
 def test_python_bootstrap_uses_native_powershell() -> None:
-    action = (REPO_ROOT / ".github/actions/setup-python-tools/action.yml").read_text()
-    installation = action.split("    - name: Install uv\n", 1)[1]
-    settings = dict(line.strip().split(": ", 1) for line in installation.splitlines())
-    assert settings["shell"] == "pwsh", "Windows bash can resolve to an unprovisioned WSL launcher."
-    command = settings["run"]
+    action = yaml.safe_load(
+        (REPO_ROOT / ".github/actions/setup-python-tools/action.yml").read_text(encoding="utf-8")
+    )
+    steps = cast("list[dict[str, object]]", action["runs"]["steps"])
+    installation = next(step for step in steps if step.get("name") == "Install uv")
+    assert installation["shell"] == "pwsh", (
+        "Windows bash can resolve to an unprovisioned WSL launcher."
+    )
+    command = cast("str", installation["run"])
     powershell = shutil.which("pwsh")
     assert powershell is not None
+    action_path = str(REPO_ROOT / ".github/actions/setup-python-tools")
     invocation = subprocess.run(
         [
             powershell,
@@ -520,19 +526,16 @@ def test_python_bootstrap_uses_native_powershell() -> None:
             "-Command",
             "function python { ConvertTo-Json -Compress -InputObject @($args) }; " + command,
         ],
+        env={**os.environ, "GITHUB_ACTION_PATH": action_path},
         capture_output=True,
         text=True,
         check=False,
         timeout=COMMAND_TIMEOUT_SECONDS,
     )
     assert invocation.returncode == 0, invocation.stdout + invocation.stderr
-    assert json.loads(invocation.stdout) == [
-        "-m",
-        "pip",
-        "install",
-        "--disable-pip-version-check",
-        "uv==0.13.8",
-    ]
+    arguments = json.loads(invocation.stdout)
+    assert arguments[-1].endswith("scripts/ci/install_uv.py"), arguments
+    assert (REPO_ROOT / "scripts/ci/install_uv.py").is_file()
 
 
 def test_repository_does_not_track_zip_archives() -> None:

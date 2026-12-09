@@ -83,6 +83,12 @@
     "inputs": ["@tooling"]
   },
   {
+    "id": "install-uv",
+    "name": "Pinned uv install retry",
+    "run": "npm run test:install-uv",
+    "inputs": ["@tooling"]
+  },
+  {
     "id": "watchdog-cancellation",
     "name": "Watchdog cancellation and scheduling controls",
     "run": "npm run test:watchdog-cancellation",

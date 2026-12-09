@@ -534,8 +534,14 @@ def test_fork_formatter_bootstraps_pinned_uv_before_node_launcher() -> None:
     setup_action = as_mapping(
         yaml.safe_load((ROOT / ".github/actions/setup-python-tools/action.yml").read_text())
     )
-    expected = next(step["run"] for step in steps(setup_action["runs"]) if "run" in step)
-    assert bootstrap_step["run"] == expected
+    expected = str(next(step["run"] for step in steps(setup_action["runs"]) if "run" in step))
+    bootstrap_run = str(bootstrap_step["run"])
+    assert "scripts/ci/install_uv.py" in expected
+    # The fork job checks out the fork head, which can predate the installer, so it prefers the
+    # same trusted script and falls back to the pinned install only when the script is absent.
+    assert "scripts/ci/install_uv.py" in bootstrap_run
+    assert "Test-Path scripts/ci/install_uv.py" in bootstrap_run
+    assert "python -m pip install --disable-pip-version-check uv==0.13.8" in bootstrap_run
     format_commands = [
         index
         for index, step in enumerate(phase_steps)
@@ -644,7 +650,7 @@ def test_windows_phases_preserve_every_suite_and_bounded_concurrency() -> None:
     assert strategy["fail-fast"] is False
     assert strategy["max-parallel"] == 2
     assert as_mapping(strategy["matrix"])["phase"] == ["metadata", "orchestration"]
-    assert phase["timeout-minutes"] == 10
+    assert phase["timeout-minutes"] == 15
     assert phase["runs-on"] == "windows-latest"
     assert "continue-on-error" not in phase
     phase_steps = steps(phase)
@@ -770,8 +776,8 @@ def test_native_capture_registry_controls_run_on_hosted_windows_only() -> None:
     assert len(hosted) == 1, (
         "Exactly one hosted Windows phase must run the native capture controls."
     )
-    # Metadata has the most headroom under the shared 10-minute job limit (about 5 minutes used
-    # versus about 8 for orchestration on PR #1448).
+    # Metadata has the most headroom under the shared 15-minute job limit (about 5 minutes used
+    # versus about 8-9 for orchestration, which was cancelled at the old 10-minute cap).
     assert hosted[0]["if"] == "matrix.phase == 'metadata'"
     assert hosted[0]["shell"] == "pwsh"
     assert hosted[0]["run"] == f"./{NATIVE_CAPTURE_CONTROLS} -RequireWindowsRegistry"

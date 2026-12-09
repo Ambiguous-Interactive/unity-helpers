@@ -610,10 +610,10 @@ Complete struct and interface examples remain at type scope when compilation uni
 Generation is a heuristic convenience; the standalone documentation compiler checks remain the
 separate compilation gate.
 
-Release payload staging, archive creation, local Docker export, and Unity metadata generation use the locked uv environment. Install uv 0.13.8 and run these commands as needed.
+Release payload staging, archive creation, local Docker export, and Unity metadata generation use the locked uv environment. Install uv 0.13.8 and run these commands as needed. `scripts/ci/install_uv.py` is the one installer: it retries a truncated wheel download up to three times with a bounded socket timeout, logs every attempt, and still fails on a persistent or non-network error with the cause named.
 
 ```bash
-python -m pip install --disable-pip-version-check uv==0.13.8
+python scripts/ci/install_uv.py
 uv sync --project scripts/python~ --locked
 npm run lint:python
 npm run test:create-unitypackage

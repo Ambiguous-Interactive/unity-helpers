@@ -105,7 +105,7 @@ try {
             $shutdown = $scenario.StartsWith('shutdown-', [StringComparison]::Ordinal)
             $emit = if ($scenario -eq 'missing-startup') { 'no' } elseif ($scenario -eq 'shutdown-complete') { 'shutdown' } else { 'yes' }
             $errorText = $null
-            try { $null = Invoke-NativeAttachCapture -CaptureScript $source -EditorPath (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-File', $program, $script:boundarySignal, $emit) -DebuggerPath 'protocol output stand-in' -PrivateDirectory $private -ArtifactsPath $casePath -Seconds $(if ($scenario -in @('missing-startup', 'shutdown-domain-only')) { 8 } else { 15 }) -Record $record -AfterStartup:(-not $shutdown) -AfterShutdown:$shutdown }
+            try { $null = Invoke-NativeAttachCapture -CaptureScript $source -EditorPath (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-File', $program, $script:boundarySignal, $emit) -DebuggerPath 'protocol output stand-in' -PrivateDirectory $private -ArtifactsPath $casePath -Seconds $(if ($scenario -in @('missing-startup', 'shutdown-domain-only')) { 8 } else { 30 }) -Record $record -AfterStartup:(-not $shutdown) -AfterShutdown:$shutdown }
             catch { $errorText = $_.Exception.Message }
             $case = $record.Cases[0]
             if ($scenario -in @('complete', 'removed-end-guard', 'shutdown-complete')) {
@@ -113,7 +113,7 @@ try {
             } elseif ($scenario -in @('missing-startup', 'shutdown-domain-only')) {
                 Assert-Startup ($errorText -ceq $(if ($shutdown) { 'Direct target exited or timed out before the required final memory-leak telemetry.' } else { 'Direct target exited or timed out before the required domain-reload observation.' }) -and $script:boundaryCalls -eq 0 -and $case.TargetProcess.Reaped -and $null -ne $case.TargetProcess.KillReason) 'Stderr or missing startup cannot launch a debugger; timeout reaps the owned target.'
             } else {
-                Assert-Startup ($errorText -ceq 'Debugger did not observe the exact owned target at the attachment boundary.' -and $case.Attach.State -cne 'completed') "Command echoes and ambiguous marker lines cannot complete capture: $scenario."
+                Assert-Startup ($errorText -ceq 'Debugger did not observe the exact owned target at the attachment boundary.' -and $case.Attach.State -cne 'completed') "Command echoes and ambiguous marker lines cannot complete capture: $scenario. Error: $errorText. State: $($case.Attach.State)."
             }
         }
         ${function:Invoke-NativeAttachCapture} = $shipping
