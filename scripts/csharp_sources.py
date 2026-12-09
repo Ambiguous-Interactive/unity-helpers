@@ -214,9 +214,7 @@ def mask_literal(result: list[str], source: str, start: int, end: int) -> None:
     blank_span(result, closing, end)
 
 
-def mask_raw_literal(
-    result: list[str], source: str, start: int, end: int, quotes: int
-) -> None:
+def mask_raw_literal(result: list[str], source: str, start: int, end: int, quotes: int) -> None:
     content_start = start + quotes
     closing = max(content_start, end - quotes)
     dollars = 0
