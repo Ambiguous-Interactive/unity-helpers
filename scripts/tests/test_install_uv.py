@@ -10,7 +10,7 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Self
 
 import pytest
 
@@ -277,7 +277,7 @@ class TruncatingIndex:
     def url(self) -> str:
         return f"http://127.0.0.1:{self._server.server_address[1]}/simple"
 
-    def __enter__(self) -> TruncatingIndex:
+    def __enter__(self) -> Self:
         self._thread.start()
         return self
 
@@ -290,10 +290,10 @@ class TruncatingIndex:
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
-            def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            def log_message(self, format: str, *args: object) -> None:  # noqa: A002, ARG002
                 return
 
-            def do_GET(self) -> None:  # noqa: N802 - http.server contract.
+            def do_GET(self) -> None:
                 owner.requests += 1
                 if self.path == "/simple/" or self.path == "/simple":
                     self._html('<a href="uv/">uv</a>')
