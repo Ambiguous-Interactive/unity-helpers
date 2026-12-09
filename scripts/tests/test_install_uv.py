@@ -442,6 +442,8 @@ def pip_python(tmp_path_factory: pytest.TempPathFactory) -> str:
         timeout=300,
     )
     python = environment / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    if not python.is_file():
+        pytest.skip("The environment cannot create a venv; real-index controls need one.")
     probe = subprocess.run(
         [str(python), "-m", "pip", "--version"], check=False, capture_output=True, timeout=120
     )
