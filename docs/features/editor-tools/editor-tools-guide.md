@@ -2316,10 +2316,11 @@ The whitespace audit distinguishes input contracts rather than replacing every e
 | Dropdown string options                                      | Whitespace remains a selectable literal value.                                                       |
 | `WShowIfComparison.IsNullOrEmpty`                            | The named comparison tests null/empty, including empty collections; whitespace strings are nonempty. |
 
-These classifications cover the reviewed contracts above. The wider Runtime/Editor audit in
-[#867](https://github.com/Ambiguous-Interactive/unity-helpers/issues/867) remains open for other
-paths, labels, member identifiers, and serialized values. A blanket lint rule would erase these
-valid differences; future enforcement needs contract-specific scope and positive controls.
+These classifications cover every remaining production guard. Each one is recorded in
+`scripts/empty_string_policy.json` and enforced by `npm run lint:empty-string-policy`, which fails a
+new, removed or replaced site until it is converted or explicitly classified. The linter leaves
+extension-method calls and named helper comparisons such as `WShowIfComparison.IsNullOrEmpty` to
+their own contracts.
 
 There is a runnable example in the `UI Toolkit - MultiFile Selector (Editor)` sample, importable from
 the Package Manager.

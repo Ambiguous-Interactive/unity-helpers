@@ -1,0 +1,367 @@
+[
+  {
+    "path": "Editor/AnimationEventMethodSelector.cs",
+    "sites": ["item.typeSearch", "item.typeSearch"],
+    "category": "identifier",
+    "reason": "Type search is a literal substring filter; whitespace-only input matches no type name."
+  },
+  {
+    "path": "Editor/AssetProcessors/DetectAssetChangeProcessor.cs",
+    "sites": ["watcher.SubAssetSearchFilter"],
+    "category": "config",
+    "reason": "The sub-asset search filter is a user-configured literal filter."
+  },
+  {
+    "path": "Editor/CustomDrawers/Base/WDropDownSelectorBase.cs",
+    "sites": [
+      "_searchText",
+      "_searchText",
+      "_searchText",
+      "_searchText",
+      "_suggestion",
+      "_suggestion",
+      "dropdownValue",
+      "newValue",
+      "suggestionValue"
+    ],
+    "category": "formatting",
+    "reason": "Search and suggestion text is literal UI data; whitespace-only filters remain valid."
+  },
+  {
+    "path": "Editor/CustomDrawers/SerializableDictionaryPropertyDrawer.cs",
+    "sites": [
+      "PropertyPathFilter",
+      "PropertyPathFilter",
+      "formattedKey",
+      "keyValue as string",
+      "pendingKeyString",
+      "pendingKeyString"
+    ],
+    "category": "identifier",
+    "reason": "String keys and property filters preserve literal whitespace; empty and whitespace-only keys are distinct."
+  },
+  {
+    "path": "Editor/CustomDrawers/SerializableSetPropertyDrawer.cs",
+    "sites": ["pendingValueString", "value as string"],
+    "category": "identifier",
+    "reason": "Set string values preserve literal whitespace; only an empty string is rejected."
+  },
+  {
+    "path": "Editor/CustomDrawers/Utils/ValidationShared.cs",
+    "sites": ["property.stringValue"],
+    "category": "serialized",
+    "reason": "Serialized string values are validated verbatim."
+  },
+  {
+    "path": "Editor/CustomDrawers/WDropDownPopupWindow.cs",
+    "sites": [
+      "_searchText",
+      "_searchText",
+      "_searchText",
+      "_searchText",
+      "_searchText",
+      "_suggestion",
+      "_suggestion",
+      "_suggestion"
+    ],
+    "category": "formatting",
+    "reason": "Search and suggestion text is literal UI data."
+  },
+  {
+    "path": "Editor/CustomDrawers/WValueDropDownDrawer.cs",
+    "sites": ["formatted", "property.stringValue"],
+    "category": "formatting",
+    "reason": "Display text and serialized string values preserve literal whitespace."
+  },
+  {
+    "path": "Editor/PrefabChecker.cs",
+    "sites": ["stringValue"],
+    "category": "serialized",
+    "reason": "The check reports serialized string fields whose value is null or empty; whitespace is content."
+  },
+  {
+    "path": "Editor/Sprites/AnimationCreatorWindow.cs",
+    "sites": ["autoParseNamePrefix", "autoParseNameSuffix", "regexTestInput"],
+    "category": "config",
+    "reason": "Serialized name prefixes and suffixes plus regex test input are literal text; sanitization handles blanks."
+  },
+  {
+    "path": "Editor/Sprites/SpriteSettingsApplierAPI.cs",
+    "sites": [
+      "p.nameLower",
+      "p.patternLower",
+      "p.patternLower",
+      "s.matchPattern",
+      "s.name",
+      "trimmedPattern",
+      "trimmedPattern",
+      "trimmedPattern"
+    ],
+    "category": "serialized",
+    "reason": "Serialized sprite name and pattern rules preserve literal text; patterns are valid regexes."
+  },
+  {
+    "path": "Editor/Sprites/SpriteSheetExtractionAPI.cs",
+    "sites": ["Error"],
+    "category": "formatting",
+    "reason": "An empty error message is the success sentinel."
+  },
+  {
+    "path": "Editor/Sprites/SpriteSheetExtractor.cs",
+    "sites": ["config.textureContentHash"],
+    "category": "config",
+    "reason": "The stored texture hash is exact persisted configuration text."
+  },
+  {
+    "path": "Editor/Tools/AnalyzerPolicyCodeHighlighting.cs",
+    "sites": ["code"],
+    "category": "formatting",
+    "reason": "Source code is highlighted verbatim; whitespace is content."
+  },
+  {
+    "path": "Editor/Tools/OdinMigration/OdinMigrationNodeReader.cs",
+    "sites": ["entry.InlineValue", "source"],
+    "category": "serialized",
+    "reason": "Unity serialized YAML values are read verbatim."
+  },
+  {
+    "path": "Editor/Tools/OdinMigration/OdinMigrationSerializedDataScanner.cs",
+    "sites": ["source", "source"],
+    "category": "serialized",
+    "reason": "Serialized YAML and source text is scanned verbatim."
+  },
+  {
+    "path": "Editor/Tools/OdinMigration/OdinMigrationSourceAnalyzer.cs",
+    "sites": ["arguments", "arguments"],
+    "category": "formatting",
+    "reason": "C# source argument text is formatted source content."
+  },
+  {
+    "path": "Editor/Tools/TestRunReporter/TestRunSummaryFormatter.cs",
+    "sites": ["key", "line", "line", "stackTrace", "value", "value", "value"],
+    "category": "formatting",
+    "reason": "Report lines and values are formatted text where whitespace is content."
+  },
+  {
+    "path": "Editor/Tools/WProtoSubtypeTagManifestFile.cs",
+    "sites": ["text"],
+    "category": "formatting",
+    "reason": "Manifest file text is read verbatim."
+  },
+  {
+    "path": "Editor/Utils/ScriptableObjectSingletonCreator.cs",
+    "sites": [
+      "firstProperty.managedReferenceFullTypename",
+      "secondProperty.managedReferenceFullTypename"
+    ],
+    "category": "serialized",
+    "reason": "Unity managed-reference type names are serializer output and are never blank."
+  },
+  {
+    "path": "Editor/Utils/WGroup/WGroupGUI.cs",
+    "sites": ["GroupNameFilter"],
+    "category": "formatting",
+    "reason": "The group-name filter is a literal substring search."
+  },
+  {
+    "path": "Editor/Validation/AuthoredRequirementValidator.cs",
+    "sites": ["child.InlineValue", "entry.InlineValue"],
+    "category": "serialized",
+    "reason": "Authored requirement values are serialized content where whitespace is data."
+  },
+  {
+    "path": "Editor/Validation/Continuous/ValidationBatch.cs",
+    "sites": ["definition.id"],
+    "category": "config",
+    "reason": "Persisted project rule identifiers retain literal whitespace by contract."
+  },
+  {
+    "path": "Editor/Validation/Continuous/ValidationProjectRule.cs",
+    "sites": ["json", "property.managedReferenceFullTypename", "text"],
+    "category": "config",
+    "reason": "Project-rule JSON and managed-reference metadata are serialized settings."
+  },
+  {
+    "path": "Editor/Validation/Continuous/ValidationSuppressions.cs",
+    "sites": ["text"],
+    "category": "config",
+    "reason": "Suppression file text is read verbatim."
+  },
+  {
+    "path": "Editor/Validation/SerializableDictionaryAssetValidator.cs",
+    "sites": ["entry.InlineValue"],
+    "category": "serialized",
+    "reason": "Serialized inline values preserve literal whitespace."
+  },
+  {
+    "path": "Runtime/Core/DataStructure/Adapters/SerializableType.cs",
+    "sites": ["key", "search", "search"],
+    "category": "identifier",
+    "reason": "Type search text is trimmed before matching, so whitespace-only already means no filter."
+  },
+  {
+    "path": "Runtime/Core/Extension/StringExtensions.cs",
+    "sites": [
+      "delimited",
+      "ellipsis",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "input",
+      "lookaheadSanitized",
+      "oldValue",
+      "oldValue",
+      "sanitized",
+      "sanitized",
+      "sanitized",
+      "separator",
+      "substring",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "value",
+      "word",
+      "word"
+    ],
+    "category": "formatting",
+    "reason": "Length, trim, case and sanitize helpers treat whitespace as ordinary data."
+  },
+  {
+    "path": "Runtime/Core/Helper/BrowserStorage.cs",
+    "sites": ["key"],
+    "category": "payload",
+    "reason": "Browser-storage keys are exact wire keys and whitespace is preserved."
+  },
+  {
+    "path": "Runtime/Core/Helper/DurableFile.cs",
+    "sites": ["contents", "contents"],
+    "category": "payload",
+    "reason": "File contents are stored verbatim; an empty string is the only empty payload."
+  },
+  {
+    "path": "Runtime/Core/Random/UnityRandom.cs",
+    "sites": ["engineState"],
+    "category": "payload",
+    "reason": "Saved random-engine state is opaque text and whitespace is payload."
+  },
+  {
+    "path": "Runtime/Core/Serialization/JsonConverters/Hash128Converter.cs",
+    "sites": ["s"],
+    "category": "serialized",
+    "reason": "Hash128 text is persisted payload; whitespace cannot parse as a hash."
+  },
+  {
+    "path": "Runtime/Core/Serialization/JsonConverters/WGuidConverter.cs",
+    "sites": ["guidString", "value"],
+    "category": "serialized",
+    "reason": "Legacy GUID text is persisted payload; whitespace cannot parse as a GUID."
+  },
+  {
+    "path": "Runtime/Core/Serialization/Serializer.cs",
+    "sites": ["propertyName?.Name"],
+    "category": "serialized",
+    "reason": "Serialized property names are exact persisted identities."
+  },
+  {
+    "path": "Runtime/Core/Serialization/WallstopProto/WProtoSizes.cs",
+    "sites": ["value"],
+    "category": "payload",
+    "reason": "Proto string fields carry wire data verbatim."
+  },
+  {
+    "path": "Runtime/Tags/AttributeEffect.cs",
+    "sites": ["candidate", "candidate", "candidate", "effectTag", "stackGroupKey"],
+    "category": "identifier",
+    "reason": "Stack keys and effect tags are literal identifiers; whitespace is valid tag data."
+  },
+  {
+    "path": "Runtime/Tags/AttributeUtilities.cs",
+    "sites": ["effectTag", "effectTag"],
+    "category": "identifier",
+    "reason": "Effect tags are literal identifiers; whitespace-only keys remain distinct tags."
+  },
+  {
+    "path": "Runtime/Tags/TagHandler.cs",
+    "sites": [
+      "_effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag",
+      "effectTag"
+    ],
+    "category": "identifier",
+    "reason": "Tag keys are exact strings; whitespace-only keys are valid distinct tags by contract."
+  },
+  {
+    "path": "Runtime/Utils/Ascii85.cs",
+    "sites": ["encoded"],
+    "category": "payload",
+    "reason": "Encoded text is opaque payload and is decoded verbatim."
+  },
+  {
+    "path": "Runtime/Utils/SceneCanonicalizer.Automatic.cs",
+    "sites": ["stored"],
+    "category": "serialized",
+    "reason": "Stored multi-line state is persisted text split verbatim."
+  },
+  {
+    "path": "Runtime/Utils/SceneCanonicalizer.cs",
+    "sites": ["suffix", "value", "value", "yaml"],
+    "category": "formatting",
+    "reason": "YAML fragments and values are formatted text where whitespace is data."
+  },
+  {
+    "path": "Runtime/Visuals/UIToolkit/MultiFileSelectorElement.cs",
+    "sites": [
+      "_prefsScope",
+      "_prefsScope",
+      "_searchText",
+      "_searchText",
+      "baseKey",
+      "key",
+      "key",
+      "key",
+      "persistedSearch",
+      "scope"
+    ],
+    "category": "config",
+    "reason": "Persistence keys and scopes are exact identifiers; whitespace search remains a pinned literal filter."
+  }
+]
