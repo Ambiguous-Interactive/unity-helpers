@@ -10,5 +10,4 @@ runs:
     - name: Install uv
       shell: pwsh
       run: |
-        $repository = Split-Path -Parent (Split-Path -Parent $env:GITHUB_ACTION_PATH)
-        python (Join-Path $repository "scripts/ci/install_uv.py")
+        python (Join-Path $env:GITHUB_ACTION_PATH "../../../scripts/ci/install_uv.py")
