@@ -83,6 +83,28 @@
     "inputs": ["@tooling", "scripts/lint_linq.py", "scripts/tests/test_linq.py"]
   },
   {
+    "id": "empty-string-policy",
+    "name": "Classified production empty-string guards",
+    "run": "npm run lint:empty-string-policy",
+    "inputs": [
+      "@csharp",
+      "@tooling",
+      "scripts/lint_empty_string_policy.py",
+      "scripts/empty_string_policy.json"
+    ],
+    "dependencies": ["empty-string-policy-test"]
+  },
+  {
+    "id": "empty-string-policy-test",
+    "name": "Empty-string policy linter self-test",
+    "run": "npm run test:lint-empty-string-policy",
+    "inputs": [
+      "@tooling",
+      "scripts/lint_empty_string_policy.py",
+      "scripts/tests/test_empty_string_policy.py"
+    ]
+  },
+  {
     "id": "concurrent-cache-fill-test",
     "name": "Concurrent cache fill linter self-test",
     "run": "npm run test:lint-concurrent-cache-fill",
