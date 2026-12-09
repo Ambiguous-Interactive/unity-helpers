@@ -35,6 +35,11 @@ def wrap(statement: str) -> str:
         ),
         pytest.param("if (String.IsNullOrEmpty(_outputDir)) return;", "_outputDir", id="dir"),
         pytest.param(
+            "if (Text.IsNullOrEmpty(outputPath)) return;",
+            "outputPath",
+            id="string-type-alias",
+        ),
+        pytest.param(
             "if (System.String.IsNullOrEmpty(entry?.FileName)) return;",
             "entry?.FileName",
             id="conditional-filename",

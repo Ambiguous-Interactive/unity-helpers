@@ -23,10 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOTS = ("Runtime", "Editor")
 LABEL = "[lint-path-guards]"
 
-GUARD = re.compile(
-    r"(?:\b(?:global\s*::\s*)?(?:System\s*\.\s*)?(?:string|String)\s*\.\s*|(?<![\w.@]))"
-    r"IsNullOrEmpty\s*\("
-)
+GUARD = re.compile(r"(?:\b@?[^\W\d]\w*\s*\.\s*|(?<![\w.@]))IsNullOrEmpty\s*\(")
 MEMBER_CHAIN = re.compile(r"@?[^\W\d]\w*(?:\s*\??\.\s*@?[^\W\d]\w*)*")
 PATH_SUFFIXES = ("Path", "Folder", "Directory", "Dir", "FileName", "Filename", "File")
 WHOLE_NAMES = frozenset(suffix.lower() for suffix in PATH_SUFFIXES)
