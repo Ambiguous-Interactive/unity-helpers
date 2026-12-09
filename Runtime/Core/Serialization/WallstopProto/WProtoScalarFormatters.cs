@@ -82,7 +82,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
                     return;
                 }
 
-                RegisterBuiltIns();
+                Install(WProtoProviderRegistrar.Instance);
 
                 // Publish only after every registration is visible.
                 Volatile.Write(ref _registered, true);
@@ -151,22 +151,24 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
             return new EnumFormatter<T>(size, signed);
         }
 
-        private static void RegisterBuiltIns()
+        /// <summary>Hands every built-in scalar formatter to <paramref name="registrar"/>.</summary>
+        /// <param name="registrar">Receives each registration in installation order.</param>
+        internal static void Install(IWProtoBuiltInRegistrar registrar)
         {
-            WProtoScalarFormatterProvider.Register(new Int32Formatter());
-            WProtoScalarFormatterProvider.Register(new Int64Formatter());
-            WProtoScalarFormatterProvider.Register(new UInt32Formatter());
-            WProtoScalarFormatterProvider.Register(new UInt64Formatter());
-            WProtoScalarFormatterProvider.Register(new Int16Formatter());
-            WProtoScalarFormatterProvider.Register(new UInt16Formatter());
-            WProtoScalarFormatterProvider.Register(new CharFormatter());
-            WProtoScalarFormatterProvider.Register(new SByteFormatter());
-            WProtoScalarFormatterProvider.Register(new ByteFormatter());
-            WProtoScalarFormatterProvider.Register(new BooleanFormatter());
-            WProtoScalarFormatterProvider.Register(new SingleFormatter());
-            WProtoScalarFormatterProvider.Register(new DoubleFormatter());
-            WProtoScalarFormatterProvider.Register(new StringFormatter());
-            WProtoScalarFormatterProvider.Register(new BytesFormatter());
+            registrar.RegisterScalar(new Int32Formatter());
+            registrar.RegisterScalar(new Int64Formatter());
+            registrar.RegisterScalar(new UInt32Formatter());
+            registrar.RegisterScalar(new UInt64Formatter());
+            registrar.RegisterScalar(new Int16Formatter());
+            registrar.RegisterScalar(new UInt16Formatter());
+            registrar.RegisterScalar(new CharFormatter());
+            registrar.RegisterScalar(new SByteFormatter());
+            registrar.RegisterScalar(new ByteFormatter());
+            registrar.RegisterScalar(new BooleanFormatter());
+            registrar.RegisterScalar(new SingleFormatter());
+            registrar.RegisterScalar(new DoubleFormatter());
+            registrar.RegisterScalar(new StringFormatter());
+            registrar.RegisterScalar(new BytesFormatter());
         }
 
         private sealed class Int32Formatter : IWProtoScalarFormatter<int>

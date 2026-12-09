@@ -19,5 +19,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
         {
             WProtoRootMarshalProvider.Register(formatter);
         }
+
+        public void RegisterScalar<T>(IWProtoScalarFormatter<T> formatter)
+        {
+            WProtoScalarFormatterProvider.Register(formatter);
+        }
     }
 }

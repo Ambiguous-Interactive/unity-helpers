@@ -3,11 +3,13 @@
 
 namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
 {
-    /// <summary>Receives each formatter and root marshal this package installs at startup.</summary>
+    /// <summary>Receives each formatter, root marshal and scalar formatter this package installs at startup.</summary>
     internal interface IWProtoBuiltInRegistrar
     {
         void RegisterFormatter<T>(IWProtoFormatter<T> formatter);
 
         void RegisterRootMarshal<T>(IWProtoFormatter<T> formatter);
+
+        void RegisterScalar<T>(IWProtoScalarFormatter<T> formatter);
     }
 }
