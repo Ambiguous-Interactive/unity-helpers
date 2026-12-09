@@ -49,6 +49,7 @@ TRANSIENT_MARKERS = (
     "temporary failure in name resolution",
     "connection refused",
     "sslerror",
+    "http error 500",
     "http error 502",
     "http error 503",
     "http error 504",

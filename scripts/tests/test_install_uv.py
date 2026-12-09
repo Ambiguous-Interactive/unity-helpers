@@ -191,6 +191,7 @@ def test_zero_attempts_is_rejected_without_running_pip(
         pytest.param("OSError: [Errno 104] Connection reset by peer", id="connection-reset"),
         pytest.param("urllib3.exceptions.ReadTimeoutError: HTTPSConnectionPool", id="read-timeout"),
         pytest.param("Temporary failure in name resolution", id="dns"),
+        pytest.param("ERROR: HTTP error 500 while getting uv", id="http-500"),
         pytest.param("ERROR: HTTP error 503 while getting uv", id="http-503"),
         pytest.param("ssl.SSLError: EOF occurred in violation of protocol", id="ssl-eof"),
     ],
