@@ -71,8 +71,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 ulong elapsed = unchecked((ulong)currentTime - (ulong)startedAt);
                 return duration <= 0 || (ulong)duration <= elapsed;
             }
-            /* The clock went backwards: elapsed is -shortfall, which reaches only a duration at
-               or below it. Negating long.MinValue wraps to itself, whose ulong value is 2^63. */
+            /*
+                The clock went backwards: elapsed is -shortfall, which reaches only a duration at
+                or below it. Negating long.MinValue wraps to itself, whose ulong value is 2^63.
+            */
             ulong shortfall = unchecked((ulong)startedAt - (ulong)currentTime);
             return duration < 0 && shortfall <= unchecked((ulong)-duration);
         }

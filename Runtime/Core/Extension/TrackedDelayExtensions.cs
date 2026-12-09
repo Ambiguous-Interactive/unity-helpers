@@ -13,7 +13,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     public static class TrackedDelayExtensions
     {
         /// <summary>Schedules an action and tracks its pending handle in the supplied owner list.</summary>
-        /// <remarks>Inactive GameObjects do nothing. Nonpositive and nonfinite delays resume after time advances.</remarks>
+        /// <remarks>Inactive GameObjects do nothing. Nonpositive and nonfinite delays resume on the next frame, even while scaled time is frozen.</remarks>
         /// <exception cref="ArgumentNullException">The owner is missing or destroyed, or the pending list or action is null.</exception>
         public static void ExecuteTrackedAfterDelay(
             this MonoBehaviour owner,
@@ -40,7 +40,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <summary>Attempts to schedule an action and removes its handle before invoking the callback.</summary>
         /// <remarks>
         /// Returns false for a missing owner, inactive GameObject, missing list or missing action.
-        /// Nonpositive and nonfinite delays resume after time advances. Call StopTrackedDelays from owner teardown;
+        /// Nonpositive and nonfinite delays resume on the next frame, even while scaled time is frozen. Call StopTrackedDelays from owner teardown;
         /// stopping coroutines through other APIs does not remove their handles from the list.
         /// </remarks>
         public static bool TryExecuteTrackedAfterDelay(

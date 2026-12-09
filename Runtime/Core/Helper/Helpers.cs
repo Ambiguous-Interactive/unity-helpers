@@ -735,7 +735,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         /// <summary>Schedules one action after the requested delay.</summary>
-        /// <remarks>Inactive GameObjects return null; disabled components on active GameObjects can host work.</remarks>
+        /// <remarks>
+        /// The action runs once at least <paramref name="delay"/> seconds of <c>Time.time</c> have
+        /// passed, and never before the next frame; a zero or negative delay still runs on the next
+        /// frame, even while scaled time is frozen.
+        /// Inactive GameObjects return null; disabled components on active GameObjects can host work.
+        /// </remarks>
         /// <exception cref="ArgumentNullException">The owner is missing or destroyed, or the action is null.</exception>
         public static Coroutine ExecuteFunctionAfterDelay(
             this MonoBehaviour monoBehaviour,
@@ -856,9 +861,18 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        /// <summary>
+        /// Reports whether at least <paramref name="desiredDuration"/> seconds of <c>Time.time</c>
+        /// have passed since <paramref name="timestamp"/>.
+        /// </summary>
+        /// <remarks>
+        /// The comparison is exact and inclusive, with the semantics of
+        /// <see cref="ElapsedTime.HasElapsed(double, double, double)"/>: an elapsed time equal to the
+        /// duration counts as passed, and large clock values do not round the result.
+        /// </remarks>
         public static bool HasEnoughTimePassed(float timestamp, float desiredDuration)
         {
-            return timestamp + desiredDuration < Time.time;
+            return ElapsedTime.HasElapsed(timestamp, Time.time, desiredDuration);
         }
 
         public static Vector2 Opposite(this Vector2 vector)
@@ -1394,10 +1408,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private static IEnumerator FunctionDelayAsCoroutine(Action action, float delay)
         {
             float startTime = Time.time;
-            while (!HasEnoughTimePassed(startTime, delay))
+            /*
+                Always yield first: Time.time is fixed within a frame, so the action never runs
+                inside the StartCoroutine call that schedules it.
+            */
+            do
             {
                 yield return null;
-            }
+            } while (!HasEnoughTimePassed(startTime, delay));
 
             action();
         }

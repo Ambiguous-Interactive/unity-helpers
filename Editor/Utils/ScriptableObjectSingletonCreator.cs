@@ -786,8 +786,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         );
                         if (firstHasGraph || secondHasGraph)
                         {
-                            /* A managed reference graph lives in a per-asset registry and the
-                            iterator can follow cycles. Preserve it for manual resolution. */
+                            /*
+                                A managed reference graph lives in a per-asset registry and the
+                                iterator can follow cycles. Preserve it for manual resolution.
+                            */
                             return false;
                         }
                     }

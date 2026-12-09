@@ -1148,8 +1148,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual(forward, reflected);
 
             Assert.IsTrue(WallMath.TryExactSignTest(499_999, 500_001, out double nearBalanced));
-            /* For 2m trials split m - 1 to m + 1, the doubled tail is one minus
-             * the central binomial probability C(2m, m) / 2^(2m). */
+            /*
+                For 2m trials split m - 1 to m + 1, the doubled tail is one minus
+                the central binomial probability C(2m, m) / 2^(2m).
+            */
             Assert.AreEqual(0.9992021156392126, nearBalanced, 5e-10);
         }
 

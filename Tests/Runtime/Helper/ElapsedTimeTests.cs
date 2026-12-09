@@ -42,6 +42,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             return -NextDoubleUp(-value);
         }
 
+        /*
+            Between 2^19 and 2^20 seconds a float clock steps by 0.0625 s, so a float deadline sum
+            `timestamp + duration` rounds to a tick: up for 0.04 (the wait ends a frame late under
+            `<`) and down for 0.07 (it ends a frame early under `<=`). One tick has elapsed in both.
+        */
+        [TestCase(0.04f, true, TestName = "Float.Witness.OneMillionSeconds.RoundedSumLate")]
+        [TestCase(0.07f, false, TestName = "Float.Witness.OneMillionSeconds.RoundedSumEarly")]
+        public void FloatClockAtOneMillionSecondsIgnoresDeadlineSumRounding(
+            float duration,
+            bool expected
+        )
+        {
+            float timestamp = 1000000f;
+            float now = NextFloatUp(timestamp);
+            Assert.AreEqual(0.0625f, now - timestamp);
+            float roundedDeadline = timestamp + duration;
+            /*
+                The sum lands exactly on now, so `<` reports false and `<=` reports true for both
+                durations: each form is wrong for one of the two cases.
+            */
+            Assert.AreEqual(now, roundedDeadline, "precondition: the float sum rounds to now");
+            Assert.AreEqual(expected, ElapsedTime.HasElapsed(timestamp, now, duration));
+        }
+
         [TestCase(1.5d, 4d, 2.5d, ExpectedResult = true, TestName = "Double.Boundary.Exact.True")]
         [TestCase(
             1d,

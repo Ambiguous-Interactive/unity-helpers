@@ -300,9 +300,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public void ExtractSpriteRectNeverThrowsForRectOutsideTheTexture(Rect outsideRect)
         {
             Texture2D source = CreateTexture(4, 4);
-            /* 2022.3 players clamp an out-of-bounds rect while newer editors preserve it, so the
-            fail-soft outcome differs by host: refuse with a logged error, or extract a clamped
-            region. The contract is only that a public API never throws. */
+            /*
+                2022.3 players clamp an out-of-bounds rect while newer editors preserve it, so the
+                fail-soft outcome differs by host: refuse with a logged error, or extract a clamped
+                region. The contract is only that a public API never throws.
+            */
             LogAssert.ignoreFailingMessages = true;
             try
             {

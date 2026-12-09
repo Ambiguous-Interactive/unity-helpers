@@ -118,9 +118,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             return descriptors;
         }
 
-        /* Unity ignores these names below the import root. Check relative
-         * entries, not physical parent folders outside the package's Tests tree.
-         * https://docs.unity3d.com/2022.3/Documentation/Manual/SpecialFolders.html */
+        /*
+            Unity ignores these names below the import root. Check relative
+            entries, not physical parent folders outside the package's Tests tree.
+            https://docs.unity3d.com/2022.3/Documentation/Manual/SpecialFolders.html
+        */
         private static bool IsUnityIgnoredName(string name)
         {
             return name.StartsWith(".", StringComparison.Ordinal)
