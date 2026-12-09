@@ -37,6 +37,7 @@ npm run validate:local
 | `npm run lint:pwsh-invocations`                 | Bash->PowerShell invocation anti-patterns    |
 | `npm run validate:lint-error-codes`             | cspell coverage for lint-error-code prefixes |
 | `npm run lint:csharp-naming`                    | C# naming conventions (method casing, etc.)  |
+| `npm run lint:path-guards`                      | Path guards use `IsNullOrWhiteSpace` (#867)  |
 | `npm run format:md:check`                       | Check markdown formatting (oxfmt)         |
 | `npm run format:json:check`                     | Check JSON/ASMDEF formatting (oxfmt)      |
 | `npm run format:yaml:check`                     | Check YAML formatting (oxfmt)             |

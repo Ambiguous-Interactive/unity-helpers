@@ -101,7 +101,7 @@
     },
     {
       "name": "defensive-programming",
-      "sha256": "298547cbea7d32d2e3dbc092f04eac39c2fd2013ae3b24ff9985e7f76cacc2c4",
+      "sha256": "5f7dc90f14d3cf56d700c75260baf5b2615ca3440d47c6e1b550d4f17d86bd09",
       "parts": [
         "defensive-programming-part-1.md",
         "defensive-programming-part-2.md",
@@ -250,7 +250,7 @@
     },
     {
       "name": "linter-reference",
-      "sha256": "7cb79bd9ac9d0914370b9f5cbbaa4e26ef1b159e31fd91efb35bc993e7313c3c",
+      "sha256": "b8b448505490d6be2880c18fd22fcd68f6237aa4d5a062ed3d70aca2b4c4f06e",
       "parts": [
         "linter-reference-part-1.md",
         "linter-reference-part-2.md",

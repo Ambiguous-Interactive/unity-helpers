@@ -1366,6 +1366,8 @@ so waiting inside a later test cannot make that process idle.
 
 Use `SanitizePath()` or `PathHelper.Sanitize` for separator normalization in Runtime, Editor, Tests and Generator~, and reuse the result when checking multiple paths. `npm run lint:path-normalization` enforces the rule and `npm run test:lint-path-normalization` checks reporting and empty-scope rejection. The shared helper implementation is the only exception within those trees; standalone Generator tools link the same Unity-free helper source.
 
+Guard production path, folder, directory and file names in Runtime and Editor with `string.IsNullOrWhiteSpace`. `npm run lint:path-guards` rejects `IsNullOrEmpty` only when the final argument name matches the path-name heuristic in `scripts/lint_path_guards.py`, such as `filePath` or `outputFolder`, unless the exact count is allowlisted with a reason. Names such as `directoryName` are not matched; review those guards by hand. `npm run test:lint-path-guards` checks reporting, allowlist counts and empty-scope rejection.
+
 ### Wiki publication
 
 The wiki deployment uses the existing auto-commit GitHub App through

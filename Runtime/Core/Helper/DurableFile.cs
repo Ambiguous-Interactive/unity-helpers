@@ -2216,7 +2216,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private static void RequireUnaliasedDirectory(string parent)
         {
-            for (string directory = parent; !string.IsNullOrEmpty(directory); )
+            for (string directory = parent; !string.IsNullOrWhiteSpace(directory); )
             {
                 string ancestor = Path.GetDirectoryName(directory);
                 if (ancestor == null)
