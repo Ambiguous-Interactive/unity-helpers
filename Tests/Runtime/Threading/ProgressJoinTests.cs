@@ -320,21 +320,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             );
         }
 
-        [TestCase(0, TestName = "WaitForExit.AlreadyStopped.ReturnsWithoutSleeping")]
-        [TestCase(1, TestName = "WaitForExit.StopsAfterOneTimedOutJoin.Exited")]
-        [TestCase(3, TestName = "WaitForExit.StopsAfterThreeTimedOutJoins.Exited")]
-        public void WaitForExitTrustsIsAliveOverATimedOutJoin(int aliveChecks)
+        [TestCase(0, TestName = "WaitForExit.AlreadyFinished.ReturnsWithoutSleeping")]
+        [TestCase(1, TestName = "WaitForExit.FinishesAfterOnePoll.Exited")]
+        [TestCase(3, TestName = "WaitForExit.FinishesAfterThreePolls.Exited")]
+        public void WaitForExitAcceptsAWorkerThatFinishedOnALaterPoll(int pollsBeforeFinish)
         {
             /*
                 Every native wait here "times out" (returns at once), as Thread.Join did for an
-                IL2CPP worker whose IsAlive was already false (#1479). A Join-only check would call
-                each of these workers leaked; the IsAlive witness must not.
+                IL2CPP worker whose IsAlive was already false (#1479). The recorded finish is the
+                witness, so a late poll must not call the worker leaked.
             */
-            int checks = 0;
+            int polls = 0;
             int sleeps = 0;
 
             bool exited = ProgressJoin.WaitForExit(
-                () => checks++ < aliveChecks,
+                () => polls++ < pollsBeforeFinish ? null : TimeSpan.Zero,
                 _ => sleeps++,
                 () => "Running",
                 () => TimeSpan.Zero,
@@ -344,7 +344,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
 
             Assert.That(exited, Is.True, diagnostic);
             Assert.That(diagnostic, Is.Empty);
-            Assert.That(sleeps, Is.EqualTo(aliveChecks));
+            Assert.That(sleeps, Is.EqualTo(pollsBeforeFinish));
         }
 
         [Test]
@@ -353,7 +353,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             int sleeps = 0;
 
             bool exited = ProgressJoin.WaitForExit(
-                () => true,
+                () => null,
                 _ => sleeps++,
                 () => "WaitSleepJoin",
                 () => TimeSpan.Zero,
@@ -413,7 +413,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             Assert.That(exitedWhileBlocked, Is.False, "A blocked worker must count as running.");
             Assert.That(blocked, Does.Contain("still running"));
             Assert.That(exited, Is.True, leak);
-            Assert.That(worker.IsAlive, Is.False);
             Assert.That(observed, Is.EqualTo(42), "The worker's last write must be visible.");
         }
 
@@ -449,7 +448,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             List<int> requests = new();
 
             bool exited = ProgressJoin.WaitForExit(
-                () => true,
+                () => null,
                 milliseconds =>
                 {
                     Assert.That(
@@ -475,16 +474,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         public void WaitForExitFailsAWorkerThatOutlivesTheCap()
         {
             /*
-                The worker stops half a millisecond after the cap. It is still running when the
-                last bounded sleep ends exactly at the cap, so it must count as leaked rather than
-                pass because it exited during an overlong final sleep.
+                The worker stops half a millisecond after the cap. The recorded finish must be
+                compared with the cap, not with when the waiter noticed it.
             */
             TimeSpan now = TimeSpan.Zero;
             TimeSpan cap = TimeSpan.FromMilliseconds(30);
             TimeSpan stopsAt = cap + TimeSpan.FromMilliseconds(0.5);
 
             bool exited = ProgressJoin.WaitForExit(
-                () => now < stopsAt,
+                () => now < stopsAt ? null : stopsAt,
                 milliseconds => now += TimeSpan.FromMilliseconds(milliseconds),
                 () => "Running",
                 () => now,
@@ -494,6 +492,102 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
 
             Assert.That(exited, Is.False, "A worker alive at the cap must not pass.");
             Assert.That(diagnostic, Does.Contain("still running"));
+        }
+
+        [Test]
+        public void WaitForExitAcceptsAWorkerThatFinishedExactlyAtTheCapWhenObservedLater()
+        {
+            /*
+                The worker finished at the cap, but the waiter only observes it after an overlong
+                sleep. The recorded timestamp, not the observation time, decides.
+            */
+            TimeSpan now = TimeSpan.FromMilliseconds(45);
+            TimeSpan cap = TimeSpan.FromMilliseconds(30);
+
+            bool exited = ProgressJoin.WaitForExit(
+                () => cap,
+                _ => Assert.Fail("A finished worker must return before sleeping."),
+                () => "Running",
+                () => now,
+                cap,
+                out string diagnostic
+            );
+
+            Assert.That(exited, Is.True, diagnostic);
+            Assert.That(diagnostic, Is.Empty);
+        }
+
+        [Test]
+        public void WaitForExitFailsAWorkerThatFinishedOneTickAfterTheCap()
+        {
+            TimeSpan cap = TimeSpan.FromMilliseconds(30);
+            TimeSpan finishedAt = cap + TimeSpan.FromTicks(1);
+
+            bool exited = ProgressJoin.WaitForExit(
+                () => finishedAt,
+                _ => { },
+                () => "Running",
+                () => TimeSpan.Zero,
+                cap,
+                out string diagnostic
+            );
+
+            Assert.That(exited, Is.False, "A finish after the cap must not pass.");
+            Assert.That(diagnostic, Does.Contain("finished"));
+        }
+
+        [TestCase(30_000_000L, 1_000_000_000L, 300_000L)]
+        [TestCase(30_000_001L, 1_000_000_000L, 300_001L)]
+        [TestCase(1L, 1_000_000_000L, 1L)]
+        [TestCase(0L, 1_000_000_000L, 0L)]
+        public void ElapsedStopwatchTicksRoundUpToTheNextTimeSpanTick(
+            long elapsedTicks,
+            long frequency,
+            long expectedTimeSpanTicks
+        )
+        {
+            Assert.That(
+                ProgressJoin.ElapsedToTimeSpan(elapsedTicks, frequency).Ticks,
+                Is.EqualTo(expectedTimeSpanTicks)
+            );
+        }
+
+        [TestCase(29_999_999L, 1_000_000_000L, 299_999L)]
+        [TestCase(30_000_000L, 1_000_000_000L, 300_000L)]
+        [TestCase(1L, 1_000_000_000L, 0L)]
+        public void ElapsedStopwatchTicksFloorToThePreviousTimeSpanTick(
+            long elapsedTicks,
+            long frequency,
+            long expectedTimeSpanTicks
+        )
+        {
+            Assert.That(
+                ProgressJoin.ElapsedToTimeSpanFloor(elapsedTicks, frequency).Ticks,
+                Is.EqualTo(expectedTimeSpanTicks)
+            );
+        }
+
+        [Test]
+        public void WaitForExitFailsAFinishOneStopwatchTickAfterTheCap()
+        {
+            /*
+                A 1 GHz Stopwatch gives 1 ns per tick, finer than TimeSpan's 100 ns. Rounding
+                the finish up keeps a 1 ns overshoot on the failing side of a 30 ms cap.
+            */
+            TimeSpan cap = TimeSpan.FromMilliseconds(30);
+            TimeSpan finished = ProgressJoin.ElapsedToTimeSpan(30_000_001L, 1_000_000_000L);
+
+            bool exited = ProgressJoin.WaitForExit(
+                () => finished,
+                _ => { },
+                () => "Running",
+                () => TimeSpan.Zero,
+                cap,
+                out string diagnostic
+            );
+
+            Assert.That(exited, Is.False, diagnostic);
+            Assert.That(diagnostic, Does.Contain("finished"));
         }
 
         [Test]
