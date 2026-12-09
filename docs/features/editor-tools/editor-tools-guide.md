@@ -2318,9 +2318,10 @@ The whitespace audit distinguishes input contracts rather than replacing every e
 
 These classifications cover every remaining production guard. Each one is recorded in
 `scripts/empty_string_policy.json` and enforced by `npm run lint:empty-string-policy`, which fails a
-new, removed or replaced site until it is converted or explicitly classified. The linter leaves
-extension-method calls and named helper comparisons such as `WShowIfComparison.IsNullOrEmpty` to
-their own contracts.
+new, removed or replaced site until it is converted or explicitly classified. A guard inside an
+interpolated-string hole counts, while the literal text around it and its escapes stay masked. The
+linter leaves extension-method calls and named helper comparisons such as
+`WShowIfComparison.IsNullOrEmpty` to their own contracts.
 
 There is a runnable example in the `UI Toolkit - MultiFile Selector (Editor)` sample, importable from
 the Package Manager.

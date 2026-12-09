@@ -154,3 +154,90 @@ def mask_noise(source: str, *, preserve_strings: bool = False) -> str:
             if source[position] not in "\r\n":
                 result[position] = " "
     return "".join(result)
+
+
+def mask_code(source: str) -> str:
+    """Keep offsets, line breaks and interpolated-string hole code; mask everything else.
+
+    `mask_noise` masks a whole literal, so a guard written inside an interpolation hole
+    (`$"{(string.IsNullOrEmpty(value) ? "empty" : "set")}"`) disappears with the literal text.
+    This variant keeps hole expressions visible and still masks their literal text, including
+    nested literals, nested interpolated strings and comments, at unchanged offsets.
+    """
+    result = list(source)
+    for start, end, kind in source_tokens(source):
+        if kind == "literal":
+            mask_literal(result, source, start, end)
+        else:
+            blank_span(result, start, end)
+    return "".join(result)
+
+
+def blank_span(result: list[str], start: int, end: int) -> None:
+    for position in range(max(0, start), min(end, len(result))):
+        if result[position] not in "\r\n":
+            result[position] = " "
+
+
+def mask_literal(result: list[str], source: str, start: int, end: int) -> None:
+    prefix = source[max(0, start - 2) : start]
+    if source[start] != '"' or not (prefix.endswith("$") or prefix == "$@"):
+        blank_span(result, start, end)
+        return
+    quotes = 0
+    while start + quotes < len(source) and source[start + quotes] == '"':
+        quotes += 1
+    if quotes >= 3:
+        mask_raw_literal(result, source, start, end, quotes, prefix)
+        return
+    blank_span(result, start, start + 1)
+    closing = max(start + 1, end - 1)
+    verbatim = prefix.endswith("@")
+    index = start + 1
+    while index < closing:
+        if not verbatim and source.startswith("{{", index):
+            blank_span(result, index, index + 2)
+            index += 2
+        elif source[index] == "{":
+            hole_end = interpolation_end(source, index + 1, multiline=verbatim)
+            mask_hole(result, source, index + 1, min(hole_end, closing))
+            index = min(hole_end, closing)
+        elif not verbatim and source[index] == "\\":
+            blank_span(result, index, index + 2)
+            index += 2
+        else:
+            blank_span(result, index, index + 1)
+            index += 1
+    blank_span(result, closing, end)
+
+
+def mask_raw_literal(
+    result: list[str], source: str, start: int, end: int, quotes: int, prefix: str
+) -> None:
+    content_start = start + quotes
+    closing = max(content_start, end - quotes)
+    dollars = 0
+    while dollars < 2 and start - dollars > 0 and source[start - dollars - 1] == "$":
+        dollars += 1
+    if dollars != 1:
+        blank_span(result, start, end)
+        return
+    blank_span(result, start, content_start)
+    index = content_start
+    while index < closing:
+        if source[index] == "{":
+            hole_end = interpolation_end(source, index + 1, multiline=True)
+            mask_hole(result, source, index + 1, min(hole_end, closing))
+            index = min(hole_end, closing)
+        else:
+            blank_span(result, index, index + 1)
+            index += 1
+    blank_span(result, closing, end)
+
+
+def mask_hole(result: list[str], source: str, start: int, end: int) -> None:
+    for hole_start, hole_end, kind in source_tokens(source[start:end]):
+        if kind == "literal":
+            mask_literal(result, source, start + hole_start, start + hole_end)
+        else:
+            blank_span(result, start + hole_start, start + hole_end)

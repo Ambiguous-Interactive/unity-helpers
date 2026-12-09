@@ -125,6 +125,74 @@ def test_comments_and_string_literals_do_not_count() -> None:
     assert gate.count_sites(source) == 0
 
 
+def test_guard_inside_an_interpolation_hole_is_counted() -> None:
+    source = wrap('string text = $"{(string.IsNullOrEmpty(value) ? "empty" : "set")}";')
+    assert gate.collect_sites(source) == ["value"]
+
+
+def test_literal_text_around_a_hole_stays_masked() -> None:
+    source = wrap('string text = $"string.IsNullOrEmpty(fake) {value}";')
+    assert gate.count_sites(source) == 0
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        pytest.param('string text = $"literal {value} text";', id="plain-hole"),
+        pytest.param('string text = $@"literal {value} text";', id="verbatim-hole"),
+        pytest.param(
+            'string text = $"{(flag ? "string.IsNullOrEmpty(fake)" : "")}";', id="nested-quote"
+        ),
+        pytest.param('string text = $"{{ string.IsNullOrEmpty(fake) }}";', id="escaped-braces"),
+        pytest.param('string text = $$"""literal {{value}}""";', id="multi-dollar-raw"),
+    ],
+)
+def test_interpolation_forms_without_a_guard_report_nothing(statement: str) -> None:
+    assert gate.count_sites(wrap(statement)) == 0
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        pytest.param(
+            'string text = $@"{(string.IsNullOrEmpty(value) ? "e" : "s")}";', id="verbatim"
+        ),
+        pytest.param('string text = $"""{(string.IsNullOrEmpty(value) ? "e" : "s")}""";', id="raw"),
+    ],
+)
+def test_guard_inside_an_interpolation_hole_of_every_form_is_counted(statement: str) -> None:
+    assert gate.collect_sites(wrap(statement)) == ["value"]
+
+
+def test_guard_inside_a_nested_hole_is_counted_once() -> None:
+    source = wrap('string text = $"{(a ? $"{(string.IsNullOrEmpty(value) ? "e" : "s")}" : "")}";')
+    assert gate.collect_sites(source) == ["value"]
+
+
+def test_guard_inside_a_raw_hole_keeps_its_argument() -> None:
+    sites = gate.collect_sites(
+        wrap(
+            'string text = $"""{(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("N")) '
+            '? "e" : "s")}""";'
+        )
+    )
+    assert sites == ['Environment.GetEnvironmentVariable("N")']
+
+
+def test_unclassified_guard_inside_a_hole_fails_the_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    production_tree(tmp_path)
+    plant(
+        tmp_path,
+        "Runtime/Hole.cs",
+        'string text = $"{(string.IsNullOrEmpty(value) ? "empty" : "set")}";',
+    )
+    manifest = write_manifest(tmp_path, [])
+    assert run(tmp_path, manifest) == 1
+    assert "Runtime/Hole.cs: expected 0 site(s) [] found 1 [value]" in capsys.readouterr().err
+
+
 def test_a_real_site_beside_noise_is_counted(tmp_path: Path) -> None:
     production_tree(tmp_path)
     plant(
