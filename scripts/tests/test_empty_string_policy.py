@@ -144,7 +144,15 @@ def test_literal_text_around_a_hole_stays_masked() -> None:
             'string text = $"{(flag ? "string.IsNullOrEmpty(fake)" : "")}";', id="nested-quote"
         ),
         pytest.param('string text = $"{{ string.IsNullOrEmpty(fake) }}";', id="escaped-braces"),
+        pytest.param('string text = $@"{{ string.IsNullOrEmpty(fake) }}";', id="verbatim-braces"),
+        pytest.param(
+            'string text = @$"{{ string.IsNullOrEmpty(fake) }}";', id="verbatim-braces-at"
+        ),
         pytest.param('string text = $$"""literal {{value}}""";', id="multi-dollar-raw"),
+        pytest.param('string text = $"{number:string.IsNullOrEmpty(fake)}";', id="format-text"),
+        pytest.param(
+            'string text = $"{number,10:string.IsNullOrEmpty(fake)}";', id="aligned-format"
+        ),
     ],
 )
 def test_interpolation_forms_without_a_guard_report_nothing(statement: str) -> None:
@@ -158,6 +166,22 @@ def test_interpolation_forms_without_a_guard_report_nothing(statement: str) -> N
             'string text = $@"{(string.IsNullOrEmpty(value) ? "e" : "s")}";', id="verbatim"
         ),
         pytest.param('string text = $"""{(string.IsNullOrEmpty(value) ? "e" : "s")}""";', id="raw"),
+        pytest.param(
+            'string text = @$"\\{(string.IsNullOrEmpty(value) ? "e" : "s")}";',
+            id="verbatim-escaped-brace",
+        ),
+        pytest.param(
+            'string text = $@"""{string.IsNullOrEmpty(value)}""";',
+            id="verbatim-leading-quote",
+        ),
+        pytest.param(
+            'string text = $$"""{{(string.IsNullOrEmpty(value) ? "e" : "s")}}""";',
+            id="raw-two-dollar",
+        ),
+        pytest.param(
+            'string text = $$$"""{{{(string.IsNullOrEmpty(value) ? "e" : "s")}}}""";',
+            id="raw-three-dollar",
+        ),
     ],
 )
 def test_guard_inside_an_interpolation_hole_of_every_form_is_counted(statement: str) -> None:

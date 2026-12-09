@@ -162,7 +162,8 @@ def mask_code(source: str) -> str:
     `mask_noise` masks a whole literal, so a guard written inside an interpolation hole
     (`$"{(string.IsNullOrEmpty(value) ? "empty" : "set")}"`) disappears with the literal text.
     This variant keeps hole expressions visible and still masks their literal text, including
-    nested literals, nested interpolated strings and comments, at unchanged offsets.
+    nested literals, nested interpolated strings, comments, brace escapes, verbatim and raw
+    spellings, and a hole's literal format section after `:`, at unchanged offsets.
     """
     result = list(source)
     for start, end, kind in source_tokens(source):
@@ -187,15 +188,17 @@ def mask_literal(result: list[str], source: str, start: int, end: int) -> None:
     quotes = 0
     while start + quotes < len(source) and source[start + quotes] == '"':
         quotes += 1
-    if quotes >= 3:
+    # A verbatim interpolated string starting with a literal quote has three quotes, so the
+    # prefix decides: only a pure `$` prefix can begin a raw string.
+    if quotes >= 3 and "@" not in prefix:
         mask_raw_literal(result, source, start, end, quotes, prefix)
         return
     blank_span(result, start, start + 1)
     closing = max(start + 1, end - 1)
-    verbatim = prefix.endswith("@")
+    verbatim = prefix.endswith("@") or prefix == "@$"
     index = start + 1
     while index < closing:
-        if not verbatim and source.startswith("{{", index):
+        if source.startswith("{{", index):
             blank_span(result, index, index + 2)
             index += 2
         elif source[index] == "{":
@@ -217,18 +220,21 @@ def mask_raw_literal(
     content_start = start + quotes
     closing = max(content_start, end - quotes)
     dollars = 0
-    while dollars < 2 and start - dollars > 0 and source[start - dollars - 1] == "$":
+    while start - dollars > 0 and source[start - dollars - 1] == "$":
         dollars += 1
-    if dollars != 1:
+    if dollars == 0:
         blank_span(result, start, end)
         return
+    opener = "{" * dollars
     blank_span(result, start, content_start)
     index = content_start
     while index < closing:
-        if source[index] == "{":
-            hole_end = interpolation_end(source, index + 1, multiline=True)
-            mask_hole(result, source, index + 1, min(hole_end, closing))
-            index = min(hole_end, closing)
+        if source.startswith(opener, index):
+            hole_start = index + len(opener)
+            closure = source.find("}" * dollars, hole_start)
+            hole_end = closing if closure < 0 or closure > closing else closure
+            mask_hole(result, source, hole_start, hole_end)
+            index = min(hole_end + dollars, closing)
         else:
             blank_span(result, index, index + 1)
             index += 1
@@ -236,8 +242,43 @@ def mask_raw_literal(
 
 
 def mask_hole(result: list[str], source: str, start: int, end: int) -> None:
-    for hole_start, hole_end, kind in source_tokens(source[start:end]):
+    stop = format_section_start(source, start, end)
+    blank_span(result, stop, end)
+    for hole_start, hole_end, kind in source_tokens(source[start:stop]):
         if kind == "literal":
             mask_literal(result, source, start + hole_start, start + hole_end)
         else:
             blank_span(result, start + hole_start, start + hole_end)
+
+
+def format_section_start(source: str, start: int, end: int) -> int:
+    """Return where an interpolation hole's literal format section begins (#1501).
+
+    `$"{number:0.00}"` carries a literal format string after a top-level `:`. Its text is data,
+    not code, so it must stay masked. Literals, comments, named arguments and `::` qualifiers do
+    not start a format section; only a single `:` outside brackets and strings does.
+    """
+    skips = sorted(
+        (start + token_start, start + token_end)
+        for token_start, token_end, _ in source_tokens(source[start:end])
+    )
+    skip_index = 0
+    depth = 0
+    index = start
+    while index < end:
+        if skip_index < len(skips) and index >= skips[skip_index][0]:
+            index = min(skips[skip_index][1], end)
+            skip_index += 1
+            continue
+        if source.startswith("::", index):
+            index += 2
+            continue
+        character = source[index]
+        if character in "([{":
+            depth += 1
+        elif character in ")]}":
+            depth = max(0, depth - 1)
+        elif character == ":" and depth == 0:
+            return index
+        index += 1
+    return end

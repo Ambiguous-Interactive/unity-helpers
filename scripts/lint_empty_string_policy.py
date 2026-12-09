@@ -9,10 +9,9 @@ that keeps it. A same-count replacement is a changed site set, so a new guard ca
 inherit an old classification.
 
 Interpolation holes count: a guard written inside `$"{...}"` is code, so it is scanned while
-the literal text around it stays masked, including nested literals, nested interpolated strings
-and the single-`$` raw interpolated form. A raw interpolated string with two or more `$`
-characters is treated as literal text; that spelling needs brace-run counting and is outside
-this policy.
+the literal text around it stays masked, including nested literals, nested interpolated strings,
+verbatim (`$@"..."` and `@$"..."`) and raw (single or repeated `$` before the three quotes) forms,
+and a hole's literal format section after `:`. Brace escapes (`{{`/`}}`) stay masked.
 
 Known gaps, documented rather than handled:
 - Only a `string.`/`String.`/`System.String.` qualifier, or an alias declared to one of

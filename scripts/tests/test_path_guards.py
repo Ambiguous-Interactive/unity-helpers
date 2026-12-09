@@ -105,12 +105,26 @@ def test_path_guard_inside_an_interpolation_hole_is_rejected() -> None:
             ["targetDirectory"],
             id="raw-hole",
         ),
+        pytest.param(
+            'string text = @$"{(string.IsNullOrEmpty(assetFolder) ? "a" : "b")}";',
+            ["assetFolder"],
+            id="at-dollar-hole",
+        ),
+        pytest.param(
+            'string text = $@"{{ string.IsNullOrEmpty(assetPath) }}";',
+            [],
+            id="verbatim-escaped-braces",
+        ),
+        pytest.param(
+            'string text = $"{number:string.IsNullOrEmpty(filePath)}";',
+            [],
+            id="format-text",
+        ),
     ],
 )
 def test_interpolation_forms_keep_the_path_verdict(statement: str, expected: list[str]) -> None:
     violations = gate.analyze_source("Runtime/New.cs", wrap(statement))
     assert [violation.argument for violation in violations] == expected
-
 
 
 def plant(root: Path, relative: str, statement: str) -> None:
