@@ -114,6 +114,37 @@ the push-to-green totals, the queue times and the runner association. Fixed star
 wrapper, queue contention and a slower DAD host are hypotheses this cohort does not isolate; a
 controlled matched-revision comparison would be needed to separate them.
 
+### Local iterate startup, matched comparison on December 9, 2026
+
+The table above was sampled while other checks were running. A matched comparison alternated the
+documented command, `npm run agent:check -- --tier iterate --files <file>`, in two checkouts seven
+times per class after two warm runs per cell: one checkout at `3d287c1a`, the other with the
+selector change. `agent:check` still runs through `uv run`; the change is in the selector it
+starts (`scripts/agent_check.py`). When a selected check is an npm script that is exactly a
+locked `uv run --project scripts/python~ --no-dev python <one file>` call, and the selector itself
+is running in that locked environment, the selector executes `<file>` with its own interpreter
+instead of starting npm and uv for a second interpreter. Every other shape keeps its registered
+command, another checkout's root is never rewritten, and `AGENT_CHECK_NO_FAST_PATH=1` restores
+the registered commands for diagnosis.
+
+| Edit class    | Previous median | Selector median | Change | Previous max | Selector max |
+| ------------- | --------------: | --------------: | -----: | -----------: | -----------: |
+| Documentation |          0.343s |          0.260s | -24.2% |       0.355s |       0.268s |
+| Runtime       |          0.941s |          0.863s |  -8.3% |       0.966s |       0.895s |
+
+Seven samples make the nearest-rank p95 equal to the sample maximum, so the table reports maxima.
+Planning alone (`--plan --json`) took 133–135 ms in both checkouts, so the selector's extra
+resolution is not measurable. The tooling class selects a PowerShell preflight, which the change
+never rewrites; a seven-pair run in these two checkouts differed by about 0.1 s because their
+Python environments have different layouts (one is a symlink, the other a real tree), so no
+tooling claim is made here.
+
+At this load the documentation and runtime classes meet the one-second p95 budget and the tooling
+preflight does not. This is a measured improvement to two classes; it does not close the
+local-iterate budget for every class and says nothing about push-to-green. Execution receipts
+show the resolved command while `--plan` shows the registered command; arguments are preserved
+one for one.
+
 ## Root cause
 
 Feedback time includes discovery, setup, validation, runner queues, license waits, and review.
