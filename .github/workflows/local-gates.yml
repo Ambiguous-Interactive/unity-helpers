@@ -59,7 +59,8 @@ jobs:
 
       - name: Install uv
         timeout-minutes: 3
-        run: python -m pip install --disable-pip-version-check uv==0.13.8
+        working-directory: unity-helpers
+        run: python scripts/ci/install_uv.py
 
       # Read the pin out of the workflows rather than restating it. Dependabot bumps a `uses:` SHA
       # but never a `ref:` input, so a hand-copied commit checks out the previous policy and the

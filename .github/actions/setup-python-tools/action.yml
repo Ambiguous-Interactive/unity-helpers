@@ -9,4 +9,6 @@ runs:
         python-version: "3.11"
     - name: Install uv
       shell: pwsh
-      run: python -m pip install --disable-pip-version-check uv==0.13.8
+      run: |
+        $repository = Split-Path -Parent (Split-Path -Parent $env:GITHUB_ACTION_PATH)
+        python (Join-Path $repository "scripts/ci/install_uv.py")
