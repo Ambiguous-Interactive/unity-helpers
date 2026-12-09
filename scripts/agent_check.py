@@ -20,6 +20,101 @@ from check_runner import mapping, strings
 from cli_encoding import configure_output
 
 ROOT = Path(__file__).resolve().parents[1]
+LOCKED_ENVIRONMENT = ROOT / "scripts" / "python~" / ".venv"
+UV_PREFIX_FLAGS = frozenset(("--quiet", "--locked", "--no-dev"))
+
+
+def locked_environment_python() -> str | None:
+    """Return this interpreter when it is the project's locked script environment.
+
+    A check registered as `uv run --project scripts/python~ --locked --no-dev python <script>`
+    pays npm, uv, and a second interpreter startup for a script this process can run directly.
+    Only the interpreter that already owns the locked environment may skip that indirection; a
+    stray system interpreter must keep the uv path so imports still resolve (#1332).
+    """
+    try:
+        return (
+            sys.executable if Path(sys.prefix).resolve() == LOCKED_ENVIRONMENT.resolve() else None
+        )
+    except OSError:
+        return None
+
+
+def python_script_marker(script: str) -> str | None:
+    """Return the script path when an npm script is a plain locked uv Python invocation."""
+    parts = script.split()
+    if len(parts) < 4 or parts[0] != "uv" or parts[1] != "run":
+        return None
+    index = 2
+    project = False
+    while index < len(parts) and parts[index].startswith("-"):
+        flag = parts[index]
+        if flag == "--project":
+            if index + 1 >= len(parts) or parts[index + 1] != "scripts/python~":
+                return None
+            project = True
+            index += 2
+            continue
+        if flag not in UV_PREFIX_FLAGS:
+            return None
+        index += 1
+    if not project or index + 1 >= len(parts) or parts[index] != "python":
+        return None
+    script_path = parts[index + 1]
+    if len(parts) != index + 2 or not script_path.endswith(".py"):
+        return None
+    if not (ROOT / script_path).is_file():
+        return None
+    return script_path
+
+
+def package_scripts(root: Path = ROOT) -> dict[str, str]:
+    data = cast("object", json.loads((root / "package.json").read_text(encoding="utf-8")))
+    scripts = mapping(mapping(data)["scripts"])
+    return {name: value for name, value in scripts.items() if isinstance(value, str)}
+
+
+def direct_python_command(
+    command: list[str], scripts: dict[str, str], python: str
+) -> list[str] | None:
+    if len(command) < 3 or command[0] != "npm" or command[1] != "run":
+        return None
+    script = scripts.get(command[2])
+    if script is None:
+        return None
+    marker = python_script_marker(script)
+    if marker is None:
+        return None
+    rest = command[3:]
+    if rest and rest[0] == "--":
+        rest = rest[1:]
+    return [python, marker, *rest]
+
+
+def prefer_locked_environment(
+    commands: list[list[str]], python: str | None = None, cwd: Path = ROOT
+) -> list[list[str]]:
+    """Resolve npm-wrapped Python checks to the locked interpreter when this process owns it.
+
+    Only the checkout this module lives in is rewritten: another root's package script names a
+    different file, and running this checkout's script under that root would run the wrong code.
+    `AGENT_CHECK_NO_FAST_PATH=1` keeps the registered npm commands for diagnosis.
+    """
+    if os.environ.get("AGENT_CHECK_NO_FAST_PATH") == "1":
+        return commands
+    try:
+        if Path(cwd).resolve() != ROOT.resolve():
+            return commands
+    except OSError:
+        return commands
+    interpreter = python or locked_environment_python()
+    if interpreter is None:
+        return commands
+    scripts = package_scripts()
+    return [
+        resolved if (resolved := direct_python_command(command, scripts, interpreter)) else command
+        for command in commands
+    ]
 
 
 class Reason(TypedDict):
@@ -273,6 +368,7 @@ def execute_checks(
 ) -> int:
     if any(not command or not command[0].strip() for command in commands):
         raise ValueError("Expected nonempty command argument vectors")
+    commands = prefer_locked_environment(commands, cwd=cwd)
     for command in commands:
         started = time.monotonic()
         argv = command

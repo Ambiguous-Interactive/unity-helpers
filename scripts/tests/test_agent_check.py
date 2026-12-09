@@ -217,7 +217,7 @@ def test_exported_main_preserves_child_output_and_status(tmp_path: Path, stdout:
             str(ROOT / "scripts/agent-check.js"),
         ],
         cwd=tmp_path,
-        env={**os.environ, "npm_execpath": str(child)},
+        env={**os.environ, "npm_execpath": str(child), "AGENT_CHECK_NO_FAST_PATH": "1"},
         capture_output=True,
         check=False,
         timeout=30,
@@ -326,6 +326,130 @@ def test_native_cli_shallow_clone(tmp_path: Path) -> None:
     )
     assert result.returncode != 0
     assert "immutable PR base" in result.stderr
+
+
+def test_locked_environment_python_only_trusts_the_project_environment(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    assert agent_check.locked_environment_python() in (None, sys.executable)
+    monkeypatch.setattr(sys, "prefix", str(tmp_path))
+    assert agent_check.locked_environment_python() is None
+
+
+@pytest.mark.parametrize(
+    ("script", "expected"),
+    [
+        pytest.param(
+            "uv run --quiet --project scripts/python~ --locked --no-dev python "
+            "scripts/lint_doc_links.py",
+            "scripts/lint_doc_links.py",
+            id="quiet-locked",
+        ),
+        pytest.param(
+            "uv run --project scripts/python~ --locked --no-dev python scripts/lint_doc_links.py",
+            "scripts/lint_doc_links.py",
+            id="plain",
+        ),
+        pytest.param(
+            "uv run --project scripts/python~ --locked --no-dev python scripts/python~/check.py",
+            "scripts/python~/check.py",
+            id="nested-path",
+        ),
+        pytest.param(
+            "uv run --quiet --project scripts/python~ --locked --no-dev --group documentation "
+            "python scripts/lint_doc_links.py",
+            None,
+            id="dependency-group",
+        ),
+        pytest.param(
+            "uv run --with extra --project scripts/python~ --locked --no-dev python "
+            "scripts/lint_doc_links.py",
+            None,
+            id="with-extra",
+        ),
+        pytest.param(
+            "uv run --project scripts/python~ --locked --no-dev python scripts/absent.py",
+            None,
+            id="missing-script",
+        ),
+        pytest.param(
+            "uv run --project scripts/python~ --locked --no-dev python scripts/lint_doc_links.py "
+            "--verbose",
+            None,
+            id="trailing-argument",
+        ),
+        pytest.param(
+            "pwsh -NoProfile -File scripts/agent-preflight.ps1",
+            None,
+            id="powershell",
+        ),
+        pytest.param(
+            "node scripts/run-contract-tests.js --only yaml-controls",
+            None,
+            id="node",
+        ),
+    ],
+)
+def test_python_script_marker_only_accepts_a_plain_locked_uv_python_call(
+    script: str, expected: str | None
+) -> None:
+    assert agent_check.python_script_marker(script) == expected
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        pytest.param(
+            ["npm", "run", "lint:docs", "--", "--paths", "./docs/index.md"],
+            ["python", "scripts/lint_doc_links.py", "--paths", "./docs/index.md"],
+            id="docs",
+        ),
+        pytest.param(
+            ["npm", "run", "typecheck:iterate", "--", "runtime", "--server"],
+            ["python", "scripts/typecheck_iterate.py", "runtime", "--server"],
+            id="runtime",
+        ),
+        pytest.param(
+            ["npm", "run", "format:md"],
+            None,
+            id="quoted-glob",
+        ),
+        pytest.param(["npm", "run", "test:lint-linq"], None, id="no-python-script"),
+        pytest.param(["pwsh", "-NoProfile", "-File", "preflight.ps1"], None, id="not-npm"),
+        pytest.param(["npm", "run"], None, id="short"),
+        pytest.param(["npm", "run", "absent:script"], None, id="unknown-script"),
+    ],
+)
+def test_direct_python_command_resolves_only_npm_wrapped_python_scripts(
+    command: list[str], expected: list[str] | None
+) -> None:
+    scripts = agent_check.package_scripts()
+    assert agent_check.direct_python_command(command, scripts, "python") == expected
+
+
+def test_prefer_locked_environment_keeps_unresolvable_commands(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    commands = [
+        ["npm", "run", "lint:docs", "--", "--paths", "./docs/index.md"],
+        ["pwsh", "-NoProfile", "-File", "scripts/agent-preflight.ps1", "-Paths", "a.cs"],
+    ]
+    assert agent_check.prefer_locked_environment(commands, python="python") == [
+        ["python", "scripts/lint_doc_links.py", "--paths", "./docs/index.md"],
+        commands[1],
+    ]
+    monkeypatch.setattr(agent_check, "locked_environment_python", lambda: None)
+    assert agent_check.prefer_locked_environment(commands) == commands
+
+
+def test_prefer_locked_environment_only_rewrites_its_own_checkout(tmp_path: Path) -> None:
+    commands = [["npm", "run", "lint:docs", "--", "--paths", "./docs/index.md"]]
+    assert agent_check.prefer_locked_environment(commands, python="python", cwd=tmp_path) == (
+        commands
+    )
+    assert agent_check.prefer_locked_environment(
+        commands, python="python", cwd=agent_check.ROOT
+    ) == [["python", "scripts/lint_doc_links.py", "--paths", "./docs/index.md"]]
 
 
 @pytest.mark.parametrize(("plan", "status"), [(False, 0), (False, 7), (True, 0)])
