@@ -120,6 +120,11 @@ def test_path_guard_inside_an_interpolation_hole_is_rejected() -> None:
             [],
             id="format-text",
         ),
+        pytest.param(
+            'string text = $"{flag ? "a" : string.IsNullOrEmpty(assetPath) ? "e" : "s"}";',
+            ["assetPath"],
+            id="conditional-colon",
+        ),
     ],
 )
 def test_interpolation_forms_keep_the_path_verdict(statement: str, expected: list[str]) -> None:

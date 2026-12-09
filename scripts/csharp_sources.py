@@ -223,20 +223,51 @@ def mask_raw_literal(result: list[str], source: str, start: int, end: int, quote
     if dollars == 0:
         blank_span(result, start, end)
         return
-    opener = "{" * dollars
     blank_span(result, start, content_start)
     index = content_start
     while index < closing:
-        if source.startswith(opener, index):
-            hole_start = index + len(opener)
-            closure = source.find("}" * dollars, hole_start)
-            hole_end = closing if closure < 0 or closure > closing else closure
-            mask_hole(result, source, hole_start, hole_end)
-            index = min(hole_end + dollars, closing)
-        else:
-            blank_span(result, index, index + 1)
-            index += 1
+        if source[index] == "{":
+            run = 0
+            while index + run < closing and source[index + run] == "{":
+                run += 1
+            if run == dollars:
+                hole_start = index + dollars
+                hole_end = raw_hole_end(source, hole_start, dollars, closing)
+                mask_hole(result, source, hole_start, hole_end)
+                index = min(hole_end + dollars, closing)
+                continue
+            blank_span(result, index, index + run)
+            index += run
+            continue
+        blank_span(result, index, index + 1)
+        index += 1
     blank_span(result, closing, end)
+
+
+def raw_hole_end(source: str, start: int, dollars: int, limit: int) -> int:
+    """Find a raw interpolation hole's closing brace run, skipping literals and nested braces."""
+    closer = "}" * dollars
+    skips = sorted(
+        (start + token_start, start + token_end)
+        for token_start, token_end, _ in source_tokens(source[start:limit])
+    )
+    skip_index = 0
+    depth = 0
+    index = start
+    while index < limit:
+        if skip_index < len(skips) and index >= skips[skip_index][0]:
+            index = min(skips[skip_index][1], limit)
+            skip_index += 1
+            continue
+        if depth == 0 and source.startswith(closer, index):
+            return index
+        character = source[index]
+        if character == "{":
+            depth += 1
+        elif character == "}":
+            depth = max(0, depth - 1)
+        index += 1
+    return limit
 
 
 def mask_hole(result: list[str], source: str, start: int, end: int) -> None:
@@ -253,8 +284,9 @@ def format_section_start(source: str, start: int, end: int) -> int:
     """Return where an interpolation hole's literal format section begins (#1501).
 
     `$"{number:0.00}"` carries a literal format string after a top-level `:`. Its text is data,
-    not code, so it must stay masked. Literals, comments, named arguments and `::` qualifiers do
-    not start a format section; only a single `:` outside brackets and strings does.
+    not code, so it must stay masked. A conditional expression's own `:` is code: a `?` that is
+    still looking for its branch at the same depth claims the next `:`. Literals, comments, named
+    arguments and `::` qualifiers do not start a format section.
     """
     skips = sorted(
         (start + token_start, start + token_end)
@@ -262,6 +294,7 @@ def format_section_start(source: str, start: int, end: int) -> int:
     )
     skip_index = 0
     depth = 0
+    conditionals = 0
     index = start
     while index < end:
         if skip_index < len(skips) and index >= skips[skip_index][0]:
@@ -277,6 +310,13 @@ def format_section_start(source: str, start: int, end: int) -> int:
         elif character in ")]}":
             depth = max(0, depth - 1)
         elif character == ":" and depth == 0:
-            return index
+            if conditionals:
+                conditionals -= 1
+            else:
+                return index
+        elif character == "?" and depth == 0:
+            following = source[index + 1 : index + 2]
+            if following not in {"?", ".", "["}:
+                conditionals += 1
         index += 1
     return end

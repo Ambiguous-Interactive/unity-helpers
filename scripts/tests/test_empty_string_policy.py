@@ -182,10 +182,46 @@ def test_interpolation_forms_without_a_guard_report_nothing(statement: str) -> N
             'string text = $$$"""{{{(string.IsNullOrEmpty(value) ? "e" : "s")}}}""";',
             id="raw-three-dollar",
         ),
+        pytest.param(
+            'string text = $$"""{{(flag ? $"{(string.IsNullOrEmpty(value) ? "e" : "s")}" : "")}}""";',
+            id="raw-two-dollar-nested-interpolation",
+        ),
+        pytest.param(
+            'string text = $$"""{{(new { A = string.IsNullOrEmpty(value) }).A ? "e" : "s"}}""";',
+            id="raw-two-dollar-object-initializer",
+        ),
+        pytest.param(
+            'string text = $"{flag ? "a" : string.IsNullOrEmpty(value) ? "e" : "s"}";',
+            id="conditional-colon",
+        ),
     ],
 )
 def test_guard_inside_an_interpolation_hole_of_every_form_is_counted(statement: str) -> None:
     assert gate.collect_sites(wrap(statement)) == ["value"]
+
+
+@pytest.mark.parametrize(
+    ("statement", "argument"),
+    [
+        pytest.param(
+            'string text = $"""{(string.IsNullOrEmpty("}") ? "e" : "s")}""";',
+            '"}"',
+            id="raw-closing-brace-in-string",
+        ),
+        pytest.param(
+            'string text = $$"""{{(string.IsNullOrEmpty("}") ? "e" : "s")}}""";',
+            '"}"',
+            id="raw-two-dollar-closing-brace-in-string",
+        ),
+        pytest.param(
+            'string text = $$"""{{(string.IsNullOrEmpty("{{{") ? "e" : "s")}}""";',
+            '"{{{"',
+            id="raw-two-dollar-open-brace-in-string",
+        ),
+    ],
+)
+def test_a_brace_in_a_nested_string_does_not_end_the_hole(statement: str, argument: str) -> None:
+    assert gate.collect_sites(wrap(statement)) == [argument]
 
 
 def test_guard_inside_a_nested_hole_is_counted_once() -> None:
