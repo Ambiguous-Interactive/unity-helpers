@@ -1,0 +1,49 @@
+{
+  "samples": 5,
+  "classes": {
+    "runtime": {
+      "file": "Runtime/Core/Helper/WallMath.cs",
+      "seconds": [3.949, 3.971, 4.011, 4.039, 4.079],
+      "median": 4.011,
+      "p95": 4.079
+    },
+    "editor": {
+      "file": "Editor/CustomEditors/PersistentDirectoryGUI.cs",
+      "seconds": [16.586, 17.092, 17.26, 17.354, 17.929],
+      "median": 17.26,
+      "p95": 17.929
+    },
+    "runtime-fixture": {
+      "file": "Tests/Runtime/DataStructures/CyclicBufferTests.cs",
+      "seconds": [4.547, 4.968, 5.017, 5.108, 5.113],
+      "median": 5.017,
+      "p95": 5.113
+    },
+    "shared-fixture": {
+      "file": "Tests/Core/AllocationProbe.cs",
+      "seconds": [15.422, 16.175, 16.175, 16.376, 16.708],
+      "median": 16.175,
+      "p95": 16.708
+    },
+    "tooling": {
+      "file": "scripts/lint_linq.py",
+      "seconds": [1.932, 2.005, 2.12, 2.19, 2.261],
+      "median": 2.12,
+      "p95": 2.261
+    },
+    "documentation": {
+      "file": "docs/performance/agent-iteration.md",
+      "seconds": [1.139, 1.161, 1.192, 1.245, 1.281],
+      "median": 1.192,
+      "p95": 1.281
+    }
+  },
+  "host": {
+    "os": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.36",
+    "cpu_count": 16,
+    "python": "3.11.2",
+    "node": "v22.23.5",
+    "warm": "one discarded warm run per class before the five samples",
+    "command": "npm run agent:check -- --tier iterate --files <file>"
+  }
+}
