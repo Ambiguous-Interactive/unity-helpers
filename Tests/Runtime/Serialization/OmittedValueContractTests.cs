@@ -119,7 +119,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return null;
         }
 
-        private static bool HasRow(Type type, OmittedValueBackend backend)
+        private static bool HasRow(Type type, OmittedValueBackend backend, string variant = null)
         {
             Type family = OmittedValueInventory.FamilyOf(type);
             foreach (OmittedValueRow row in OmittedValueInventory.Rows)
@@ -127,6 +127,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 if (
                     row.Backend == backend
                     && OmittedValueInventory.FamilyOf(row.ValueType) == family
+                    && (
+                        variant == null
+                        || string.Equals(row.Variant, variant, StringComparison.Ordinal)
+                    )
                 )
                 {
                     return true;
@@ -245,17 +249,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         private static void RequireWProtoAndHybridRows(
             IReadOnlyList<Type> types,
             string registration,
-            List<string> failures
+            List<string> failures,
+            string variant = null
         )
         {
             foreach (Type type in types)
             {
-                if (!HasRow(type, OmittedValueBackend.WallstopProto))
+                if (!HasRow(type, OmittedValueBackend.WallstopProto, variant))
                 {
                     failures.Add($"{type.Name} has a WallstopProto {registration} but no row.");
                 }
 
-                if (!HasRow(type, OmittedValueBackend.Hybrid))
+                if (!HasRow(type, OmittedValueBackend.Hybrid, variant))
                 {
                     failures.Add(
                         $"{type.Name} has a WallstopProto {registration} served by the hybrid Serializer but no row."
@@ -786,7 +791,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 $"{nameof(WProtoScalarFormatters)} installs no Int32 scalar formatter; the recorder is not reaching the startup registrations."
             );
             List<string> failures = new();
-            RequireWProtoAndHybridRows(scalars, "scalar formatter", failures);
+            RequireWProtoAndHybridRows(scalars, "scalar formatter", failures, "ScalarRoot");
             Assert.That(failures, Is.Empty, Join(failures));
         }
 
