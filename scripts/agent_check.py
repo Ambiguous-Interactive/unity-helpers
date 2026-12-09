@@ -47,6 +47,7 @@ def python_script_marker(script: str) -> str | None:
         return None
     index = 2
     project = False
+    required_flags: set[str] = set()
     while index < len(parts) and parts[index].startswith("-"):
         flag = parts[index]
         if flag == "--project":
@@ -57,8 +58,14 @@ def python_script_marker(script: str) -> str | None:
             continue
         if flag not in UV_PREFIX_FLAGS:
             return None
+        required_flags.add(flag)
         index += 1
-    if not project or index + 1 >= len(parts) or parts[index] != "python":
+    # A script registered without --locked/--no-dev relies on uv to sync exactly the environment
+    # it needs (lint:python needs the dev group); running it in this process's --no-dev
+    # environment would not be the registered command.
+    if not project or not {"--locked", "--no-dev"} <= required_flags:
+        return None
+    if index + 1 >= len(parts) or parts[index] != "python":
         return None
     script_path = parts[index + 1]
     if len(parts) != index + 2 or not script_path.endswith(".py"):
@@ -86,7 +93,11 @@ def direct_python_command(
     if marker is None:
         return None
     rest = command[3:]
-    if rest and rest[0] == "--":
+    if rest and rest[0] != "--":
+        # An npm option such as --silent belongs to npm; forwarding it to the script would
+        # change the checked command.
+        return None
+    if rest:
         rest = rest[1:]
     return [python, marker, *rest]
 

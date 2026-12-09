@@ -356,6 +356,21 @@ def test_locked_environment_python_only_trusts_the_project_environment(
             id="nested-path",
         ),
         pytest.param(
+            "uv run --project scripts/python~ --locked python scripts/lint_doc_links.py",
+            None,
+            id="locked-without-no-dev",
+        ),
+        pytest.param(
+            "uv run --project scripts/python~ --no-dev python scripts/lint_doc_links.py",
+            None,
+            id="no-dev-without-locked",
+        ),
+        pytest.param(
+            "uv run --project scripts/python~ python scripts/lint_doc_links.py",
+            None,
+            id="neither-flag",
+        ),
+        pytest.param(
             "uv run --quiet --project scripts/python~ --locked --no-dev --group documentation "
             "python scripts/lint_doc_links.py",
             None,
@@ -416,6 +431,7 @@ def test_python_script_marker_only_accepts_a_plain_locked_uv_python_call(
         ),
         pytest.param(["npm", "run", "test:lint-linq"], None, id="no-python-script"),
         pytest.param(["pwsh", "-NoProfile", "-File", "preflight.ps1"], None, id="not-npm"),
+        pytest.param(["npm", "run", "lint:docs", "--silent"], None, id="npm-option"),
         pytest.param(["npm", "run"], None, id="short"),
         pytest.param(["npm", "run", "absent:script"], None, id="unknown-script"),
     ],
