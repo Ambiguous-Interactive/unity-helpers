@@ -57,6 +57,14 @@ TRANSIENT_MARKERS = (
     "connection-failed",
     "connection closed without a reply",
 )
+NON_TRANSIENT_MARKERS = (
+    "no space left on device",
+    "permission denied",
+    "certificate_verify_failed",
+    "certificate verify failed",
+    "no matching distribution",
+    "could not find a version",
+)
 Runner = Callable[[Sequence[str], float], tuple[int, str]]
 
 
@@ -94,11 +102,19 @@ def run_command(command: Sequence[str], timeout: float) -> tuple[int, str]:
 
 
 def transient_marker(output: str) -> str | None:
-    # pip prints retry warnings for attempts that recovered. Only the failure lines decide, so a
-    # disk-full or permissions failure behind a successful retry warning is never called a
-    # network failure.
+    # pip prints retry warnings for attempts that recovered. Only the failure lines decide first,
+    # so a disk-full, permission or certificate failure behind a recovered retry warning is never
+    # called a network failure. When the final error is generic, the cause that pip recorded on
+    # its warning lines is the only evidence of why the attempt ran out of retries.
+    lowered = output.lower()
+    for marker in NON_TRANSIENT_MARKERS:
+        if marker in lowered:
+            return None
     lines = [line for line in output.splitlines() if "warning" not in line.lower()]
-    lowered = "\n".join(lines).lower()
+    decisive = "\n".join(lines).lower()
+    for marker in TRANSIENT_MARKERS:
+        if marker in decisive:
+            return marker
     for marker in TRANSIENT_MARKERS:
         if marker in lowered:
             return marker
@@ -119,9 +135,8 @@ def install(
     if attempts < 1:
         print(f"{LABEL} {attempts} attempt(s) cannot succeed; pass at least one.", file=sys.stderr)
         return 1
-    command = install_command(
-        version, min(DEFAULT_SOCKET_TIMEOUT_SECONDS, int(timeout)), extra, python
-    )
+    socket_timeout = max(1, min(DEFAULT_SOCKET_TIMEOUT_SECONDS, int(timeout)))
+    command = install_command(version, socket_timeout, extra, python)
     marker = ""
     for attempt in range(1, attempts + 1):
         print(f"{LABEL} Attempt {attempt}/{attempts}: {' '.join(command)}", flush=True)

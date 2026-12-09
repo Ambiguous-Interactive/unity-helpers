@@ -115,6 +115,25 @@ def test_a_recovered_retry_warning_does_not_hide_a_disk_full_failure() -> None:
     assert install_uv.transient_marker(output) is None
 
 
+def test_a_connection_cause_only_on_a_retry_warning_still_retries() -> None:
+    output = (
+        "WARNING: Retrying (Retry(total=0)) after connection broken by "
+        "'NewConnectionError(Failed to establish a new connection: [Errno 111] "
+        "Connection refused)'\n"
+        "ERROR: Could not install packages due to an OSError: [Errno 24] generic failure"
+    )
+    assert install_uv.transient_marker(output) is not None
+
+
+def test_a_certificate_failure_is_not_a_dropped_connection() -> None:
+    output = (
+        "WARNING: Retrying (Retry(total=0)) after connection broken by 'SSLError: "
+        "CERTIFICATE_VERIFY_FAILED certificate verify failed: unable to get local issuer'\n"
+        "ERROR: Could not install packages due to an OSError"
+    )
+    assert install_uv.transient_marker(output) is None
+
+
 def test_a_timed_out_attempt_is_retried(capsys: pytest.CaptureFixture[str]) -> None:
     recorder = Recorder([(1, "pip did not finish in 40s and was stopped: timed out"), (0, "ok")])
     assert invoke(recorder) == 0
@@ -186,12 +205,14 @@ def test_command_pins_the_release_and_bounds_the_socket_timeout() -> None:
     ]
 
 
-def test_the_socket_timeout_is_capped_below_the_attempt_deadline() -> None:
+@pytest.mark.parametrize(("timeout", "socket"), [(5, "5"), (0.5, "1")])
+def test_the_socket_timeout_is_capped_below_the_attempt_deadline(
+    timeout: float, socket: str
+) -> None:
     recorder = Recorder([(0, "ok")])
-    assert install_uv.install(timeout=5, run=recorder.run, sleep=recorder.sleep) == 0
-    socket_timeout = recorder.commands[0][recorder.commands[0].index("--timeout") + 1]
-    assert socket_timeout == "5"
-    assert recorder.timeouts == [5]
+    assert install_uv.install(timeout=timeout, run=recorder.run, sleep=recorder.sleep) == 0
+    assert recorder.commands[0][recorder.commands[0].index("--timeout") + 1] == socket
+    assert recorder.timeouts == [timeout]
 
 
 def test_command_line_rejects_zero_attempts_before_touching_the_network() -> None:
