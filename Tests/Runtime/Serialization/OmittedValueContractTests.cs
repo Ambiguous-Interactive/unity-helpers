@@ -197,6 +197,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             OmittedValueRegistrationRecorder recorder = new();
             WProtoBuiltInFormatters.Install(recorder);
+            WProtoScalarFormatters.Install(recorder);
             return recorder;
         }
 
@@ -740,6 +741,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void EveryRecordedRegistrationIsLiveInTheProviders()
         {
             WProtoBuiltInFormatters.RegisterAll();
+            WProtoScalarFormatters.RegisterAll();
             OmittedValueRegistrationRecorder recorder = ProviderRegistrations();
             Assert.That(recorder.LiveProbes, Is.Not.Empty);
             List<string> failures = LiveRegistrationFailures(recorder);
@@ -775,6 +777,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        public void EveryWallstopProtoScalarFormatterHasAnInventoryRowPerBackend()
+        {
+            List<Type> scalars = ProviderRegistrations().Scalars;
+            Assert.That(
+                scalars,
+                Does.Contain(typeof(int)),
+                $"{nameof(WProtoScalarFormatters)} installs no Int32 scalar formatter; the recorder is not reaching the startup registrations."
+            );
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(scalars, "scalar formatter", failures);
+            Assert.That(failures, Is.Empty, Join(failures));
+        }
+
+        [Test]
+        public void ScalarRegistrationCheckReportsAnInstalledTypeWithoutARow()
+        {
+            OmittedValueRegistrationRecorder recorder = ProviderRegistrations();
+            recorder.RegisterScalar<UninventoriedScalar>(new UninventoriedScalarFormatter());
+            List<string> failures = new();
+            RequireWProtoAndHybridRows(recorder.Scalars, "scalar formatter", failures);
+            Assert.That(
+                failures,
+                Has.Count.EqualTo(2).And.All.Contains(nameof(UninventoriedScalar)),
+                Join(failures)
+            );
+        }
+
+        [Test]
         public void EveryInventoryRowNamesAShippedRegistration()
         {
             List<JsonConverter> converters = new();
@@ -790,6 +820,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             OmittedValueRegistrationRecorder providers = ProviderRegistrations();
             List<Type> providerFormatters = providers.Formatters;
             List<Type> providerRootMarshals = providers.RootMarshals;
+            List<Type> scalars = providers.Scalars;
             List<string> failures = new();
             foreach (OmittedValueRow row in OmittedValueInventory.Rows)
             {
@@ -818,6 +849,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                             wprotoFamilies.Contains(OmittedValueInventory.FamilyOf(row.ValueType))
                             || providerFormatters.Contains(row.ValueType)
                             || providerRootMarshals.Contains(row.ValueType)
+                            || scalars.Contains(row.ValueType)
                             || ProtobufNetSurrogates(row.ValueType);
                         break;
                 }
@@ -855,6 +887,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 ref WProtoReader reader,
                 out BoundingSphere value
             )
+            {
+                value = default;
+                return true;
+            }
+        }
+
+        private readonly struct UninventoriedScalar { }
+
+        private sealed class UninventoriedScalarFormatter
+            : IWProtoScalarFormatter<UninventoriedScalar>
+        {
+            public int WireType => WProtoWireType.Varint;
+
+            public bool IsDefault(in UninventoriedScalar value)
+            {
+                return true;
+            }
+
+            public int MeasureValue(in UninventoriedScalar value)
+            {
+                return 0;
+            }
+
+            public bool WriteValue(ref WProtoWriter writer, in UninventoriedScalar value)
+            {
+                return true;
+            }
+
+            public bool TryReadValue(ref WProtoReader reader, out UninventoriedScalar value)
             {
                 value = default;
                 return true;

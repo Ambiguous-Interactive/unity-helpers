@@ -646,6 +646,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             AddSurrogateRows(rows);
             AddMarshalRows(rows);
             AddProviderRows(rows);
+            AddScalarRows(rows);
             AddSupportGapRows(rows);
             return rows;
         }
@@ -1315,6 +1316,101 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 "every field 0, no payload",
                 "every field 0, no payload",
                 limits: NotAGeneratedMemberLimit
+            );
+        }
+
+        /*
+         * A scalar is a tagged-member shape: WallstopProto has no bare-root contract for one, so its
+         * empty root is a deliberate refusal. char is the exception, because a shipped root marshal
+         * serves its bare root; that row records the marshal, not the scalar formatter. The hybrid
+         * serializer wraps a root scalar and restores the protobuf default, which is the same as the
+         * construction default except for the two length-delimited shapes, where an empty payload is
+         * empty rather than null.
+         */
+        private static void Scalar<T>(
+            List<OmittedValueRow> rows,
+            string constructionDefault,
+            Func<T> hybridExpected = null,
+            string hybridResult = null,
+            string hybridWireDefault = NoWireDefault,
+            string hybridReason = MatchesReason,
+            OmittedValueDisposition hybridDisposition = OmittedValueDisposition.Matches,
+            bool wallstopProtoRoot = false,
+            string wallstopProtoLimits = NoSupportLimit
+        )
+        {
+            Func<T> expected = wallstopProtoRoot ? () => default(T) : null;
+            rows.Add(
+                Proto(
+                    OmittedValueBackend.WallstopProto,
+                    wallstopProtoRoot
+                        ? OmittedValueDisposition.Matches
+                        : OmittedValueDisposition.Deliberate,
+                    expected,
+                    constructionDefault,
+                    wallstopProtoRoot ? constructionDefault : "refused: no bare-root contract",
+                    wireDefault: wallstopProtoRoot
+                        ? NoWireDefault
+                        : "a scalar is written as a tagged member, never as a root",
+                    limits: wallstopProtoLimits,
+                    reason: wallstopProtoRoot
+                        ? MatchesReason
+                        : "WallstopProto serves a scalar as a tagged member; a bare root has no wire form",
+                    refuses: !wallstopProtoRoot,
+                    variant: "ScalarRoot"
+                )
+            );
+            rows.Add(
+                Proto(
+                    OmittedValueBackend.Hybrid,
+                    hybridDisposition,
+                    hybridExpected ?? (() => default(T)),
+                    constructionDefault,
+                    hybridResult ?? constructionDefault,
+                    wireDefault: hybridWireDefault,
+                    reason: hybridReason,
+                    variant: "ScalarRoot"
+                )
+            );
+        }
+
+        private static void AddScalarRows(List<OmittedValueRow> rows)
+        {
+            const string Zero = "0";
+            Scalar<int>(rows, Zero);
+            Scalar<long>(rows, Zero);
+            Scalar<uint>(rows, Zero);
+            Scalar<ulong>(rows, Zero);
+            Scalar<short>(rows, Zero);
+            Scalar<ushort>(rows, Zero);
+            Scalar<sbyte>(rows, Zero);
+            Scalar<byte>(rows, Zero);
+            Scalar<char>(
+                rows,
+                "U+0000",
+                wallstopProtoRoot: true,
+                wallstopProtoLimits: "a shipped root marshal serves a bare char root; the scalar formatter itself is member-only"
+            );
+            Scalar<bool>(rows, "false");
+            Scalar<float>(rows, Zero);
+            Scalar<double>(rows, Zero);
+            Scalar<string>(
+                rows,
+                "null",
+                hybridExpected: () => string.Empty,
+                hybridResult: "the empty string",
+                hybridWireDefault: "the empty string",
+                hybridReason: "an empty root payload is the protobuf empty string, not null",
+                hybridDisposition: OmittedValueDisposition.Deliberate
+            );
+            Scalar<byte[]>(
+                rows,
+                "null",
+                hybridExpected: () => Array.Empty<byte>(),
+                hybridResult: "empty",
+                hybridWireDefault: "an empty array",
+                hybridReason: "an empty root payload is the protobuf empty length-delimited value, not null",
+                hybridDisposition: OmittedValueDisposition.Deliberate
             );
         }
 

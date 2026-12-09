@@ -17,6 +17,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
         internal List<Type> RootMarshals { get; } = new();
 
+        internal List<Type> Scalars { get; } = new();
+
         /// <summary>
         /// One probe per recorded registration: whether the live provider holds a formatter of the
         /// same type, so a registrar that stops forwarding is caught.
@@ -42,6 +44,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 new KeyValuePair<string, Func<bool>>($"root marshal {typeof(T).FullName}", () =>
                     formatter != null
                     && WProtoRootMarshalProvider.TryGet(out IWProtoFormatter<T> live)
+                    && live.GetType() == formatter.GetType()
+                )
+            );
+        }
+
+        public void RegisterScalar<T>(IWProtoScalarFormatter<T> formatter)
+        {
+            Scalars.Add(typeof(T));
+            LiveProbes.Add(
+                new KeyValuePair<string, Func<bool>>($"scalar {typeof(T).FullName}", () =>
+                    formatter != null
+                    && WProtoScalarFormatterProvider.TryGet(out IWProtoScalarFormatter<T> live)
                     && live.GetType() == formatter.GetType()
                 )
             );
