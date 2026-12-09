@@ -146,6 +146,25 @@ def test_a_recovered_warning_does_not_hide_a_file_descriptor_failure() -> None:
     assert install_uv.transient_marker(output) is None
 
 
+def test_a_recovered_warning_does_not_hide_an_invalid_wheel() -> None:
+    output = (
+        "WARNING: Retrying (Retry(total=0)) after connection broken by "
+        "'NewConnectionError(Connection refused)'\n"
+        "ERROR: Wheel 'uv' located at /tmp/uv-0.13.8-py3-none-any.whl is invalid."
+    )
+    assert install_uv.transient_marker(output) is None
+
+
+def test_a_negative_delay_is_rejected_without_running_pip(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    recorder = Recorder([(0, "")])
+    code = install_uv.install(delay=-1, run=recorder.run, sleep=recorder.sleep)
+    assert code == 1
+    assert recorder.commands == []
+    assert "negative retry delay" in capsys.readouterr().err
+
+
 def test_a_certificate_failure_is_not_a_dropped_connection() -> None:
     output = (
         "WARNING: Retrying (Retry(total=0)) after connection broken by 'SSLError: "

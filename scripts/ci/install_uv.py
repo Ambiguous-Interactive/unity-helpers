@@ -68,6 +68,7 @@ NON_TRANSIENT_MARKERS = (
     "certificate_verify_failed",
     "certificate verify failed",
     "too many open files",
+    "is invalid",
 )
 RESOLUTION_MARKERS = ("no matching distribution", "could not find a version")
 Runner = Callable[[Sequence[str], float], tuple[int, str]]
@@ -142,6 +143,9 @@ def install(
 ) -> int:
     if attempts < 1:
         print(f"{LABEL} {attempts} attempt(s) cannot succeed; pass at least one.", file=sys.stderr)
+        return 1
+    if delay < 0:
+        print(f"{LABEL} A negative retry delay ({delay:g}s) cannot succeed.", file=sys.stderr)
         return 1
     socket_timeout = max(1, min(DEFAULT_SOCKET_TIMEOUT_SECONDS, int(timeout)))
     command = install_command(version, socket_timeout, extra, python)
