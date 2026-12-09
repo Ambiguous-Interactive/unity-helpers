@@ -70,6 +70,19 @@
     "inputs": ["@tooling", "scripts/lint_path_guards.py", "scripts/tests/test_path_guards.py"]
   },
   {
+    "id": "linq",
+    "name": "Production LINQ ban",
+    "run": "npm run lint:linq",
+    "inputs": ["@csharp", "@tooling", "scripts/lint_linq.py"],
+    "dependencies": ["linq-test"]
+  },
+  {
+    "id": "linq-test",
+    "name": "LINQ ban linter self-test",
+    "run": "npm run test:lint-linq",
+    "inputs": ["@tooling", "scripts/lint_linq.py", "scripts/tests/test_linq.py"]
+  },
+  {
     "id": "concurrent-cache-fill-test",
     "name": "Concurrent cache fill linter self-test",
     "run": "npm run test:lint-concurrent-cache-fill",
