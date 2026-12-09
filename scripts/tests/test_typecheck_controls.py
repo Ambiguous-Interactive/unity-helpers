@@ -650,7 +650,7 @@ def test_windows_phases_preserve_every_suite_and_bounded_concurrency() -> None:
     assert strategy["fail-fast"] is False
     assert strategy["max-parallel"] == 2
     assert as_mapping(strategy["matrix"])["phase"] == ["metadata", "orchestration"]
-    assert phase["timeout-minutes"] == 10
+    assert phase["timeout-minutes"] == 15
     assert phase["runs-on"] == "windows-latest"
     assert "continue-on-error" not in phase
     phase_steps = steps(phase)
@@ -776,8 +776,8 @@ def test_native_capture_registry_controls_run_on_hosted_windows_only() -> None:
     assert len(hosted) == 1, (
         "Exactly one hosted Windows phase must run the native capture controls."
     )
-    # Metadata has the most headroom under the shared 10-minute job limit (about 5 minutes used
-    # versus about 8 for orchestration on PR #1448).
+    # Metadata has the most headroom under the shared 15-minute job limit (about 5 minutes used
+    # versus about 8-9 for orchestration, which was cancelled at the old 10-minute cap).
     assert hosted[0]["if"] == "matrix.phase == 'metadata'"
     assert hosted[0]["shell"] == "pwsh"
     assert hosted[0]["run"] == f"./{NATIVE_CAPTURE_CONTROLS} -RequireWindowsRegistry"

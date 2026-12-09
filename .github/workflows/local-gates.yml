@@ -390,7 +390,9 @@ jobs:
       matrix:
         phase: [metadata, orchestration]
     runs-on: windows-latest
-    timeout-minutes: 10
+    # Recent orchestration legs ran 8m43s and 9m08s before one was cancelled at this cap in its
+    # last step; the phase's step timeouts sum to far more than 15 minutes on their own.
+    timeout-minutes: 15
     steps:
       - name: Checkout
         timeout-minutes: 3
