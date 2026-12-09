@@ -8,8 +8,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
 
     /// <summary>
-    /// Lists the types <see cref="WProtoBuiltInFormatters.Install"/> hands to the providers, so the
-    /// inventory is checked against the installing code rather than a copy of it.
+    /// Lists the types <see cref="WProtoBuiltInFormatters.Install"/> and
+    /// <see cref="WProtoScalarFormatters.Install"/> hand to the providers, so the inventory is
+    /// checked against the installing code rather than a copy of it.
     /// </summary>
     internal sealed class OmittedValueRegistrationRecorder : IWProtoBuiltInRegistrar
     {

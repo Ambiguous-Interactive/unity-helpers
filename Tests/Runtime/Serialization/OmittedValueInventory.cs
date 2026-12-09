@@ -1336,7 +1336,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             string hybridReason = MatchesReason,
             OmittedValueDisposition hybridDisposition = OmittedValueDisposition.Matches,
             bool wallstopProtoRoot = false,
-            string wallstopProtoLimits = NoSupportLimit
+            string wallstopProtoLimits = NoSupportLimit,
+            string hybridLimits = ProtobufNetAotLimit
         )
         {
             Func<T> expected = wallstopProtoRoot ? () => default(T) : null;
@@ -1349,9 +1350,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     expected,
                     constructionDefault,
                     wallstopProtoRoot ? constructionDefault : "refused: no bare-root contract",
-                    wireDefault: wallstopProtoRoot
-                        ? NoWireDefault
-                        : "a scalar is written as a tagged member, never as a root",
                     limits: wallstopProtoLimits,
                     reason: wallstopProtoRoot
                         ? MatchesReason
@@ -1368,6 +1366,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     constructionDefault,
                     hybridResult ?? constructionDefault,
                     wireDefault: hybridWireDefault,
+                    limits: hybridLimits,
                     reason: hybridReason,
                     variant: "ScalarRoot"
                 )
@@ -1389,7 +1388,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 rows,
                 "U+0000",
                 wallstopProtoRoot: true,
-                wallstopProtoLimits: "a shipped root marshal serves a bare char root; the scalar formatter itself is member-only"
+                wallstopProtoLimits: "a shipped root marshal serves a bare char root; the scalar formatter itself is member-only",
+                hybridLimits: NoSupportLimit
             );
             Scalar<bool>(rows, "false");
             Scalar<float>(rows, Zero);

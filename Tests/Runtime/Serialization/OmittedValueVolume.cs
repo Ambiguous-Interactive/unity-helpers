@@ -14,7 +14,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     /// <summary>
     /// One contract member per surrogated or provider-registered type, so a present-but-empty
     /// sub-message can be decoded through the generated and protobuf-net member paths as well as the
-    /// root marshals. Provider-registered values are WallstopProto members only.
+    /// root marshals. Provider-registered values, including every installed scalar, are WallstopProto
+    /// members only.
     /// </summary>
     /// <remarks>
     /// Each member starts where a reader that skipped its field would leave it, apart from the value

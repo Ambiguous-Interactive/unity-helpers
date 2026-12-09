@@ -29,6 +29,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         /// <summary>What the backend restores today from <see cref="EmptyPayload"/>.</summary>
         internal string EmptyPayloadResult { get; }
 
+        /// <summary>The row variant, such as <c>ScalarRoot</c>, or <c>null</c>.</summary>
+        internal string Variant { get; }
+
         /// <summary>A default the wire contract declares on purpose, or <c>none</c>.</summary>
         internal string WireDefault { get; }
 
@@ -85,6 +88,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Expected = expected;
             Equivalent = equivalent;
             EntryPoints = entryPoints;
+            Variant = variant;
             Member = member;
             SkippedFieldVolume = skippedFieldVolume;
             Name =
