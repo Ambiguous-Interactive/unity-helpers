@@ -62,9 +62,9 @@ NON_TRANSIENT_MARKERS = (
     "permission denied",
     "certificate_verify_failed",
     "certificate verify failed",
-    "no matching distribution",
-    "could not find a version",
+    "too many open files",
 )
+RESOLUTION_MARKERS = ("no matching distribution", "could not find a version")
 Runner = Callable[[Sequence[str], float], tuple[int, str]]
 
 
@@ -110,15 +110,18 @@ def transient_marker(output: str) -> str | None:
     for marker in NON_TRANSIENT_MARKERS:
         if marker in lowered:
             return None
+    connection = next((marker for marker in TRANSIENT_MARKERS if marker in lowered), None)
+    if any(marker in lowered for marker in RESOLUTION_MARKERS):
+        # pip reports an unreachable index as "could not find a version". The resolution error is
+        # decisive only when the same output records no connection failure; with one, the index
+        # was unreachable rather than missing a version.
+        return connection
     lines = [line for line in output.splitlines() if "warning" not in line.lower()]
     decisive = "\n".join(lines).lower()
     for marker in TRANSIENT_MARKERS:
         if marker in decisive:
             return marker
-    for marker in TRANSIENT_MARKERS:
-        if marker in lowered:
-            return marker
-    return None
+    return connection
 
 
 def install(

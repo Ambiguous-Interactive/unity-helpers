@@ -115,14 +115,35 @@ def test_a_recovered_retry_warning_does_not_hide_a_disk_full_failure() -> None:
     assert install_uv.transient_marker(output) is None
 
 
-def test_a_connection_cause_only_on_a_retry_warning_still_retries() -> None:
+def test_an_unreachable_index_that_reports_a_resolution_error_still_retries() -> None:
     output = (
         "WARNING: Retrying (Retry(total=0)) after connection broken by "
         "'NewConnectionError(Failed to establish a new connection: [Errno 111] "
         "Connection refused)'\n"
-        "ERROR: Could not install packages due to an OSError: [Errno 24] generic failure"
+        "ERROR: Could not find a version that satisfies the requirement uv==0.13.8 "
+        "(from versions: none)\n"
+        "ERROR: No matching distribution found for uv==0.13.8"
     )
     assert install_uv.transient_marker(output) is not None
+
+
+def test_a_missing_version_without_connection_evidence_is_not_retried() -> None:
+    output = (
+        "ERROR: Could not find a version that satisfies the requirement uv==0.13.8 "
+        "(from versions: none)\n"
+        "ERROR: No matching distribution found for uv==0.13.8"
+    )
+    assert install_uv.transient_marker(output) is None
+
+
+def test_a_recovered_warning_does_not_hide_a_file_descriptor_failure() -> None:
+    output = (
+        "WARNING: Retrying (Retry(total=0)) after connection broken by "
+        "'NewConnectionError(Connection refused)'\n"
+        "ERROR: Could not install packages due to an OSError: "
+        "[Errno 24] Too many open files"
+    )
+    assert install_uv.transient_marker(output) is None
 
 
 def test_a_certificate_failure_is_not_a_dropped_connection() -> None:
