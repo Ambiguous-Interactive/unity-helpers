@@ -534,8 +534,14 @@ def test_fork_formatter_bootstraps_pinned_uv_before_node_launcher() -> None:
     setup_action = as_mapping(
         yaml.safe_load((ROOT / ".github/actions/setup-python-tools/action.yml").read_text())
     )
-    expected = next(step["run"] for step in steps(setup_action["runs"]) if "run" in step)
-    assert bootstrap_step["run"] == expected
+    expected = str(next(step["run"] for step in steps(setup_action["runs"]) if "run" in step))
+    bootstrap_run = str(bootstrap_step["run"])
+    assert "scripts/ci/install_uv.py" in expected
+    # The fork job checks out the fork head, which can predate the installer, so it prefers the
+    # same trusted script and falls back to the pinned install only when the script is absent.
+    assert "scripts/ci/install_uv.py" in bootstrap_run
+    assert "Test-Path scripts/ci/install_uv.py" in bootstrap_run
+    assert "python -m pip install --disable-pip-version-check uv==0.13.8" in bootstrap_run
     format_commands = [
         index
         for index, step in enumerate(phase_steps)
