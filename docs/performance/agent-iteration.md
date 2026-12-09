@@ -55,6 +55,65 @@ The cohort covers pushes from November 19–23 and applies the required-context 
 on November 23. Time between branch publication and PR opening is included. The sampling frame
 requires a PR workflow to exist. This is a workload baseline on shared runners.
 
+### Required CI and local iterate on December 9, 2026
+
+A second cohort applies the same method to 40 distinct pull-request heads published from
+2026-12-08T22:56Z to 2026-12-09T14:53Z. Required contexts were read on December 9 and were
+`Unity CI Success`, `Repo Lint`, and `Contract Suites`. A head that completed only after a newer
+head was published on its branch is counted superseded, not green. The raw per-revision receipts
+and both budget measurements are retained in
+[ci-feedback-cohort-20261209.json](./ci-feedback-cohort-20261209.json);
+`scripts/ci_feedback_cohort.py` repeats the collection against the REST API, selecting the latest
+check ID per context within the required app.
+
+| Outcome                       | Revisions |
+| ----------------------------- | --------: |
+| Green on every required check |        24 |
+| Failed a required check       |         2 |
+| Superseded before completion  |         8 |
+| Pending at collection         |         6 |
+
+For the 24 green revisions, push-to-green was median **10m04s**, nearest-rank p95 **26m53s**,
+minimum **7m23s**, and maximum **41m57s**. **Zero** green revisions met the five-minute budget.
+
+The Unity selected-modes job ran on every green revision: median **6m56s**, p95 **15m41s**,
+maximum **19m38s**. Its queue from job creation to start was median **2s**, p95 **13m40s**, and
+maximum **21m07s**. The runner split:
+
+| Runner      | Jobs | Execution median | Execution range | Queue median | Queue range |
+| ----------- | ---: | ---------------: | --------------- | -----------: | ----------- |
+| ELI-MACHINE |   18 |            6m54s | 6m21s–7m43s     |           2s | 1s–13m40s   |
+| DAD-MACHINE |    6 |           14m24s | 12m17s–19m38s   |        1m12s | 1s–21m07s   |
+
+The selected-modes execution median meets the eight-minute budget; its p95 does not. DAD's
+execution median is about 2.09 times ELI's. The records show an association between runner label
+and execution time; they do not isolate a cause. Queue time also reaches double-digit minutes on
+both labels, so queueing and execution both need work before the push-to-green p95 can approach
+five minutes.
+
+Warm local iterate was measured five times per class after one discarded warm run, from the Linux
+devcontainer process on the checkout the Windows editor compiles. It does not include the Windows
+editor's own import time.
+
+| Edit class           | Median |    p95 |
+| -------------------- | -----: | -----: |
+| Documentation        |  1.19s |  1.28s |
+| Tooling (`scripts/`) |  2.12s |  2.26s |
+| Runtime              |  4.01s |  4.08s |
+| Runtime fixture      |  5.02s |  5.11s |
+| Shared fixture       | 16.18s | 16.71s |
+| Editor               | 17.26s | 17.93s |
+
+No class met the one-second p95 budget. The command measured was
+`npm run agent:check -- --tier iterate --files <file>`; the npm, uv, and compiler-server startup
+dominates the small classes, and the two fixture classes pay the scoped compile.
+
+Verdict for this cohort: the local-iterate and push-to-green budgets are **not met**, and the
+selected-modes p95 misses the eight-minute budget. The measured facts are the wrapper wall times,
+the push-to-green totals, the queue times and the runner association. Fixed startup in the iterate
+wrapper, queue contention and a slower DAD host are hypotheses this cohort does not isolate; a
+controlled matched-revision comparison would be needed to separate them.
+
 ## Root cause
 
 Feedback time includes discovery, setup, validation, runner queues, license waits, and review.
