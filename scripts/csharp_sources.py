@@ -191,7 +191,7 @@ def mask_literal(result: list[str], source: str, start: int, end: int) -> None:
     # A verbatim interpolated string starting with a literal quote has three quotes, so the
     # prefix decides: only a pure `$` prefix can begin a raw string.
     if quotes >= 3 and "@" not in prefix:
-        mask_raw_literal(result, source, start, end, quotes, prefix)
+        mask_raw_literal(result, source, start, end, quotes)
         return
     blank_span(result, start, start + 1)
     closing = max(start + 1, end - 1)
@@ -215,7 +215,7 @@ def mask_literal(result: list[str], source: str, start: int, end: int) -> None:
 
 
 def mask_raw_literal(
-    result: list[str], source: str, start: int, end: int, quotes: int, prefix: str
+    result: list[str], source: str, start: int, end: int, quotes: int
 ) -> None:
     content_start = start + quotes
     closing = max(content_start, end - quotes)
