@@ -188,6 +188,8 @@
     "lint:bundled-assemblies": "uv run --project scripts/python~ --locked --no-dev python scripts/lint_bundled_assemblies.py --verbose",
     "lint:path-guards": "uv run --project scripts/python~ --locked --no-dev python scripts/lint_path_guards.py --verbose",
     "test:lint-path-guards": "uv run --project scripts/python~ --locked pytest scripts/tests/test_path_guards.py -q",
+    "lint:linq": "uv run --project scripts/python~ --locked --no-dev python scripts/lint_linq.py --verbose",
+    "test:lint-linq": "uv run --project scripts/python~ --locked pytest scripts/tests/test_linq.py -q",
     "lint:conditional-call-chains": "uv run --project scripts/python~ --locked --no-dev python scripts/lint_conditional_call_chains.py --verbose",
     "lint:concurrent-cache-fill": "uv run --project scripts/python~ --locked --no-dev python scripts/lint_concurrent_cache_fill.py --verbose",
     "lint:pwsh-invocations": "uv run --quiet --project scripts/python~ --locked --no-dev python scripts/lint_pwsh_invocations.py --verbose",

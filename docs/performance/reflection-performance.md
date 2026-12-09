@@ -32,6 +32,16 @@ consumer operation on your actual backend with your shipping stripping level. Pr
 members and verify lookup before interpreting timings. See
 [Reading Performance Measurements](./baseline-tests-performance.md) for comparison limits.
 
+## Why ReflectionHelpers keeps its discovery path
+
+`ReflectionHelpers` keeps its existing type and member discovery implementation. Discovery runs
+once per type-list request, outside per-frame and per-access hot paths; warm member requests use the
+existing field and accessor caches, and hot callers materialize the deferred sequence once and cache that collection instead of asking again
+on every update. The file's single `System.Linq` import is `System.Linq.Expressions`, which builds
+the compiled-accessor fallback on platforms that allow expression compilation. The production LINQ
+gate records that import as an explicit, counted exception rather than forcing a handwritten
+expression builder that would have to match the BCL implementation.
+
 Sections with `_No benchmark data generated yet._` provide no measurements for that operating
 system. An operating-system heading alone does not establish Mono or IL2CPP coverage.
 

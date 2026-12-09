@@ -1368,6 +1368,8 @@ Use `SanitizePath()` or `PathHelper.Sanitize` for separator normalization in Run
 
 Guard production path, folder, directory and file names in Runtime and Editor with `string.IsNullOrWhiteSpace`. `npm run lint:path-guards` rejects `IsNullOrEmpty` only when the final argument name matches the path-name heuristic in `scripts/lint_path_guards.py`, such as `filePath` or `outputFolder`, unless the exact count is allowlisted with a reason. Names such as `directoryName` are not matched; review those guards by hand. `npm run test:lint-path-guards` checks reporting, allowlist counts and empty-scope rejection.
 
+Production code under Runtime and Editor may not import `System.Linq`. `npm run lint:linq` reports every occurrence that is not allowlisted, including `System.Linq.Expressions`, and normalizes verbatim identifiers and Unicode escapes first. The current imports are allowlisted in `scripts/lint_linq.py` with an exact per-file count, the allowed namespace and a reason. Tests, Samples, generated projects and the test-scoped `Runtime/TestSupport` assembly are outside the scanned trees. `npm run test:lint-linq` checks reporting, comment and literal masking, escaped directives, namespace swaps and allowlist drift. Replace an import with an explicit loop instead of adding an entry unless the LINQ is a real contract.
+
 ### Wiki publication
 
 The wiki deployment uses the existing auto-commit GitHub App through
