@@ -153,6 +153,14 @@ def test_literal_text_around_a_hole_stays_masked() -> None:
         pytest.param(
             'string text = $"{number,10:string.IsNullOrEmpty(fake)}";', id="aligned-format"
         ),
+        pytest.param(
+            'string text = $"{maybeNull ?? fallback:string.IsNullOrEmpty(fake)}";',
+            id="format-after-coalesce",
+        ),
+        pytest.param(
+            'string text = $"{(flag ? 1 : 2):string.IsNullOrEmpty(fake)}";',
+            id="format-after-ternary",
+        ),
     ],
 )
 def test_interpolation_forms_without_a_guard_report_nothing(statement: str) -> None:
@@ -193,6 +201,14 @@ def test_interpolation_forms_without_a_guard_report_nothing(statement: str) -> N
         pytest.param(
             'string text = $"{flag ? "a" : string.IsNullOrEmpty(value) ? "e" : "s"}";',
             id="conditional-colon",
+        ),
+        pytest.param(
+            'string text = $"{(maybeNull ?? fallback) == null ? string.IsNullOrEmpty(value) : false}";',
+            id="coalesce-conditional",
+        ),
+        pytest.param(
+            'string text = $"""{string.Concat($"{value}", string.IsNullOrEmpty(value))}""";',
+            id="raw-nested-interpolation-argument",
         ),
     ],
 )

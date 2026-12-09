@@ -316,7 +316,8 @@ def format_section_start(source: str, start: int, end: int) -> int:
                 return index
         elif character == "?" and depth == 0:
             following = source[index + 1 : index + 2]
-            if following not in {"?", ".", "["}:
+            preceding = source[index - 1 : index] if index > start else ""
+            if following not in {"?", ".", "["} and preceding != "?":
                 conditionals += 1
         index += 1
     return end
