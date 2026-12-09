@@ -1,7 +1,9 @@
 """Reject IsNullOrEmpty guards on filesystem paths in production C# (#867).
 
+The same interpolated-string rule as the empty-string policy gate applies: a guard written inside
+`$"{...}"` is code and is judged, while the literal text around it stays masked.
+
 Known gaps, documented rather than handled:
-- Guards inside interpolated-string holes are masked with the literal and are not scanned.
 - Only a plain variable or member-access argument is judged; calls and indexers are skipped.
 - The match is by name, so a non-filesystem value named like a path (hierarchyPath,
   propertyPath, jsonPath) is flagged too; where whitespace is valid data there, add an
@@ -17,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cli_encoding import configure_output
-from csharp_sources import mask_noise, source_files
+from csharp_sources import mask_code, source_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOTS = ("Runtime", "Editor")
@@ -77,7 +79,7 @@ def argument_end(code: str, start: int) -> int | None:
 def analyze_source(relative: str, source: str) -> list[Violation]:
     if "IsNullOrEmpty" not in source:
         return []
-    code = mask_noise(source)
+    code = mask_code(source)
     violations: list[Violation] = []
     for guard in GUARD.finditer(code):
         end = argument_end(code, guard.end())

@@ -8,8 +8,12 @@ so each remaining guard carries a category, the argument it guards and the contr
 that keeps it. A same-count replacement is a changed site set, so a new guard cannot
 inherit an old classification.
 
+Interpolation holes count: a guard written inside `$"{...}"` is code, so it is scanned while
+the literal text around it stays masked, including nested literals, nested interpolated strings,
+verbatim (`$@"..."` and `@$"..."`) and raw (single or repeated `$` before the three quotes) forms,
+and a hole's literal format section after `:`. Brace escapes (`{{`/`}}`) stay masked.
+
 Known gaps, documented rather than handled:
-- Calls inside interpolated-string holes are masked with the literal and are not counted.
 - Only a `string.`/`String.`/`System.String.` qualifier, or an alias declared to one of
   them in the same file, is counted; extension-method calls such as
   `text.IsNullOrEmpty()` and a local helper named `IsNullOrEmpty(object)` are outside
@@ -30,7 +34,7 @@ from pathlib import Path
 from typing import Literal, cast
 
 from cli_encoding import configure_output
-from csharp_sources import mask_noise, source_files
+from csharp_sources import mask_code, source_files
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST_PATH = Path(__file__).with_name("empty_string_policy.json")
@@ -136,7 +140,7 @@ def collect_arguments(
 def collect_sites(source: str) -> list[str]:
     if "IsNullOrEmpty" not in source:
         return []
-    code = mask_noise(source)
+    code = mask_code(source)
     found: dict[int, str] = {}
     collect_arguments(source, code, GUARD, found)
     aliases = [match.group("alias") for match in STRING_ALIAS.finditer(code)]

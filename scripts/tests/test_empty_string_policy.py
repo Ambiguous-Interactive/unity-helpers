@@ -125,6 +125,150 @@ def test_comments_and_string_literals_do_not_count() -> None:
     assert gate.count_sites(source) == 0
 
 
+def test_guard_inside_an_interpolation_hole_is_counted() -> None:
+    source = wrap('string text = $"{(string.IsNullOrEmpty(value) ? "empty" : "set")}";')
+    assert gate.collect_sites(source) == ["value"]
+
+
+def test_literal_text_around_a_hole_stays_masked() -> None:
+    source = wrap('string text = $"string.IsNullOrEmpty(fake) {value}";')
+    assert gate.count_sites(source) == 0
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        pytest.param('string text = $"literal {value} text";', id="plain-hole"),
+        pytest.param('string text = $@"literal {value} text";', id="verbatim-hole"),
+        pytest.param(
+            'string text = $"{(flag ? "string.IsNullOrEmpty(fake)" : "")}";', id="nested-quote"
+        ),
+        pytest.param('string text = $"{{ string.IsNullOrEmpty(fake) }}";', id="escaped-braces"),
+        pytest.param('string text = $@"{{ string.IsNullOrEmpty(fake) }}";', id="verbatim-braces"),
+        pytest.param(
+            'string text = @$"{{ string.IsNullOrEmpty(fake) }}";', id="verbatim-braces-at"
+        ),
+        pytest.param('string text = $$"""literal {{value}}""";', id="multi-dollar-raw"),
+        pytest.param('string text = $"{number:string.IsNullOrEmpty(fake)}";', id="format-text"),
+        pytest.param(
+            'string text = $"{number,10:string.IsNullOrEmpty(fake)}";', id="aligned-format"
+        ),
+        pytest.param(
+            'string text = $"{maybeNull ?? fallback:string.IsNullOrEmpty(fake)}";',
+            id="format-after-coalesce",
+        ),
+        pytest.param(
+            'string text = $"{(flag ? 1 : 2):string.IsNullOrEmpty(fake)}";',
+            id="format-after-ternary",
+        ),
+    ],
+)
+def test_interpolation_forms_without_a_guard_report_nothing(statement: str) -> None:
+    assert gate.count_sites(wrap(statement)) == 0
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        pytest.param(
+            'string text = $@"{(string.IsNullOrEmpty(value) ? "e" : "s")}";', id="verbatim"
+        ),
+        pytest.param('string text = $"""{(string.IsNullOrEmpty(value) ? "e" : "s")}""";', id="raw"),
+        pytest.param(
+            'string text = @$"\\{(string.IsNullOrEmpty(value) ? "e" : "s")}";',
+            id="verbatim-escaped-brace",
+        ),
+        pytest.param(
+            'string text = $@"""{string.IsNullOrEmpty(value)}""";',
+            id="verbatim-leading-quote",
+        ),
+        pytest.param(
+            'string text = $$"""{{(string.IsNullOrEmpty(value) ? "e" : "s")}}""";',
+            id="raw-two-dollar",
+        ),
+        pytest.param(
+            'string text = $$$"""{{{(string.IsNullOrEmpty(value) ? "e" : "s")}}}""";',
+            id="raw-three-dollar",
+        ),
+        pytest.param(
+            'string text = $$"""{{(flag ? $"{(string.IsNullOrEmpty(value) ? "e" : "s")}" : "")}}""";',
+            id="raw-two-dollar-nested-interpolation",
+        ),
+        pytest.param(
+            'string text = $$"""{{(new { A = string.IsNullOrEmpty(value) }).A ? "e" : "s"}}""";',
+            id="raw-two-dollar-object-initializer",
+        ),
+        pytest.param(
+            'string text = $"{flag ? "a" : string.IsNullOrEmpty(value) ? "e" : "s"}";',
+            id="conditional-colon",
+        ),
+        pytest.param(
+            'string text = $"{(maybeNull ?? fallback) == null ? string.IsNullOrEmpty(value) : false}";',
+            id="coalesce-conditional",
+        ),
+        pytest.param(
+            'string text = $"""{string.Concat($"{value}", string.IsNullOrEmpty(value))}""";',
+            id="raw-nested-interpolation-argument",
+        ),
+    ],
+)
+def test_guard_inside_an_interpolation_hole_of_every_form_is_counted(statement: str) -> None:
+    assert gate.collect_sites(wrap(statement)) == ["value"]
+
+
+@pytest.mark.parametrize(
+    ("statement", "argument"),
+    [
+        pytest.param(
+            'string text = $"""{(string.IsNullOrEmpty("}") ? "e" : "s")}""";',
+            '"}"',
+            id="raw-closing-brace-in-string",
+        ),
+        pytest.param(
+            'string text = $$"""{{(string.IsNullOrEmpty("}") ? "e" : "s")}}""";',
+            '"}"',
+            id="raw-two-dollar-closing-brace-in-string",
+        ),
+        pytest.param(
+            'string text = $$"""{{(string.IsNullOrEmpty("{{{") ? "e" : "s")}}""";',
+            '"{{{"',
+            id="raw-two-dollar-open-brace-in-string",
+        ),
+    ],
+)
+def test_a_brace_in_a_nested_string_does_not_end_the_hole(statement: str, argument: str) -> None:
+    assert gate.collect_sites(wrap(statement)) == [argument]
+
+
+def test_guard_inside_a_nested_hole_is_counted_once() -> None:
+    source = wrap('string text = $"{(a ? $"{(string.IsNullOrEmpty(value) ? "e" : "s")}" : "")}";')
+    assert gate.collect_sites(source) == ["value"]
+
+
+def test_guard_inside_a_raw_hole_keeps_its_argument() -> None:
+    sites = gate.collect_sites(
+        wrap(
+            'string text = $"""{(string.IsNullOrEmpty(Environment.GetEnvironmentVariable("N")) '
+            '? "e" : "s")}""";'
+        )
+    )
+    assert sites == ['Environment.GetEnvironmentVariable("N")']
+
+
+def test_unclassified_guard_inside_a_hole_fails_the_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    production_tree(tmp_path)
+    plant(
+        tmp_path,
+        "Runtime/Hole.cs",
+        'string text = $"{(string.IsNullOrEmpty(value) ? "empty" : "set")}";',
+    )
+    manifest = write_manifest(tmp_path, [])
+    assert run(tmp_path, manifest) == 1
+    assert "Runtime/Hole.cs: expected 0 site(s) [] found 1 [value]" in capsys.readouterr().err
+
+
 def test_a_real_site_beside_noise_is_counted(tmp_path: Path) -> None:
     production_tree(tmp_path)
     plant(

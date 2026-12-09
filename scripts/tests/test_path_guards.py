@@ -76,6 +76,62 @@ def test_non_path_guard_is_accepted(statement: str) -> None:
     assert gate.analyze_source("Runtime/New.cs", wrap(statement)) == []
 
 
+def test_path_guard_inside_an_interpolation_hole_is_rejected() -> None:
+    statement = 'string text = $"{(string.IsNullOrEmpty(assetPath) ? "a" : "b")}";'
+    violations = gate.analyze_source("Runtime/New.cs", wrap(statement))
+    assert [(violation.line, violation.argument) for violation in violations] == [(5, "assetPath")]
+
+
+@pytest.mark.parametrize(
+    ("statement", "expected"),
+    [
+        pytest.param(
+            'string text = $"{(string.IsNullOrEmpty(contents) ? "a" : "b")}";',
+            [],
+            id="non-path-hole",
+        ),
+        pytest.param(
+            'string text = $"string.IsNullOrEmpty(path) {value}";',
+            [],
+            id="literal-text",
+        ),
+        pytest.param(
+            'string text = $@"{(string.IsNullOrEmpty(outputFolder) ? "a" : "b")}";',
+            ["outputFolder"],
+            id="verbatim-hole",
+        ),
+        pytest.param(
+            'string text = $"""{(string.IsNullOrEmpty(targetDirectory) ? "a" : "b")}""";',
+            ["targetDirectory"],
+            id="raw-hole",
+        ),
+        pytest.param(
+            'string text = @$"{(string.IsNullOrEmpty(assetFolder) ? "a" : "b")}";',
+            ["assetFolder"],
+            id="at-dollar-hole",
+        ),
+        pytest.param(
+            'string text = $@"{{ string.IsNullOrEmpty(assetPath) }}";',
+            [],
+            id="verbatim-escaped-braces",
+        ),
+        pytest.param(
+            'string text = $"{number:string.IsNullOrEmpty(filePath)}";',
+            [],
+            id="format-text",
+        ),
+        pytest.param(
+            'string text = $"{flag ? "a" : string.IsNullOrEmpty(assetPath) ? "e" : "s"}";',
+            ["assetPath"],
+            id="conditional-colon",
+        ),
+    ],
+)
+def test_interpolation_forms_keep_the_path_verdict(statement: str, expected: list[str]) -> None:
+    violations = gate.analyze_source("Runtime/New.cs", wrap(statement))
+    assert [violation.argument for violation in violations] == expected
+
+
 def plant(root: Path, relative: str, statement: str) -> None:
     target = root / relative
     target.parent.mkdir(parents=True, exist_ok=True)
