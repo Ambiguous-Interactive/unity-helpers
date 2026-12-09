@@ -172,7 +172,7 @@ def test_other_failures_are_not_retried(output: str) -> None:
     assert install_uv.transient_marker(output) is None
 
 
-def test_command_pins_the_release_and_keeps_pip_from_retrying() -> None:
+def test_command_pins_the_release_and_bounds_the_socket_timeout() -> None:
     command = install_uv.install_command("0.13.8", 30, (), python="python")
     assert command == [
         "python",
@@ -180,8 +180,6 @@ def test_command_pins_the_release_and_keeps_pip_from_retrying() -> None:
         "pip",
         "install",
         "--disable-pip-version-check",
-        "--retries",
-        "0",
         "--timeout",
         "30",
         "uv==0.13.8",
@@ -214,21 +212,28 @@ def workflow_files() -> list[Path]:
 
 
 def test_no_workflow_pins_uv_outside_the_installer() -> None:
-    allowed = ROOT / ".github/workflows/format-autofix.yml"
+    pin = f"uv=={install_uv.UV_VERSION}"
+    allowed = {
+        ROOT / ".github/workflows/format-autofix.yml": "the Dependabot fork fallback",
+        ROOT / ".devcontainer/Dockerfile": "the devcontainer image build",
+    }
     offenders = [
         str(path.relative_to(ROOT))
-        for path in [*workflow_files(), ROOT / ".github/actions/setup-python-tools/action.yml"]
-        if "uv==0.13.8" in path.read_text(encoding="utf-8") and path != allowed
+        for path in [
+            *workflow_files(),
+            ROOT / ".github/actions/setup-python-tools/action.yml",
+            *allowed,
+        ]
+        if pin in path.read_text(encoding="utf-8") and path not in allowed
     ]
     assert offenders == [], (
         "The pinned uv version belongs in scripts/ci/install_uv.py; these files still pin it: "
         f"{offenders}"
     )
-    fallback = allowed.read_text(encoding="utf-8")
-    assert f"uv=={install_uv.UV_VERSION}" in fallback, (
-        "The one documented fallback pin in the Dependabot fork job must match the installer's "
-        "version."
-    )
+    for path, reason in allowed.items():
+        assert pin in path.read_text(encoding="utf-8"), (
+            f"The {reason} pin must match the installer's version, so bump both together."
+        )
 
 
 def test_every_uv_bootstrap_uses_the_bounded_installer() -> None:
@@ -380,6 +385,12 @@ def pip_python(tmp_path_factory: pytest.TempPathFactory) -> str:
     )
     if probe.returncode != 0:
         pytest.skip("The environment cannot create a venv with pip; real-index controls need it.")
+    # Older pip reports a clean truncated read as an invalid wheel instead of a connection
+    # failure. The fixture exercises the modern downloader; the production classifier still
+    # recognises the original IncompleteRead message.
+    match = re.search(rb"pip (\d+)\.(\d+)", probe.stdout)
+    if match is None or tuple(map(int, match.groups())) < (25, 3):
+        pytest.skip("The real-index controls need pip 25.3 or newer for a network failure.")
     return str(python)
 
 

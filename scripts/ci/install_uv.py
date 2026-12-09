@@ -8,8 +8,8 @@ This installer runs the same pinned pip command in a bounded loop. It retries on
 recognised connection failure, logs every attempt, and exits 1 with the network cause named when
 the attempts run out, so a persistent gateway failure still fails the job instead of turning
 into a pass. A failure that is not a connection problem (a bad version, a permissions error)
-fails on the first attempt. Each attempt has a wall-clock deadline and pip's own retries are
-disabled, so the whole install always finishes inside the caller's step timeout.
+fails on the first attempt. Each attempt has a wall-clock deadline, so pip's own bounded
+retries cannot outlast the caller's step timeout.
 """
 
 from __future__ import annotations
@@ -52,6 +52,10 @@ TRANSIENT_MARKERS = (
     "http error 502",
     "http error 503",
     "http error 504",
+    "too many 5",
+    "server error",
+    "connection-failed",
+    "connection closed without a reply",
 )
 Runner = Callable[[Sequence[str], float], tuple[int, str]]
 
@@ -68,8 +72,6 @@ def install_command(
         "pip",
         "install",
         "--disable-pip-version-check",
-        "--retries",
-        "0",
         "--timeout",
         str(socket_timeout),
         *extra,
