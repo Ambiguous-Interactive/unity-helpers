@@ -10,6 +10,10 @@ the attempts run out, so a persistent gateway failure still fails the job instea
 into a pass. A failure that is not a connection problem (a bad version, a permissions error)
 fails on the first attempt. Each attempt has a wall-clock deadline, so pip's own bounded
 retries cannot outlast the caller's step timeout.
+
+A pip older than 25.3 can save a clean short read as an invalid wheel. That verdict is kept
+because it is indistinguishable from a corrupt artifact; the CI image resolves a pip that
+reports the connection failure instead.
 """
 
 from __future__ import annotations
