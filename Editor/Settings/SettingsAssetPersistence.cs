@@ -11,10 +11,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
     using UnityEditorInternal;
     using WallstopStudios.UnityHelpers.Core.Helper;
 
-    /* ScriptableSingleton.Save moves Unity's temp file over the live asset. On Windows, when a
-       scanner holds that asset open past Unity's own retries, batch mode logs an error and an
-       interactive editor stops responding. Serializing to a fresh staging path keeps Unity's
-       move away from the live file, so this code owns the bounded replacement retries. */
+    /*
+        ScriptableSingleton.Save moves Unity's temp file over the live asset. On Windows, when a
+        scanner holds that asset open past Unity's own retries, batch mode logs an error and an
+        interactive editor stops responding. Serializing to a fresh staging path keeps Unity's
+        move away from the live file, so this code owns the bounded replacement retries.
+    */
     internal static class SettingsAssetPersistence
     {
         internal const int WriteAttemptLimit = 10;
@@ -65,10 +67,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             }
         }
 
-        /* Measured on Windows: a held lock fails DurableFile's replace with IOException
-           HResult 0x80070020 (sharing violation) whatever the holder's share mode, while a
-           read-only target fails with UnauthorizedAccessException. Only sharing and lock
-           violations can clear on their own; everything else fails at once. */
+        /*
+            Measured on Windows: a held lock fails DurableFile's replace with IOException
+            HResult 0x80070020 (sharing violation) whatever the holder's share mode, while a
+            read-only target fails with UnauthorizedAccessException. Only sharing and lock
+            violations can clear on their own; everything else fails at once.
+        */
         private static bool IsTransient(Exception error)
         {
             if (error is not IOException)

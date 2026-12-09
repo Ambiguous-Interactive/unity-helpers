@@ -74,8 +74,10 @@ namespace WallstopStudios.UnityHelpers.Editor
 
         static FitTextureSizeWindow()
         {
-            /* Application.isBatchMode throws from a ScriptableObject static initializer in
-            the editor Test Runner; the catch keeps the type initializable there. */
+            /*
+                Application.isBatchMode throws from a ScriptableObject static initializer in
+                the editor Test Runner; the catch keeps the type initializable there.
+            */
             try
             {
                 if (Application.isBatchMode || EditorUtilities.IsInvokedByTestRunner())

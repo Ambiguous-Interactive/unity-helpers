@@ -83,6 +83,10 @@ enforces this across `Runtime/`, `Editor/`, `Tests/`, and `Generator~/`, with no
 */
 ```
 
+The opener and closer each stand alone on their own line; text starts on the next line,
+indented four spaces past the opener. A hand-written block whose first line carries text is not
+house style.
+
 Two things are not comments for this purpose. XML documentation stays `///` -- every public member
 still needs its `<summary>`. And the **two-line file license header** stays exactly as it is: it is
 a fixed banner every file carries, `scripts/lint-license-headers.ps1` matches it literally, and

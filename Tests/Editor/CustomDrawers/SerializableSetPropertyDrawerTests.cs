@@ -1580,8 +1580,10 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
                     prefab.GetComponent<UnityMainThreadDispatcher>().PendingActionLimit,
                     Is.EqualTo(37)
                 );
-                /* Prefab assets cannot be unloaded with Resources.UnloadAsset. A prefab content
-                 * load after synchronous reimport reads the rewritten asset from disk. */
+                /*
+                    Prefab assets cannot be unloaded with Resources.UnloadAsset. A prefab content
+                    load after synchronous reimport reads the rewritten asset from disk.
+                */
                 RewriteLegacyYamlKeyAndReimport(
                     assetPath,
                     "maxPendingActions",

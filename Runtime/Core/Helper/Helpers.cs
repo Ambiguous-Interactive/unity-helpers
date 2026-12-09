@@ -1408,8 +1408,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private static IEnumerator FunctionDelayAsCoroutine(Action action, float delay)
         {
             float startTime = Time.time;
-            /* Always yield first: Time.time is fixed within a frame, so the action never runs
-               inside the StartCoroutine call that schedules it. */
+            /*
+                Always yield first: Time.time is fixed within a frame, so the action never runs
+                inside the StartCoroutine call that schedules it.
+            */
             do
             {
                 yield return null;

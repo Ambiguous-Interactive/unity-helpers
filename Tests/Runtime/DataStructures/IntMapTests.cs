@@ -906,9 +906,11 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 }
             }
 
-            /* Each sample rebuilds and warms the same map, so every sample measures the same
-               replacement window; a minimum over windows of one advancing map would hide a
-               periodic allocation. */
+            /*
+                Each sample rebuilds and warms the same map, so every sample measures the same
+                replacement window; a minimum over windows of one advancing map would hide a
+                periodic allocation.
+            */
             GCAssert.IgnoreIfAllocationMeasurementUnavailable();
             Action replace = Replace;
             long allocated = long.MaxValue;
