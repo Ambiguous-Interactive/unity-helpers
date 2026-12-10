@@ -1,8 +1,9 @@
 // MIT License - Copyright (c) 2023 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
-// Mirrors UnityEngine.Random (Unity Technologies, documented as Xorshift 128);
-// no upstream source is available to pin.
+// Mirrors UnityEngine.Random (Unity Technologies, documented as Xorshift 128,
+// https://docs.unity3d.com/ScriptReference/Random.html); no upstream source
+// is available to pin (unverified). See scripts/reference-upstreams.json.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

@@ -118,7 +118,7 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 - Author: Melissa O'Neill
 - Upstream: [PCG Random website](https://www.pcg-random.org/)
 - Paper: [PCG: A Family of Simple Fast Space-Efficient Statistically Good Algorithms for Random Number Generation](https://www.pcg-random.org/paper.html)
-- License: Apache License 2.0
+- License: Apache License 2.0 OR MIT License
 - Notes: Implementation based on the reference PCG Random.
 
 ### Xoroshiro / Xoshiro / SplitMix64

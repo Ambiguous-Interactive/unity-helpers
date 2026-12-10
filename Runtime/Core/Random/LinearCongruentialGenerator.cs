@@ -7,6 +7,8 @@
 // algorithm. See docs/project/third-party-notices.md.
 // Independent implementation of the published Numerical Recipes ranqd1
 // constants (a = 1664525, c = 1013904223, m = 2^32); no code upstream pinned.
+// Reference: https://en.wikipedia.org/wiki/Linear_congruential_generator
+// (see scripts/reference-upstreams.json).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

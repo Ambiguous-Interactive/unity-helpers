@@ -6,7 +6,8 @@
 // Schwarz. This is an independent implementation of a published algorithm; the design is the original
 // author's. See docs/project/third-party-notices.md.
 // Independent implementation of the published algorithm (Dijkstra, with
-// Edelkamp & Wegener analysis); no code upstream pinned.
+// Edelkamp & Wegener analysis); no code upstream pinned. Reference:
+// https://en.wikipedia.org/wiki/Smoothsort (see scripts/reference-upstreams.json).
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

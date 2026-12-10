@@ -7,6 +7,8 @@
 // in this repository. See docs/project/third-party-notices.md.
 // Upstream status: unverified; Perlin's reference implementation is the
 // source of the table and gradient functions, with no license recorded.
+// Reference: https://en.wikipedia.org/wiki/Perlin_noise
+// (see scripts/reference-upstreams.json).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {
