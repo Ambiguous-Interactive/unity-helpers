@@ -573,7 +573,8 @@ writes an infinite size. In that case only, writers also store the exact extent 
 tag 7, 8 or 9 for X, Y or Z; every other `Bounds` payload uses only tags 1–6.
 Readers use an extent tag only when that axis's size is infinite, and otherwise
 halve the size, so a stale tag kept by a merge cannot override a finite size.
-Readers that do not recognize tags 7–9 read the infinite size.
+Readers from package 3.7.2 and earlier do not recognize tags 7–9 and read the
+infinite size.
 
 ### Checking the surrogates took effect
 
@@ -2708,7 +2709,8 @@ That is the price of nine bytes saved on every negative one.
 `FastVector2Int` and `FastVector3Int` write their components as `sint32`, on fields 5, 6 and 7.
 With `int32`, a grid centered on the origin encodes larger than one anchored at the origin for
 the same magnitudes, because half its coordinates are negative and sign-extend. With `sint32`
-the two encode at the same width, which is the property being bought.
+the two encode at generally the same width — a specific magnitude can differ by a byte, as
+`-64` (one byte) and `64` (two bytes) do — which is the property being bought.
 
 The `int32` fields 1, 2 and 4 are **still read**, so a grid saved with those fields loads
 unchanged. They are never written; the components moved to new field numbers precisely so that
