@@ -222,6 +222,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     selectedExplanation =
                         "The import resolves through aliases in their lexical scope, so a shadowed alias cannot hide a System.Linq import. Replace it with explicit loops, or suppress the warning where the import is intentional. This rule is opt-in.";
                     break;
+                case "WUH033":
+                    selectedBadCode =
+                        "using System;\n\npublic class Subject\n{\n    private int[] source;\n    private int[] destination;\n\n    public void Run()\n    {\n        for (int index = 0; index < source.Length; index++)\n        {\n            destination[index] = source[index];\n        }\n    }\n}";
+                    selectedGoodCode =
+                        "using System;\n\npublic class Subject\n{\n    private int[] source;\n    private int[] destination;\n\n    public void Run()\n    {\n        Array.Copy(source, destination, source.Length);\n    }\n}";
+                    selectedExplanation =
+                        "Both collections are exact arrays with matching element types, so a bulk copy replaces the manual loop when the source and destination are non-null and the destination is at least as long as the source; failure behavior can differ otherwise. This rule is opt-in.";
+                    break;
                 case "WUH028":
                     selectedBadCode =
                         "using var lease = Buffers<int>.List.Get(out List<int> items);\nitems.Clear();";
