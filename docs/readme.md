@@ -1255,7 +1255,7 @@ Unity Helpers is built with performance as a top priority:
 **Spatial Queries:**
 
 - O(log n) tree queries vs O(n) linear search
-- Queries examine candidates in the relevant region instead of scanning every element
+- QuadTree and KdTree2D queries skip nodes outside the query region. KdTree3D queries that miss the tree bounds return no elements without examining any; intersecting queries examine every stored element
 - [📊 2D Performance Benchmarks](./performance/spatial-tree-2d-performance.md)
 - [📊 3D Performance Benchmarks](./performance/spatial-tree-3d-performance.md)
 
