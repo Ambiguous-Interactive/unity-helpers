@@ -82,7 +82,7 @@ Quick reference for terms used throughout Unity Helpers documentation.
 
 - Binary tree partitioning space along alternating axes
 - Excellent for nearest neighbor queries on points
-- Balanced variant: consistent query time; Unbalanced: faster builds
+- Balanced variant: consistent query time; Unbalanced: built by insertion in the given order
 - See: [2D Spatial Trees](../features/spatial/spatial-trees-2d-guide.md)
 
 ### QuadTree
