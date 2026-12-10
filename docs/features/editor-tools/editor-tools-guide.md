@@ -5,9 +5,8 @@ build clips from a naming convention, apply one set of import settings to 400 te
 serialized field Unity is silently throwing away â€” 30+ editor tools in all.
 
 Everything here lives under `Tools > Wallstop Studios > Unity Helpers` unless stated otherwise.
-Most asset operations also have public C# APIs for editor scripts and batch jobs. The window audit
-below records the callable operations and the remaining scope of
-[#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821).
+Most asset operations also have public C# APIs for editor scripts and batch jobs. The table
+below lists the callable operation for each window.
 
 ## Scoped editor operations
 
@@ -29,11 +28,10 @@ filesystem paths and must match their resource folders.
 
 ## Programmatic window operations
 
-This inventory covers the 21 `EditorWindow` and `ScriptableWizard` types in the package. It records
-API availability, not proof that every operation has passed its side-effect tests. Window layout,
-selection, previews, prompts, and persisted UI state remain window concerns.
+This inventory covers the 21 `EditorWindow` and `ScriptableWizard` types in the package.
+Window layout, selection, previews, prompts, and persisted UI state remain window concerns.
 
-| Window or wizard                     | Callable operation or remaining work                                                                                                                                                        |
+| Window or wizard                     | Callable operation                                                                                                                                                                          |
 | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `AnimationEventEditor`               | `AnimationEventSaveAPI.TrySave` saves events.                                                                                                                                               |
 | `FitTextureSizeWindow`               | `FitTextureSizeAPI` discovers textures and previews or applies size changes.                                                                                                                |
@@ -57,7 +55,6 @@ selection, previews, prompts, and persisted UI state remain window concerns.
 | `UnityMethodAnalyzerWindow`          | Analysis APIs find issues; `UnityMethodAnalyzerReportExportAPI` writes reports.                                                                                                             |
 | `ProtoSchemaExporterWindow`          | `ProtoSchemaExporter` discovers contracts and writes schemas.                                                                                                                               |
 
-The sweep remains open for direct side-effect evidence for the remaining actions.
 [Sentinel workspace APIs](./asset-validation.md#configuring-the-workspace-from-scripts) expose its
 authored rules, preferences, profiles, build gates, and frame budget without the window. The dropdown
 is a UI control; this classification does not change its public popup entry points.
@@ -829,14 +826,11 @@ or add events with [Animation Event Editor](#animation-event-editor).
 
 ---
 
-The sprite and animation path audit distinguishes raw inputs from normalized paths. Sprite Cropper
-and Sprite Pivot Adjuster already normalize blank inputs to `null`; their later null/empty guards
-check that normalized result. Sprite profile patterns are trimmed before empty checks. Literal
-filename filters, regex test input and captures, animation name prefixes and suffixes, and stored
-JSON retain null/empty checks because whitespace is data. Profile ownership GUIDs retain exact
-identity semantics. A blanket empty-string lint would reject these valid contracts, so this audit
-uses input tests and review instead. The wider Runtime/Editor guard audit remains open in
-[#867](https://github.com/Ambiguous-Interactive/unity-helpers/issues/867).
+Sprite Cropper and Sprite Pivot Adjuster normalize blank inputs to `null`; their later null/empty
+guards check that normalized result. Sprite profile patterns are trimmed before empty checks.
+Literal filename filters, regex test input and captures, animation name prefixes and suffixes, and
+stored JSON retain null/empty checks because whitespace is data. Profile ownership GUIDs retain
+exact identity semantics.
 
 ### Animation Copier
 
@@ -1264,7 +1258,7 @@ The **Labels** fields are dropdowns populated from every label in the project â€
 
 A dockable window over your own project checks. Write an `IValidationRule` -- "every enemy prefab has
 a spawn point", "no `AudioClip` is set to Decompress On Load" -- and this runs them across the whole
-project a few milliseconds per editor tick, rather than freezing for thirty seconds.
+project in bounded scheduler slices.
 
 1. Click **Validate Project**. A counter beside the button shows progress; the button becomes
    **Cancel**.
@@ -1362,8 +1356,8 @@ bool repaired = PrefabChecker.TryRemoveMissingScripts(
 step or a review. The complete report is staged before replacing an existing file. JSON contains
 `folders` and `items`; each item contains its prefab `path` and a `messages` array. JSON export uses
 [Serializer](../serialization/serialization.md) with indented output and retains empty arrays and
-special characters in findings. Earlier JSON exports omitted both readonly report fields and wrote
-an empty object; rerun the scan to regenerate those reports.
+special characters in findings. A report without `folders` and `items` is stale; rerun the scan to
+regenerate it.
 
 Annotate the fields you actually care about so the null check stays useful:
 
@@ -1468,7 +1462,7 @@ public sealed class DeliberatelyShadowedStart : BaseBehaviour
 >
 > ![Unity Method Analyzer window showing detected issues](../../images/editor-tools/unity-method-analyzer/analyzer-overview.png)
 >
-> _The report displays categorized compiler issues; refresh controls replace the former source scan_
+> _The report displays categorized compiler issues_
 
 ---
 
@@ -1537,8 +1531,8 @@ command. Inspector edits and the **MatchColliderToSprite** button run that comma
 `Match Collider To Sprite` undo step for the component and selected collider, including prefab
 overrides. Its runtime update loop also rebuilds when the sprite or trace settings change.
 
-Editor `OnValidate()` only resolves component references. Editor tools that previously called it to
-regenerate geometry must call `RebuildCollider()` and record Undo for both objects first. This keeps
+Editor `OnValidate()` only resolves component references. Regenerating geometry requires calling
+`RebuildCollider()` and recording Undo for both objects first. This keeps
 Undo/Redo validation from replacing the polygon Unity just restored. See
 [MatchColliderToSprite](../inspector/utility-components.md#matchcollidertosprite) for exact-art
 settings and programmatic use.
@@ -1806,9 +1800,6 @@ public sealed class AtlasSettings : MonoBehaviour
     public int padding = 4;
 }
 ```
-
-Those two fields are lifted from `ScriptableSpriteAtlas`, which is exactly how
-[Sprite Atlas Generator](#sprite-atlas-generator) keeps its packing settings legal.
 
 The attribute is spelled `IntDropDown` with a capital `D`. Like `StringInList` it also accepts a
 provider: `[IntDropDown(typeof(T), nameof(T.Method))]` or `[IntDropDown(nameof(Method))]`, returning
@@ -2300,7 +2291,7 @@ starting directory still wins. Paths containing spaces remain valid; the guard o
 entirely whitespace value as absent. Search text is a literal filename substring: searching for a
 space still finds filenames containing a space.
 
-The whitespace audit distinguishes input contracts rather than replacing every empty check:
+Whitespace handling varies by input:
 
 | Input                                                        | Whitespace policy                                                                                    |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
@@ -2315,13 +2306,6 @@ The whitespace audit distinguishes input contracts rather than replacing every e
 | Dropdown provider method names                               | Blank names return no options before discovery; nonblank names are exact identifiers.                |
 | Dropdown string options                                      | Whitespace remains a selectable literal value.                                                       |
 | `WShowIfComparison.IsNullOrEmpty`                            | The named comparison tests null/empty, including empty collections; whitespace strings are nonempty. |
-
-These classifications cover every remaining production guard. Each one is recorded in
-`scripts/empty_string_policy.json` and enforced by `npm run lint:empty-string-policy`, which fails a
-new, removed or replaced site until it is converted or explicitly classified. A guard inside an
-interpolated-string hole counts, while the literal text around it and its escapes stay masked. The
-linter leaves extension-method calls and named helper comparisons such as
-`WShowIfComparison.IsNullOrEmpty` to their own contracts.
 
 There is a runnable example in the `UI Toolkit - MultiFile Selector (Editor)` sample, importable from
 the Package Manager.

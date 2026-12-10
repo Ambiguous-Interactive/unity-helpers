@@ -225,7 +225,7 @@ public sealed class AssetChangeContext
 
 1. **Keep methods fast** - They run synchronously during asset import
 2. **Avoid heavy operations** - Consider deferring work with `EditorApplication.delayCall`
-3. **Use static methods when possible** - Faster invocation, no instance required
+3. **Use static methods when possible** - No instance required
 
 ### Design Patterns
 
@@ -535,7 +535,7 @@ If your instance method on a MonoBehaviour isn't being called:
 1. **On a prefab?** Add `DetectAssetChangedOptions.SearchPrefabs`
 2. **In a scene?** Add `DetectAssetChangedOptions.SearchSceneObjects`
 3. **Need both?** Combine: `SearchPrefabs | SearchSceneObjects`
-4. **Don't need instance state?** Use a `static` method instead (most efficient)
+4. **Don't need instance state?** Use a `static` method instead
 
 ### Performance Issues
 

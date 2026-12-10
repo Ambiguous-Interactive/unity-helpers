@@ -2,7 +2,7 @@
 
 Unity callback and inheritance checks run as **Roslyn compiler diagnostics**. The editor window
 shows those diagnostics with file navigation, grouping, filters, and JSON or Markdown export.
-It no longer guesses declarations or inheritance from source text.
+It does not guess declarations or inheritance from source text.
 
 `Tools > Wallstop Studios > Unity Helpers > Unity Method Analyzer`
 
@@ -94,20 +94,10 @@ relationship and names both methods.
 
 The report also includes C# inheritance diagnostics such as `CS0108`, `CS0114`, `CS0115`, `CS0506`,
 `CS0507`, and `CS0508`. These provide actual generic substitution, overload resolution, accessibility,
-and covariant-return rules, rather than the old scanner's approximations.
+and covariant-return rules.
 
-| Former scanner finding                                           | Semantic replacement                                                          |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Unexpected parameters, static callback, invalid callback return  | `WUH015`                                                                      |
-| Private Unity callback shadowing, lifecycle return-type mismatch | `WUH016`                                                                      |
-| Missing override, including grandparents                         | `CS0114`, and `WUH016` for Unity callbacks                                    |
-| Unmarked non-virtual hiding                                      | `CS0108`, and `WUH016` for Unity callbacks                                    |
-| Invalid override parameters/return/accessibility                 | `CS0115`, `CS0506`, `CS0507`, `CS0508`, or the applicable compiler diagnostic |
-| Explicit `new` on ordinary methods                               | Accepted as an intentional C# declaration                                     |
-| Same-named private ordinary methods                              | Accepted: private implementation details are not an override contract         |
-
-The last two were stylistic guesses, not correctness defects. The migration deliberately retires
-those reports. Legal covariant returns and unrelated overloads are likewise not defects.
+Explicit `new` on ordinary methods and same-named private ordinary methods are accepted: neither is
+an override defect. Legal covariant returns and unrelated overloads are likewise not defects.
 
 ## Working through the results
 
@@ -137,8 +127,8 @@ contains the report and `Status` describes compiler coverage. Pass both to the e
 a report without opening the window. `AnalyzeAsync` remains available as a cancellable snapshot
 read; it does not initiate compilation.
 
-The old synchronous `Analyze` method is deprecated and delegates to `Refresh`. Its old
-arbitrary-directory source parsing is retired. `Classes` is also deprecated and returns no symbol
+The synchronous `Analyze` method is deprecated and delegates to `Refresh`; it does not parse
+arbitrary directories outside compilation. `Classes` is deprecated and returns no symbol
 inventory. Compile project source in Unity, or invoke Roslyn with the project's actual references
 and defines outside Unity, instead of interpreting files outside compilation as a complete analysis.
 

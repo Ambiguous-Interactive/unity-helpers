@@ -90,22 +90,6 @@ File writes and imports are outside Unity Undo. Keep generated output under
 version control. Reopen loaded scenes after an explicit rewrite. The automatic
 hook is intended for generated output that is closed when imported.
 
-IshoBoy can remove its editor-only `Production.Generation.SceneCanonicalizer`
-copy and import `WallstopStudios.UnityHelpers.Editor.Utils` instead. Both original
-entry-point names remain available. Existing ordinary structural keys retain
+Both entry-point names remain available. Existing ordinary structural keys retain
 the same hashes; repeated prefab identities are disambiguated. The package
 carries its shuffled-scene, idempotence, content and reference tests.
-
-## Fast local checks
-
-Run `npm run test:stable-assets` for the real canonicalizer sources, staged file
-replacement and managed comparer cases on .NET, without starting Unity. This
-small suite runs on CI too. Use the same test command after an edit; reserve the
-full typecheck for closeout. Scene/prefab reloads and destroyed Unity keys still
-need the native integration fixtures and Unity CI.
-
-When copying edits into a local validation checkout, compare file contents and
-give changed destination files fresh timestamps. Preserving an older source
-timestamp can make MSBuild reuse an assembly compiled from different contents.
-Use `dotnet build --no-incremental` once if that happens, then resume incremental
-checks.

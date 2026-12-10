@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "sourceRevision": "1053338b435a8f706e1d52970469695acbc3af66",
   "scope": "Reviewed WProto guide capability claims and explicit limitations; source witness additions after this revision are unqualified until fresh ordinary artifacts are verified.",
-  "guideSha256": "dc4a5a1319a25c9aed100eac98eeb08709caa9f374db0c5b1a93826a38d9d680",
+  "guideSha256": "fe7c952410d45593a98209f64c1e6aa627b4c5022563d1d93438be17d9930c75",
   "qualificationPolicy": "This catalog records no current qualification. Complete means complete declared selector coverage, not semantic/backend acceptance. Fixture receipts are verified separately; missing or partial lane requirements prevent full-catalog completion.",
   "lanes": [
     {
@@ -12089,8 +12089,8 @@
     }
   ],
   "guideReview": {
-    "baseRevision": "b64163cb27c2f5d61e05416e8007f042a751b3b0",
-    "previousReviewedGuideSha256": "203324f3135c23df1fb2d5f0946ca044f4e32f416aa53ee7da2ea8bf982bc837",
-    "scope": "Review the added writer completion, length-token and overlapping-byte guarantees against nine ordinary regression selectors and 42 exact cases per declared lane. Preserve all earlier claims, selectors, lane requirements, diagnostic assertions and open gaps. Discovery records do not qualify whole capabilities or native process health."
+    "baseRevision": "1cf79694a623369d6318c077dcdf77f1ba6bc018",
+    "previousReviewedGuideSha256": "dc4a5a1319a25c9aed100eac98eeb08709caa9f374db0c5b1a93826a38d9d680",
+    "scope": "Prose-only guide pass (#1447 batch 3): inline timings, measured byte examples and fix-history removed from docs/features/serialization/serialization.md; version-specific reader statements rewritten reader-relative, except the Bounds extent tags 7-9 cutoff (readers from package 3.7.2 and earlier), which names the affected clients. The sint32 grid width claim is qualified (specific magnitudes can differ by a byte). Verified all 174 claim guideAnchors still resolve in the revised guide and no claim text or anchor referenced the removed passages; no claim, selector, lane, gap or diagnostic changed."
   }
 }

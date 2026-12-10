@@ -99,8 +99,7 @@ the existing assembly. MSBuild may skip compilation despite changed contents.
 If a regression result contradicts the current source, verify which assembly
 ran and force one `dotnet build --no-incremental` before changing production
 code. Then resume incremental checks. Keep failing-before and passing-after
-evidence for the regression, including actual case counts. See
-[fast local checks](../../docs/features/editor-tools/scene-canonicalization.md#fast-local-checks).
+evidence for the regression, including actual case counts.
 
 ## Related
 
