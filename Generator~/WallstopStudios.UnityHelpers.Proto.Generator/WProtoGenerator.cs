@@ -1312,22 +1312,29 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             writer.Line("public bool CanServe()" + Writer.Open);
             writer.Indent();
 
-            StringBuilder condition = new StringBuilder();
-            for (int index = 0; index < encodedTypeParameters.Count; ++index)
+            StringBuilder condition = StringBuilderPool.Rent();
+            try
             {
-                if (0 < index)
+                for (int index = 0; index < encodedTypeParameters.Count; ++index)
                 {
-                    condition.Append(" && ");
+                    if (0 < index)
+                    {
+                        condition.Append(" && ");
+                    }
+
+                    condition
+                        .Append(Proto)
+                        .Append(".WProtoGeneric<")
+                        .Append(encodedTypeParameters[index])
+                        .Append(">.CanEncode");
                 }
 
-                condition
-                    .Append(Proto)
-                    .Append(".WProtoGeneric<")
-                    .Append(encodedTypeParameters[index])
-                    .Append(">.CanEncode");
+                writer.Line("return " + condition + ";");
             }
-
-            writer.Line("return " + condition + ";");
+            finally
+            {
+                StringBuilderPool.Return(condition);
+            }
             writer.Outdent();
             writer.Line("}");
             writer.Blank();
@@ -2094,34 +2101,41 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             writer.Line("public bool CanServe()" + Writer.Open);
             writer.Indent();
 
-            StringBuilder chain = new StringBuilder();
-            int index = 0;
-            for (
-                INamedTypeSymbol current = contract;
-                current != null;
-                current = Shape.IsContract(current.BaseType) ? current.BaseType : null
-            )
+            StringBuilder chain = StringBuilderPool.Rent();
+            try
             {
-                if (0 < index)
+                int index = 0;
+                for (
+                    INamedTypeSymbol current = contract;
+                    current != null;
+                    current = Shape.IsContract(current.BaseType) ? current.BaseType : null
+                )
                 {
-                    chain.Append(" && ");
+                    if (0 < index)
+                    {
+                        chain.Append(" && ");
+                    }
+
+                    // Sealed formatters need an object cast before testing interfaces they may not implement.
+                    chain
+                        .Append("(!((object)")
+                        .Append(current.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
+                        .Append("." + WProtoGeneratedNames.Formatter + ".Instance is ")
+                        .Append(Proto)
+                        .Append(".IWProtoConditionalFormatter conditional")
+                        .Append(index)
+                        .Append(") || conditional")
+                        .Append(index)
+                        .Append(".CanServe())");
+                    ++index;
                 }
 
-                // Sealed formatters need an object cast before testing interfaces they may not implement.
-                chain
-                    .Append("(!((object)")
-                    .Append(current.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
-                    .Append("." + WProtoGeneratedNames.Formatter + ".Instance is ")
-                    .Append(Proto)
-                    .Append(".IWProtoConditionalFormatter conditional")
-                    .Append(index)
-                    .Append(") || conditional")
-                    .Append(index)
-                    .Append(".CanServe())");
-                ++index;
+                writer.Line("return " + chain + ";");
             }
-
-            writer.Line("return " + chain + ";");
+            finally
+            {
+                StringBuilderPool.Return(chain);
+            }
             writer.Outdent();
             writer.Line("}");
             writer.Blank();
@@ -2301,16 +2315,24 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 "/// <summary>Generated WallstopProto constructor. Do not edit or call.</summary>"
             );
 
-            StringBuilder parameters = new StringBuilder(Proto + ".WProtoConstruct wprotoMarker");
-            foreach (Member member in members)
+            StringBuilder parameters = StringBuilderPool.Rent();
+            try
             {
-                parameters.Append(", ");
-                parameters.Append(member.DeclaredType);
-                parameters.Append(" wproto_");
-                parameters.Append(member.MemberName);
-            }
+                parameters.Append(Proto).Append(".WProtoConstruct wprotoMarker");
+                foreach (Member member in members)
+                {
+                    parameters.Append(", ");
+                    parameters.Append(member.DeclaredType);
+                    parameters.Append(" wproto_");
+                    parameters.Append(member.MemberName);
+                }
 
-            writer.Line("private " + contract.Name + "(" + parameters + ")" + Writer.Open);
+                writer.Line("private " + contract.Name + "(" + parameters + ")" + Writer.Open);
+            }
+            finally
+            {
+                StringBuilderPool.Return(parameters);
+            }
             writer.Indent();
             writer.Line("_ = wprotoMarker;");
 
@@ -2812,20 +2834,26 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
 
             if (constructAtEnd)
             {
-                StringBuilder arguments = new StringBuilder(
-                    "default(" + Proto + ".WProtoConstruct)"
-                );
-                foreach (Member member in members)
+                StringBuilder arguments = StringBuilderPool.Rent();
+                try
                 {
-                    arguments.Append(", ");
-                    arguments.Append(member.ReadLocal);
-                }
+                    arguments.Append("default(").Append(Proto).Append(".WProtoConstruct)");
+                    foreach (Member member in members)
+                    {
+                        arguments.Append(", ");
+                        arguments.Append(member.ReadLocal);
+                    }
 
-                if (!contract.IsValueType)
-                {
-                    EmitContractConstructionCharge(writer, qualified);
+                    if (!contract.IsValueType)
+                    {
+                        EmitContractConstructionCharge(writer, qualified);
+                    }
+                    writer.Line("read = new " + qualified + "(" + arguments + ");");
                 }
-                writer.Line("read = new " + qualified + "(" + arguments + ");");
+                finally
+                {
+                    StringBuilderPool.Return(arguments);
+                }
                 writer.Blank();
 
                 if (hooks.BeforeDeserialization != null)
@@ -3040,19 +3068,27 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 return string.Empty;
             }
 
-            StringBuilder builder = new StringBuilder("<");
-            for (int index = 0; index < symbol.TypeParameters.Length; ++index)
+            StringBuilder builder = StringBuilderPool.Rent();
+            try
             {
-                if (0 < index)
+                builder.Append('<');
+                for (int index = 0; index < symbol.TypeParameters.Length; ++index)
                 {
-                    builder.Append(", ");
+                    if (0 < index)
+                    {
+                        builder.Append(", ");
+                    }
+
+                    builder.Append(symbol.TypeParameters[index].Name);
                 }
 
-                builder.Append(symbol.TypeParameters[index].Name);
+                builder.Append('>');
+                return builder.ToString();
             }
-
-            builder.Append('>');
-            return builder.ToString();
+            finally
+            {
+                StringBuilderPool.Return(builder);
+            }
         }
 
         /// <summary>
@@ -3951,13 +3987,20 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
 
         private static string Sanitize(string value)
         {
-            StringBuilder builder = new StringBuilder(value.Length);
-            foreach (char character in value)
+            StringBuilder builder = StringBuilderPool.Rent();
+            try
             {
-                builder.Append(char.IsLetterOrDigit(character) ? character : '_');
-            }
+                foreach (char character in value)
+                {
+                    builder.Append(char.IsLetterOrDigit(character) ? character : '_');
+                }
 
-            return builder.ToString();
+                return builder.ToString();
+            }
+            finally
+            {
+                StringBuilderPool.Return(builder);
+            }
         }
 
         private static bool HasAttribute(ISymbol symbol, string fullName)
