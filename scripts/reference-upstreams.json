@@ -72,7 +72,7 @@
       "localPath": "Runtime/Core/Extension/Sorting/IListSortPower.cs",
       "status": "published",
       "author": "J. Ian Munro and Sebastian Wild",
-      "license": "CC BY 4.0 (paper)",
+      "license": "arXiv non-exclusive distribution license (paper)",
       "upstreamUrl": "https://arxiv.org/abs/1805.04154",
       "referenceCommit": "",
       "sha256": "",
@@ -128,7 +128,7 @@
       "upstreamUrl": "https://probablydance.com/2016/12/27/i-wrote-a-faster-sorting-algorithm/",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Adaptation applies multiway partitioning, ninther sampling and tail-recursion elimination from the published write-up; no upstream source file that can be pinned or license was identified at audit time."
+      "deviations": "Adaptation applies multiway partitioning, five-position median-of-five pivot selection for ranges of at least 64 elements (MedianOfFiveIndices in SkaSelectPivot), and tail-recursion elimination from the published write-up; no upstream source file that can be pinned or license was identified at audit time."
     },
     {
       "name": "IpnSort",
@@ -154,7 +154,7 @@
       "upstreamUrl": "https://en.wikipedia.org/wiki/Smoothsort",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Independent implementation of the published weak-heap algorithm; no single code upstream is pinned."
+      "deviations": "Independent implementation of Dijkstra's Smoothsort (Leonardo heaps with sift/trinkle operations); no single code upstream is pinned."
     },
     {
       "name": "BlockMergeSort",
@@ -189,7 +189,7 @@
       "localPath": "Runtime/Core/Extension/Sorting/IListSortPowerPlus.cs",
       "status": "published",
       "author": "Sebastian Wild and Martin Nebel",
-      "license": "Not recorded (published work)",
+      "license": "arXiv non-exclusive distribution license (paper)",
       "upstreamUrl": "https://arxiv.org/abs/1805.04154",
       "referenceCommit": "",
       "sha256": "",
@@ -216,10 +216,10 @@
       "status": "pinned",
       "author": "Igor van den Hoven (scandum fluxsort); Lukas Bergdoll and Orson Peters (sort-research-rs)",
       "license": "MIT License",
-      "upstreamUrl": "https://raw.githubusercontent.com/Voultapher/sort-research-rs/main/src/cpp/thirdparty/scandum/fluxsort.h",
+      "upstreamUrl": "https://raw.githubusercontent.com/Voultapher/sort-research-rs/main/src/cpp/thirdparty/scandum/fluxsort.c",
       "referenceCommit": "8d3eae46244e527554a302dce8358966d1cf7f22",
-      "sha256": "c51ea1ebd0ad5fb455f9f8b694e93c975987347fefe751f6168540ff184b248b",
-      "deviations": "Reference file is the scandum C fluxsort used by sort-research-rs c_fluxsort; the local dual-pivot partition is written from Yaroslavskiy's description with insertion threshold 27 and heapsort fallback when the depth limit reaches 0, so no byte parity is claimed."
+      "sha256": "45bd68ec14912aba64d658fb39f494eac6cdb0f6eba766b7464ba5967f866b03",
+      "deviations": "Reference file is the scandum C fluxsort.c (included by fluxsort.h) used by sort-research-rs c_fluxsort; the monitored hash covers fluxsort.c where the partition and sorting implementations reside. The local dual-pivot partition is written from Yaroslavskiy's description with insertion threshold 27 and heapsort fallback when the depth limit reaches 0, so no byte parity is claimed."
     },
     {
       "name": "YamSort",

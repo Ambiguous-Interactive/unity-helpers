@@ -1309,7 +1309,8 @@
     "axb",
     "XCS",
     "PRRT",
-    "jsonutility"
+    "jsonutility",
+    "trinkle"
   ],
   "flagWords": [],
   "minWordLength": 3,
