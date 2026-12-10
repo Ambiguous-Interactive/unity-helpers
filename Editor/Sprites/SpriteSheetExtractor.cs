@@ -1097,25 +1097,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             Color32[] destination
         )
         {
+            PixelRowCopyJob job = new(source, sourceWidth, sourceX, sourceY, width, destination);
             if (ShouldCopyPixelsInParallel(width, height))
             {
-                PixelRowCopyJob job = new(
-                    source,
-                    sourceWidth,
-                    sourceX,
-                    sourceY,
-                    width,
-                    destination
-                );
                 Parallel.For(0, height, job.Execute);
                 return;
             }
 
             for (int destinationY = 0; destinationY < height; ++destinationY)
             {
-                int sourceIndex = (sourceY + destinationY) * sourceWidth + sourceX;
-                int destinationIndex = destinationY * width;
-                Array.Copy(source, sourceIndex, destination, destinationIndex, width);
+                job.Execute(destinationY);
             }
         }
 
