@@ -215,6 +215,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     selectedExplanation =
                         "A player build removes editor-only types, so the import only compiles while UNITY_EDITOR is defined. Guard it with the same conditional, or remove it. Referenced assemblies mark their editor-only types with EditorOnlyTypeAttribute so the rule can see them.";
                     break;
+                case "WUH032":
+                    selectedBadCode = "using System.Linq;\n\npublic class Subject { }";
+                    selectedGoodCode =
+                        "using System.Collections.Generic;\n\npublic class Subject { }";
+                    selectedExplanation =
+                        "The import resolves through aliases in their lexical scope, so a shadowed alias cannot hide a System.Linq import. Replace it with explicit loops, or suppress the warning where the import is intentional. This rule is opt-in.";
+                    break;
                 case "WUH028":
                     selectedBadCode =
                         "using var lease = Buffers<int>.List.Get(out List<int> items);\nitems.Clear();";

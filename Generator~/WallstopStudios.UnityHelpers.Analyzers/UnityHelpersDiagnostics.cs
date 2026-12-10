@@ -638,5 +638,16 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: true
             );
+
+        /// <summary>An import of the System.Linq namespace family resolved in its lexical scope.</summary>
+        internal static readonly DiagnosticDescriptor SystemLinqNamespaceImported =
+            new DiagnosticDescriptor(
+                "WUH032",
+                "System.Linq namespace imported",
+                "'{0}' is imported. Replace the import with explicit loops, or suppress this warning where the import is intentional. WUH032 is opt-in; enable it in your analyzer ruleset.",
+                "Maintainability",
+                DiagnosticSeverity.Warning,
+                isEnabledByDefault: false
+            );
     }
 }
