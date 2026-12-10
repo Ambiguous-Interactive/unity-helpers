@@ -133,6 +133,58 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
+        [Test]
+        public void VectorJsonPreservesFiniteBitPatterns()
+        {
+            float[] components =
+            {
+                0f,
+                -0f,
+                1f,
+                -1f,
+                float.Epsilon,
+                -float.Epsilon,
+                BitConverter.Int32BitsToSingle(0x00000001),
+                BitConverter.Int32BitsToSingle(0x007FFFFF),
+                float.MaxValue,
+                float.MinValue,
+                3.14159f,
+                1e-30f,
+            };
+            for (int index = 0; index < components.Length; ++index)
+            {
+                float component = components[index];
+                Vector3 value = new(component, component, component);
+                Vector3 restored = Serializer.JsonDeserialize<Vector3>(
+                    Serializer.JsonStringify(value)
+                );
+                Assert.AreEqual(
+                    BitConverter.SingleToInt32Bits(component),
+                    BitConverter.SingleToInt32Bits(restored.x),
+                    $"component index {index} x must round-trip bit-exact."
+                );
+                Assert.AreEqual(
+                    BitConverter.SingleToInt32Bits(component),
+                    BitConverter.SingleToInt32Bits(restored.y),
+                    $"component index {index} y must round-trip bit-exact."
+                );
+                Assert.AreEqual(
+                    BitConverter.SingleToInt32Bits(component),
+                    BitConverter.SingleToInt32Bits(restored.z),
+                    $"component index {index} z must round-trip bit-exact."
+                );
+
+                Vector3 fastRestored = Serializer.JsonDeserializeFast<Vector3>(
+                    Serializer.JsonSerializeFast(value)
+                );
+                Assert.AreEqual(
+                    BitConverter.SingleToInt32Bits(component),
+                    BitConverter.SingleToInt32Bits(fastRestored.x),
+                    $"component index {index} x must round-trip bit-exact through the fast profile."
+                );
+            }
+        }
+
         [TestCase(true, TestName = "RectJson.PositiveWidth.PreservesContainment")]
         [TestCase(false, TestName = "RectJson.NegativeHeight.PreservesContainment")]
         public void RectJsonPreservesUnboundedContainment(bool positive)

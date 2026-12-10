@@ -1801,7 +1801,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 }
             } while (square is 0 or > 1);
 
-            double fac = Math.Sqrt(-2 * Math.Log(square) / square);
+            double fac = Math.Sqrt(-2 * DeterministicMath.Log(square) / square);
             _cachedGaussian = x * fac;
             value = y * fac;
             return true;

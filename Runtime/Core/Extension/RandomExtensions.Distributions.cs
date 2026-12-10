@@ -32,11 +32,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             {
                 return double.NaN;
             }
-            return -Math.Log(1d - uniform) / rate;
+            return -DeterministicMath.Log(1d - uniform) / rate;
         }
 
         /// <summary>Draws a standard Gumbel variate with one double draw.</summary>
-        /// <remarks>Uses -log(-log(u)), replacing u=0 with 2^-53. Returns NaN for a null generator or samples outside [0,1). Transcendental rounding is platform dependent.</remarks>
+        /// <remarks>Uses -log(-log(u)) with a deterministic logarithm, replacing u=0 with 2^-53. Returns NaN for a null generator or samples outside [0,1).</remarks>
         public static double NextGumbel(this IRandom random)
         {
             if (random == null)
@@ -50,7 +50,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
             const double minimumUniform = 1d / 9007199254740992d;
             double openUniform = uniform == 0d ? minimumUniform : uniform;
-            return -Math.Log(-Math.Log(openUniform));
+            return -DeterministicMath.Log(-DeterministicMath.Log(openUniform));
         }
     }
 }
