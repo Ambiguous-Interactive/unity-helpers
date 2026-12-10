@@ -612,7 +612,7 @@ allocate a tail array. Calling the extension explicitly as
 
 ## Thread Safety
 
-`PRNG.Instance` provides thread-local instances, making it safe for multithreaded code without locks:
+`PRNG.Instance` provides thread-local instances, making it safe for multithreaded code without locks. When `SINGLE_THREADED` is defined, it provides one static instance instead:
 
 <!-- doc-sample: compiles -->
 

@@ -35,7 +35,7 @@
 
 **Reduce time spent on boilerplate and focus more on features.**
 
-Unity Helpers provides tested utilities for common Unity patterns. Random generators use thread-local instances (see [performance docs](./docs/performance/random-performance.md)), spatial queries run in O(log n), and declarative inspector attributes reduce custom editor code.
+Unity Helpers provides tested utilities for common Unity patterns. Random generators use thread-local instances unless `SINGLE_THREADED` is defined, in which case they use one static instance (see [performance docs](./docs/performance/random-performance.md)). Spatial queries on the pruning trees skip nodes outside the query region, and declarative inspector attributes reduce custom editor code.
 
 ---
 
@@ -57,10 +57,10 @@ External .NET projects that compile package sources with Unity compatibility shi
 **What makes this different:**
 
 - 🎨 **Inspector tooling**: Grouping, buttons, conditional display, toggle grids. Covers common use cases similar to Odin Inspector; for advanced scenarios, see the [feature comparison](./docs/guides/odin-migration-guide.md)
-- ⚡ **Random generation** with thread-local instances (see [performance docs](./docs/performance/random-performance.md) for benchmarks)
+- ⚡ **Random generation** with thread-local instances unless `SINGLE_THREADED` is defined (see [performance docs](./docs/performance/random-performance.md) for benchmarks)
 - 🔌 **Reduced boilerplate** component wiring with attributes
 - 🎮 **Designer-friendly** effects system (buffs/debuffs as ScriptableObjects)
-- 🌳 **O(log n)** spatial queries instead of O(n) loops
+- 🌳 **Pruning** spatial queries that skip nodes outside the query region instead of scanning every element
 - 🛠️ **30+ editor tools** that automate sprite/animation workflows
 - ✅ **20,000+ tests**
 
@@ -97,8 +97,8 @@ External .NET projects that compile package sources with Unity compatibility shi
 | 🎨 Writing custom editors            | [**Inspector Tooling**](#1-inspector-tooling) - Inspector tooling for common use cases | ~2 minutes    |
 | 🐌 Writing `GetComponent` everywhere | [**Relational Components**](#2-auto-wire-components) - Auto-wire with attributes       | ~2 minutes    |
 | 🎮 Need buffs/debuffs system         | [**Effects System**](#3-data-driven-effects) - Designer-friendly ScriptableObjects     | ~5 minutes    |
-| 🔍 Slow spatial searches             | [**Spatial Trees**](#spatial-trees) - O(log n) queries                                 | ~5 minutes    |
-| 🎲 Random is too slow/limited        | [**PRNG.Instance**](#random-number-generators) - thread-local PRNG generators          | ~1 minute     |
+| 🔍 Slow spatial searches             | [**Spatial Trees**](#spatial-trees) - region-pruning queries                           | ~5 minutes    |
+| 🎲 Random is too slow/limited        | [**PRNG.Instance**](#random-number-generators) - per-thread PRNG generators            | ~1 minute     |
 | 💾 Need save/load system             | [**Serialization**](#4-unity-aware-serialization) - Unity types just work              | ~10 minutes   |
 | 🛠️ Manual sprite workflows           | [**Editor Tools**](#editor-tools) - 30+ automation tools                               | ~3 minutes    |
 
@@ -1247,13 +1247,13 @@ Unity Helpers is built with performance as a top priority:
 **Random Number Generation:**
 
 - Random generation is benchmarked per generator and operation, so results vary by generator and operation; see performance documentation for details.
-- Zero GC pressure with thread-local instances
+- Zero GC pressure with thread-local instances (one static instance when `SINGLE_THREADED` is defined)
 - [📊 Full Random Performance Benchmarks](./docs/performance/random-performance.md)
 
 **Spatial Queries:**
 
-- O(log n) tree queries vs O(n) linear search
-- QuadTree and KdTree2D queries skip nodes outside the query region. KdTree3D queries that miss the tree bounds return no elements without examining any; intersecting queries examine every stored element
+- Region queries skip nodes outside the query region on the pruning trees instead of scanning every element
+- QuadTree2D and KdTree2D queries skip nodes outside the query region. KdTree3D range queries skip nodes whose boundary misses the query sphere bounds. KdTree3D bounds queries that miss the tree bounds return no elements without examining any; intersecting bounds queries examine every stored element
 - [📊 2D Performance Benchmarks](./docs/performance/spatial-tree-2d-performance.md)
 - [📊 3D Performance Benchmarks](./docs/performance/spatial-tree-3d-performance.md)
 
