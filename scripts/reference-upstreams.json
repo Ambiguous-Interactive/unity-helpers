@@ -428,7 +428,7 @@
       "upstreamUrl": "https://github.com/dotnet/runtime",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Reimplements the classic Knuth subtractive lagged-Fibonacci generator (mod 2^31-1) for serializable cross-runtime determinism; modern .NET also ships a different unseeded generator in the same file, so a whole-file pin would misstate the parity actually claimed."
+      "deviations": "Reimplements the classic Knuth subtractive lagged-Fibonacci generator (mod 2^31-1) for serializable cross-runtime determinism; modern .NET also ships a different unseeded generator in a separate upstream file, so a whole-file pin would misstate the parity actually claimed."
     },
     {
       "name": "UnityRandom",
