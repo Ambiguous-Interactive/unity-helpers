@@ -4,8 +4,8 @@ Write your own project checks — "every enemy prefab has a spawn point", "no `A
 Decompress On Load" — and run them over the whole project without freezing the editor.
 
 Unity has no place to put a rule like that. You end up with a menu item that loops over
-`AssetDatabase.FindAssets`, loads everything, and locks the editor for thirty seconds. This runs the
-same rules a few milliseconds at a time, and only loads the assets a rule actually asked for.
+`AssetDatabase.FindAssets`, loads everything, and blocks the editor on one pass. This runs the
+same rules in bounded scheduler slices, and only loads the assets a rule actually asked for.
 
 The Issues view groups actual findings by asset, with severity, rule and fix details. It uses the
 shared editor theme in both skins.
@@ -38,8 +38,7 @@ class of side effect this engine exists to avoid. It stays a menu command you in
 
 An `.asset` whose main object is a native Unity type is not claimed. Unity writes those as binary
 whatever the serialization mode says, so claiming them would report a hole in the run's own coverage
-for every one, on every run, forever. Measured on a 40,240-asset project: the filter excludes exactly
-two `LightingDataAsset` and twenty lightmap `Texture2D` files, and nothing else. An `.asset` Unity
+for every one, on every run, forever. An `.asset` Unity
 reports **no** type for is claimed and read, rather than assumed clean.
 
 ### Why those severities
@@ -57,9 +56,7 @@ than a default.
   project that means it can carry it.
 - **An empty animation keyframe is a Warning.** It is a lost reference often enough to report and an
   authored one often enough not to fail a build over: animating a renderer's sprite to nothing is how
-  a frame is deliberately blanked. The clip loads and plays either way. The same 40,240-asset project
-  has 2,086 of them across 158 clips, which is what an Error here would have done to its first CI
-  run.
+  a frame is deliberately blanked. The clip loads and plays either way.
 - **A script file that misnames what it binds is a Warning.** Nothing is broken today — the binding
   Unity picked works. What is wrong is that it was decided by declaration order, so one type added
   above it moves the binding and every reference becomes a missing script.
@@ -87,37 +84,9 @@ window, below the default severity floor, and suppressible per asset like any ot
 
 ### What it costs
 
-Measured on 2026-09-02, editor 6000.4.6f1, over a **40,240-asset** project with this package embedded
-— the same project shape [#634](https://github.com/Ambiguous-Interactive/unity-helpers/issues/634)
-measured the engine itself at 100.6 µs per target on.
-
-| What                                       | Cost                             |
-| ------------------------------------------ | -------------------------------- |
-| `AppliesTo` for all four rules, per target | ~175 ns (7.0 ms for the project) |
-| Required-field rule, per claimed asset     | 486 µs                           |
-| Dictionary rule, per claimed asset         | 502 µs                           |
-| Script-file-name rule, per script asset    | 7.6 µs                           |
-| Animation rule, per clip                   | 26 µs                            |
-| Required-field index, once per run         | 404 ms cold, 0.5 ms warm         |
-| All four rules over the whole project      | ~1.0 s, about 26 µs per asset    |
-
-Two numbers carry the design. The **175 ns** is what an asset no rule wants costs, and 40,035 of the
-40,240 assets are in that bucket for the text rules — which is why `AppliesTo` is answered from import
-metadata and nothing else. The **404 ms** is the required-field index: which script guid carries which
-annotated field, built once on the first asset the rule is given and held for the rest of the run.
-Rebuilt per asset it would be 404 ms × 205 claimed assets, about 83 seconds, which would be the whole
-cost of the rule. That cold figure is mostly the project-wide script index underneath it, which is
-shared and survives the run, so it is paid once per editor session rather than once per run: every
-later build measured 0.5 ms.
-
-**Method, and what is not measured.** Each figure is the best of three trials over the whole corpus,
-timed with `DateTime.UtcNow` deltas inside the editor. The asset database was warm — every asset had
-already been imported and cached in a running editor — so a cold first load of each asset is higher
-and is **not** measured. The rules were timed through the validator entry points they call, plus
-their `AppliesTo` predicates transcribed literally; the shipped rule wrappers add a list clear and one
-finding allocation per finding on top, which is bounded by the finding count and is not measured. The
-per-asset text figures are one whole-corpus scan with one warm index build subtracted, divided by the
-205 claimed assets.
+`AppliesTo` is answered from import metadata, so an asset no rule claims is not loaded. The
+required-field index is built once for a run, on the first asset the rule is given, and held for
+the rest of the run. The script index underneath it is shared across runs in an editor session.
 
 ## Write a rule
 
@@ -528,17 +497,3 @@ object-property rules inspect loaded prefab objects and open closed scenes addit
 they opened after scanning, and restore the previous active scene. An explicit scene fix leaves the
 edited scene open and dirty for review and saving. Findings are not adapted into Unity Test Runner
 results.
-
-## Native workspace acceptance
-
-Repository maintainers can select `acceptance=sentinel` in the manual **Unity Tests** workflow.
-It runs the native callback fixture and a separate graphics-enabled capture fixture in marked,
-disposable projects. The capture phase selects D3D11, switches the actual editor skin, and renders
-Issues, Rules, Builder, Settings, the fix parameter field and Graph in both skins. Red and green
-pixel controls must pass before each skin's screenshots are accepted; the original skin is restored.
-
-The `unity-<version>-acceptance` artifact contains the exact test results, native logs and
-`capture/images` PNGs. Verification requires both tests to pass, both skin records to match the
-selected Unity version and graphics device, and every expected image header and size. Review the
-images for layout and text before publishing them. These captures supplement the callback tests;
-they do not establish keyboard navigation, drag behavior or persistence across domain reloads.

@@ -1,7 +1,5 @@
 # Sprite Animation Motion
 
-Added in the next release (Unreleased).
-
 `SpriteAnimationHelpers` reads a clip's sprite keyframes and finds the last bounds
 movement larger than a threshold you choose. Use it to author a landing sound or
 another beat against the picture: a clip can continue settling long after the
@@ -107,4 +105,4 @@ subregions. They preserve colours, alpha policy and local coordinates. Pass
 Full-image queries and other readable formats keep their existing conversion path. RGB24 reads
 return opaque alpha and preserve the byte channels in Unity's converted pixels. This does
 not add packed-player or unreadable-texture support. See the
-[measured sizes and platform limits](../../performance/sprite-region-read.md).
+[sizes and platform limits](../../performance/sprite-region-read.md).

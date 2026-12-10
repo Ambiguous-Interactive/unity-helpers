@@ -322,7 +322,7 @@ public sealed class WeaponConfig : MonoBehaviour
 This holds for `List<T>` and `T[]` values, on both `SerializableDictionary` and
 `SerializableSortedDictionary`.
 
-#### How it works, and why your existing assets are unaffected
+#### How it works
 
 Unity does not serialize a nested collection: the serialized values array would be a `List<float>[]`,
 which Unity drops entirely, while the parallel keys array survives because it is a plain `string[]`.
@@ -331,15 +331,15 @@ serialized array whose elements are one-field boxes (the indirection Unity wants
 on load.
 
 That second array is **populated** only for value types Unity would otherwise drop. Every other
-dictionary keeps storing its values exactly where it always did, so no existing data is rewritten
-and assets written by this version stay readable by older package versions. Because a serialized
-field cannot be declared conditionally, dictionaries do gain one empty array in their serialized
-form; the first save after upgrading adds that line to affected assets and nothing else.
+dictionary stores its values in the primary array and carries an empty boxed array, so a reader
+without the boxed-values field still reads them. Because a serialized field cannot be declared
+conditionally, that empty array is the only serialized-form change: assets are not rewritten beyond
+adding it.
 
 #### Nesting these inside each other
 
-A serializable collection whose value or element is **another serializable collection type** has never
-needed any of this, and still does not:
+A serializable collection whose value or element is **another serializable collection type** does
+not need any of this:
 
 <!-- doc-sample: compiles -->
 
@@ -350,7 +350,7 @@ SerializableHashSet<SerializableDictionary<int, float>> variants;
 ```
 
 The reason is the same one the boxing exploits: `SerializableDictionary<int, float>` is a `[Serializable]`
-**class**, and Unity has always accepted a class as an array element. Only a _raw_ `List<T>` or `T[]`
+**class**, and Unity accepts a class as an array element. Only a _raw_ `List<T>` or `T[]`
 in that position is refused, and that is exactly the case the boxing covers, so the two mechanisms
 compose:
 
@@ -378,8 +378,8 @@ SerializableDictionary<RegionTierKey, float> byRegionAndTier;
 
 #### Sets are different
 
-`SerializableHashSet<List<T>>` still reports the shape as unsupported. That is deliberate rather than
-pending: `List<T>` has reference equality, so a set of lists treats two lists with identical contents
+`SerializableHashSet<List<T>>` still reports the shape as unsupported: `List<T>` has reference
+equality, so a set of lists treats two lists with identical contents
 as two distinct elements, and deserializing one never reproduces the set you saved. Use
 `SerializableHashSet<SerializableList<T>>` only if you genuinely want identity semantics: the
 wrapper serializes, but it declares no value equality either, so `Contains` on a restored set is
@@ -696,8 +696,8 @@ search term, and reuses a shorter term's result as the starting set for a longer
 name does not rescan the whole catalog on every keystroke. The cache holds at most
 `SerializableTypeCatalog.MaxCachedFilterResults` terms (default 64) and evicts the least recently
 used one past that -- each entry is a filtered slice of every type in the project, and the shortest
-terms are the largest, so an unbounded cache would retain one array per prefix of everything ever typed
-([#694](https://github.com/Ambiguous-Interactive/unity-helpers/issues/694)). Eviction only costs a
+terms are the largest, so an unbounded cache would retain one array per prefix of everything ever typed.
+Eviction only costs a
 wider rescan; the results are identical. Set it to 0 or less to remove the bound.
 Changing the property resizes the live shared `Cache<string, SerializableTypeDescriptor[]>`;
 shrinking evicts least-recently-used results immediately.
@@ -912,8 +912,7 @@ Unity-friendly stand-in for `ValueTuple`, in two- and three-component forms.
   `ExecutionEngineException` on an IL2CPP standalone build: protobuf-net's
   `StructValueChecker<ValueTuple<int, float>>` and System.Text.Json's
   `ObjectDefaultConverter<ValueTuple<int, float>>` are instantiated reflectively, so no AOT code is
-  generated for them. Measured on Unity 2021.3. A tuple therefore looks serializable right up until
-  you ship.
+  generated for them. A tuple therefore looks serializable right up until you ship.
 - **Solution:** `SerializableValueTuple<T1, T2>` and `SerializableValueTuple<T1, T2, T3>`: the same
   components under a name Unity will serialize, with implicit conversions in both directions so
   `(T1, T2)` stays the spelling everywhere else.
@@ -956,7 +955,7 @@ SerializableValueTuple<int, float> read =
     Serializer.ProtoDeserialize<SerializableValueTuple<int, float>>(written);   // (7, 1.5)
 ```
 
-Verified byte-identical for protobuf (`0807150000C03F` either way) and character-identical for JSON
+The payloads are byte-identical for protobuf (`0807150000C03F` either way) and character-identical for JSON
 (`{"Item1":7,"Item2":1.5}`).
 
 Both directions work in a player for protobuf, so an existing save migrates either way.
@@ -986,9 +985,7 @@ Define **`WALLSTOP_DISABLE_VALUE_TUPLE_SERIALIZATION`** in _Player Settings → 
 Symbols_ to remove both. It is on by default because a tuple that throws only in a player is the
 worst failure this package has to offer, but it is not free: the generator emits one formatter per
 closed `ValueTuple` your build uses, and a tuple is a common local aggregate rather than a
-deliberate container. On this package alone that is 41 registrations, 11 of them closing over types
-that can never serialize (`Type`, `ConstructorInfo`, …). Those decline at run time, but under IL2CPP
-each closure is still compiled code.
+deliberate container, so every closure adds compiled code your build may not need.
 
 An inaccessible two- or three-element tuple used only as a local aggregate is skipped by the
 built-in formatter scan without a warning. A tuple used as a serialized member or passed to the
@@ -1021,8 +1018,8 @@ than a throw.
 ### Higher arities
 
 Only two and three components ship. They cover the gameplay cases (`(item, count)`, `(min, max)`,
-`(x, y, z)`), and each additional arity is public API to maintain forever. If you need more, a
-`[Serializable]` struct with named fields is clearer at that size anyway.
+`(x, y, z)`). If you need more, a `[Serializable]` struct with named fields is clearer at that
+size anyway.
 
 ## Omitted Field Defaults
 

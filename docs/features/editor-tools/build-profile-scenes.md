@@ -59,9 +59,7 @@ manual reversal.
 ## Settings comparison
 
 These native Unity 6000.6.7 light-skin captures show the settings panel before and
-after adding the Build Profiles group. Both captures passed with no render errors.
-The [qualification record](./build-profile-settings-20261114.json) retains the
-capture fixture, controller, source hashes, and process receipts.
+after adding the Build Profiles group.
 
 | Before                                                                                         | After                                                                                       |
 | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |

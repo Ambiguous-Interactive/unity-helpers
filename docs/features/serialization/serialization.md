@@ -145,16 +145,15 @@ The internal presence codec accepts ordered indexed collections, including lists
 lists, and shares its bitmap algorithm with a thin array adapter used by these wrappers. A valid
 delivered slot count is required before reconstruction; unchanged collections need no replacement
 array. This reuse does not add a new list or set wire format.
-Wrapper payloads without field 3 remain readable. A package version that does not read field 3
-misreads a wrapper containing null slots; upgrade every reader before writing those payloads.
+Wrapper payloads without field 3 remain readable. A reader that does not read field 3 misreads a
+wrapper containing null slots; upgrade every reader before writing those payloads.
 
 A payload that omits a nullable value decodes it as null, because it carries no presence to
 reconstruct. Writes record null and present-default values distinctly, so a legacy comparer hash
 for a nullable map that holds a null or default value can differ from one computed over a
 payload without presence. Use the save
 API for retained data rather than persisting comparer hashes. Generated map members also support
-nullable keys and values; nullable repeated collection elements remain unsupported. Fresh stripped-player qualification remains tracked in
-[#953](https://github.com/Ambiguous-Interactive/unity-helpers/issues/953).
+nullable keys and values; nullable repeated collection elements remain unsupported.
 
 ### Protobuf (protobuf-net)
 
@@ -465,7 +464,7 @@ using System.Text.Json;
 JsonSerializerOptions myOptions = Serializer.CreateFastJsonOptions();
 myOptions.WriteIndented = true;  // Add pretty-printing
 
-// FastPOCO - for pure C# objects with NO Unity types (fastest)
+// FastPOCO - for pure C# objects with NO Unity types
 JsonSerializerOptions pocoOptions = Serializer.CreateFastPocoJsonOptions();
 
 // Use with any serialize method
@@ -476,25 +475,7 @@ Serializer.WriteToJsonFile(data, "file.json", myOptions);
 **Option profiles:**
 
 - `CreateFastJsonOptions()`: Fast parsing + Unity type converters (Vector3, Color, etc.)
-- `CreateFastPocoJsonOptions()`: Fastest, no converters, pure C# objects only
-
-### Performance Comparison
-
-```csharp
-// 🐌 Normal (most compatible, slightly slower)
-byte[] normal = Serializer.JsonSerialize(data);
-
-// 🚀 Fast (stricter, faster parsing/writing)
-byte[] fast = Serializer.JsonSerializeFast(data);
-
-// 🚀🚀 Fast + buffer reuse (zero-allocation after first call)
-byte[] buffer = null;
-int len = Serializer.JsonSerializeFast(data, ref buffer);
-
-// 🚀🚀🚀 Fast POCO (pure C# objects, no Unity types)
-JsonSerializerOptions pocoOpts = Serializer.CreateFastPocoJsonOptions();
-byte[] fastest = Serializer.JsonSerialize(pureCSharpData, pocoOpts);
-```
+- `CreateFastPocoJsonOptions()`: No converters, pure C# objects only
 
 <a id="protobuf-examples"></a>
 
@@ -592,7 +573,7 @@ writes an infinite size. In that case only, writers also store the exact extent 
 tag 7, 8 or 9 for X, Y or Z; every other `Bounds` payload uses only tags 1–6.
 Readers use an extent tag only when that axis's size is infinite, and otherwise
 halve the size, so a stale tag kept by a merge cannot override a finite size.
-Readers from 3.7.2 and earlier ignore tags 7–9 and read the infinite size.
+Readers that do not recognize tags 7–9 read the infinite size.
 
 ### Checking the surrogates took effect
 
@@ -1027,8 +1008,8 @@ Envelope again = Serializer.ProtoDeserialize<Envelope>(bytes);
 ### Random System Example
 
 All PRNGs derive from `AbstractRandom`. Each generator declares its own place in that hierarchy with
-[`[WProtoSubtype]`](#declaring-the-subtype-from-the-subtype), so adding one never edits the base --
-the package's own twenty-one generators are the worked example. `AbstractRandom` still carries the
+[`[WProtoSubtype]`](#declaring-the-subtype-from-the-subtype), so adding one never edits the base.
+`AbstractRandom` still carries the
 matching `[ProtoInclude]` list because protobuf-net resolves a subtype only from the base's own
 attributes. Use this pattern in your models:
 
@@ -1092,7 +1073,7 @@ References
 - Replace any custom protobuf helpers with `Serializer.ProtoSerialize/ProtoDeserialize` or the generic `Serializer.Serialize/Deserialize` APIs. Ensure models are annotated with `[ProtoContract]` and stable `[ProtoMember(n)]` tags.
 - For existing binary saves using BinaryFormatter, prefer migrating to Json or Protobuf. If you must keep BinaryFormatter, scope it to trusted, same-version caches only.
 
-## 2.0 changes
+## SystemBinary status
 
 - BinaryFormatter (`SerializationType.SystemBinary`) is deprecated but remains functional for trusted/legacy scenarios. Prefer:
   - `SerializationType.Json` (System.Text.Json with Unity-aware converters) for readable, diffable content.
@@ -1129,10 +1110,6 @@ System.ExecutionEngineException : Attempting to call method
 '...DequeConverter`1[[TheirStruct]]::.ctor' for which no ahead of time (AOT) code was generated.
 ```
 
-The package's own tests never caught it, because the closures they exercise (`Deque<int>` and so on)
-are named right here, which is exactly what gives IL2CPP a reason to compile them. A consumer's own
-closure has nothing naming it.
-
 Nothing is required of you. The source generator finds every closed construction your assemblies
 write, constructs the matching converter there, and hands it to `WJsonConverterRegistry`; each
 factory asks that registry before it reaches for reflection. `Deque<TheirStruct>`,
@@ -1166,8 +1143,8 @@ Enum scalar formatters use bounded value copies and validate their underlying wi
 before use. These checks do not affect the protobuf bytes of any of the eight integer underlyings,
 including undefined enum values and negative values. Reads and writes do not use unchecked memory-access helpers.
 
-`WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto` is the beginning of an in-tree
-protobuf implementation that does no runtime reflection, so it AOT-compiles cleanly under IL2CPP where
+`WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto` is a protobuf implementation
+that does no runtime reflection, so it AOT-compiles cleanly under IL2CPP where
 protobuf-net's model builder cannot. `Serializer` routes through it **per annotated type** when
 `WALLSTOP_PROTO` is defined (see [Serving through `Serializer`](#serving-through-serializer)) and the
 wire layer is public and usable today either way. It is public **for your code, not just this
@@ -1404,8 +1381,7 @@ with the feature under [Polymorphism](#polymorphism).
 `WPROTO041`'s split severity is what makes the numberless form work at all. The assignment tool
 finds declarations through `TypeCache`, which only indexes types in assemblies that **compiled**, so
 an error in the editor would fail the assembly, make the new type exist nowhere, and hide it from
-the one tool that can number it. Measured in editor 6000.4.6f1, a numberless subtype with no entry
-gave `compilationFailed=True` and the type was absent from every assembly in the domain. As a
+the one tool that can number it. As a
 warning the assembly compiles, the editor assigns the number on the next reload, and the number
 that reaches a player is still never a guess: a compilation without `UNITY_EDITOR` gets the error,
 and `WProtoSubtypeTagBuildGate` refuses the player build separately, naming the types.
@@ -1543,15 +1519,10 @@ names used as string defaults require unique enum values; ambiguous aliases, nam
 converters report `WPROTO049`. Collections, arbitrary object defaults, invalid conversions, and
 unresolved generic omission defaults also report that error instead of silently changing saved bytes.
 
-An explicit NaN omission default reports `WPROTO049` unless `IsRequired` disables omission. The v2
-oracle's interpreted model omits NaN while its compiled model writes it; one encoding cannot match
-both. Ordinary NaN payload values remain supported, as do infinity defaults. Keep the consumer's
+An explicit NaN omission default reports `WPROTO049` unless `IsRequired` disables omission.
+Ordinary NaN payload values remain supported, as do infinity defaults. Keep the consumer's
 original route or a formatter with the established policy for that incompatible model, rather than
 choosing an oracle backend silently.
-
-The remaining feasible surfaces stay part of the consumer migration work. They are not grounds for
-claiming that runtime models as a whole are technically infeasible, or for removing the fallback.
-The hybrid release observation and major-release acceptance gates still apply.
 
 #### Contracts that hold other contracts
 
@@ -1708,8 +1679,8 @@ pooled buffer is a good reason to make one a value type. A struct collection is 
 and is assigned back to its member after reading, because everything in between operated on a copy.
 Iteration binds to your concrete enumerator, so a struct collection is not boxed on the write path.
 
-**Five behaviors are worth knowing.** All five are protobuf-net's, measured rather than assumed, and
-three of them are the opposite of the rule for a plain member:
+**Five behaviors are worth knowing.** All five are protobuf-net's, and three of them are the
+opposite of the rule for a plain member:
 
 - **Every element is written**, including one equal to its type's default. A member holding `0` is
   omitted; an element holding `0` is not, because dropping it would shorten the collection.
@@ -1739,9 +1710,8 @@ write policy when matching a legacy payload's repeated-field bytes matters.
 
 **Reading a packed run allocates the collection once.** The run's length prefix already says how
 many elements follow, so the generated reader sizes its destination up front instead of doubling it
-and leaving each previous buffer to the collector. Decoding 128 `int`s into an `int[]` allocates 560
-bytes (the array and the contract, and nothing else), the same as protobuf-net for that graph. An
-**unpacked** run, which is what protobuf-net writes, is a sequence of separate fields whose length
+and leaving each previous buffer to the collector. An **unpacked** run, which is what
+protobuf-net writes, is a sequence of separate fields whose length
 is not knowable until it ends, so its destination grows as it reads.
 
 Polymorphic collection members wait until the final subtype is known before appending constructor
@@ -1851,8 +1821,7 @@ other, with no reflection and no `MakeGenericType`.
 **Four things are worth knowing, and the first is the one that surprises:**
 
 - **The include is written first, before the base's own members**, whatever its tag number. Every
-  other member obeys ascending field order; includes do not. Measured, and confirmed with an include
-  at tag 3 emitted ahead of members at tags 1 and 5.
+  other member obeys ascending field order; includes do not.
 - **An include names a _direct_ subtype.** A grandchild is declared on the type it actually derives
   from, not on the root; protobuf-net refuses the other arrangement outright. Each level writes its
   own include and then its own members, so a three-level hierarchy nests naturally.
@@ -1927,7 +1896,7 @@ a warning:
 The code works -- nothing on the wire depends on the attribute -- so this is a warning about
 legibility, and it is suppressible. It is gated on the type declaring a member because a subclass
 that adds only behaviour is the ordinary reason to derive from anything, and asking every one of
-those for an attribute would be the noise this design removed.
+those for an attribute would be noise.
 
 ##### Inheritance shapes that still require a change
 
@@ -2069,8 +2038,7 @@ add: it retires the old number and assigns a new one, and shows up as a manifest
 rather than as silent data loss.
 
 The numbers handed out are the smallest free ones, so a tag stays inside protobuf's one- or two-byte
-range. Measured against this package's own `AbstractRandom`, whose five members hold 1-5 and whose 21
-generators hold 100-120, a new numberless subtype is assigned **6**.
+range.
 
 Manifest ownership lookup refuses null, empty, and whitespace-only directory inputs. It preserves
 literal spaces in nonblank folder names and ignores blank assembly-definition paths.
@@ -2111,19 +2079,6 @@ field number. Neither type may be generic: one field number cannot identify ever
 generic definition. Invalid declarations fail compilation with `WPROTO040`.
 
 ##### Extending a hierarchy across assemblies
-
-The manual **Unity Tests** workflow offers `acceptance=serialization` for a Release IL2CPP
-player with High managed stripping. It reuses the four cross-assembly scenarios in two ordinary
-disposable assemblies, without test-framework references or a blanket preservation file. The gate
-requires their player result to match the source commit and Unity version, the effective High
-configuration, and four exact passing NUnit cases. Startup also checks conflicting handwritten
-replacement owners in both registration orders and verifies that the refusal persists.
-
-A second disposable editor project introduces independently compiled sibling extensions. Its exact
-native test requires the assigner to refuse writes and the player build-gate callback to reject the
-actual shipped assembly set. `acceptance=all` includes both phases alongside Sentinel and IntMap.
-These controls prepare native evidence; a host compile alone does not prove stripping survival or
-project/build/startup conflict refusals.
 
 A consumer can derive from a package contract built with the current generator. Declare the
 relationship normally, or let the editor commit a tag for an implicit subtype:
@@ -2176,7 +2131,7 @@ Record the removal where the next author is already reading:
 
 ```csharp
 [WProtoContract]
-[WProtoReserved(3)]                   // Health, removed in 4.0
+[WProtoReserved(3)]                   // Health, removed
 [WProtoReserved(7, 9)]                // several at once
 [WProtoReserved("Health")]            // and the name it went by
 public partial class Player
@@ -2223,7 +2178,7 @@ cover:
 public enum Status
 {
     None = 0,
-    Poisoned = 3,   // removed in 4.0
+    Poisoned = 3,   // removed
 }
 
 public enum Status
@@ -2238,7 +2193,7 @@ public enum Status
 <!-- doc-sample: compiles -->
 
 ```csharp
-[WProtoReserved(3)]                   // Poisoned, removed in 4.0
+[WProtoReserved(3)]                   // Poisoned, removed
 [WProtoReserved("Poisoned")]          // and the name it went by
 public enum Status
 {
@@ -2362,8 +2317,7 @@ needs a source reference to its concrete type; a `static` field of that type is 
 The generator resolves source type uses once per compilation and shares those results across generic
 contracts, surrogates, referenced contracts, root marshals and JSON converters. Each registration path
 keeps its own accessibility and constraint checks, and diagnostics retain their source locations.
-Adding a generic contract therefore does not repeat semantic resolution of the entire source tree
-([#706](https://github.com/Ambiguous-Interactive/unity-helpers/issues/706)).
+Adding a generic contract therefore does not repeat semantic resolution of the entire source tree.
 
 **A member typed as the parameter follows the closure's rules, not the field's.** The merge that a
 sub-message field gets when a payload carries it twice applies here too, and only when the closure is
@@ -2571,7 +2525,7 @@ message WarriorPayload {
 
 Exporting either root, both roots, or a contract with a `Warrior` member describes the same wire
 envelope. Deeper includes nest their payloads at each level. Regenerate external bindings after
-exporting these corrected schemas: include payload message names gain the `Payload` suffix.
+exporting: include payload message names use the `Payload` suffix.
 Include field names stay the same unless they collide with a member name; the exporter reports
 each renamed field in its diagnostics. Serializer bytes and contract tags stay the same.
 
@@ -2586,16 +2540,6 @@ and unnamed values. This also applies inside nullable values, collections, wrapp
 These numeric schema fields have no enum member names or enum reservations; keep the original
 C# enum reservations to prevent reuse in your game. Other enum widths keep their enum declarations.
 Serializer bytes are unchanged, including the accepted alternate varints for unsigned enum values.
-
-The separate Linux x64 host conformance suite compiles actual exports with pinned protoc 35.1
-and cross-reads independent text-format values through its C++ codec and WProto. It covers a
-finite set of scalar, collection, map, URI, BCL and wide-enum shapes, including absent and present
-nullable defaults, with malformed-schema, changed-tag and narrowed-enum controls. It does not qualify every schema,
-consumer deployment or Unity backend.
-
-```bash
-dotnet test Generator~/WallstopStudios.UnityHelpers.SchemaConformance.Tests/WallstopStudios.UnityHelpers.SchemaConformance.Tests.csproj -c Release -p:ProtobufNetOracle=v3
-```
 
 Editor scripts can also write schemas without opening the window. `ProtoSchemaExporter.Export`
 accepts the exact contract types, destination, layout, optional package name, and optional surrogate
@@ -2680,14 +2624,14 @@ Hand-written formatters ship for `FastVector2Int`, `FastVector3Int`, `WGuid`, `R
 `DateTime`, `TimeSpan`, `Guid`, `decimal` and `Uri`; everything else this package serializes through
 WallstopProto is generated from its annotations.
 
-The base-class-library values use protobuf-net's representation, measured against both protobuf-net
-2.4.9 and 3.2.56. They are available as roots, ordinary and nullable members,
+The base-class-library values use protobuf-net's representation from both protobuf-net 2.4.9 and
+3.2.56. They are available as roots, ordinary and nullable members,
 collection elements, map keys and values, and generic contract closures. Their default-member and repeated
 field behavior also follows protobuf-net: `DateTime.MinValue` is written, default `TimeSpan`, empty
 `Guid`, and zero `decimal` members are omitted, and duplicate scalar occurrences take the last
 value.
 
-Two further standard-library types are measured and served on the same terms:
+Two further standard-library types are served on the same terms:
 
 - **`char`**: a plain varint of the UTF-16 code unit. A member at `'\0'` is omitted exactly like a
   zero integer; a root always writes the key, so the zero still travels as two bytes.
@@ -2702,7 +2646,7 @@ The rest of the standard library stays refused deliberately, each with its reaso
 
 | Type                | Why it is refused                                                                                                                                              |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DateTimeOffset`    | Neither measured protobuf-net version provides any wire shape for it                                                                                           |
+| `DateTimeOffset`    | Neither protobuf-net major provides any wire shape for it                                                                                                      |
 | `IntPtr`, `UIntPtr` | protobuf-net 2.x has no serializer for them, the width differs by platform, and the value names nothing once its process ends                                  |
 | `Type`              | The oracle writes a runtime-bound assembly-qualified name whose assembly name and version differ per runtime, so one machine's bytes do not resolve on another |
 
@@ -2713,16 +2657,15 @@ behind, not what a consumer may implement.
 #### Derived members are not carried
 
 `FastVector2Int` and `FastVector3Int` cache their hash. That cache is a pure function of the
-components, and both encoders recompute it on read, so it is **not** written: a 1,000-cell tilemap
-costs 5,870 bytes without the hash and 14,167 with it. A well-distributed
+components, and both encoders recompute it on read, so it is **not** written. A well-distributed
 32-bit hash is a negative `int` half the time, and a negative `int32` varint sign-extends to ten
-bytes, which is why the field was larger than the components it described.
+bytes.
 
-Compatibility runs one way. A payload written by 3.5.1 or earlier carries the hash as field 3;
-both encoders skip it as an unknown field and recompute, so **existing saves read correctly**. The
-reverse does not hold: a 3.5.1 build handed a payload without field 3 reads a zero cache. For the
-same reason `FastVector3Int` keeps `z` on tag 4 rather than moving it onto the vacated 3: a legacy
-payload's hash would otherwise be read as `z`.
+Compatibility runs one way. A payload that carries the hash as field 3: both encoders skip it as
+an unknown field and recompute, so **existing saves read correctly**. The reverse does not hold:
+a reader expecting field 3 reads a zero cache when a payload omits it. For the same reason
+`FastVector3Int` keeps `z` on tag 4 rather than moving it onto the vacated 3: a payload's hash
+would otherwise be read as `z`.
 
 #### DataFormat: what a negative number costs
 
@@ -2763,20 +2706,14 @@ That is the price of nine bytes saved on every negative one.
 #### Grid coordinates ride on ZigZag
 
 `FastVector2Int` and `FastVector3Int` write their components as `sint32`, on fields 5, 6 and 7.
-Measured over a 1,000-cell 40x25 grid, twice, against protobuf-net:
+With `int32`, a grid centered on the origin encodes larger than one anchored at the origin for
+the same magnitudes, because half its coordinates are negative and sign-extend. With `sint32`
+the two encode at the same width, which is the property being bought.
 
-| grid                   | `int32`      | `sint32`    |
-| ---------------------- | ------------ | ----------- |
-| anchored at the origin | 5,870 bytes  | 3,870 bytes |
-| centered on the origin | 14,690 bytes | 3,870 bytes |
-
-With `int32`, the centered grid costs 2.5x the anchored one for the same magnitudes, purely because
-half its coordinates are negative. With `sint32` the two are equal, which is the property being bought.
-
-The `int32` fields 1, 2 and 4 are **still read**, so a grid saved by 3.5.1 or earlier loads
-unchanged. They are never written; the components moved to new field numbers precisely so that a
-legacy payload is decoded rather than reinterpreted. Fields 5 through 7 are one-byte keys just as 1
-and 2 are, so the compatibility costs nothing on the wire.
+The `int32` fields 1, 2 and 4 are **still read**, so a grid saved with those fields loads
+unchanged. They are never written; the components moved to new field numbers precisely so that
+such a payload is decoded rather than reinterpreted. Fields 5 through 7 are one-byte keys just as
+1 and 2 are, so the compatibility costs nothing on the wire.
 
 ### Serving through `Serializer`
 
@@ -2871,7 +2808,7 @@ own `IWProtoFormatter<T>` implementation, and the generator registers one per cl
 finds, `Deque<YourStruct>` included, which is why the pair is an assembly attribute rather than
 something this package hard-codes.
 
-The same mechanism serves the fourteen structs this package routes through a protobuf surrogate --
+The same mechanism serves the structs this package routes through a protobuf surrogate --
 `Vector2`, `Vector3`, `Quaternion`, `Color`, `Color32`, `Rect`, `RectInt`, `Bounds`, `BoundsInt`,
 `Vector2Int`, `Vector3Int`, `Resolution`, `Parabola` and `ImmutableBitSet`. Those marshals add no
 encoding of their own: each hands the value to the surrogate's generated formatter, the one the
@@ -2934,8 +2871,7 @@ name the contract that wrote it. What the two serializers do about that is ident
 stating precisely:
 
 - **Writing** a value whose runtime type is outside the root's chain is declined, and protobuf-net
-  writes it as its own type, the behaviour that shipped. Your own `IRandom` implementation keeps
-  working.
+  writes it as its own type. Your own `IRandom` implementation keeps working.
 - **Reading** into the declared type has no such information, so those bytes come back as the root.
   With `AbstractRandom` that fails loudly, because an abstract root's payload must carry an include
   tag; with a **concrete** root it is a plausible wrong object. That is what naming a root means, not
@@ -3171,11 +3107,8 @@ bytes available. A refused write leaves the buffer and position unchanged and la
 
 ### Wire compatibility
 
-The frozen protobuf-net v2 oracle has reader defects even when its writer matches generated
-bytes. Its compiled nullable-byte-enum reader loses present-zero values. In the .NET host
-controls, it preserves a nonzero value in Debug and loses it in Release; its interpreted
-reader preserves all three values (null, present zero, and nonzero). These are distinct
-backend observations, not a guarantee that v2 can read every generated map correctly.
+protobuf-net v2's compiled nullable-byte-enum reader can lose present-zero values even when its
+writer matches generated bytes, so do not rely on v2 to read every generated map correctly.
 
 Protobuf has [no canonical byte representation](https://protobuf.dev/programming-guides/serialization-not-canonical/).
 Two payloads can decode to the same values without having identical bytes. Decide whether

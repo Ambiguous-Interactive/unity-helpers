@@ -2376,8 +2376,7 @@ public class DebugConsole : MonoBehaviour
 - Attribute field discovery is cached (and can be precomputed by the Attribute Metadata Cache generator).
 - Tag queries provide overloads for lists to minimize allocations; prefer `IReadOnlyList<string>` overloads in hot paths.
 - Cosmetics can be a significant cost; prefer shared presenters when possible.
-- An `AttributeEffect` authoring mistake is reported once per effect, not once per application. Each
-  report used to render the whole effect to JSON, measured at 20.5 us on `6000.4.6f1`.
+- An `AttributeEffect` authoring mistake is reported once per effect, not once per application.
 
 ---
 

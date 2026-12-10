@@ -23,8 +23,8 @@ Every command but the last only reads. The repair rewrites files and asks first.
 
 ## The same checks, running continuously
 
-Four of these five also ship as `IValidationRule` implementations, so they run a few milliseconds at a
-time through the [Asset Validation](./asset-validation.md) engine — in the window, on import, and in
+Four of these five also ship as `IValidationRule` implementations, so they run through the
+[Asset Validation](./asset-validation.md) engine in bounded scheduler slices — in the window, on import, and in
 CI — instead of only when somebody remembers the menu. They are the same code asked one asset at a
 time, so a finding here and a finding there are the same finding.
 
@@ -84,7 +84,7 @@ Two rules, and neither is redundant:
 2. Every script asset is named after the type it binds — the cause, and what keeps rule 1 true.
 
 Bulk binding scans populate the shared script index once per cache lifetime instead of searching
-for every type separately. The whole-package and per-tree checks keep their original scopes.
+for every type separately.
 Call `MonoScriptIndex.ClearCaches()` after script changes before starting a new scan; the menu
 commands already do this.
 
@@ -125,8 +125,7 @@ A concrete serializable class may implement interfaces, but an interface-typed f
 identify the concrete fields to inspect. `NotEmpty` can still judge the length of a managed-reference
 array or list without inspecting its elements.
 
-Discovery reuses temporary lists, sets and its declaration map through `Buffers`. The returned
-requirement index, its field lists and retained aliases own their storage, so later scans cannot
+The returned requirement index, its field lists and retained aliases own their storage, so later scans cannot
 clear an earlier result. Immutable nested document views remain ordinary allocations.
 
 `AuthoredRequirementValidator.TryScan` takes the attribute type, so a project's own "author must
@@ -214,9 +213,8 @@ or model may still matter to a rollback path.
 There is no "delete this key" API. `AssetDatabase.ForceReserializeAssets` rewrites an asset from
 what it loaded, dropping every dead key. It is not safe unsupervised:
 
-- **An asset whose content lives in sub-objects can come back with them gone.** A render profile
-  measured going from twenty serialized documents to one, losing every volume component, while the
-  rewrite reported success.
+- **An asset whose content lives in sub-objects can come back with them gone.** A rewrite can drop
+  sub-objects while reporting success.
 - **Restoring the file is only half of an undo.** The editor still holds the damaged object and the
   next save writes it straight back out; the other half is a forced synchronous re-import.
 - **Prefabs need the metadata option.** With assets-only they are silently not rewritten at all.
