@@ -42,6 +42,37 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     [NUnit.Framework.Category("Fast")]
     public sealed class ReflectionHelpersMemberLookupTests : CommonTestBase
     {
+        private static string PropertyKey(PropertyInfo property)
+        {
+            string declaringName =
+                property.DeclaringType != null ? property.DeclaringType.FullName : null;
+            return declaringName != null ? declaringName + "." + property.Name : property.Name;
+        }
+
+        private static List<string> CollectPropertyKeys(IEnumerable<PropertyInfo> properties)
+        {
+            List<string> keys = new();
+            foreach (PropertyInfo property in properties)
+            {
+                keys.Add(PropertyKey(property));
+            }
+
+            return keys;
+        }
+
+        private static List<string> CollectEnumerablePropertyKeys(
+            AttributedPropertyEnumerable properties
+        )
+        {
+            List<string> keys = new();
+            foreach (PropertyInfo property in properties)
+            {
+                keys.Add(PropertyKey(property));
+            }
+
+            return keys;
+        }
+
         [Test]
         public void GetTypesWithAttributeRuntimeMarkerIncludesType()
         {
@@ -172,6 +203,185 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 )
             );
             Assert.IsTrue(pi != null, "Expected MarkedProperty to be discovered.");
+        }
+
+        [Test]
+        public void GetPropertiesWithAttributeEnumerableWithinReturnsMarkedProperty()
+        {
+            AttributedPropertyEnumerable props =
+                ReflectionHelpers.GetPropertiesWithAttributeEnumerable<RuntimeMarkerAttribute>(
+                    typeof(RuntimeMarkerTarget)
+                );
+            bool found = false;
+            foreach (PropertyInfo property in props)
+            {
+                if (
+                    string.Equals(
+                        property.Name,
+                        nameof(RuntimeMarkerTarget.MarkedProperty),
+                        System.StringComparison.Ordinal
+                    )
+                )
+                {
+                    found = true;
+                }
+            }
+
+            Assert.IsTrue(found, "Expected MarkedProperty to be discovered.");
+        }
+
+        [Test]
+        public void GetPropertiesWithAttributeEnumerableWithinMatchesYieldSequence()
+        {
+            List<string> expected = CollectPropertyKeys(
+                ReflectionHelpers.GetPropertiesWithAttribute<RuntimeMarkerAttribute>(
+                    typeof(AttributedPropertyDerived)
+                )
+            );
+            List<string> actual = CollectEnumerablePropertyKeys(
+                ReflectionHelpers.GetPropertiesWithAttributeEnumerable<RuntimeMarkerAttribute>(
+                    typeof(AttributedPropertyDerived)
+                )
+            );
+            CollectionAssert.AreEqual(expected, actual);
+        }
+
+        [Test]
+        public void GetPropertiesWithAttributeEnumerableRepeatedEnumerationMatches()
+        {
+            AttributedPropertyEnumerable props =
+                ReflectionHelpers.GetPropertiesWithAttributeEnumerable<RuntimeMarkerAttribute>(
+                    typeof(AttributedPropertyDerived)
+                );
+            List<string> first = CollectEnumerablePropertyKeys(props);
+            List<string> second = CollectEnumerablePropertyKeys(props);
+            CollectionAssert.AreEqual(first, second);
+            Assert.IsTrue(
+                first.Contains(
+                    typeof(AttributedPropertyBase).FullName
+                        + "."
+                        + nameof(AttributedPropertyBase.MarkedBaseProperty)
+                ),
+                "Expected the inherited marked property to be discovered."
+            );
+            Assert.IsTrue(
+                first.Contains(
+                    typeof(AttributedPropertyDerived).FullName
+                        + "."
+                        + nameof(AttributedPropertyDerived.MarkedDerivedProperty)
+                ),
+                "Expected the derived marked property to be discovered."
+            );
+        }
+
+        [Test]
+        public void GetPropertiesWithAttributeEnumerableInstanceFlagsExcludeStaticProperty()
+        {
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.Public;
+            List<string> expected = CollectPropertyKeys(
+                ReflectionHelpers.GetPropertiesWithAttribute<RuntimeMarkerAttribute>(
+                    typeof(AttributedPropertyBase),
+                    flags
+                )
+            );
+            List<string> actual = CollectEnumerablePropertyKeys(
+                ReflectionHelpers.GetPropertiesWithAttributeEnumerable<RuntimeMarkerAttribute>(
+                    typeof(AttributedPropertyBase),
+                    flags
+                )
+            );
+            CollectionAssert.AreEqual(expected, actual);
+            Assert.IsFalse(
+                actual.Contains(
+                    typeof(AttributedPropertyBase).FullName
+                        + "."
+                        + nameof(AttributedPropertyBase.MarkedStaticProperty)
+                )
+            );
+        }
+
+        [Test]
+        public void GetPropertiesWithAttributeEnumerableAllLoadedMatchesYieldSequence()
+        {
+            List<string> expected = CollectPropertyKeys(
+                ReflectionHelpers.GetPropertiesWithAttribute<RuntimeMarkerAttribute>()
+            );
+            List<string> actual = CollectEnumerablePropertyKeys(
+                ReflectionHelpers.GetPropertiesWithAttributeEnumerable<RuntimeMarkerAttribute>()
+            );
+            CollectionAssert.AreEqual(expected, actual);
+            Assert.IsTrue(
+                actual.Contains(
+                    typeof(RuntimeMarkerTarget).FullName
+                        + "."
+                        + nameof(RuntimeMarkerTarget.MarkedProperty)
+                ),
+                "Expected RuntimeMarkerTarget.MarkedProperty to be discovered."
+            );
+        }
+
+        [Test]
+        public void GetPropertiesWithAttributeEnumerableAllLoadedRepeatedEnumerationMatches()
+        {
+            AttributedPropertyEnumerable props =
+                ReflectionHelpers.GetPropertiesWithAttributeEnumerable<RuntimeMarkerAttribute>();
+            List<string> first = CollectEnumerablePropertyKeys(props);
+            List<string> second = CollectEnumerablePropertyKeys(props);
+            CollectionAssert.AreEqual(first, second);
+            Assert.IsTrue(
+                first.Contains(
+                    typeof(RuntimeMarkerTarget).FullName
+                        + "."
+                        + nameof(RuntimeMarkerTarget.MarkedProperty)
+                ),
+                "Expected RuntimeMarkerTarget.MarkedProperty to be discovered."
+            );
+        }
+
+        [Test]
+        public void GetPropertiesWithAttributeEnumerableAllLoadedInstanceFlagsExcludeStaticProperty()
+        {
+            BindingFlags flags = BindingFlags.Instance | BindingFlags.Public;
+            List<string> expected = CollectPropertyKeys(
+                ReflectionHelpers.GetPropertiesWithAttribute<RuntimeMarkerAttribute>(null, flags)
+            );
+            List<string> actual = CollectEnumerablePropertyKeys(
+                ReflectionHelpers.GetPropertiesWithAttributeEnumerable<RuntimeMarkerAttribute>(
+                    null,
+                    flags
+                )
+            );
+            CollectionAssert.AreEqual(expected, actual);
+            Assert.IsFalse(
+                actual.Contains(
+                    typeof(AttributedPropertyBase).FullName
+                        + "."
+                        + nameof(AttributedPropertyBase.MarkedStaticProperty)
+                )
+            );
+        }
+
+        [Test]
+        public void DefaultAttributedPropertyEnumerableIsEmpty()
+        {
+            AttributedPropertyEnumerable props = default;
+            int count = 0;
+            foreach (PropertyInfo property in props)
+            {
+                ++count;
+                Assert.IsTrue(property != null);
+            }
+
+            Assert.AreEqual(0, count);
+        }
+
+        [Test]
+        public void DefaultAttributedPropertyEnumeratorIsEmpty()
+        {
+            AttributedPropertyEnumerator enumerator = default;
+            Assert.IsFalse(enumerator.MoveNext());
+            Assert.IsTrue(enumerator.Current == null);
+            Assert.IsFalse(enumerator.MoveNext());
         }
 
         [Test]

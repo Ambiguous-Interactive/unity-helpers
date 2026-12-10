@@ -406,6 +406,28 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return EnumerateAttributedProperties(GetAllLoadedTypes(), typeof(TAttribute), flags);
         }
 
+        /// <summary>Finds all properties with a given attribute without a yield state-machine allocation.</summary>
+        /// <remarks>Matches <see cref="GetPropertiesWithAttribute{TAttribute}(Type, BindingFlags)"/> in snapshot timing, order and failure handling: a single type's properties are captured when this is called, and an all-loaded-types query captures the assembly array then and reads types and properties during enumeration.</remarks>
+        public static AttributedPropertyEnumerable GetPropertiesWithAttributeEnumerable<TAttribute>(
+            Type within = null,
+            BindingFlags flags =
+                BindingFlags.Instance
+                | BindingFlags.Static
+                | BindingFlags.Public
+                | BindingFlags.NonPublic
+        )
+            where TAttribute : Attribute
+        {
+            if (within != null)
+            {
+                PropertyInfo[] properties = SafeGetProperties(within, flags);
+                return new AttributedPropertyEnumerable(properties, typeof(TAttribute));
+            }
+
+            Assembly[] assemblies = CaptureLoadedAssemblySnapshot();
+            return new AttributedPropertyEnumerable(assemblies, typeof(TAttribute), flags);
+        }
+
         /// <summary>
         /// Tries to get a field by name from a type with caching.
         /// </summary>
@@ -962,6 +984,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 #endif
 
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static PropertyInfo[] SafeGetProperties(Type t, BindingFlags flags)
+        {
+            try
+            {
+                return t?.GetProperties(flags) ?? Array.Empty<PropertyInfo>();
+            }
+            catch
+            {
+                return Array.Empty<PropertyInfo>();
+            }
+        }
+
         private static Assembly ResolvePlaceholderAssembly(AssemblyName requestedAssembly)
         {
             return typeof(object).Assembly;
@@ -1027,16 +1062,27 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static PropertyInfo[] SafeGetProperties(Type t, BindingFlags flags)
+        private static Assembly[] CaptureLoadedAssemblySnapshot()
         {
             try
             {
-                return t?.GetProperties(flags) ?? Array.Empty<PropertyInfo>();
+#if UNITY_6000_6_OR_NEWER
+                IReadOnlyList<Assembly> loadedAssemblies =
+                    UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
+                Assembly[] snapshot = new Assembly[loadedAssemblies.Count];
+                for (int index = 0; index < loadedAssemblies.Count; ++index)
+                {
+                    snapshot[index] = loadedAssemblies[index];
+                }
+
+                return snapshot;
+#else
+                return AppDomain.CurrentDomain.GetAssemblies();
+#endif
             }
             catch
             {
-                return Array.Empty<PropertyInfo>();
+                return Array.Empty<Assembly>();
             }
         }
 

@@ -45,6 +45,36 @@ expression builder that would have to match the BCL implementation.
 Sections with `_No benchmark data generated yet._` provide no measurements for that operating
 system. An operating-system heading alone does not establish Mono or IL2CPP coverage.
 
+### Attributed-property query: yield versus struct enumerable
+
+`GetPropertiesWithAttributeEnumerable` is an additive struct-enumerable alternative to
+`GetPropertiesWithAttribute`. The existing `IEnumerable<PropertyInfo>` methods are unchanged.
+Measured outside Unity (Release build, .NET 10.0.14 on Debian 12, `GC.GetAllocatedBytesForCurrentThread`
+delta, 5,000 warm iterations per cell, control allocation of `byte[64]` reported 88 bytes). The
+single-type rows replicate the production `FilterAttributedMembers` plus `SafeGetProperties` shape
+with the production `ValueEnumerable<T>` linked in. The all-loaded row measures the production shapes
+end to end over a one-assembly snapshot: the legacy nested-iterator chain
+(`EnumerateLoadedTypes` over `FilterLoadedAssemblies`) against the production
+`AttributedPropertyEnumerator` assembly mode.
+
+| Query                                          | Yield path (bytes/call) | Struct enumerable (bytes/call) | Saving |
+| ---------------------------------------------- | ----------------------: | -----------------------------: | -----: |
+| Single type, 2 properties (1 marked)           |                   176.3 |                           40.3 |  136.0 |
+| Single type, 12 properties (3 marked)          |                   257.6 |                          121.6 |  136.0 |
+| Single type, BCL `StringBuilder` (none marked) |                   200.6 |                           64.6 |  136.0 |
+| All loaded types, one-assembly snapshot        |                   898.2 |                          610.2 |  288.0 |
+
+Cold results (first call per type in a fresh process, JIT warmed on a dummy type) show the same
+136-byte delta on the single-type rows, with the first-call totals dominated by the identical first
+`GetProperties` metadata read on both paths (1,680 bytes for the 2-property type, 8,144 for the
+12-property type). Warm, the single-type struct path allocates exactly what `SafeGetProperties`
+alone allocates: the `PropertyInfo[]` array; the all-loaded struct path additionally allocates the
+per-assembly `Type[]` and `PropertyInfo[]` arrays, as the yield path does. The struct removes only
+the yield state-machine allocations; it introduces no cache, so a failed metadata read still returns
+an empty result for that call and is never retained.
+These are CoreCLR host figures, not Unity Mono or IL2CPP measurements; verify both backends before
+treating the saving as a player figure.
+
 ## Windows
 
 <!-- REFLECTION_PERFORMANCE_WINDOWS_START -->
