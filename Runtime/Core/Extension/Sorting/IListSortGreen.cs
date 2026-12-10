@@ -4,6 +4,8 @@
 // The algorithm in this file is greeNsort, by Jens Oehlschlägel, https://www.greensort.org. This is
 // an adaptation of that work; the design is the original author's. The upstream license is not
 // recorded in this repository. See docs/project/third-party-notices.md.
+// Upstream status: unverified; no upstream source file that can be pinned or license
+// recorded. See scripts/reference-upstreams.json.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

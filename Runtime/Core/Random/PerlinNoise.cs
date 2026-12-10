@@ -5,6 +5,8 @@
 // table and the fade and gradient functions come from his reference implementation. This is an
 // adaptation of that work; the design is the original author's. The upstream license is not recorded
 // in this repository. See docs/project/third-party-notices.md.
+// Upstream status: unverified; Perlin's reference implementation is the
+// source of the table and gradient functions, with no license recorded.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

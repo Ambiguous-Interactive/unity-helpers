@@ -5,6 +5,8 @@
 // upstream repository is offline). This is an adaptation of that work; the design is the original
 // author's. The upstream license is not recorded in this repository.
 // See docs/project/third-party-notices.md.
+// Upstream status: offline (wileylooper/wavesplat unreachable at audit);
+// this file is the preserved reference. See scripts/reference-upstreams.json.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

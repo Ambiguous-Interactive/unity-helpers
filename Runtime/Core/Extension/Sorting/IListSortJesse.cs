@@ -3,6 +3,10 @@
 //
 // JesseSort by Jesse Lew, https://github.com/lewj85/jessesort, adapted from
 // upstream 1bf1f3d5b719c869880d98443050a836a65f47c1 (MIT, Copyright 2026 Jesse Lew).
+// Pinned upstream HEAD: https://github.com/lewj85/jessesort at commit
+// a35ba54f34af59202fa03f71f1acd9b7139e67b8 (MIT License). Local code adapts
+// upstream 1bf1f3d5b719c869880d98443050a836a65f47c1; author rewrite audit
+// pending (#747), so no current-upstream parity is claimed.
 
 namespace WallstopStudios.UnityHelpers.Core.Extension
 {

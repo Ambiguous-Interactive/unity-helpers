@@ -7,6 +7,8 @@
 // work; the design is the original author's. Seeding follows the canonical formula: the counter
 // starts at 1 and the generator is advanced twelve times before its first draw.
 // See docs/project/third-party-notices.md.
+// Reference pin: https://gist.github.com/imneme/f1f7821f07cf76504a97f6537c818083
+// at gist revision 0640eb26db50591f971acd393119adcb19a86ffd (sfc.hpp, MIT).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

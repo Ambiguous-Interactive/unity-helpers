@@ -31,6 +31,59 @@ def manifest() -> dict[str, object]:
 def test_live_manifest(manifest: dict[str, object]) -> None:
     entries = audit.validate_manifest(manifest)
     assert {entry["kind"] for entry in entries} == {"sort", "random"}
+    sort_names = {entry["name"] for entry in entries if entry["kind"] == "sort"}
+    random_names = {entry["name"] for entry in entries if entry["kind"] == "random"}
+    assert sort_names == {
+        "BlockMergeSort",
+        "FluxSort",
+        "GhostSort",
+        "GlideSort",
+        "GrailSort",
+        "GreenSort",
+        "InsertionSort",
+        "IpnSort",
+        "Ips4oSort",
+        "JesseSort",
+        "MeteorSort",
+        "PatternDefeatingQuickSort",
+        "PowerPlusSort",
+        "PowerSort",
+        "SkaSort",
+        "SmoothSort",
+        "TimSort",
+        "YamSort",
+    }
+    assert random_names == {
+        "BlastCircuitRandom",
+        "DotNetRandom",
+        "FlurryBurstRandom",
+        "IllusionFlow",
+        "LinearCongruentialGenerator",
+        "NativePcgRandom",
+        "PcgRandom",
+        "PerlinNoise",
+        "PhotonSpinRandom",
+        "RomuDuo",
+        "Sfc64Random",
+        "SplitMix64",
+        "SquirrelRandom",
+        "StormDropRandom",
+        "SystemRandom",
+        "UnityRandom",
+        "WDoomRandom",
+        "WaveSplatRandom",
+        "WyRandom",
+        "XorShiftRandom",
+        "XoroShiroRandom",
+        "Xoshiro128StarStar",
+        "Xoshiro256StarStar",
+    }
+    for entry in entries:
+        assert entry["author"].strip()
+        assert entry["license"].strip()
+        if entry["status"] == "pinned":
+            assert entry["deviations"].strip()
+            assert entry["sha256"]
 
 
 @pytest.mark.parametrize(
@@ -50,9 +103,16 @@ def test_invalid_manifest_shape(value: object) -> None:
         ("issue", 0, "positive issue"),
         ("issue", True, "positive issue"),
         ("issue", 1.2, "positive issue"),
+        ("status", None, "unsupported status"),
         ("referenceCommit", "A" * 40, "lowercase reference commit"),
         ("referenceCommit", "a" * 39, "lowercase reference commit"),
+        ("referenceCommit", "", "lowercase reference commit"),
+        ("author", "", "author"),
+        ("license", "  ", "license"),
+        ("deviations", "", "deviations"),
+        ("status", "bogus", "unsupported status"),
         ("sha256", "short", "lowercase SHA-256"),
+        ("sha256", "", "lowercase SHA-256"),
         ("upstreamUrl", "http://raw.githubusercontent.com/a", "HTTPS"),
         ("upstreamUrl", "https://raw.githubusercontent.com.attacker/a", "HTTPS"),
         ("upstreamUrl", "https://user@raw.githubusercontent.com/a", "HTTPS"),
@@ -66,8 +126,17 @@ def test_rejected_entry_fields(
     manifest: dict[str, object], field: str, value: object, reason: str
 ) -> None:
     entries = cast("list[dict[str, object]]", manifest["implementations"])
-    entries[0][field] = value
+    pinned = next(entry for entry in entries if entry.get("status") == "pinned")
+    pinned[field] = value
     with pytest.raises(ValueError, match=reason):
+        audit.validate_manifest(manifest)
+
+
+def test_pinned_commit_must_appear_in_local_header(manifest: dict[str, object]) -> None:
+    entries = cast("list[dict[str, object]]", manifest["implementations"])
+    pinned = next(entry for entry in entries if entry.get("status") == "pinned")
+    pinned["referenceCommit"] = "f" * 40
+    with pytest.raises(ValueError, match="does not name its pinned reference commit"):
         audit.validate_manifest(manifest)
 
 
@@ -86,20 +155,76 @@ def test_missing_kind(manifest: dict[str, object]) -> None:
         audit.validate_manifest(manifest)
 
 
+def test_non_pinned_entry_must_not_carry_sha256(manifest: dict[str, object]) -> None:
+    entries = cast("list[dict[str, object]]", manifest["implementations"])
+    offline = next(entry for entry in entries if entry.get("status") == "offline")
+    offline["sha256"] = "a" * 64
+    with pytest.raises(ValueError, match="must not carry a sha256 pin"):
+        audit.validate_manifest(manifest)
+
+
+def test_original_entry_must_not_carry_upstream_url(
+    manifest: dict[str, object],
+) -> None:
+    entries = cast("list[dict[str, object]]", manifest["implementations"])
+    original = next(entry for entry in entries if entry.get("status") == "original")
+    original["upstreamUrl"] = "https://example.com/upstream.c"
+    with pytest.raises(ValueError, match="original"):
+        audit.validate_manifest(manifest)
+
+
+def test_unversioned_pin_needs_reference_version(manifest: dict[str, object]) -> None:
+    entries = cast("list[dict[str, object]]", manifest["implementations"])
+    unversioned = next(
+        entry
+        for entry in entries
+        if entry.get("status") == "pinned" and not entry.get("referenceCommit")
+    )
+    del unversioned["referenceVersion"]
+    with pytest.raises(ValueError, match="lowercase reference commit"):
+        audit.validate_manifest(manifest)
+
+
+def test_inventory_only_audit_is_not_success() -> None:
+    entry = cast(
+        "audit.Entry",
+        {
+            "name": "Example",
+            "kind": "sort",
+            "issue": 756,
+            "localPath": "Runtime/Core/Extension/Sorting/IListSortInsertion.cs",
+            "upstreamUrl": "",
+            "referenceCommit": "",
+            "sha256": "",
+            "status": "original",
+            "author": "wallstop",
+            "license": "MIT License (this package)",
+            "deviations": "Original.",
+        },
+    )
+    with pytest.raises(ValueError, match="At least one pinned"):
+        audit.audit_entries([entry])
+
+
 @pytest.mark.parametrize("status", ["current", "drifted", "unavailable"])
 def test_audit_outcomes(manifest: dict[str, object], status: str) -> None:
     content = b"known upstream source"
     entries = audit.validate_manifest(manifest)
-    for entry in entries:
+    pinned = [entry for entry in entries if entry["status"] == "pinned"]
+    for entry in pinned:
         entry["sha256"] = hashlib.sha256(content).hexdigest()
 
     def loader(url: str) -> bytes:
         if status == "unavailable":
             raise OSError("network unavailable")
-        return b"changed" if status == "drifted" and url == entries[0]["upstreamUrl"] else content
+        return b"changed" if status == "drifted" and url == pinned[0]["upstreamUrl"] else content
 
     report = audit.audit_entries(entries, loader)
-    expected = [status, "current"] if status == "drifted" else [status, status]
+    expected = (
+        ["drifted"] + ["current"] * (len(pinned) - 1)
+        if status == "drifted"
+        else [status] * len(pinned)
+    )
     assert [check["status"] for check in report["checks"]] == expected
     assert report["passed"] == (status == "current")
     if status == "unavailable":
@@ -114,7 +239,10 @@ def test_empty_audit_is_not_success() -> None:
 
 @pytest.mark.parametrize("status", ["current", "drifted", "unavailable"])
 def test_cli_report_contract(
-    manifest: dict[str, object], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str
+    manifest: dict[str, object],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status: str,
 ) -> None:
     entries = audit.validate_manifest(manifest)
 
@@ -143,13 +271,18 @@ def test_cli_report_contract(
     checks = cast("dict[str, object]", actual)["checks"]
     for check in cast("list[dict[str, object]]", checks):
         assert ("error" in check) == (status == "unavailable")
-    assert len(cast("list[object]", checks)) == len(entries)
+    pinned_count = sum(1 for entry in entries if entry["status"] == "pinned")
+    assert len(cast("list[object]", checks)) == pinned_count
 
 
 @pytest.mark.parametrize("arguments", [["--unknown"], ["--manifest"], ["--report"]])
 def test_cli_rejects_invalid_arguments(arguments: list[str], tmp_path: Path) -> None:
     result = subprocess.run(
-        [sys.executable, str(audit.ROOT / "scripts/check_reference_upstream_drift.py"), *arguments],
+        [
+            sys.executable,
+            str(audit.ROOT / "scripts/check_reference_upstream_drift.py"),
+            *arguments,
+        ],
         cwd=tmp_path,
         text=True,
         capture_output=True,
@@ -191,7 +324,10 @@ def test_frozen_original_reports(mode: str) -> None:
 
 @pytest.mark.parametrize(
     "launcher",
-    ["scripts/check-reference-upstream-drift.js", "scripts/tests/test-reference-upstream-drift.js"],
+    [
+        "scripts/check-reference-upstream-drift.js",
+        "scripts/tests/test-reference-upstream-drift.js",
+    ],
 )
 def test_node_compatibility_launchers(launcher: str, tmp_path: Path) -> None:
     import shutil

@@ -1,4 +1,10 @@
-"""Check pinned upstream reference hashes without changing local adaptations."""
+"""Check pinned upstream reference hashes without changing local adaptations.
+
+Pinned means the recorded SHA-256 of the downloaded file. The reference commit
+is audit-time provenance: it must be a full lowercase SHA and must appear in the
+local file header, but downloads follow the recorded URL, so upstream drift
+surfaces as a hash mismatch rather than a moved branch.
+"""
 
 from __future__ import annotations
 
@@ -22,6 +28,10 @@ from cli_encoding import configure_output
 
 ROOT = Path(__file__).resolve().parents[1]
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
+DOWNLOAD_HOSTS = frozenset(
+    {"raw.githubusercontent.com", "prng.di.unimi.it", "gist.githubusercontent.com"}
+)
+UNVERSIONED_HOSTS = frozenset({"prng.di.unimi.it"})
 
 
 class Entry(TypedDict):
@@ -32,6 +42,11 @@ class Entry(TypedDict):
     upstreamUrl: str
     referenceCommit: str
     sha256: str
+    status: Literal["pinned", "offline", "unverified", "original", "published"]
+    author: str
+    license: str
+    deviations: str
+    referenceVersion: NotRequired[str]
 
 
 class Check(TypedDict):
@@ -56,10 +71,27 @@ def validate_url(url: str) -> None:
     parsed = urllib.parse.urlsplit(url)
     if (
         parsed.scheme != "https"
-        or parsed.netloc != "raw.githubusercontent.com"
+        or parsed.netloc not in DOWNLOAD_HOSTS
         or not parsed.path.startswith("/")
     ):
-        raise ValueError("Source URLs must use raw.githubusercontent.com HTTPS.")
+        raise ValueError("Source URLs must use an allowlisted download HTTPS host.")
+
+
+def validate_human_url(url: str, name: str) -> None:
+    parsed = urllib.parse.urlsplit(url)
+    try:
+        port = parsed.port
+    except ValueError:
+        port = -1
+    if (
+        parsed.scheme != "https"
+        or not parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or port is not None
+        or any(character.isspace() for character in url)
+    ):
+        raise ValueError(f"{name} needs an HTTPS upstream URL.")
 
 
 def validate_manifest(manifest: object, root: Path = ROOT) -> list[Entry]:
@@ -91,22 +123,81 @@ def validate_manifest(manifest: object, root: Path = ROOT) -> list[Entry]:
         issue = entry.get("issue")
         if type(issue) is not int or issue < 1:
             raise ValueError(f"{name} needs a positive issue number.")
-        commit = entry.get("referenceCommit")
-        if not isinstance(commit, str) or re.fullmatch(r"[0-9a-f]{40}", commit) is None:
-            raise ValueError(f"{name} needs a full lowercase reference commit SHA.")
-        checksum = entry.get("sha256")
-        if not isinstance(checksum, str) or re.fullmatch(r"[0-9a-f]{64}", checksum) is None:
-            raise ValueError(f"{name} needs a lowercase SHA-256.")
+        raw_status = entry.get("status")
+        status: Literal["pinned", "offline", "unverified", "original", "published"]
+        if raw_status == "pinned":
+            status = "pinned"
+        elif raw_status == "offline":
+            status = "offline"
+        elif raw_status == "unverified":
+            status = "unverified"
+        elif raw_status == "original":
+            status = "original"
+        elif raw_status == "published":
+            status = "published"
+        else:
+            raise ValueError(f"{name} has unsupported status '{raw_status}'.")
+        author = entry.get("author")
+        if not isinstance(author, str) or not author.strip():
+            raise ValueError(f"{name} needs an author.")
+        license_value = entry.get("license")
+        if not isinstance(license_value, str) or not license_value.strip():
+            raise ValueError(f"{name} needs a license.")
+        deviations = entry.get("deviations", "")
+        if not isinstance(deviations, str):
+            raise ValueError(f"{name} needs documented deviations.")
+        if status == "pinned" and not deviations.strip():
+            raise ValueError(f"{name} needs documented deviations.")
+        reference_version = entry.get("referenceVersion", "")
+        if not isinstance(reference_version, str):
+            raise ValueError(f"{name} needs a reference version string.")
         url = entry.get("upstreamUrl")
         if not isinstance(url, str):
-            raise ValueError(f"{name} needs a raw.githubusercontent.com HTTPS URL.")
-        validate_url(url)
+            raise ValueError(f"{name} needs an allowlisted download HTTPS URL.")
+        if status == "pinned":
+            validate_url(url)
+        elif status == "original":
+            if url:
+                raise ValueError(f"{name} is original and must not carry an upstream URL.")
+        else:
+            validate_human_url(url, name)
+        commit = entry.get("referenceCommit")
+        if not isinstance(commit, str):
+            raise ValueError(f"{name} needs a full lowercase reference commit SHA.")
+        if status == "pinned":
+            if commit:
+                if re.fullmatch(r"[0-9a-f]{40}", commit) is None:
+                    raise ValueError(f"{name} needs a full lowercase reference commit SHA.")
+            elif (
+                urllib.parse.urlsplit(url).netloc not in UNVERSIONED_HOSTS
+                or not reference_version.strip()
+            ):
+                raise ValueError(f"{name} needs a full lowercase reference commit SHA.")
+        elif commit and re.fullmatch(r"[0-9a-f]{40}", commit) is None:
+            raise ValueError(f"{name} referenceCommit must be empty or a full lowercase SHA.")
+        raw_checksum = entry.get("sha256", "")
+        checksum: str
+        if status == "pinned":
+            if (
+                not isinstance(raw_checksum, str)
+                or re.fullmatch(r"[0-9a-f]{64}", raw_checksum) is None
+            ):
+                raise ValueError(f"{name} needs a lowercase SHA-256.")
+            checksum = raw_checksum
+        elif raw_checksum != "":
+            raise ValueError(f"{name} must not carry a sha256 pin unless it is pinned.")
+        else:
+            checksum = ""
         local_path = entry.get("localPath")
         if not isinstance(local_path, str) or not local_path.strip():
             raise ValueError(f"{name} needs a local source path.")
         candidate = (root / local_path).resolve()
         if not candidate.is_relative_to(root.resolve()) or not candidate.is_file():
             raise ValueError(f"{name} local source does not exist: {local_path}")
+        if status == "pinned" and commit:
+            header = candidate.read_text(encoding="utf-8", errors="replace")[:2500]
+            if commit not in header:
+                raise ValueError(f"{name} local header does not name its pinned reference commit.")
         validated.append(
             Entry(
                 name=name,
@@ -116,6 +207,11 @@ def validate_manifest(manifest: object, root: Path = ROOT) -> list[Entry]:
                 upstreamUrl=url,
                 referenceCommit=commit,
                 sha256=checksum,
+                status=status,
+                author=author,
+                license=license_value,
+                deviations=deviations,
+                referenceVersion=reference_version,
             )
         )
     if kinds != {"sort", "random"}:
@@ -155,8 +251,10 @@ def download(url: str) -> bytes:
 
 
 def audit_entries(entries: list[Entry], loader: Callable[[str], bytes] = download) -> Report:
-    if not entries:
-        raise ValueError("At least one reference source is required.")
+    pinned = [entry for entry in entries if entry.get("status") == "pinned"]
+    if not pinned:
+        raise ValueError("At least one pinned reference source is required.")
+    entries = pinned
 
     def audit(entry: Entry) -> Check:
         check = Check(
@@ -212,7 +310,8 @@ def main(arguments: list[str] | None = None) -> int:
             sys.argv[1:] if arguments is None else arguments
         )
         manifest: object = json.loads(
-            manifest_path.read_text(encoding="utf-8"), parse_constant=reject_json_constant
+            manifest_path.read_text(encoding="utf-8"),
+            parse_constant=reject_json_constant,
         )
         entries = validate_manifest(manifest)
         report = audit_entries(entries)
@@ -228,9 +327,16 @@ def main(arguments: list[str] | None = None) -> int:
                 )
             else:
                 print(f"{prefix}{check.get('error', '')}", file=sys.stderr)
+        inventory = len(entries) - len(report["checks"])
+        if inventory:
+            print(
+                f"[reference-upstreams] {inventory} non-pinned inventory entries "
+                "structurally valid (not downloaded)."
+            )
         if report_path is not None:
             report_path.write_text(
-                json.dumps(report, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+                json.dumps(report, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
             )
         return 0 if report["passed"] else 1
     except (OSError, ValueError) as error:

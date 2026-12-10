@@ -4,6 +4,8 @@
 // The algorithm in this file is PowerSort, from the paper by J. Ian Munro and Sebastian Wild,
 // https://arxiv.org/abs/1805.04154. This is an independent implementation of a published algorithm;
 // the design is the original authors'. See docs/project/third-party-notices.md.
+// Independent implementation of Munro & Wild, https://arxiv.org/abs/1805.04154;
+// no code upstream pinned. See scripts/reference-upstreams.json.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

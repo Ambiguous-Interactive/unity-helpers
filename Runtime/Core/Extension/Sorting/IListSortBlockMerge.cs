@@ -4,6 +4,9 @@
 // The algorithm in this file is WikiSort (block merge sort), by Mike McFadden (BonzaiThePenguin),
 // Public Domain, https://github.com/BonzaiThePenguin/WikiSort. This is an adaptation of that work;
 // the design is the original author's. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/BonzaiThePenguin/WikiSort at commit
+// df036bd85af713f5012ccc4d329f05eb6a553128 (WikiSort.c, Public Domain).
+// Deviations from the pinned C file: see scripts/reference-upstreams.json.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

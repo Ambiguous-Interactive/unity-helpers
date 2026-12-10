@@ -5,6 +5,8 @@
 // https://bugs.python.org/file4451/timsort.txt. This is an independent implementation of that
 // published description -- the run-management helpers carry the names the description gives them --
 // and the design is the original author's. See docs/project/third-party-notices.md.
+// Independent implementation of Tim Peters's published description,
+// https://bugs.python.org/file4451/timsort.txt; no code upstream pinned.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension
