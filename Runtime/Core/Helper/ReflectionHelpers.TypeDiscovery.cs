@@ -1067,7 +1067,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             try
             {
 #if UNITY_6000_6_OR_NEWER
-                return UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
+                IReadOnlyList<Assembly> loadedAssemblies =
+                    UnityEngine.Assemblies.CurrentAssemblies.GetLoadedAssemblies();
+                Assembly[] snapshot = new Assembly[loadedAssemblies.Count];
+                for (int index = 0; index < loadedAssemblies.Count; ++index)
+                {
+                    snapshot[index] = loadedAssemblies[index];
+                }
+
+                return snapshot;
 #else
                 return AppDomain.CurrentDomain.GetAssemblies();
 #endif
