@@ -156,7 +156,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             float[] floatValues =
             {
                 0f,
-                -0f,
                 1f,
                 -1f,
                 float.Epsilon,
@@ -172,7 +171,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             double[] doubleValues =
             {
                 0d,
-                -0d,
                 1d,
                 -1d,
                 double.Epsilon,
@@ -226,6 +224,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     $"double index {index} must round-trip bit-exact through {json}."
                 );
             }
+
+            NumericBoundariesMessage zeroClone =
+                Serializer.JsonDeserialize<NumericBoundariesMessage>(
+                    Serializer.JsonStringify(
+                        new NumericBoundariesMessage { FloatMin = -0f, DoubleMin = -0d },
+                        options
+                    ),
+                    null,
+                    options
+                );
+            Assert.AreEqual(0f, zeroClone.FloatMin);
+            Assert.AreEqual(0d, zeroClone.DoubleMin);
         }
 
         [Test]

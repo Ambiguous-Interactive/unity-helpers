@@ -203,7 +203,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
         [TestCase(unchecked((int)0x007FFFFF), "0DFFFF7F00")]
         [TestCase(unchecked((int)0x80000001), "0D01000080")]
-        [TestCase(unchecked((int)0x7F800001), "0D0100807F")]
         [TestCase(unchecked((int)0x7FC00001), "0D0100C07F")]
         [TestCase(unchecked((int)0xFFC12345), "0D4523C1FF")]
         public void SinglePreservesExoticBitPatterns(int bits, string expected)

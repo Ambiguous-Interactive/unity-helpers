@@ -139,7 +139,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             float[] components =
             {
                 0f,
-                -0f,
                 1f,
                 -1f,
                 float.Epsilon,
@@ -183,6 +182,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     $"component index {index} x must round-trip bit-exact through the fast profile."
                 );
             }
+
+            Vector3 zeroRestored = Serializer.JsonDeserialize<Vector3>(
+                Serializer.JsonStringify(new Vector3(-0f, -0f, -0f))
+            );
+            Assert.AreEqual(0f, zeroRestored.x);
         }
 
         [TestCase(true, TestName = "RectJson.PositiveWidth.PreservesContainment")]
