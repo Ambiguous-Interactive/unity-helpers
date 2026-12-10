@@ -146,7 +146,7 @@ def validate_manifest(manifest: object, root: Path = ROOT) -> list[Entry]:
         deviations = entry.get("deviations", "")
         if not isinstance(deviations, str):
             raise ValueError(f"{name} needs documented deviations.")
-        if status == "pinned" and not deviations.strip():
+        if not deviations.strip():
             raise ValueError(f"{name} needs documented deviations.")
         reference_version = entry.get("referenceVersion", "")
         if not isinstance(reference_version, str):

@@ -104,6 +104,8 @@ def test_invalid_manifest_shape(value: object) -> None:
         ("issue", True, "positive issue"),
         ("issue", 1.2, "positive issue"),
         ("status", None, "unsupported status"),
+        ("deviations", "", "documented deviations"),
+        ("deviations", None, "documented deviations"),
         ("referenceCommit", "A" * 40, "lowercase reference commit"),
         ("referenceCommit", "a" * 39, "lowercase reference commit"),
         ("referenceCommit", "", "lowercase reference commit"),
