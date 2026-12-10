@@ -27,6 +27,7 @@ CONSUMER_OPT_INS = {
     "WUH029": "member order stays an explicit consumer opt-in while repository source gates retain ownership",
     "WUH030": "string method policy stays an explicit consumer opt-in",
     "WUH032": "System.Linq import ban stays an explicit per-project opt-in",
+    "WUH033": "manual copy loop advice stays an explicit per-project opt-in",
 }
 
 

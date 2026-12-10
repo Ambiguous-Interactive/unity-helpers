@@ -178,6 +178,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 "System.Linq namespace import",
                 "Reports a System.Linq import after resolving aliases in their lexical scope. This policy is opt-in; suppress intentional imports."
             ),
+            new(
+                "WUH033",
+                "Manual copy loop",
+                "Reports an element-by-element copy loop over exact arrays or lists. This policy is opt-in; suppress loops that must stay manual."
+            ),
         };
 
         /// <summary>Enables or disables every Unity Helpers analyzer in the default ruleset.</summary>

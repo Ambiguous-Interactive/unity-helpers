@@ -649,5 +649,15 @@ namespace WallstopStudios.UnityHelpers.Analyzers
                 DiagnosticSeverity.Warning,
                 isEnabledByDefault: false
             );
+
+        /// <summary>A manual element-by-element copy loop with exact array or list types.</summary>
+        internal static readonly DiagnosticDescriptor ManualCopyLoop = new DiagnosticDescriptor(
+            "WUH033",
+            "Manual copy loop can use a bulk copy",
+            "'{0}' is copied into '{1}' one element at a time. Use '{2}' to copy it in bulk when the destination is non-null and, for an array destination, at least as long as the source. WUH033 is opt-in; enable it in your analyzer ruleset.",
+            "Performance",
+            DiagnosticSeverity.Warning,
+            isEnabledByDefault: false
+        );
     }
 }

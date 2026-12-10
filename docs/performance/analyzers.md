@@ -143,20 +143,21 @@ hashes. The broader compiler/tooling work in issue #1200 remains open.
 | [`WUH030`](#wuh030-explicit-string-comparison-and-culture-opt-in)        | Explicit string comparison and culture (**off by default**)               |
 | [`WUH031`](#wuh031-editor-only-namespace-imported-in-player-code)        | An editor-only namespace imported in player code                          |
 | [`WUH032`](#wuh032-systemlinq-namespace-imported-opt-in)                 | A `System.Linq` import resolved in its lexical scope (**off by default**) |
+| [`WUH033`](#wuh033-manual-copy-loop-opt-in)                              | A manual copy loop over exact arrays or lists (**off by default**)        |
 
 These are a different family from the `WPROTO###` serialization diagnostics, and they follow a
 different policy on purpose:
 
-|                     | `WPROTO###`                                                  | `WUH###`                                                                                                          |
-| ------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
-| Reports             | A serialization contract that cannot be honoured             | An allocation or footgun in correct code                                                                          |
-| Severity            | Error: the alternative is an exception from a shipped player | Warning by default; project overrides supported                                                                   |
-| Can fail your build | Yes, and it should                                           | Only when explicitly promoted to Error                                                                            |
-| Default             | On                                                           | On, except `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, and `WUH032` |
+|                     | `WPROTO###`                                                  | `WUH###`                                                                                                                    |
+| ------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| Reports             | A serialization contract that cannot be honoured             | An allocation or footgun in correct code                                                                                    |
+| Severity            | Error: the alternative is an exception from a shipped player | Warning by default; project overrides supported                                                                             |
+| Can fail your build | Yes, and it should                                           | Only when explicitly promoted to Error                                                                                      |
+| Default             | On                                                           | On, except `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, `WUH032`, and `WUH033` |
 
 **A `WUH###` diagnostic defaults to a warning.** Taking a package upgrade does not promote it to
 a build error; an explicit Error override does. If your project treats warnings as errors, see
-[Turning one off](#turning-one-off). `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, and `WUH032` go further and are off until you ask for them, because
+[Turning one off](#turning-one-off). `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, `WUH032`, and `WUH033` go further and are off until you ask for them, because
 their shapes are correct code far more often than they are defects.
 
 The compact policy list offers a severity selector beside each diagnostic:
@@ -1693,3 +1694,34 @@ array imports no namespace and reports nothing. Replace the import with explicit
 suppress the warning where the import is intentional.
 
 This warning is off by default; enable `WUH032` in your analyzer ruleset to use it.
+
+## `WUH033`: manual copy loop (opt-in)
+
+A forward `for` loop that copies every element of an exact array or `List<T>` into an exact array
+with `destination[index] = source[index]`, or appends every element of an exact array to an exact
+`List<T>` with `destination.Add(source[index])`, can use a bulk copy instead:
+
+```csharp
+Array.Copy(source, destination, source.Length);
+source.CopyTo(destination);
+destination.AddRange(source);
+```
+
+The rule only reports that shape. The bound must be the source's own `Length` or `Count`, the
+body must be the single copy statement, and the element types must match exactly. A covariant
+destination such as an `object[]` receiving `string` elements, an `IReadOnlyList<T>` or other
+interface source whose getter may box, a transformed or computed value, a second statement, any
+other use of the index, a `while` loop, a cached bound, and an indexed assignment into a
+`List<T>` are not reported. No bulk operation overwrites a list in place without changing what
+happens to any tail past the copied prefix, and a property or subclassed list source is excluded
+for the same reason an interface source is. A list source appended into another list is also not
+reported: the bound is re-evaluated each iteration, so when both symbols alias one list the loop
+never terminates while `AddRange` would finish. Receivers reached through a cast other than an
+identity cast, and elements passed through a user-defined conversion, are not reported either.
+
+Every reported shape assumes the destination is non-null and, for an array destination, at least
+as long as the source. A bulk copy throws a different exception than the loop — and leaves a
+short destination untouched where the loop overwrites its prefix first — when that precondition
+does not hold.
+
+This warning is off by default; enable `WUH033` in your analyzer ruleset to use it.
