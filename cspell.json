@@ -986,6 +986,8 @@
         "sgen",
         "mscorlib",
         "libc",
+        "libm",
+        "atanh",
         "capsys",
         "cne",
         "mkfifo",

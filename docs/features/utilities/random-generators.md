@@ -443,7 +443,7 @@ generator. Values inside `(0, 1)` consume one double draw. These stream rules di
 A nonpositive or nonfinite rate returns NaN without drawing. A zero sample produces zero; tiny
 rates can produce infinity. `NextGumbel()` uses `-log(-log(u))`, replacing a zero sample with
 `2^-53` to keep the result finite. Both return NaN for a null generator or an invalid sample.
-The formulas and draw counts are fixed; transcendental rounding can differ across platforms.
+The formulas and draw counts are fixed, and the logarithm is evaluated deterministically, so identical seeds produce identical bits on every platform.
 
 #### Weighted span selection
 
@@ -477,10 +477,8 @@ typed views over shared bytes. The explicit scratch overload is allocation-free 
 requires its scratch span not to overlap either input. The convenience subset overload uses bounded
 stack scratch for up to 1,024 winners and a pooled buffer above that.
 
-Exact clock ties resolve to the lower index. The race uses `Math.Log`, whose last bits can differ by
-runtime, so an extremely close non-exact tie can resolve differently across Mono, IL2CPP, and
-WebGL. Record selected indices rather than relying on cross-runtime replay when weights and draws
-can produce near-ties.
+Exact clock ties resolve to the lower index. The race uses a deterministic logarithm, so identical
+seeds and weights resolve identical indices across Mono, IL2CPP, and WebGL.
 
 `NextNoiseMap` requires positive finite scale, persistence, lacunarity and octave offset range,
 and a finite base offset. Sphere surface sampling returns its center for nonfinite radius,

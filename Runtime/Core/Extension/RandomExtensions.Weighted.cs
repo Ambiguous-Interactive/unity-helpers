@@ -260,8 +260,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// at least one positive value; otherwise <see langword="false" />.
         /// </returns>
         /// <remarks>
-        /// A weight change moves only that slot's clock. Near-equal clocks can compare differently
-        /// across runtimes because <see cref="Math.Log(double)" /> is platform-dependent.
+        /// A weight change moves only that slot's clock. Scores use a deterministic logarithm, so
+        /// identical seeds select identical indices on every platform.
         /// </remarks>
         /// <example>
         /// <code>
@@ -307,8 +307,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// at least one positive value; otherwise <see langword="false" />.
         /// </returns>
         /// <remarks>
-        /// A weight change moves only that slot's clock. Near-equal clocks can compare differently
-        /// across runtimes because <see cref="Math.Log(double)" /> is platform-dependent.
+        /// A weight change moves only that slot's clock. Scores use a deterministic logarithm, so
+        /// identical seeds select identical indices on every platform.
         /// </remarks>
         /// <example>
         /// <code>
@@ -496,8 +496,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return double.PositiveInfinity;
             }
 
-            double exponential = -Math.Log(1d - uniform);
-            return Math.Log(exponential) - Math.Log(weight);
+            double exponential = -DeterministicMath.Log(1d - uniform);
+            return DeterministicMath.Log(exponential) - DeterministicMath.Log(weight);
         }
 
         private static bool IsWeightedRaceEntryBefore(

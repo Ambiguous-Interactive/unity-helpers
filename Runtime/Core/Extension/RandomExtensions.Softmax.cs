@@ -10,7 +10,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     public static partial class RandomExtensions
     {
         /// <summary>Samples a logit distribution using caller-owned scratch storage and one random draw.</summary>
-        /// <remarks>Invalid input returns false with index zero and consumes no draw. Scratch must fit all logits; only its used prefix is changed. Scratch may overlap logits.</remarks>
+        /// <remarks>Invalid input returns false with index zero and consumes no draw. Scratch must fit all logits; only its used prefix is changed. Scratch may overlap logits. Exponential rounding is platform dependent, so identical seeds can select different indices across builds.</remarks>
         public static bool TryNextSoftmaxIndex(
             this IRandom random,
             ReadOnlySpan<double> logits,

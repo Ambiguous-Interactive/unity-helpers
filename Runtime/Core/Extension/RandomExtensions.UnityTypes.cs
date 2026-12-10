@@ -259,6 +259,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Performance: O(1) - involves square roots and trigonometric functions.
         /// Allocations: No heap allocations.
         /// Edge Cases: Produces normalized quaternions. Algorithm based on Shoemake, "Uniform Random Rotations", Graphics Gems III.
+        /// Trigonometric rounding is platform dependent, so identical seeds can differ in the last bit across builds.
         /// </remarks>
         public static Quaternion NextQuaternion(this IRandom random)
         {
@@ -295,6 +296,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Performance: O(1) - involves vector normalization and quaternion construction.
         /// Allocations: No heap allocations.
         /// Edge Cases: Zero-length axis will produce undefined results from normalization.
+        /// Trigonometric rounding is platform dependent, so identical seeds can differ in the last bit across builds.
         /// </remarks>
         public static Quaternion NextQuaternionAxisAngle(
             this IRandom random,
@@ -367,6 +369,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// to [0, 1], so an HDR base color returns with its intensity clamped. A variance of zero pins that
         /// channel to the base color rather than throwing, a negative variance is read as its magnitude, and a
         /// variance that is not a finite number is read as zero.
+        /// Color-conversion rounding is platform dependent, so identical seeds can differ in the last bit across builds.
         /// </remarks>
         public static Color NextColorInRange(
             this IRandom random,
@@ -581,6 +584,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Performance: O(1) - one random generation and two trigonometric functions.
         /// Allocations: No heap allocations.
         /// Edge Cases: Always returns a normalized vector with magnitude 1.0.
+        /// Trigonometric rounding is platform dependent, so identical seeds can differ in the last bit across builds.
         /// </remarks>
         public static Vector2 NextDirection2D(this IRandom random)
         {

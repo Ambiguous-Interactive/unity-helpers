@@ -87,7 +87,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 if (0d < weight)
                 {
                     total += weight / scale;
-                    logWeights[index] = Math.Log(weight);
+                    logWeights[index] = DeterministicMath.Log(weight);
                     lastPositiveIndex = index;
                 }
                 else
@@ -172,8 +172,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 {
                     continue;
                 }
-                double exponential = -Math.Log(1d - uniform);
-                double score = Math.Log(exponential) - logWeight;
+                double exponential = -DeterministicMath.Log(1d - uniform);
+                double score = DeterministicMath.Log(exponential) - logWeight;
                 if (selected < 0 || score < bestScore)
                 {
                     bestScore = score;

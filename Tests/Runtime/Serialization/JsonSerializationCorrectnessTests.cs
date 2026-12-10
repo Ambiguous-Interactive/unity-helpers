@@ -151,6 +151,94 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        public void RoundTripPreservesFiniteFloatAndDoubleBits()
+        {
+            float[] floatValues =
+            {
+                0f,
+                1f,
+                -1f,
+                float.Epsilon,
+                -float.Epsilon,
+                BitConverter.Int32BitsToSingle(0x007FFFFF),
+                float.MaxValue,
+                float.MinValue,
+                3.14159f,
+                1e-30f,
+                float.PositiveInfinity,
+                float.NegativeInfinity,
+            };
+            double[] doubleValues =
+            {
+                0d,
+                1d,
+                -1d,
+                double.Epsilon,
+                -double.Epsilon,
+                BitConverter.Int64BitsToDouble(0x000FFFFFFFFFFFFFL),
+                double.MaxValue,
+                double.MinValue,
+                Math.PI,
+                1e-300d,
+                double.PositiveInfinity,
+                double.NegativeInfinity,
+            };
+            JsonSerializerOptions options = new()
+            {
+                NumberHandling = System
+                    .Text
+                    .Json
+                    .Serialization
+                    .JsonNumberHandling
+                    .AllowNamedFloatingPointLiterals,
+            };
+
+            for (int index = 0; index < floatValues.Length; ++index)
+            {
+                float value = floatValues[index];
+                string json = Serializer.JsonStringify(
+                    new NumericBoundariesMessage { FloatMin = value },
+                    options
+                );
+                NumericBoundariesMessage clone =
+                    Serializer.JsonDeserialize<NumericBoundariesMessage>(json, null, options);
+                Assert.AreEqual(
+                    BitConverter.SingleToInt32Bits(value),
+                    BitConverter.SingleToInt32Bits(clone.FloatMin),
+                    $"float index {index} must round-trip bit-exact through {json}."
+                );
+            }
+
+            for (int index = 0; index < doubleValues.Length; ++index)
+            {
+                double value = doubleValues[index];
+                string json = Serializer.JsonStringify(
+                    new NumericBoundariesMessage { DoubleMin = value },
+                    options
+                );
+                NumericBoundariesMessage clone =
+                    Serializer.JsonDeserialize<NumericBoundariesMessage>(json, null, options);
+                Assert.AreEqual(
+                    BitConverter.DoubleToInt64Bits(value),
+                    BitConverter.DoubleToInt64Bits(clone.DoubleMin),
+                    $"double index {index} must round-trip bit-exact through {json}."
+                );
+            }
+
+            NumericBoundariesMessage zeroClone =
+                Serializer.JsonDeserialize<NumericBoundariesMessage>(
+                    Serializer.JsonStringify(
+                        new NumericBoundariesMessage { FloatMin = -0f, DoubleMin = -0d },
+                        options
+                    ),
+                    null,
+                    options
+                );
+            Assert.AreEqual(0f, zeroClone.FloatMin);
+            Assert.AreEqual(0d, zeroClone.DoubleMin);
+        }
+
+        [Test]
         public void RoundTripSpecialCharactersAndUnicode()
         {
             SimpleMessage msg = new()

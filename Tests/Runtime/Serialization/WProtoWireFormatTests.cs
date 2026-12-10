@@ -154,6 +154,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [TestCase(-1f, "0D000080BF")]
         [TestCase(float.NaN, "0D0000C0FF")]
         [TestCase(float.PositiveInfinity, "0D0000807F")]
+        [TestCase(-0f, "0D00000080")]
+        [TestCase(float.Epsilon, "0D01000000")]
+        [TestCase(float.MaxValue, "0DFFFF7F7F")]
+        [TestCase(float.MinValue, "0DFFFF7FFF")]
         [TestCase(3.14159f, "0DD00F4940")]
         public void SingleMatchesProtobufNetBytes(float value, string expected)
         {
@@ -176,6 +180,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [TestCase(1d, "11000000000000F03F")]
         [TestCase(-1d, "11000000000000F0BF")]
         [TestCase(double.NegativeInfinity, "11000000000000F0FF")]
+        [TestCase(-0d, "110000000000000080")]
+        [TestCase(double.Epsilon, "110100000000000000")]
+        [TestCase(double.MaxValue, "11FFFFFFFFFFFFEF7F")]
+        [TestCase(double.MinValue, "11FFFFFFFFFFFFEFFF")]
         public void DoubleMatchesProtobufNetBytes(double value, string expected)
         {
             byte[] scratch = new byte[ScratchSize];
@@ -190,6 +198,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(
                 BitConverter.DoubleToInt64Bits(value),
                 BitConverter.DoubleToInt64Bits(roundTripped)
+            );
+        }
+
+        [TestCase(unchecked((int)0x007FFFFF), "0DFFFF7F00")]
+        [TestCase(unchecked((int)0x80000001), "0D01000080")]
+        [TestCase(unchecked((int)0x7FC00001), "0D0100C07F")]
+        [TestCase(unchecked((int)0xFFC12345), "0D4523C1FF")]
+        public void SinglePreservesExoticBitPatterns(int bits, string expected)
+        {
+            float value = BitConverter.Int32BitsToSingle(bits);
+            byte[] scratch = new byte[ScratchSize];
+            WProtoWriter writer = new(scratch);
+            Assert.IsTrue(writer.TryWriteTag(1, WProtoWireType.Fixed32));
+            Assert.IsTrue(writer.TryWriteSingle(value));
+            Assert.AreEqual(expected, ToHex(writer.Written));
+
+            WProtoReader reader = new(writer.Written);
+            Assert.IsTrue(reader.TryReadTag(out _, out _));
+            Assert.IsTrue(reader.TryReadSingle(out float roundTripped));
+            Assert.AreEqual(
+                bits,
+                BitConverter.SingleToInt32Bits(roundTripped),
+                "The round trip must preserve the exact bit pattern, NaN payload included."
+            );
+        }
+
+        [TestCase(0x000FFFFFFFFFFFFFUL, "11FFFFFFFFFFFF0F00")]
+        [TestCase(0x8000000000000001UL, "110100000000000080")]
+        [TestCase(0x7FF0000000000001UL, "11010000000000F07F")]
+        [TestCase(0xFFF8123456789ABCUL, "11BC9A78563412F8FF")]
+        public void DoublePreservesExoticBitPatterns(ulong bits, string expected)
+        {
+            double value = BitConverter.Int64BitsToDouble(unchecked((long)bits));
+            byte[] scratch = new byte[ScratchSize];
+            WProtoWriter writer = new(scratch);
+            Assert.IsTrue(writer.TryWriteTag(2, WProtoWireType.Fixed64));
+            Assert.IsTrue(writer.TryWriteDouble(value));
+            Assert.AreEqual(expected, ToHex(writer.Written));
+
+            WProtoReader reader = new(writer.Written);
+            Assert.IsTrue(reader.TryReadTag(out _, out _));
+            Assert.IsTrue(reader.TryReadDouble(out double roundTripped));
+            Assert.AreEqual(
+                bits,
+                unchecked((ulong)BitConverter.DoubleToInt64Bits(roundTripped)),
+                "The round trip must preserve the exact bit pattern, NaN payload included."
             );
         }
 
