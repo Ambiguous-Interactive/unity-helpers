@@ -24,12 +24,11 @@ namespace WallstopStudios.UnityHelpers.Analyzers
     /// bulk operation overwrites a list in place without changing what happens to any tail past
     /// the copied prefix. A <c>List&lt;T&gt;</c> source copying into another list with
     /// <c>Add</c> is excluded because the bound is re-evaluated each iteration: when both
-    /// symbols alias one list the loop never terminates, while <c>AddRange</c> would. Receivers
-    /// are unwrapped only through identity conversions and values only through built-in
-    /// conversions, so a user-defined conversion on the bound, an index or an element is never
-    /// reported. Every reported shape also assumes the precondition in the diagnostic message: a
-    /// bulk copy throws different exceptions than the loop when a destination is null or too
-    /// short.
+    /// symbols alias one list the loop never terminates, while <c>AddRange</c> would. Only
+    /// identity conversions are unwrapped, so a user-defined or narrowing conversion on the
+    /// bound, an index or an element is never reported. Every reported shape also assumes the
+    /// precondition in the diagnostic message: a bulk copy throws different exceptions than the
+    /// loop when the source or destination is null or the destination is too short.
     /// </remarks>
     [DiagnosticAnalyzer(LanguageNames.CSharp)]
     public sealed class ManualCopyLoopAnalyzer : DiagnosticAnalyzer
@@ -393,7 +392,7 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             receiver = null;
             sequenceText = null;
             sequenceType = null;
-            IOperation unwrapped = UnwrapIdentityConversions(instance);
+            IOperation unwrapped = UnwrapConversions(instance);
             if (unwrapped != null)
             {
                 sequenceText = unwrapped.Syntax.ToString();
@@ -536,19 +535,6 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         }
 
         private static IOperation UnwrapConversions(IOperation operation)
-        {
-            while (
-                operation is IConversionOperation conversion
-                && conversion.Conversion.MethodSymbol == null
-            )
-            {
-                operation = conversion.Operand;
-            }
-
-            return operation;
-        }
-
-        private static IOperation UnwrapIdentityConversions(IOperation operation)
         {
             while (operation is IConversionOperation conversion && conversion.Conversion.IsIdentity)
             {

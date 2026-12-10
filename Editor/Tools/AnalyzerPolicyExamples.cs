@@ -228,7 +228,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     selectedGoodCode =
                         "using System;\n\npublic class Subject\n{\n    private int[] source;\n    private int[] destination;\n\n    public void Run()\n    {\n        Array.Copy(source, destination, source.Length);\n    }\n}";
                     selectedExplanation =
-                        "Both collections are exact arrays with matching element types, so a bulk copy replaces the manual loop. This rule is opt-in.";
+                        "Both collections are exact arrays with matching element types, so a bulk copy replaces the manual loop when the source and destination are non-null and the destination is at least as long as the source; failure behavior can differ otherwise. This rule is opt-in.";
                     break;
                 case "WUH028":
                     selectedBadCode =

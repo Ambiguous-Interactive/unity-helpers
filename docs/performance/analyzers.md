@@ -1719,9 +1719,10 @@ reported: the bound is re-evaluated each iteration, so when both symbols alias o
 never terminates while `AddRange` would finish. Receivers reached through a cast other than an
 identity cast, and elements passed through a user-defined conversion, are not reported either.
 
-Every reported shape assumes the destination is non-null and, for an array destination, at least
-as long as the source. A bulk copy throws a different exception than the loop — and leaves a
-short destination untouched where the loop overwrites its prefix first — when that precondition
-does not hold.
+Every reported shape assumes the source and destination are non-null and, for an array
+destination, that the destination is at least as long as the source. When that precondition does
+not hold, a bulk copy throws a different exception than the loop, leaves a short destination
+untouched where the loop overwrites its prefix first, and throws where the loop completes when
+the source is empty and the destination is null.
 
 This warning is off by default; enable `WUH033` in your analyzer ruleset to use it.

@@ -194,6 +194,22 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
         }
 
         [Test]
+        public void ANarrowingValueConversionIsNotReported()
+        {
+            AssertNotReported(
+                "public static void Copy(int[] source, int[] destination) { for (int index = 0; index < source.Length; ++index) { destination[index] = (byte)source[index]; } }"
+            );
+        }
+
+        [Test]
+        public void ANarrowingIndexConversionIsNotReported()
+        {
+            AssertNotReported(
+                "public static void Copy(int[] source, int[] destination) { for (int index = 0; index < source.Length; ++index) { destination[(byte)index] = source[index]; } }"
+            );
+        }
+
+        [Test]
         public void AUserDefinedConversionReceiverIsNotReported()
         {
             AssertNotReported(
