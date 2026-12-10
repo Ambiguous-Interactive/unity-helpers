@@ -362,14 +362,14 @@ string apiKey = "user_name".ToPascalCase();  // "UserName"
 
 These utilities solve specific problems that are time-consuming to implement yourself:
 
-| Feature                                                                                     | What It Does                                                              | Benefit                                |
-| ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- | -------------------------------------- |
-| **[Predictive Targeting](./docs/features/utilities/helper-utilities.md#predictive-aiming)** | Accurate ballistics for turrets/missiles in one call                      | Simplifies implementation              |
-| **[Coroutine Jitter](./docs/features/utilities/math-and-extensions.md#unity-extensions)**   | Prevents 100 enemies polling on same frame                                | Reduces frame spikes                   |
-| **[IL-Emitted Reflection](./docs/features/utilities/reflection-helpers.md)**                | Cached delegates instead of raw `System.Reflection` per call, IL2CPP safe | Avoids repeated reflection dispatch    |
-| **[SmartDestroy()](./docs/features/utilities/helper-utilities.md#smart-destruction)**       | Editor/runtime safe destruction (no scene corruption)                     | Works across editor and runtime        |
-| **[Convex/Concave Hulls](./docs/features/spatial/hulls.md)**                                | Generate territory borders from point clouds                              | Avoids manual hull calculation         |
-| **[Logging Extensions](./docs/features/logging/logging-extensions.md)**                     | Rich tags, thread-aware logs, per-object toggles                          | Keeps consoles readable and actionable |
+| Feature                                                                                     | What It Does                                          | Benefit                                |
+| ------------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------- |
+| **[Predictive Targeting](./docs/features/utilities/helper-utilities.md#predictive-aiming)** | Accurate ballistics for turrets/missiles in one call  | Simplifies implementation              |
+| **[Coroutine Jitter](./docs/features/utilities/math-and-extensions.md#unity-extensions)**   | Prevents 100 enemies polling on same frame            | Reduces frame spikes                   |
+| **[IL-Emitted Reflection](./docs/features/utilities/reflection-helpers.md)**                | Cached delegates where supported, IL2CPP safe         | Avoids repeated reflection dispatch    |
+| **[SmartDestroy()](./docs/features/utilities/helper-utilities.md#smart-destruction)**       | Editor/runtime safe destruction (no scene corruption) | Works across editor and runtime        |
+| **[Convex/Concave Hulls](./docs/features/spatial/hulls.md)**                                | Generate territory borders from point clouds          | Avoids manual hull calculation         |
+| **[Logging Extensions](./docs/features/logging/logging-extensions.md)**                     | Rich tags, thread-aware logs, per-object toggles      | Keeps consoles readable and actionable |
 
 ---
 
@@ -1265,7 +1265,7 @@ Unity Helpers is built with performance as a top priority:
 
 **Reflection:**
 
-- Cached delegates avoid raw `System.Reflection` dispatch on each call; benchmark results vary by operation
+- Cached delegates avoid raw `System.Reflection` dispatch on paths that create delegates; reflection fallback paths (for example field access on IL2CPP) can still dispatch per call. Benchmark results vary by operation
 - Safe for IL2CPP and AOT platforms, where expression and dynamic-IL compilation fall back to reflection
 - Run the benchmarks via **ReflectionPerformanceTests.Benchmark** (EditMode Test Runner) and commit the updated markdown section
 - [📘 Reflection Helpers Guide](./docs/features/utilities/reflection-helpers.md) and [📊 Benchmarks](./docs/performance/reflection-performance.md)
