@@ -26,6 +26,7 @@ CONSUMER_OPT_INS = {
     "WUH024": "enum cache advice stays an explicit per-project opt-in",
     "WUH029": "member order stays an explicit consumer opt-in while repository source gates retain ownership",
     "WUH030": "string method policy stays an explicit consumer opt-in",
+    "WUH032": "System.Linq import ban stays an explicit per-project opt-in",
 }
 
 

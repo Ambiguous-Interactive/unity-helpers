@@ -12,6 +12,12 @@ deliberate import that deserves a reviewed exception rather than a silent pass. 
 --update-allowlist flag. Each exception carries the exact occurrence count and the namespace it
 allows, so a reviewed `System.Linq.Expressions` import cannot be swapped for bare `System.Linq` or
 paired with a second escaped directive without reddening the gate.
+
+This gate keeps one file-wide alias map, so an alias shadowed in a nested namespace resolves
+against the last declaration in the file and can hide a `System.Linq` import. The `WUH032`
+analyzer (`SystemLinqImportAnalyzer`) is the full-resolution path: it resolves each directive
+against the aliases visible in its lexical scope with a semantic model, identifier tokens
+included. This gate stays as the fast pre-check and the CI fallback.
 """
 
 from __future__ import annotations

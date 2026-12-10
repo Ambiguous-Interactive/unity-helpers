@@ -7,7 +7,7 @@ finds are not specific to either.
 Open `Tools > Wallstop Studios > Unity Helpers > Analyzer Policies`, or select **Configure Analyzer
 Severities** in `Project Settings > Wallstop Studios > Unity Helpers`. Each diagnostic has a severity
 selector: **Default**, **Off**, **Info**, **Warning**, **Error**, or **Hidden**. Default keeps the
-analyzer's shipped behavior, including the six opt-in policies. Enable All and Disable All still
+analyzer's shipped behavior, including the opt-in policies. Enable All and Disable All still
 apply Warning or Off across the catalog.
 
 The compact UI Toolkit list supports searching by diagnostic ID, title, or description. Hover or
@@ -109,53 +109,54 @@ chains, branching, reversed discovery order and preservation of the input list. 
 qualification passes 25 profile and 57 analyzer-policy cases with clean raw exits and stable input
 hashes. The broader compiler/tooling work in issue #1200 remains open.
 
-| Id                                                                       | Reports                                                               |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| [`WUH001`](#wuh001-a-lookup-factory-passed-as-a-method-group)            | A lookup factory passed as a method group                             |
-| [`WUH002`](#wuh002-a-field-shape-unity-does-not-serialize)               | A field shape Unity does not serialize                                |
-| [`WUH003`](#wuh003-null-propagation-on-a-unityengineobject)              | `?.` / `?[]` / `??` / `??=` / `is null` on a `UnityEngine.Object`     |
-| [`WUH004`](#wuh004-a-null-assertion-that-passes-over-a-destroyed-object) | An NUnit null assertion that passes over a destroyed object           |
-| [`WUH005`](#wuh005-unityenginerandom)                                    | `UnityEngine.Random`, which no test can replay in isolation           |
-| [`WUH006`](#wuh006-a-discarded-effecthandle)                             | A discarded `EffectHandle`                                            |
-| [`WUH007`](#wuh007-a-discarded-coroutine-handle)                         | A discarded coroutine handle                                          |
-| [`WUH008`](#wuh008-a-tryxxx-out-value-read-without-testing-the-call)     | A `TryXxx` `out` value read without testing the call                  |
-| [`WUH009`](#wuh009-a-teardowns-base-call-that-is-not-last)               | A teardown's `base` call that is not last                             |
-| [`WUH010`](#wuh010-a-dictionary-indexer-read-opt-in)                     | A dictionary indexer read (**off by default**)                        |
-| [`WUH011`](#wuh011-changing-a-serialized-string-comparer-after-use)      | A comparer mode changed after collection construction                 |
-| [`WUH012`](#wuh012-a-serialized-row-dereferenced-without-a-test)         | A serialized row dereferenced without a null test                     |
-| [`WUH013`](#wuh013-a-counting-loop-that-could-be-a-foreach)              | A counting loop that could be a `foreach` (**off by default**)        |
-| [`WUH014`](#wuh014-a-disposable-structs-dispose-that-assigns)            | A disposable `struct` whose `Dispose` assigns                         |
-| [`WUH015`](#wuh015-an-invalid-unity-lifecycle-signature)                 | A Unity callback with an invalid signature                            |
-| [`WUH016`](#wuh016-a-hidden-inherited-unity-callback)                    | A Unity callback hides an ancestor callback                           |
-| [`WUH017`](#wuh017-a-getcomponent-compared-against-null)                 | A `GetComponent` null test or opt-in stored use                       |
-| [`WUH018`](#wuh018-implicit-string-comparison-policy-opt-in)             | String comparison without an explicit policy (**off by default**)     |
-| [`WUH019`](#wuh019-repeated-stable-loop-bound-opt-in)                    | A counting loop repeatedly reading a stable size (**off by default**) |
-| [`WUH020`](#wuh020-hard-stack-and-queue-reads)                           | A throwing stack or queue read with an available Try method           |
-| [`WUH021`](#wuh021-repeated-collection-count-opt-in)                     | Repeated size observations (**off by default**)                       |
-| [`WUH022`](#wuh022-boxing-a-disposable-value-type)                       | A disposable value type converted to a reference type                 |
-| [`WUH023`](#wuh023-public-struct-equality-opt-in)                        | A public struct without typed equality (**off by default**)           |
-| [`WUH024`](#wuh024-typed-enum-helpers-opt-in)                            | Enum operations with typed helpers (**off by default**)               |
-| [`WUH025`](#wuh025-unsupported-relational-field)                         | A relational field with an unsupported type                           |
-| [`WUH026`](#wuh026-boolean-bitwise-operators)                            | Bitwise operators on boolean operands                                 |
-| [`WUH027`](#wuh027-implicit-caller-names)                                | Explicit caller names the compiler can provide                        |
-| [`WUH028`](#wuh028-fresh-pooled-collection-clears)                       | Redundant clears immediately after known Buffers rentals              |
-| [`WUH029`](#wuh029-member-declaration-order-opt-in)                      | Member order and nested-type placement (**off by default**)           |
-| [`WUH030`](#wuh030-explicit-string-comparison-and-culture-opt-in)        | Explicit string comparison and culture (**off by default**)           |
-| [`WUH031`](#wuh031-editor-only-namespace-imported-in-player-code)        | An editor-only namespace imported in player code                      |
+| Id                                                                       | Reports                                                                   |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| [`WUH001`](#wuh001-a-lookup-factory-passed-as-a-method-group)            | A lookup factory passed as a method group                                 |
+| [`WUH002`](#wuh002-a-field-shape-unity-does-not-serialize)               | A field shape Unity does not serialize                                    |
+| [`WUH003`](#wuh003-null-propagation-on-a-unityengineobject)              | `?.` / `?[]` / `??` / `??=` / `is null` on a `UnityEngine.Object`         |
+| [`WUH004`](#wuh004-a-null-assertion-that-passes-over-a-destroyed-object) | An NUnit null assertion that passes over a destroyed object               |
+| [`WUH005`](#wuh005-unityenginerandom)                                    | `UnityEngine.Random`, which no test can replay in isolation               |
+| [`WUH006`](#wuh006-a-discarded-effecthandle)                             | A discarded `EffectHandle`                                                |
+| [`WUH007`](#wuh007-a-discarded-coroutine-handle)                         | A discarded coroutine handle                                              |
+| [`WUH008`](#wuh008-a-tryxxx-out-value-read-without-testing-the-call)     | A `TryXxx` `out` value read without testing the call                      |
+| [`WUH009`](#wuh009-a-teardowns-base-call-that-is-not-last)               | A teardown's `base` call that is not last                                 |
+| [`WUH010`](#wuh010-a-dictionary-indexer-read-opt-in)                     | A dictionary indexer read (**off by default**)                            |
+| [`WUH011`](#wuh011-changing-a-serialized-string-comparer-after-use)      | A comparer mode changed after collection construction                     |
+| [`WUH012`](#wuh012-a-serialized-row-dereferenced-without-a-test)         | A serialized row dereferenced without a null test                         |
+| [`WUH013`](#wuh013-a-counting-loop-that-could-be-a-foreach)              | A counting loop that could be a `foreach` (**off by default**)            |
+| [`WUH014`](#wuh014-a-disposable-structs-dispose-that-assigns)            | A disposable `struct` whose `Dispose` assigns                             |
+| [`WUH015`](#wuh015-an-invalid-unity-lifecycle-signature)                 | A Unity callback with an invalid signature                                |
+| [`WUH016`](#wuh016-a-hidden-inherited-unity-callback)                    | A Unity callback hides an ancestor callback                               |
+| [`WUH017`](#wuh017-a-getcomponent-compared-against-null)                 | A `GetComponent` null test or opt-in stored use                           |
+| [`WUH018`](#wuh018-implicit-string-comparison-policy-opt-in)             | String comparison without an explicit policy (**off by default**)         |
+| [`WUH019`](#wuh019-repeated-stable-loop-bound-opt-in)                    | A counting loop repeatedly reading a stable size (**off by default**)     |
+| [`WUH020`](#wuh020-hard-stack-and-queue-reads)                           | A throwing stack or queue read with an available Try method               |
+| [`WUH021`](#wuh021-repeated-collection-count-opt-in)                     | Repeated size observations (**off by default**)                           |
+| [`WUH022`](#wuh022-boxing-a-disposable-value-type)                       | A disposable value type converted to a reference type                     |
+| [`WUH023`](#wuh023-public-struct-equality-opt-in)                        | A public struct without typed equality (**off by default**)               |
+| [`WUH024`](#wuh024-typed-enum-helpers-opt-in)                            | Enum operations with typed helpers (**off by default**)                   |
+| [`WUH025`](#wuh025-unsupported-relational-field)                         | A relational field with an unsupported type                               |
+| [`WUH026`](#wuh026-boolean-bitwise-operators)                            | Bitwise operators on boolean operands                                     |
+| [`WUH027`](#wuh027-implicit-caller-names)                                | Explicit caller names the compiler can provide                            |
+| [`WUH028`](#wuh028-fresh-pooled-collection-clears)                       | Redundant clears immediately after known Buffers rentals                  |
+| [`WUH029`](#wuh029-member-declaration-order-opt-in)                      | Member order and nested-type placement (**off by default**)               |
+| [`WUH030`](#wuh030-explicit-string-comparison-and-culture-opt-in)        | Explicit string comparison and culture (**off by default**)               |
+| [`WUH031`](#wuh031-editor-only-namespace-imported-in-player-code)        | An editor-only namespace imported in player code                          |
+| [`WUH032`](#wuh032-systemlinq-namespace-imported-opt-in)                 | A `System.Linq` import resolved in its lexical scope (**off by default**) |
 
 These are a different family from the `WPROTO###` serialization diagnostics, and they follow a
 different policy on purpose:
 
-|                     | `WPROTO###`                                                  | `WUH###`                                                                                                |
-| ------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
-| Reports             | A serialization contract that cannot be honoured             | An allocation or footgun in correct code                                                                |
-| Severity            | Error: the alternative is an exception from a shipped player | Warning by default; project overrides supported                                                         |
-| Can fail your build | Yes, and it should                                           | Only when explicitly promoted to Error                                                                  |
-| Default             | On                                                           | On, except `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, and `WUH030` |
+|                     | `WPROTO###`                                                  | `WUH###`                                                                                                          |
+| ------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| Reports             | A serialization contract that cannot be honoured             | An allocation or footgun in correct code                                                                          |
+| Severity            | Error: the alternative is an exception from a shipped player | Warning by default; project overrides supported                                                                   |
+| Can fail your build | Yes, and it should                                           | Only when explicitly promoted to Error                                                                            |
+| Default             | On                                                           | On, except `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, and `WUH032` |
 
 **A `WUH###` diagnostic defaults to a warning.** Taking a package upgrade does not promote it to
 a build error; an explicit Error override does. If your project treats warnings as errors, see
-[Turning one off](#turning-one-off). `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, and `WUH030` go further and are off until you ask for them, because
+[Turning one off](#turning-one-off). `WUH010`, `WUH013`, `WUH018`, `WUH019`, `WUH021`, `WUH023`, `WUH024`, `WUH029`, `WUH030`, and `WUH032` go further and are off until you ask for them, because
 their shapes are correct code far more often than they are defects.
 
 The compact policy list offers a severity selector beside each diagnostic:
@@ -1666,3 +1667,29 @@ itself is exempt because the engine's player reference assemblies declare it. Im
 
 This warning is on by default; suppress a deliberate import as described in
 [Turning one off](#turning-one-off).
+
+## `WUH032`: `System.Linq` namespace imported (opt-in)
+
+A text scan keeps one file-wide alias map, so a namespace-level alias shadowed by a nested
+namespace resolves every use in the file against the last declaration. The rule resolves each
+`using` directive with the semantic model, against the aliases visible at that directive:
+
+```csharp
+namespace A
+{
+    using S = global::System;
+
+    namespace Inner
+    {
+        using S::Linq;
+    }
+}
+```
+
+The inner directive imports `System.Linq` even though another namespace in the same file declares
+`S` as `System.Collections`. Plain, `global::`-qualified, sub-namespace, `using static`, type-alias
+and namespace-alias imports are reported the same way. An alias to a composite type such as an
+array imports no namespace and reports nothing. Replace the import with explicit loops, or
+suppress the warning where the import is intentional.
+
+This warning is off by default; enable `WUH032` in your analyzer ruleset to use it.

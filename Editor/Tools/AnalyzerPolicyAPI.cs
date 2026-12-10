@@ -173,6 +173,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 "Editor-only namespace import",
                 "Reports a player-assembly import of a namespace whose types exist only while editor symbols are defined."
             ),
+            new(
+                "WUH032",
+                "System.Linq namespace import",
+                "Reports a System.Linq import after resolving aliases in their lexical scope. This policy is opt-in; suppress intentional imports."
+            ),
         };
 
         /// <summary>Enables or disables every Unity Helpers analyzer in the default ruleset.</summary>

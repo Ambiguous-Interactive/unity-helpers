@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add support for passing read-only extension lists directly to `AuthoredAssetYaml.EnumerateAuthoredAssets` ([#1127](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1127)).
 - Add authored YAML reads by candidate name, direct-document block reads, a unique-anchor `Documents` map and `ScriptGuidOf` ([#1127](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1127)).
 - Add `WUH031` to report a player-assembly import of an editor-only namespace, and `EditorOnlyTypeAttribute` so referenced assemblies can mark such types ([#1358](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1358)).
+- Add opt-in `WUH032` to report a `System.Linq` import after resolving aliases in their lexical scope ([#1499](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1499)).
 
 ### Fixed
 

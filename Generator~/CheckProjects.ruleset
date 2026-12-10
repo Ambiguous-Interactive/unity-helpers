@@ -52,5 +52,6 @@
     <Rule Id="WUH024" Action="None" />
     <Rule Id="WUH029" Action="None" />
     <Rule Id="WUH030" Action="None" />
+    <Rule Id="WUH032" Action="None" />
   </Rules>
 </RuleSet>
