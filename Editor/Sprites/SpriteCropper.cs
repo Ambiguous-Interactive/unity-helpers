@@ -147,45 +147,30 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int rightClear = cropWidth - 1 - copyEndDestX;
             int copyCount = copyEndDestX - copyStartDestX + 1;
 
+            CropRowCopyJob job = new(
+                pixels,
+                width,
+                height,
+                visibleMinY,
+                srcX0,
+                srcY0,
+                srcY1,
+                cropWidth,
+                leftClear,
+                rightClear,
+                copyStartDestX,
+                copyCount,
+                croppedPixels
+            );
             if (ShouldCopyPixelsInParallel(cropWidth, cropHeight))
             {
-                CropRowCopyJob job = new(
-                    pixels,
-                    width,
-                    height,
-                    visibleMinY,
-                    srcX0,
-                    srcY0,
-                    srcY1,
-                    cropWidth,
-                    leftClear,
-                    rightClear,
-                    copyStartDestX,
-                    copyCount,
-                    croppedPixels
-                );
                 Parallel.For(0, cropHeight, job.Execute);
                 return;
             }
 
             for (int y = 0; y < cropHeight; ++y)
             {
-                CopyCropRow(
-                    y,
-                    pixels,
-                    width,
-                    height,
-                    visibleMinY,
-                    srcX0,
-                    srcY0,
-                    srcY1,
-                    cropWidth,
-                    leftClear,
-                    rightClear,
-                    copyStartDestX,
-                    copyCount,
-                    croppedPixels
-                );
+                job.Execute(y);
             }
         }
 
@@ -286,30 +271,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             byte alphaByteThreshold
         )
         {
-            int minX = width;
-            int minY = height;
-            int maxX = 0;
-            int maxY = 0;
-            bool hasVisible = false;
-            for (int y = 0; y < height; ++y)
-            {
-                int rowStart = y * width;
-                for (int x = 0; x < width; ++x)
-                {
-                    if (pixels[rowStart + x].a <= alphaByteThreshold)
-                    {
-                        continue;
-                    }
-
-                    hasVisible = true;
-                    minX = Mathf.Min(minX, x);
-                    minY = Mathf.Min(minY, y);
-                    maxX = Mathf.Max(maxX, x);
-                    maxY = Mathf.Max(maxY, y);
-                }
-            }
-
-            return new VisibleBounds(hasVisible, minX, minY, maxX, maxY);
+            VisibleBoundsScanJob job = new(pixels, width, height, alphaByteThreshold);
+            job.RunSequential(height);
+            return job.Bounds;
         }
 
         [MenuItem("Tools/Wallstop Studios/Unity Helpers/" + Name)]
@@ -991,6 +955,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     _minY = Mathf.Min(_minY, localBounds.MinY);
                     _maxX = Mathf.Max(_maxX, localBounds.MaxX);
                     _maxY = Mathf.Max(_maxY, localBounds.MaxY);
+                }
+            }
+
+            internal void RunSequential(int height)
+            {
+                for (int y = 0; y < height; ++y)
+                {
+                    MergeLocalBounds(ScanRow(y, default, CreateLocalBounds()));
                 }
             }
         }

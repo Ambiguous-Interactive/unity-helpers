@@ -104,28 +104,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return new Vector2(0.5f, 0.5f);
             }
 
-            CenterOfMassAccumulator totals;
+            Color32CenterOfMassJob job = new(pixels, width, alphaThreshold);
             if (parallel)
             {
-                Color32CenterOfMassJob job = new(pixels, width, alphaThreshold);
                 job.RunParallel(height);
-                totals = job.Totals;
             }
             else
             {
-                totals = default;
-                for (int y = 0; y < height; ++y)
-                {
-                    int rowOffset = y * width;
-                    for (int x = 0; x < width; ++x)
-                    {
-                        if (alphaThreshold < pixels[rowOffset + x].a)
-                        {
-                            totals.Add(x, y);
-                        }
-                    }
-                }
+                job.RunSequential(height);
             }
+
+            CenterOfMassAccumulator totals = job.Totals;
 
             return ToPivot(totals, width, height);
         }
@@ -143,28 +132,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return new Vector2(0.5f, 0.5f);
             }
 
-            CenterOfMassAccumulator totals;
+            ColorCenterOfMassJob job = new(pixels, width, alphaCutoff);
             if (parallel)
             {
-                ColorCenterOfMassJob job = new(pixels, width, alphaCutoff);
                 job.RunParallel(height);
-                totals = job.Totals;
             }
             else
             {
-                totals = default;
-                for (int y = 0; y < height; ++y)
-                {
-                    int rowOffset = y * width;
-                    for (int x = 0; x < width; ++x)
-                    {
-                        if (alphaCutoff < pixels[rowOffset + x].a)
-                        {
-                            totals.Add(x, y);
-                        }
-                    }
-                }
+                job.RunSequential(height);
             }
+
+            CenterOfMassAccumulator totals = job.Totals;
 
             return ToPivot(totals, width, height);
         }
@@ -548,6 +526,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 Parallel.For(0, height, CreateAccumulator, ScanRow, MergeAccumulator);
             }
 
+            public void RunSequential(int height)
+            {
+                for (int y = 0; y < height; ++y)
+                {
+                    MergeAccumulator(ScanRow(y, default, CreateAccumulator()));
+                }
+            }
+
             private CenterOfMassAccumulator CreateAccumulator()
             {
                 return default;
@@ -597,6 +583,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             public void RunParallel(int height)
             {
                 Parallel.For(0, height, CreateAccumulator, ScanRow, MergeAccumulator);
+            }
+
+            public void RunSequential(int height)
+            {
+                for (int y = 0; y < height; ++y)
+                {
+                    MergeAccumulator(ScanRow(y, default, CreateAccumulator()));
+                }
             }
 
             private CenterOfMassAccumulator CreateAccumulator()
