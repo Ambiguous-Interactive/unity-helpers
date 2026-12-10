@@ -520,7 +520,7 @@ does not bind material or generate vertices. Set **Shape** in the Inspector or a
 
 - **Layer order matters**: Layers are rendered front-to-back in array order
 - **Optimize sprite sizes**: Trim transparent borders before importing (use Sprite Editor's "Tight" mode)
-- **Profile on target hardware**: Mobile devices may struggle with 512×512+ composites at 60fps
+- **Profile on target hardware**: Mobile devices may struggle with 512×512+ composites
 - **Use manual updates** when syncing with non-UI systems (like gameplay state)
 - **Pre-render** if combinations are limited and performance is critical
 
@@ -552,7 +552,7 @@ A: Check that sprite pivots are set correctly (usually center). LayeredImage res
 A: Currently no, LayeredImage is immutable after construction. Create a new instance with updated layers.
 
 **Q: Performance impact vs pre-rendered sprites?**
-A: Compositing costs ~1-3ms per image on modern hardware. Pre-rendered is faster but uses more memory/storage.
+A: Compositing trades construction work and cached-texture memory for a smaller set of source sprites. Pre-rendered sprites avoid compositing work at runtime but use more memory/storage for every combination.
 
 **Q: Does this work with Unity's Animator?**
 A: No, LayeredImage is independent. It's designed for UI Toolkit programmatic control.

@@ -359,9 +359,9 @@ Relational fields support components, interfaces, and one-dimensional arrays, `L
     exactly match the field's element type, even when that concrete type is not sealed. Derived
     components, interface fields, and abstract base fields do not match. This applies equally to
     single values, arrays, lists, and sets in every relation.
-  - When upgrading, fields using `AllowInterfaces = false` with a concrete type that is not sealed
-    now bind exact matches instead of remaining empty. A field declared as `Component` no longer
-    accepts derived components under this option; keep the default `true` for polymorphic binding.
+  - Fields with `AllowInterfaces = false` and a concrete, non-sealed element type bind exact
+    matches. A field declared as `Component` does not accept derived components under this option;
+    keep the default `true` for polymorphic binding.
 
 ### Choosing the Right Collection Type
 
