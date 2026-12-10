@@ -6,7 +6,6 @@ This approachable guide shows when to use OctTree3D, KdTree3D, and RTree3D, with
 
 - Answer “What’s near X?” or “What’s inside this volume?” in 3D without scanning everything.
 - Organize your data so queries touch only relevant spatial buckets.
-- Big speedups for range, bounds, and nearest‑neighbor queries.
 
 Quick picks
 
@@ -104,7 +103,7 @@ void Update()
 - `KdTree3D.GetElementsInBounds(bounds, buffer)`
 - `RTree3D.GetElementsInRange(pos, radius, buffer)`
 
-> 📖 For the complete buffering guide including pooled buffers and GC impact analysis, see:
+> 📖 For the complete buffering guide including pooled buffers, see:
 >
 > - [Zero-Allocation Queries (2D Guide)](./spatial-trees-2d-guide.md#-zero-allocation-queries-the-performance-killer-feature): detailed examples
 > - [Buffering Pattern](../../readme.md#buffering-pattern): project-wide pooling utilities

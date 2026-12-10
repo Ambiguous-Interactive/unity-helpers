@@ -5,17 +5,7 @@ This practical guide complements performance and semantics pages with diagrams a
 ## TL;DR: What Problem This Solves
 
 - You often need to answer: "What's near X?" or "What's inside this area?"
-- **⭐ Naive loops are O(n): check every object. Spatial trees are O(log n): only check nearby objects.**
-- **Result: 10-100x faster queries**, scaling from dozens to **millions** of objects.
-
-### The Scaling Advantage
-
-| Object Count | Naive Approach (checks) | Spatial Tree (checks) | Speedup |
-| ------------ | ----------------------- | --------------------- | ------- |
-| 100          | 100                     | ~7                    | 14x     |
-| 1,000        | 1,000                   | ~10                   | 100x    |
-| 10,000       | 10,000                  | ~13                   | 769x    |
-| 100,000      | 💀 Unplayable           | ~17                   | ∞       |
+- A naive loop checks every object. A spatial tree partitions space so a query examines candidates in the relevant region.
 
 Quick picks
 
@@ -91,7 +81,7 @@ Notes
 
 ## ⭐ Zero-Allocation Queries: The Performance Killer Feature
 
-**The Problem - GC Spikes Every Frame:**
+**The problem - a new list every frame:**
 
 ```csharp
 void Update()
@@ -103,7 +93,6 @@ void Update()
     {
         e.ReactToPlayer();
     }
-    // Result: GC runs frequently = frame drops
 }
 ```
 
@@ -124,14 +113,9 @@ void Update()
     {
         e.ReactToPlayer();
     }
-    // Result: No GC, stable 60fps
+    // Reuses the same buffer on every call
 }
 ```
-
-**Impact:**
-
-- **Before:** GC spikes every 2-3 seconds, frame drops to 40fps
-- **After:** Zero GC from queries, stable 60fps even with 1000s of queries/second
 
 **All spatial trees support this pattern:**
 

@@ -113,15 +113,13 @@ The _ordering_ of a nearest-neighbor result is fixed. **Which** equidistant elem
 | `KDTree2D`, `KDTree3D`, `QuadTree2D` | Collect-then-sort: every entry the descent reaches is staged, then sorted, so the lowest insertion indices survive the trim |
 | `OctTree3D`, `RTree2D`, `RTree3D`    | First-encountered: a candidate is admitted only when it is strictly closer than the current worst                           |
 
-The two families differ in cost as well as in tie-break. `KDTree2D`, `KDTree3D` and `QuadTree2D` follow one greedy path and stop as soon as they hold enough candidates, so they can miss a nearer element in a leaf they never opened — that is what "approximate" means here, and it is measurable: on a five-by-five integer grid, `KdTree2D` answers `count = 1` around `(0.25, -0.75)` with the third-nearest point. `OctTree3D`, `RTree2D` and `RTree3D` run a best-first descent keyed on each node's distance to the query and stop only when the nearest unexpanded node is no closer than the worst candidate held, which makes their answer exact for the elements they index and makes a `count` near the element count visit every leaf. Neither guarantee is part of the contract; both are what the code does today.
+The two families differ in cost as well as in tie-break. `KDTree2D`, `KDTree3D` and `QuadTree2D` follow one greedy path and stop as soon as they hold enough candidates, so they can miss a nearer element in a leaf they never opened — that is what "approximate" means here, and it is measurable: on a five-by-five integer grid, `KdTree2D` answers `count = 1` around `(0.25, -0.75)` with the third-nearest point. `OctTree3D`, `RTree2D` and `RTree3D` run a best-first descent keyed on each node's distance to the query and stop only when the nearest unexpanded node is no closer than the worst candidate held, which makes their answer exact for the elements they index and makes a `count` near the element count visit every leaf. Neither behaviour is part of the contract.
 
 ### What `GetElementsInBounds` Means
 
 **One meaning, in 2D and in 3D: an element is returned when its extent touches the query box, max faces included.** An element's extent is the shape the structure indexes -- a point for `QuadTree2D`, `KDTree2D`, `KDTree3D` and `OctTree3D`, the element's own box for `RTree2D` and `RTree3D`. So a sized element straddling the query boundary is returned, and a bounds query never omits a true hit.
 
-`RTree3D` used to filter by the element's `Bounds.center` instead, which dropped a straddling element that `RTree2D` returned. Porting a system from 2D to 3D changed its results with nothing to compile against; the same tree's `GetElementsInRange` already measured to the element's box rather than its center, so the two queries on one tree disagreed as well.
-
-The partitioning behaviour is still available, under a name that says what it does. `RTree2D.GetElementsWithCentersInBounds` and `RTree3D.GetElementsWithCentersInBounds` return only elements whose `Bounds.center` lies inside the query box, so a sweep over a tiling of adjacent boxes visits each element exactly once. The point-indexed structures need no such method: their extent is their center.
+The partitioning behaviour is available under a name that says what it does. `RTree2D.GetElementsWithCentersInBounds` and `RTree3D.GetElementsWithCentersInBounds` return only elements whose `Bounds.center` lies inside the query box, so a sweep over a tiling of adjacent boxes visits each element exactly once. The point-indexed structures need no such method: their extent is their center.
 
 | Query                            | `RTree2D` / `RTree3D`                        | Point trees                |
 | -------------------------------- | -------------------------------------------- | -------------------------- |
@@ -178,9 +176,9 @@ The spatial hashes reject bad construction and bad data up front rather than sto
 - `Insert` is a no-op for a non-finite position and leaves the hash unchanged; `TryInsert` does the same and answers `false`, and `Remove` answers `false` for one. A position that went `NaN` in physics is data, not a call the caller got wrong, so it is dropped rather than aborting the frame.
 - `Dispose` releases only the buckets that instance rented. Buffer pools are shared process-wide and keyed by comparer instance, so disposing one hash never de-pools another consumer of the same element type.
 
-### Why A Huge Radius Is Not A Hang
+### Huge Radius Queries
 
-A dense grid walk costs `(2r + 1)^d` cells whatever the hash holds, so a radius of a million cells would visit 10^12 cells to find three entries — and a cell radius at `int.MaxValue` never terminated at all, because the loop counter wrapped back inside its own bound. Each hash query now computes the cell volume in saturating 64-bit arithmetic, compares it against the number of occupied buckets, and walks whichever is smaller. The answer is the same either way; only the cost changes.
+A dense grid walk costs `(2r + 1)^d` cells whatever the hash holds, so a large radius can visit vastly more cells than the hash holds. Each hash query computes the cell volume in saturating 64-bit arithmetic, compares it against the number of occupied buckets, and walks whichever is smaller. The answer is the same either way; only the cost changes.
 
 ## Boundary Semantics
 
