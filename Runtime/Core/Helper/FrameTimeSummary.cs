@@ -84,7 +84,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             double sum = 0d;
             foreach (double sample in samplesSeconds)
             {
-                if (double.IsNaN(sample) || double.IsInfinity(sample) || sample < 0d)
+                if (!sample.IsFinite() || sample < 0d)
                 {
                     summary = default;
                     return false;
@@ -92,8 +92,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 sum += sample;
             }
             double meanSeconds = sum / count;
-            // Finite samples can still overflow the sum, so fall back to an incremental mean that stays finite.
-            if (double.IsInfinity(meanSeconds))
+            // Finite samples can still overflow the sum, and compensated summation cannot fix a sum past
+            // double.MaxValue, so fall back to an incremental mean that never exceeds the largest sample.
+            if (!meanSeconds.IsFinite())
             {
                 meanSeconds = 0d;
                 for (int index = 0; index < count; ++index)
