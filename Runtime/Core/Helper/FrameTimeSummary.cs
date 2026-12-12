@@ -4,8 +4,8 @@
 namespace WallstopStudios.UnityHelpers.Core.Helper
 {
     using System;
-    using System.Buffers;
     using System.Runtime.CompilerServices;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>Summary statistics over a set of frame-time samples in seconds.</summary>
     /// <remarks>
@@ -101,44 +101,40 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     meanSeconds += (samplesSeconds[index] - meanSeconds) / (index + 1);
                 }
             }
-            double[] rented = ArrayPool<double>.Shared.Rent(count);
-            try
+            using PooledArray<double> lease = SystemArrayPool<double>.Get(
+                count,
+                out double[] rented
+            );
+            samplesSeconds.CopyTo(new Span<double>(rented, 0, count));
+            Array.Sort(rented, 0, count);
+            double medianSeconds;
+            int middleIndex = count / 2;
+            if ((count & 1) != 0)
             {
-                samplesSeconds.CopyTo(new Span<double>(rented, 0, count));
-                Array.Sort(rented, 0, count);
-                double medianSeconds;
-                int middleIndex = count / 2;
-                if (count % 2 == 1)
-                {
-                    medianSeconds = rented[middleIndex];
-                }
-                else
-                {
-                    medianSeconds = rented[middleIndex - 1] * 0.5d + rented[middleIndex] * 0.5d;
-                }
-                long p99Rank = (99L * count + 99L) / 100L;
-                int p99Index = (int)p99Rank - 1;
-                if (p99Index < 0)
-                {
-                    p99Index = 0;
-                }
-                if (count - 1 < p99Index)
-                {
-                    p99Index = count - 1;
-                }
-                summary = new FrameTimeSummary(
-                    count,
-                    meanSeconds,
-                    medianSeconds,
-                    rented[p99Index],
-                    rented[count - 1]
-                );
-                return true;
+                medianSeconds = rented[middleIndex];
             }
-            finally
+            else
             {
-                ArrayPool<double>.Shared.Return(rented);
+                medianSeconds = rented[middleIndex - 1] * 0.5d + rented[middleIndex] * 0.5d;
             }
+            long p99Rank = (99L * count + 99L) / 100L;
+            int p99Index = (int)p99Rank - 1;
+            if (p99Index < 0)
+            {
+                p99Index = 0;
+            }
+            if (count - 1 < p99Index)
+            {
+                p99Index = count - 1;
+            }
+            summary = new FrameTimeSummary(
+                count,
+                meanSeconds,
+                medianSeconds,
+                rented[p99Index],
+                rented[count - 1]
+            );
+            return true;
         }
 
         /// <summary>Determines whether this summary equals another summary.</summary>
