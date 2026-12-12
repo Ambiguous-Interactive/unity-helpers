@@ -212,7 +212,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             ProfilerRecorderSample sample = recorder.GetSample(sampleIndex);
             // These frame-time counters report nanoseconds, and the sample exposes no unit to convert by, so divide by 1e9.
             double seconds = sample.Value / 1000000000d;
-            if (seconds < 0d || double.IsNaN(seconds))
+            if (seconds <= 0d || double.IsNaN(seconds))
             {
                 return;
             }
