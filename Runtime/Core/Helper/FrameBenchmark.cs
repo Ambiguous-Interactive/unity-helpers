@@ -133,7 +133,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return;
             }
             long now = Stopwatch.GetTimestamp();
-            double wallSeconds = (now - _lastTimestamp) / (double)Stopwatch.Frequency;
+            double wallSeconds = StopwatchTimestamp.ToSeconds(now - _lastTimestamp);
             if (_wallCount < _capacity)
             {
                 _wallSamples[_wallCount] = wallSeconds;
