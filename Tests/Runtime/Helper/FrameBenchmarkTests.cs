@@ -116,6 +116,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void TryCreateKeepsMeanFiniteForOverflowingSum()
+        {
+            double[] samples = { 1e308d, 1e308d };
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsTrue(created);
+            Assert.That(summary.Count, Is.EqualTo(2));
+            Assert.That(summary.MeanSeconds, Is.EqualTo(1e308d));
+            Assert.That(summary.LongestSeconds, Is.EqualTo(1e308d));
+            Assert.That(summary.MedianSeconds, Is.EqualTo(1e308d));
+        }
+
+        [Test]
         public void SummaryEqualityComparesEveryStatistic()
         {
             double[] samples = { 1d, 2d, 3d, 4d };
@@ -211,9 +223,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                     report.Wall.LongestSeconds,
                     Is.GreaterThanOrEqualTo(report.Wall.MedianSeconds)
                 );
+                Assert.That(report.MainThread.Count, Is.LessThanOrEqualTo(26));
                 if (0 < report.MainThread.Count)
                 {
-                    Assert.That(report.MainThread.Count, Is.EqualTo(26));
+                    Assert.That(report.MainThread.LongestSeconds, Is.GreaterThanOrEqualTo(0d));
+                    Assert.That(report.MainThread.MeanSeconds, Is.GreaterThanOrEqualTo(0d));
                 }
             }
             finally

@@ -90,24 +90,32 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _gpuCount = 0;
             _frames = 0;
             _lastTimestamp = Stopwatch.GetTimestamp();
-            _mainThreadRecorder = ProfilerRecorder.StartNew(
-                ProfilerCategory.Internal,
-                "CPU Main Thread Frame Time",
-                _capacity,
-                ProfilerRecorderOptions.WrapAroundWhenCapacityReached
-            );
-            _renderThreadRecorder = ProfilerRecorder.StartNew(
-                ProfilerCategory.Internal,
-                "CPU Render Thread Frame Time",
-                _capacity,
-                ProfilerRecorderOptions.WrapAroundWhenCapacityReached
-            );
-            _gpuRecorder = ProfilerRecorder.StartNew(
-                ProfilerCategory.Internal,
-                "GPU Frame Time",
-                _capacity,
-                ProfilerRecorderOptions.WrapAroundWhenCapacityReached
-            );
+            try
+            {
+                _mainThreadRecorder = ProfilerRecorder.StartNew(
+                    ProfilerCategory.Internal,
+                    "CPU Main Thread Frame Time",
+                    _capacity,
+                    ProfilerRecorderOptions.WrapAroundWhenCapacityReached
+                );
+                _renderThreadRecorder = ProfilerRecorder.StartNew(
+                    ProfilerCategory.Internal,
+                    "CPU Render Thread Frame Time",
+                    _capacity,
+                    ProfilerRecorderOptions.WrapAroundWhenCapacityReached
+                );
+                _gpuRecorder = ProfilerRecorder.StartNew(
+                    ProfilerCategory.Internal,
+                    "GPU Frame Time",
+                    _capacity,
+                    ProfilerRecorderOptions.WrapAroundWhenCapacityReached
+                );
+            }
+            catch
+            {
+                StopRecorders();
+                throw;
+            }
             Running = true;
         }
 
@@ -168,11 +176,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Stops sampling and releases the profiler recorders.</summary>
         public void Dispose()
         {
-            if (!Running)
+            if (
+                Running
+                || _mainThreadRecorder.Valid
+                || _renderThreadRecorder.Valid
+                || _gpuRecorder.Valid
+            )
             {
-                return;
+                StopRecorders();
             }
-            StopRecorders();
             Running = false;
         }
 
@@ -183,11 +195,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return;
             }
             int recorderCount = recorder.Count;
-            if (recorderCount <= 0)
+            int sampleIndex;
+            if (0 < recorderCount)
+            {
+                sampleIndex = recorderCount - 1;
+            }
+            else if (recorder.WrappedAround)
+            {
+                sampleIndex = recorder.Capacity - 1;
+            }
+            else
             {
                 return;
             }
-            ProfilerRecorderSample sample = recorder.GetSample(recorderCount - 1);
+            ProfilerRecorderSample sample = recorder.GetSample(sampleIndex);
             // These frame-time counters report nanoseconds, and the sample exposes no unit to convert by, so divide by 1e9.
             double seconds = sample.Value / 1000000000d;
             if (seconds < 0d || double.IsNaN(seconds))

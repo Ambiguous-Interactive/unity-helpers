@@ -90,6 +90,16 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
                 sum += sample;
             }
+            double meanSeconds = sum / count;
+            // Finite samples can still overflow the sum, so fall back to an incremental mean that stays finite.
+            if (double.IsInfinity(meanSeconds))
+            {
+                meanSeconds = 0d;
+                for (int index = 0; index < count; ++index)
+                {
+                    meanSeconds += (samplesSeconds[index] - meanSeconds) / (index + 1);
+                }
+            }
             double[] rented = ArrayPool<double>.Shared.Rent(count);
             try
             {
@@ -117,7 +127,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
                 summary = new FrameTimeSummary(
                     count,
-                    sum / count,
+                    meanSeconds,
                     medianSeconds,
                     rented[p99Index],
                     rented[count - 1]
