@@ -26,7 +26,9 @@ if (benchmark.TryStop(out FrameBenchmarkReport report))
 
 ## The four series
 
-- `Wall` is the time between successive `Sample` calls, measured with a stopwatch timestamp.
+- `Wall` is the time between successive `Sample` calls, measured with a stopwatch timestamp. The
+  first `Sample` call after `Start` only sets the baseline, so a window of N calls records N-1
+  wall samples.
 - `MainThread` is the CPU main thread frame time from a profiler recorder.
 - `RenderThread` is the CPU render thread frame time from a profiler recorder.
 - `Gpu` is the GPU frame time from a profiler recorder.
