@@ -92,16 +92,23 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
              * int[][a, b].
              */
             ITypeSymbol baseElement = array.ElementType;
-            StringBuilder suffix = new StringBuilder();
-            while (baseElement is IArrayTypeSymbol inner)
+            StringBuilder suffix = StringBuilderPool.Rent();
+            try
             {
-                suffix.Append('[').Append(new string(',', inner.Rank - 1)).Append(']');
-                baseElement = inner.ElementType;
-            }
+                while (baseElement is IArrayTypeSymbol inner)
+                {
+                    suffix.Append('[').Append(new string(',', inner.Rank - 1)).Append(']');
+                    baseElement = inner.ElementType;
+                }
 
-            _creationPrefix =
-                "new " + baseElement.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            _creationSuffix = suffix.ToString();
+                _creationPrefix =
+                    "new " + baseElement.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+                _creationSuffix = suffix.ToString();
+            }
+            finally
+            {
+                StringBuilderPool.Return(suffix);
+            }
         }
 
         private static string Dimension(int axis)

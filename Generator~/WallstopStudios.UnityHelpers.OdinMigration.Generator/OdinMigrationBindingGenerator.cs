@@ -66,47 +66,55 @@ namespace WallstopStudios.UnityHelpers.OdinMigration.Generator
                     + Literal("[" + new string(',', array.Rank - 1) + "]");
             }
             INamedTypeSymbol named = (INamedTypeSymbol)type;
-            StringBuilder name = new StringBuilder(Literal(MetadataName(named)));
-            Stack<INamedTypeSymbol> owners = new Stack<INamedTypeSymbol>();
-            for (INamedTypeSymbol owner = named; owner != null; owner = owner.ContainingType)
+            StringBuilder name = StringBuilderPool.Rent();
+            try
             {
-                owners.Push(owner);
-            }
-            bool first = true;
-            foreach (INamedTypeSymbol owner in owners)
-            {
-                foreach (ITypeSymbol argument in owner.TypeArguments)
+                name.Append(Literal(MetadataName(named)));
+                Stack<INamedTypeSymbol> owners = new Stack<INamedTypeSymbol>();
+                for (INamedTypeSymbol owner = named; owner != null; owner = owner.ContainingType)
                 {
-                    name.Append(" + ").Append(Literal(first ? "[[" : ",[")).Append(" + ");
-                    first = false;
-                    ITypeSymbol runtimeArgument =
-                        argument is IDynamicTypeSymbol ? compilation.ObjectType : argument;
-                    if (TypeNaming.IsNameable(runtimeArgument, compilation))
+                    owners.Push(owner);
+                }
+                bool first = true;
+                foreach (INamedTypeSymbol owner in owners)
+                {
+                    foreach (ITypeSymbol argument in owner.TypeArguments)
                     {
-                        name.Append("typeof(")
-                            .Append(
-                                runtimeArgument.ToDisplayString(
-                                    SymbolDisplayFormat.FullyQualifiedFormat
+                        name.Append(" + ").Append(Literal(first ? "[[" : ",[")).Append(" + ");
+                        first = false;
+                        ITypeSymbol runtimeArgument =
+                            argument is IDynamicTypeSymbol ? compilation.ObjectType : argument;
+                        if (TypeNaming.IsNameable(runtimeArgument, compilation))
+                        {
+                            name.Append("typeof(")
+                                .Append(
+                                    runtimeArgument.ToDisplayString(
+                                        SymbolDisplayFormat.FullyQualifiedFormat
+                                    )
                                 )
-                            )
-                            .Append(").AssemblyQualifiedName");
+                                .Append(").AssemblyQualifiedName");
+                        }
+                        else
+                        {
+                            name.Append(RuntimeFullNameExpression(runtimeArgument, compilation))
+                                .Append(" + ")
+                                .Append(Literal(", "))
+                                .Append(" + ")
+                                .Append(AssemblyNameExpression(runtimeArgument, compilation));
+                        }
+                        name.Append(" + ").Append(Literal("]"));
                     }
-                    else
-                    {
-                        name.Append(RuntimeFullNameExpression(runtimeArgument, compilation))
-                            .Append(" + ")
-                            .Append(Literal(", "))
-                            .Append(" + ")
-                            .Append(AssemblyNameExpression(runtimeArgument, compilation));
-                    }
+                }
+                if (!first)
+                {
                     name.Append(" + ").Append(Literal("]"));
                 }
+                return name.ToString();
             }
-            if (!first)
+            finally
             {
-                name.Append(" + ").Append(Literal("]"));
+                StringBuilderPool.Return(name);
             }
-            return name.ToString();
         }
 
         private static string AssemblyNameExpression(ITypeSymbol type, Compilation compilation)
@@ -410,50 +418,57 @@ namespace WallstopStudios.UnityHelpers.OdinMigration.Generator
             string key = qualified + "." + name;
             if (!accessors.ContainsKey(key))
             {
-                StringBuilder source = new StringBuilder();
-                bool namespaced = !owner.ContainingNamespace.IsGlobalNamespace;
-                if (namespaced)
+                StringBuilder source = StringBuilderPool.Rent();
+                try
                 {
-                    source
-                        .Append("namespace ")
-                        .Append(owner.ContainingNamespace.ToDisplayString())
-                        .Append(" {");
-                }
-                Stack<INamedTypeSymbol> containers = new Stack<INamedTypeSymbol>();
-                for (
-                    INamedTypeSymbol current = owner;
-                    current != null;
-                    current = current.ContainingType
-                )
-                {
-                    containers.Push(current);
-                }
-                int depth = containers.Count;
-                foreach (INamedTypeSymbol container in containers)
-                {
-                    source.Append("partial class @").Append(container.Name).Append(" {");
-                }
-                source
-                    .Append("internal static global::")
-                    .Append(BindingNamespace)
-                    .Append(
-                        restore
-                            ? ".OdinMigrationDictionaryRestore "
-                            : ".OdinMigrationDictionaryCapture "
+                    bool namespaced = !owner.ContainingNamespace.IsGlobalNamespace;
+                    if (namespaced)
+                    {
+                        source
+                            .Append("namespace ")
+                            .Append(owner.ContainingNamespace.ToDisplayString())
+                            .Append(" {");
+                    }
+                    Stack<INamedTypeSymbol> containers = new Stack<INamedTypeSymbol>();
+                    for (
+                        INamedTypeSymbol current = owner;
+                        current != null;
+                        current = current.ContainingType
                     )
-                    .Append(name)
-                    .Append("() { return ")
-                    .Append(expression)
-                    .Append("; }");
-                for (int index = 0; index < depth; ++index)
-                {
-                    source.Append('}');
+                    {
+                        containers.Push(current);
+                    }
+                    int depth = containers.Count;
+                    foreach (INamedTypeSymbol container in containers)
+                    {
+                        source.Append("partial class @").Append(container.Name).Append(" {");
+                    }
+                    source
+                        .Append("internal static global::")
+                        .Append(BindingNamespace)
+                        .Append(
+                            restore
+                                ? ".OdinMigrationDictionaryRestore "
+                                : ".OdinMigrationDictionaryCapture "
+                        )
+                        .Append(name)
+                        .Append("() { return ")
+                        .Append(expression)
+                        .Append("; }");
+                    for (int index = 0; index < depth; ++index)
+                    {
+                        source.Append('}');
+                    }
+                    if (namespaced)
+                    {
+                        source.Append('}');
+                    }
+                    accessors.Add(key, source.ToString());
                 }
-                if (namespaced)
+                finally
                 {
-                    source.Append('}');
+                    StringBuilderPool.Return(source);
                 }
-                accessors.Add(key, source.ToString());
             }
             return key + "()";
         }
@@ -768,54 +783,62 @@ namespace WallstopStudios.UnityHelpers.OdinMigration.Generator
                     {
                         continue;
                     }
-                    StringBuilder sourceArray = new StringBuilder("new " + Source + "[] {");
-                    foreach (KeyValuePair<string, SyntaxTree> source in sources)
+                    StringBuilder sourceArray = StringBuilderPool.Rent();
+                    try
                     {
-                        sourceArray
-                            .Append("new ")
-                            .Append(Source)
-                            .Append('(')
-                            .Append(Literal(source.Key))
-                            .Append(", ")
-                            .Append(Literal(Checksum(source.Value)))
-                            .Append("),");
+                        sourceArray.Append("new ").Append(Source).Append("[] {");
+                        foreach (KeyValuePair<string, SyntaxTree> source in sources)
+                        {
+                            sourceArray
+                                .Append("new ")
+                                .Append(Source)
+                                .Append('(')
+                                .Append(Literal(source.Key))
+                                .Append(", ")
+                                .Append(Literal(Checksum(source.Value)))
+                                .Append("),");
+                        }
+                        sourceArray.Append('}');
+                        string qualified = type.ToDisplayString(
+                            SymbolDisplayFormat.FullyQualifiedFormat
+                        );
+                        string registration =
+                            Registry
+                            + ".Register(new "
+                            + Binding
+                            + "(typeof("
+                            + qualified
+                            + "), "
+                            + sourceArray
+                            + ", new "
+                            + Field
+                            + "[] {"
+                            + string.Join(",", fields)
+                            + "}, "
+                            + OdinMigrationRewriteMetadata.ArrayExpression(baseEdits)
+                            + ", new global::System.Type[] {";
+                        foreach (string affected in affectedTypes)
+                        {
+                            registration += affected + ",";
+                        }
+                        registrations[qualified] =
+                            registration
+                            + "}, "
+                            + (
+                                inheritedBindingType == null
+                                    ? "null"
+                                    : "typeof("
+                                        + inheritedBindingType.ToDisplayString(
+                                            SymbolDisplayFormat.FullyQualifiedFormat
+                                        )
+                                        + ")"
+                            )
+                            + "));";
                     }
-                    sourceArray.Append('}');
-                    string qualified = type.ToDisplayString(
-                        SymbolDisplayFormat.FullyQualifiedFormat
-                    );
-                    string registration =
-                        Registry
-                        + ".Register(new "
-                        + Binding
-                        + "(typeof("
-                        + qualified
-                        + "), "
-                        + sourceArray
-                        + ", new "
-                        + Field
-                        + "[] {"
-                        + string.Join(",", fields)
-                        + "}, "
-                        + OdinMigrationRewriteMetadata.ArrayExpression(baseEdits)
-                        + ", new global::System.Type[] {";
-                    foreach (string affected in affectedTypes)
+                    finally
                     {
-                        registration += affected + ",";
+                        StringBuilderPool.Return(sourceArray);
                     }
-                    registrations[qualified] =
-                        registration
-                        + "}, "
-                        + (
-                            inheritedBindingType == null
-                                ? "null"
-                                : "typeof("
-                                    + inheritedBindingType.ToDisplayString(
-                                        SymbolDisplayFormat.FullyQualifiedFormat
-                                    )
-                                    + ")"
-                        )
-                        + "));";
                 }
             }
             if (registrations.Count == 0)
