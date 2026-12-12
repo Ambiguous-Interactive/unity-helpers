@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `WUH031` to report a player-assembly import of an editor-only namespace, and `EditorOnlyTypeAttribute` so referenced assemblies can mark such types ([#1358](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1358)).
 - Add opt-in `WUH032` to report a `System.Linq` import after resolving aliases in their lexical scope ([#1499](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1499)).
 - Add opt-in `WUH033` to report a manual copy loop over exact arrays or lists and name its bulk copy ([#904](https://github.com/Ambiguous-Interactive/unity-helpers/issues/904)).
+- Add `FrameBenchmark` to sample wall-clock, main-thread, render-thread and GPU frame times over a window and summarize them ([#1455](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1455)).
 
 ### Fixed
 
