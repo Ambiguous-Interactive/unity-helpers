@@ -84,6 +84,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 StopRecorders();
             }
+            Running = false;
             _wallCount = 0;
             _mainThreadCount = 0;
             _renderThreadCount = 0;
