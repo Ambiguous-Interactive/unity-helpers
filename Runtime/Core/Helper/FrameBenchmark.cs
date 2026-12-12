@@ -90,7 +90,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _renderThreadCount = 0;
             _gpuCount = 0;
             _frames = 0;
-            _lastTimestamp = Stopwatch.GetTimestamp();
             try
             {
                 _mainThreadRecorder = ProfilerRecorder.StartNew(
@@ -117,6 +116,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 StopRecorders();
                 throw;
             }
+            _lastTimestamp = Stopwatch.GetTimestamp();
             Running = true;
         }
 
