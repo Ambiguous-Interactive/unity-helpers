@@ -92,8 +92,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 sum += sample;
             }
             double meanSeconds = sum / count;
-            // Finite samples can still overflow the sum, and compensated summation cannot fix a sum past
-            // double.MaxValue, so fall back to an incremental mean that never exceeds the largest sample.
+            /*
+             * Finite samples can still overflow the sum, and compensated summation cannot fix a sum past
+             * double.MaxValue, so fall back to an incremental mean that never exceeds the largest sample.
+             */
             if (!meanSeconds.IsFinite())
             {
                 meanSeconds = 0d;
