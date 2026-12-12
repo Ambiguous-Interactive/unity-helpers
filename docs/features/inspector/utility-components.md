@@ -924,15 +924,14 @@ does not silently substitute a generated shape. It retries when the sprite/setti
 or bake and manage the shapes yourself. Exact tracing allocates while rebuilding; unchanged frames
 reuse the collider.
 
-**Editor migration:** `OnValidate()` now resolves only this component's references in the Editor,
-including Editor Play Mode. It does not write the collider, so repeated validation during Undo/Redo
-cannot overwrite the restored polygon. Inspector edits and the match button still rebuild
-immediately, recording both the component and the selected collider for Undo and prefab overrides.
-Editor scripts that previously called `OnValidate()` to regenerate geometry must call the synchronous
-`RebuildCollider()` command instead. Likewise, raw `SerializedObject` edits leave geometry unchanged
-until that command is called; record Undo for both objects before rebuilding from your own tool.
-`Awake` and `Update` use the explicit command automatically. In players, the existing `OnValidate()`
-entry point remains an alias for rebuilding.
+**In the Editor:** `OnValidate()` resolves only this component's references, including in Editor
+Play Mode. It does not write the collider, so repeated validation during Undo/Redo cannot overwrite
+the restored polygon. Inspector edits and the match button rebuild immediately, recording both the
+component and the selected collider for Undo and prefab overrides. Regenerating geometry from editor
+scripts requires calling the synchronous `RebuildCollider()` command. Raw `SerializedObject` edits
+leave geometry unchanged until that command is called; record Undo for both objects before
+rebuilding from your own tool. `Awake` and `Update` use the explicit command automatically. In
+players, `OnValidate()` is an alias for rebuilding.
 
 The reader and boundary tracer are also independent APIs:
 

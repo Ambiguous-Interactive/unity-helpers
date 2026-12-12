@@ -37,7 +37,7 @@
 
 **Reduce time spent on boilerplate and focus more on features.**
 
-Unity Helpers provides tested utilities for common Unity patterns. Benchmarks show 10-15x faster random generation than Unity.Random (see [performance docs](./performance/random-performance.md)), O(log n) spatial queries, and declarative inspector attributes that reduce custom editor code.
+Unity Helpers provides tested utilities for common Unity patterns. Random generators use thread-local instances unless `SINGLE_THREADED` is defined, in which case they use one static instance (see [performance docs](./performance/random-performance.md)). SquirrelRandom, UnityRandom and PerlinNoise expose one shared instance in every configuration. Spatial queries on the pruning trees skip nodes outside the query region, and declarative inspector attributes reduce custom editor code.
 
 ---
 
@@ -59,10 +59,10 @@ External .NET projects that compile package sources with Unity compatibility shi
 **What makes this different:**
 
 - 🎨 **Inspector tooling**: Grouping, buttons, conditional display, toggle grids. Covers common use cases similar to Odin Inspector; for advanced scenarios, see the [feature comparison](./guides/odin-migration-guide.md)
-- ⚡ **10-15x faster** random generation than Unity.Random in benchmarks (see performance docs for details)
+- ⚡ **Random generation** with thread-local instances unless `SINGLE_THREADED` is defined (see [performance docs](./performance/random-performance.md) for benchmarks)
 - 🔌 **Reduced boilerplate** component wiring with attributes
 - 🎮 **Designer-friendly** effects system (buffs/debuffs as ScriptableObjects)
-- 🌳 **O(log n)** spatial queries instead of O(n) loops
+- 🌳 **Pruning** spatial queries that skip nodes outside the query region instead of scanning every element
 - 🛠️ **30+ editor tools** that automate sprite/animation workflows
 - ✅ **20,000+ tests**
 
@@ -99,8 +99,8 @@ External .NET projects that compile package sources with Unity compatibility shi
 | 🎨 Writing custom editors            | [**Inspector Tooling**](#1-inspector-tooling) - Inspector tooling for common use cases | ~2 minutes    |
 | 🐌 Writing `GetComponent` everywhere | [**Relational Components**](#2-auto-wire-components) - Auto-wire with attributes       | ~2 minutes    |
 | 🎮 Need buffs/debuffs system         | [**Effects System**](#3-data-driven-effects) - Designer-friendly ScriptableObjects     | ~5 minutes    |
-| 🔍 Slow spatial searches             | [**Spatial Trees**](#spatial-trees) - O(log n) queries                                 | ~5 minutes    |
-| 🎲 Random is too slow/limited        | [**PRNG.Instance**](#random-number-generators) - 10-15x faster in benchmarks           | ~1 minute     |
+| 🔍 Slow spatial searches             | [**Spatial Trees**](#spatial-trees) - region-pruning queries                           | ~5 minutes    |
+| 🎲 Random is too slow/limited        | [**PRNG.Instance**](#random-number-generators) - per-thread PRNG generators            | ~1 minute     |
 | 💾 Need save/load system             | [**Serialization**](#4-unity-aware-serialization) - Unity types just work              | ~10 minutes   |
 | 🛠️ Manual sprite workflows           | [**Editor Tools**](#editor-tools) - 30+ automation tools                               | ~3 minutes    |
 
@@ -273,7 +273,7 @@ void ProcessEnemies(QuadTree2D<Enemy> enemyTree) {
 
 **Why this matters:**
 
-- Stable 60 FPS under load (no GC spikes)
+- Buffer reuse avoids allocating a new result list for every query
 - AI systems querying hundreds of neighbors per frame
 - Particle systems with thousands of particles
 - Works for List, HashSet, Stack, Queue, and Arrays
@@ -364,14 +364,14 @@ string apiKey = "user_name".ToPascalCase();  // "UserName"
 
 These utilities solve specific problems that are time-consuming to implement yourself:
 
-| Feature                                                                                | What It Does                                                               | Benefit                                |
-| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- | -------------------------------------- |
-| **[Predictive Targeting](./features/utilities/helper-utilities.md#predictive-aiming)** | Accurate ballistics for turrets/missiles in one call                       | Simplifies implementation              |
-| **[Coroutine Jitter](./features/utilities/math-and-extensions.md#unity-extensions)**   | Prevents 100 enemies polling on same frame                                 | Reduces frame spikes                   |
-| **[IL-Emitted Reflection](./features/utilities/reflection-helpers.md)**                | Faster than System.Reflection; the margin varies by operation, IL2CPP safe | Improves serialization performance     |
-| **[SmartDestroy()](./features/utilities/helper-utilities.md#smart-destruction)**       | Editor/runtime safe destruction (no scene corruption)                      | Works across editor and runtime        |
-| **[Convex/Concave Hulls](./features/spatial/hulls.md)**                                | Generate territory borders from point clouds                               | Avoids manual hull calculation         |
-| **[Logging Extensions](./features/logging/logging-extensions.md)**                     | Rich tags, thread-aware logs, per-object toggles                           | Keeps consoles readable and actionable |
+| Feature                                                                                | What It Does                                          | Benefit                                |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------- | -------------------------------------- |
+| **[Predictive Targeting](./features/utilities/helper-utilities.md#predictive-aiming)** | Accurate ballistics for turrets/missiles in one call  | Simplifies implementation              |
+| **[Coroutine Jitter](./features/utilities/math-and-extensions.md#unity-extensions)**   | Prevents 100 enemies polling on same frame            | Reduces frame spikes                   |
+| **[IL-Emitted Reflection](./features/utilities/reflection-helpers.md)**                | Cached delegates where supported, IL2CPP safe         | Avoids repeated reflection dispatch    |
+| **[SmartDestroy()](./features/utilities/helper-utilities.md#smart-destruction)**       | Editor/runtime safe destruction (no scene corruption) | Works across editor and runtime        |
+| **[Convex/Concave Hulls](./features/spatial/hulls.md)**                                | Generate territory borders from point clouds          | Avoids manual hull calculation         |
+| **[Logging Extensions](./features/logging/logging-extensions.md)**                     | Rich tags, thread-aware logs, per-object toggles      | Keeps consoles readable and actionable |
 
 ---
 
@@ -522,13 +522,13 @@ Unity Helpers is **multiplatform compatible** including:
 
 ### WebGL and Single-Threaded Optimization
 
-Unity Helpers includes a `SINGLE_THREADED` scripting define symbol for WebGL and other single-threaded environments. When enabled, the library automatically uses optimized code paths that eliminate threading overhead:
+Unity Helpers includes a `SINGLE_THREADED` scripting define symbol for WebGL and other single-threaded environments. When enabled, the library uses non-concurrent code paths:
 
 **Optimized systems with SINGLE_THREADED:**
 
 - **Buffers & Pooling** - Uses `Stack<T>` and `Dictionary<T>` instead of `ConcurrentBag<T>` and `ConcurrentDictionary<T>`
 - **Random Number Generation** - Static instances instead of `ThreadLocal<T>`
-- **Reflection Caches** - Non-concurrent dictionaries for faster lookups
+- **Reflection Caches** - Non-concurrent dictionaries, so lookups need no synchronization
 - **Thread Pools** - SingleThreadedThreadPool disabled (not needed on WebGL)
 
 **How to enable:**
@@ -539,7 +539,7 @@ Unity automatically defines `UNITY_WEBGL` for WebGL builds. To enable SINGLE_THR
 2. Add `SINGLE_THREADED` for WebGL platform
 3. Or use in your `csc.rsp` file: `-define:SINGLE_THREADED`
 
-**Performance impact:** 10-20% faster hot path operations on single-threaded platforms by avoiding unnecessary synchronization overhead.
+On a single-threaded platform, these paths avoid synchronization primitives the target does not need.
 
 ### IL2CPP and AOT Serialization
 
@@ -1061,7 +1061,7 @@ Unity Helpers includes 30+ editor tools to streamline your workflow:
 - **Validation**: Prefab Checker with validation rules
 - **Automation**: ScriptableObject Singleton Creator, Attribute Cache Generator
 - **Generated Scenes and Prefabs**: [SceneCanonicalizer](./features/editor-tools/scene-canonicalization.md) produces stable local identifiers and document order, with explicit or opt-in automatic processing.
-- **Compilation**: Request a manual script compilation via `Tools > Wallstop Studios > Unity Helpers > Request Script Compilation` or use the default shortcut (**Ctrl/Cmd + Alt + R**) registered with Unity’s Shortcut Manager (listed under _Wallstop / Request Script Compilation_). The shortcut now forces an `AssetDatabase.Refresh` before requesting compilation and logs whenever Unity is already compiling, so scripts added outside the editor are imported even while Unity is unfocused.
+- **Compilation**: Request a manual script compilation via `Tools > Wallstop Studios > Unity Helpers > Request Script Compilation` or use the default shortcut (**Ctrl/Cmd + Alt + R**) registered with Unity’s Shortcut Manager (listed under _Wallstop / Request Script Compilation_). The shortcut forces an `AssetDatabase.Refresh` before requesting compilation and logs whenever Unity is already compiling, so scripts added outside the editor are imported even while Unity is unfocused.
 
 [📖 Complete Editor Tools Documentation](./features/editor-tools/editor-tools-guide.md)
 
@@ -1248,15 +1248,14 @@ Unity Helpers is built with performance as a top priority:
 
 **Random Number Generation:**
 
-- Benchmarks show 10-15x faster generation than Unity.Random. Results vary by generator and operation; see performance documentation for details.
-- Zero GC pressure with thread-local instances
+- Random generation is benchmarked per generator and operation, so results vary by generator and operation; see performance documentation for details.
+- Zero GC pressure with thread-local instances (one static instance when `SINGLE_THREADED` is defined; SquirrelRandom, UnityRandom and PerlinNoise share one instance)
 - [📊 Full Random Performance Benchmarks](./performance/random-performance.md)
 
 **Spatial Queries:**
 
-- O(log n) tree queries vs O(n) linear search
-- Significant speedup for large datasets due to O(log n) complexity
-- QuadTree2D: 10,000 objects = ~13 checks vs 10,000 checks
+- Region queries skip nodes outside the query region on the pruning trees instead of scanning every element
+- QuadTree2D and KdTree2D queries skip nodes outside the query region. KdTree3D range queries skip nodes whose boundary misses the query sphere bounds. KdTree3D bounds queries that miss the tree bounds return no elements without examining any; intersecting bounds queries examine every stored element
 - [📊 2D Performance Benchmarks](./performance/spatial-tree-2d-performance.md)
 - [📊 3D Performance Benchmarks](./performance/spatial-tree-3d-performance.md)
 
@@ -1268,8 +1267,8 @@ Unity Helpers is built with performance as a top priority:
 
 **Reflection:**
 
-- Cached delegates outperform raw `System.Reflection`: the committed Windows benchmarks measure up to 10x for boxed access and up to ~320x for typed access, with a few boxed property reads at parity
-- Safe for IL2CPP and AOT platforms; capability overrides (`ReflectionHelpers.OverrideReflectionCapabilities`) let tests force expression/IL fallbacks
+- Cached delegates avoid raw `System.Reflection` dispatch on paths that create delegates; reflection fallback paths (for example field access on IL2CPP) can still dispatch per call. Benchmark results vary by operation
+- Safe for IL2CPP and AOT platforms, where expression and dynamic-IL compilation fall back to reflection
 - Run the benchmarks via **ReflectionPerformanceTests.Benchmark** (EditMode Test Runner) and commit the updated markdown section
 - [📘 Reflection Helpers Guide](./features/utilities/reflection-helpers.md) and [📊 Benchmarks](./performance/reflection-performance.md)
 
@@ -1351,15 +1350,15 @@ See more details in [CONTRIBUTING](./project/contributing.md).
 
 This project is licensed under the MIT License - see the [LICENSE](./project/license.md) file for details.
 
-## 2.0 Release Notes (Highlights)
+## Serialization Notes
 
-- BinaryFormatter deprecated, still functional for trusted/legacy data:
+- BinaryFormatter is deprecated but remains functional for trusted/legacy data:
   - `SerializationType.SystemBinary` is `[Obsolete]`. Use `SerializationType.Json` (System.Text.Json + Unity converters) or `SerializationType.Protobuf` (protobuf-net) for new work. Keep BinaryFormatter for trusted, non‑portable data only.
 
 - GameObject JSON converter outputs structured JSON:
-  - `GameObjectConverter` now writes a JSON object with `name`, `type` (assembly-qualified), and `instanceId` rather than a stringified placeholder.
+  - `GameObjectConverter` writes a JSON object with `name`, `type` (assembly-qualified), and `instanceId` rather than a stringified placeholder.
 
-- Build reliability improvements:
-  - Guarded stray `UnityEditor` imports in runtime files to ensure clean player builds.
+- Player builds:
+  - Runtime files avoid stray `UnityEditor` imports, which keeps player builds clean.
 
 See [Serialization guide](./features/serialization/serialization.md) for AOT/IL2CPP guidance and Unity JSON options, and [Editor tools guide](./features/editor-tools/editor-tools-guide.md) for Editor tool usage details.
