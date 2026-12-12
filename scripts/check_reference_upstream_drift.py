@@ -251,6 +251,8 @@ def download(url: str) -> bytes:
 
 
 def audit_entries(entries: list[Entry], loader: Callable[[str], bytes] = download) -> Report:
+    if any("status" not in entry for entry in entries):
+        raise ValueError("Every entry needs an explicit status.")
     pinned = [entry for entry in entries if entry.get("status") == "pinned"]
     if not pinned:
         raise ValueError("At least one pinned reference source is required.")

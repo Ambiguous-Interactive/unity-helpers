@@ -208,6 +208,15 @@ def test_inventory_only_audit_is_not_success() -> None:
         audit.audit_entries([entry])
 
 
+def test_statusless_entry_fails_audit_directly(manifest: dict[str, object]) -> None:
+    entries = audit.validate_manifest(manifest)
+    entries[0] = cast(
+        "audit.Entry", {key: value for key, value in entries[0].items() if key != "status"}
+    )
+    with pytest.raises(ValueError, match="explicit status"):
+        audit.audit_entries(entries)
+
+
 @pytest.mark.parametrize("status", ["current", "drifted", "unavailable"])
 def test_audit_outcomes(manifest: dict[str, object], status: str) -> None:
     content = b"known upstream source"
