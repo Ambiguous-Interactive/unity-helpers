@@ -5,6 +5,8 @@
 // "Math for Game Programmers: Noise-Based RNG", https://youtu.be/LWFzPP8ZbdU?t=2673. This
 // implementation follows the approach presented there; the design is the original author's. The
 // upstream license is not recorded in this repository. See docs/project/third-party-notices.md.
+// Upstream status: unverified; follows the GDC talk, with no code upstream
+// or license recorded to pin.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

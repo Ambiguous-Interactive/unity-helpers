@@ -1097,6 +1097,7 @@
     "heapifies",
     "heapify",
     "Holo",
+    "Hoven",
     "hotpath",
     "hotpaths",
     "Hsva",
@@ -1159,6 +1160,7 @@
     "Oehlschlägel",
     "Oehlschlegel",
     "OFS",
+    "orlp",
     "osc",
     "otf",
     "pby",
@@ -1220,6 +1222,7 @@
     "rtree",
     "RTSL",
     "Sascha",
+    "scandum",
     "Schwarz",
     "Sebastiano",
     "Selbert",
@@ -1306,7 +1309,8 @@
     "axb",
     "XCS",
     "PRRT",
-    "jsonutility"
+    "jsonutility",
+    "trinkle"
   ],
   "flagWords": [],
   "minWordLength": 3,

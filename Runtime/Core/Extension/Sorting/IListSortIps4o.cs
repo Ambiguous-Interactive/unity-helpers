@@ -5,6 +5,8 @@
 // Michael Axtmann, Sascha Witt, Daniel Ferizovic, and Peter Sanders, https://arxiv.org/abs/1705.02257.
 // This is an independent implementation of a published algorithm; the design is the original authors'.
 // See docs/project/third-party-notices.md.
+// Independent single-threaded implementation of the published paper,
+// https://arxiv.org/abs/1705.02257; no code upstream pinned.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

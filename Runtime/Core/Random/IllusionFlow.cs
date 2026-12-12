@@ -5,6 +5,8 @@
 // https://github.com/wstaffordp/illusionflow. This is an adaptation of that work; the design is the
 // original author's. The upstream license is not recorded in this repository.
 // See docs/project/third-party-notices.md.
+// Upstream status: offline (wstaffordp/illusionflow returns 404 at audit);
+// this file is the preserved reference. See scripts/reference-upstreams.json.
 
 /*
     IllusionFlow is a significant enhancement upon the classic XoroShiroRandom discovered by Will Stafford Parsons.

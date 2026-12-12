@@ -4,6 +4,9 @@
 // The algorithm in this file is Grail Sort, by Mrrl (Andrey Astrelin), MIT License,
 // https://github.com/Mrrl/GrailSort. This is an adaptation of that work; the design is the original
 // author's. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/Mrrl/GrailSort at commit
+// e1e08788b85d92c594f5953e844b5210e4f57121 (GrailSort.h, MIT License). See
+// scripts/reference-upstreams.json.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

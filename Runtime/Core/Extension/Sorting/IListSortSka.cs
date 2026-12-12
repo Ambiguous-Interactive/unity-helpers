@@ -5,6 +5,8 @@
 // https://probablydance.com/2016/12/27/i-wrote-a-faster-sorting-algorithm/. This is an adaptation of
 // that work; the design is the original author's. The upstream license is not recorded in this
 // repository. See docs/project/third-party-notices.md.
+// Upstream status: unverified; no upstream source file that can be pinned or license
+// recorded. See scripts/reference-upstreams.json.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension
@@ -21,7 +23,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// </summary>
         /// <remarks>
         /// Implementation reference: Ska Sort by Malte Skarupke, https://probablydance.com/2016/12/27/i-wrote-a-faster-sorting-algorithm/.
-        /// This adaptation applies multi-way partitioning with ninther sampling and tail recursion elimination.
+        /// This adaptation applies multi-way partitioning with five-position median-of-five pivot selection for ranges of at least 64 elements and tail recursion elimination.
         /// </remarks>
         public static void SkaSort<T, TComparer>(this IList<T> list, TComparer comparer)
             where TComparer : IComparer<T>

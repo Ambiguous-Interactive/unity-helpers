@@ -3,8 +3,12 @@
 //
 // The algorithm in this file is PowerSort+, from the published work of Sebastian Wild and Martin
 // Nebel. This is an independent implementation of a published algorithm; the design is the original
-// authors'. No upstream URL or license is recorded in this repository.
+// authors'. The PowerSort paper's URL is recorded in
+// scripts/reference-upstreams.json; no separate PowerSort+ upstream URL or license is recorded in this repository.
 // See docs/project/third-party-notices.md.
+// Independent implementation of the published work (Wild & Nebel, building
+// on https://arxiv.org/abs/1805.04154); no separate upstream URL or license
+// recorded, and none is pinned.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

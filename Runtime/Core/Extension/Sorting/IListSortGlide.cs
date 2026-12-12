@@ -5,6 +5,9 @@
 // Lukas Bergdoll (Voultapher), Apache License 2.0 / MIT License (dual-licensed),
 // https://github.com/Voultapher/sort-research-rs. This is an adaptation of that work; the design is
 // the original authors'. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/orlp/glidesort at commit
+// a9bac7f27179d7d2d97ab6fdebbd42dd6477de3d (MIT OR Apache-2.0); sort-research-rs
+// delegates to the glidesort crate pinned here. Local gallop trigger is 7.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

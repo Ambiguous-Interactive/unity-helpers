@@ -5,6 +5,10 @@
 // (a = 1664525, c = 1013904223, m = 2^32) popularized by Press et al., "Numerical Recipes in C"
 // (ranqd1), after Knuth and H. W. Lewis. This is an independent implementation of a published
 // algorithm. See docs/project/third-party-notices.md.
+// Independent implementation of the published Numerical Recipes ranqd1
+// constants (a = 1664525, c = 1013904223, m = 2^32); no code upstream pinned.
+// Reference: https://en.wikipedia.org/wiki/Linear_congruential_generator
+// (see scripts/reference-upstreams.json).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

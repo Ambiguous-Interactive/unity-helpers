@@ -2,9 +2,12 @@
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
 // The algorithm in this file is ipnsort, from the sort-research-rs project by Lukas Bergdoll
-// (Voultapher) and Orson Peters, Apache License 2.0 / MIT License (dual-licensed),
+// (Voultapher) and Orson Peters, Apache License 2.0,
 // https://github.com/Voultapher/sort-research-rs. This is an adaptation of that work; the design is
 // the original authors'. See docs/project/third-party-notices.md.
+// Reference pin: ipnsort in https://github.com/Voultapher/sort-research-rs at
+// commit 8d3eae46244e527554a302dce8358966d1cf7f22 (Apache-2.0).
+// Local constants: insertion threshold 32, heapsort fallback at depth limit 0.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

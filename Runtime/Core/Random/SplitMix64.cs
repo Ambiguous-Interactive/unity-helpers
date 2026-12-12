@@ -5,6 +5,9 @@
 // CC0 1.0 Universal (Public Domain), https://prng.di.unimi.it/splitmix64.c. The SplitMix design
 // was introduced by Guy L. Steele Jr., Doug Lea, and Christine H. Flood in 2014.
 // See docs/project/third-party-notices.md.
+// Reference pin by SHA-256 (unversioned upstream file):
+// https://prng.di.unimi.it/splitmix64.c (CC0 1.0 Universal). See
+// scripts/reference-upstreams.json.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

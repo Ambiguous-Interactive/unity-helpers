@@ -1,10 +1,14 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
-// The algorithm in this file is Fluxsort, from the sort-research-rs project by Lukas Bergdoll
-// (Voultapher) and Orson Peters, Apache License 2.0 / MIT License (dual-licensed),
-// https://github.com/Voultapher/sort-research-rs. This is an adaptation of that work; the design is
+// The algorithm in this file is Fluxsort (scandum fluxsort.h by Igor van den Hoven, MIT
+// License), vendored in the sort-research-rs project by Lukas Bergdoll (Voultapher) and
+// Orson Peters, Apache License 2.0, https://github.com/Voultapher/sort-research-rs. This is an adaptation of that work; the design is
 // the original authors'. See docs/project/third-party-notices.md.
+// Reference pin: scandum fluxsort.c (included by fluxsort.h) vendored in
+// sort-research-rs at commit 8d3eae46244e527554a302dce8358966d1cf7f22
+// (Igor van den Hoven, MIT License); the drift check hashes fluxsort.c.
+// Local dual-pivot partition follows Yaroslavskiy's description (threshold 27).
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

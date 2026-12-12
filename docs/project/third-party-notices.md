@@ -45,7 +45,7 @@ This package contains third-party software components governed by the license(s)
 
 ## Sorting Algorithms
 
-The following sorting algorithm implementations in `Runtime/Core/Extension/Sorting/` are adapted from or inspired by third-party sources.
+The following sorting algorithm implementations in `Runtime/Core/Extension/Sorting/` are adapted from or inspired by third-party sources. The authoritative per-algorithm inventory — upstream URL, pinned commit or SHA-256, license, status (`pinned`, `offline`, `unverified`, `original`, or `published`), and documented deviations — is `scripts/reference-upstreams.json`, hash-checked weekly for pinned entries by the reference-upstream-drift workflow.
 
 ### Pattern-Defeating QuickSort (pdqsort)
 
@@ -56,7 +56,8 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
 - Notes: This package's `PatternDefeatingQuickSort` is a pdqsort-inspired median-of-three
   introsort over `IList<T>`. It does not implement the upstream bad-partition detection,
   pattern-breaking swaps, ninther pivot, or bounded partial insertion pass. Its public name is
-  retained for compatibility; upstream parity remains tracked in issue #756. Comparison based on
+  retained for compatibility; upstream parity is not claimed (see the deviations recorded in
+  `scripts/reference-upstreams.json`, issue #756). Comparison based on
   [pdqsort commit `b1ef26a`](https://github.com/orlp/pdqsort/blob/b1ef26a55cdb60d236a5cb199c4234c704f46726/pdqsort.h).
 
 ### Grail Sort
@@ -88,7 +89,7 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
 - Description: Modern high-performance sorting algorithms from the sort-research-rs project.
 - Authors: Orson Peters, Lukas Bergdoll (Voultapher)
 - Upstream: [GitHub repository](https://github.com/Voultapher/sort-research-rs)
-- License: Apache License 2.0 / MIT License (dual-licensed)
+- License: Glidesort is MIT OR Apache-2.0 (its Cargo.toml at the pin); Ipnsort is Apache License 2.0 (the pin's only license file); the pinned Fluxsort file is MIT License (scandum, Igor van den Hoven)
 - Notes: C# adaptations of Glidesort (stable galloping merges), Fluxsort (dual-pivot quicksort), and Ipnsort (introspective quicksort with median-of-medians).
 
 ### IPS4o Sort
@@ -105,11 +106,11 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
 - Author: Gary Gende
 - Upstream: [GitHub repository](https://github.com/gendeg/YamSort)
 - License: MIT License
-- Notes: Adaptation in `Runtime/Core/Extension/Sorting/IListSortYam.cs` replaces the upstream `Span`/`IComparable` surface with `IList<T>` and an explicit comparer. Upstream drift detection is pinned to commit `aa849b59618ab0c0faf090f7c93f8b248ba1d94a`; this pin is not the family-wide parity audit tracked in issue #756.
+- Notes: Adaptation in `Runtime/Core/Extension/Sorting/IListSortYam.cs` replaces the upstream `Span`/`IComparable` surface with `IList<T>` and an explicit comparer. Upstream drift detection is pinned to commit `aa849b59618ab0c0faf090f7c93f8b248ba1d94a`; the family-wide inventory for every sort, with documented deviations per entry, is in `scripts/reference-upstreams.json` (issue #756).
 
 ## Random Number Generators
 
-The following PRNG implementations in `Runtime/Core/Random/` are adapted from or inspired by third-party sources.
+The following PRNG implementations in `Runtime/Core/Random/` are adapted from or inspired by third-party sources. The authoritative per-generator inventory — upstream URL, pinned commit or SHA-256, license, status (`pinned`, `offline`, `unverified`, `original`, or `published`), and documented deviations — is `scripts/reference-upstreams.json`, hash-checked weekly for pinned entries by the reference-upstream-drift workflow. Generators with no upstream are marked original there and, where the metadata surface exists, in `RandomGeneratorMetadata`.
 
 ### PCG Random
 
@@ -117,7 +118,7 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 - Author: Melissa O'Neill
 - Upstream: [PCG Random website](https://www.pcg-random.org/)
 - Paper: [PCG: A Family of Simple Fast Space-Efficient Statistically Good Algorithms for Random Number Generation](https://www.pcg-random.org/paper.html)
-- License: Apache License 2.0
+- License: Apache License 2.0 OR MIT License
 - Notes: Implementation based on the reference PCG Random.
 
 ### Xoroshiro / Xoshiro / SplitMix64
@@ -152,8 +153,8 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 - Author: Wang Yi (original algorithm); cocowalla (.NET port)
 - Upstream: [GitHub repository](https://github.com/wangyi-fudan/wyhash)
 - License: The Unlicense (Public Domain)
-- .NET Reference: [cocowalla/wyhash-dotnet](https://github.com/cocowalla/wyhash-dotnet) (MIT License)
-- Notes: The package preserves the port's raw 64-bit draws for the same `ulong` seed. Wang Yi's wyhash 4.3 wyrand uses different constants. Upstream drift detection is pinned to the port's commit `3698f21da3a117cccfd323177138b15ae1a32dc7`; the current-algorithm parity audit remains in issue #757.
+- .NET Reference: [cocowalla/wyhash-dotnet](https://github.com/cocowalla/wyhash-dotnet) (Apache License 2.0)
+- Notes: The package preserves the port's raw 64-bit draws for the same `ulong` seed. Wang Yi's wyhash 4.3 wyrand uses different constants. Upstream drift detection is pinned to the port's commit `3698f21da3a117cccfd323177138b15ae1a32dc7`; the family-wide inventory for every generator is in `scripts/reference-upstreams.json` (issue #757).
 
 ### Will Stafford Parsons Algorithms
 

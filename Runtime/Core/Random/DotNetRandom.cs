@@ -1,5 +1,9 @@
 // MIT License - Copyright (c) 2024 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+//
+// Wraps System.Random (Microsoft, MIT License in the .NET runtime,
+// https://github.com/dotnet/runtime); behavior is runtime-dependent, so no
+// single upstream file is pinned (unverified). See scripts/reference-upstreams.json.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

@@ -3,8 +3,10 @@
 //
 // The algorithm in this file is wyhash/wyrand, by Wang Yi, The Unlicense (Public Domain),
 // https://github.com/wangyi-fudan/wyhash, by way of the .NET port cocowalla/wyhash-dotnet
-// (MIT License), https://github.com/cocowalla/wyhash-dotnet. This is an adaptation of that work; the
+// (Apache License 2.0), https://github.com/cocowalla/wyhash-dotnet. This is an adaptation of that work; the
 // design is the original author's. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/cocowalla/wyhash-dotnet at commit
+// 3698f21da3a117cccfd323177138b15ae1a32dc7 (WyRng.cs, Apache License 2.0).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

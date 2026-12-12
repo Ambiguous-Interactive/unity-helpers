@@ -11,7 +11,8 @@
       "localPath": "Runtime/Core/Extension/Sorting/IListSortYam.cs",
       "upstreamUrl": "https://raw.githubusercontent.com/gendeg/YamSort/main/Sort/YamSort.cs",
       "referenceCommit": "aa849b59618ab0c0faf090f7c93f8b248ba1d94a",
-      "sha256": "c1466d71cc39870bae43c00327d0d9bcd3079c1486a0a3cf2155cf5bd69f3d58"
+      "sha256": "c1466d71cc39870bae43c00327d0d9bcd3079c1486a0a3cf2155cf5bd69f3d58",
+      "status": "pinned"
     },
     {
       "name": "WyRandom",
@@ -20,7 +21,8 @@
       "localPath": "Runtime/Core/Random/WyRandom.cs",
       "upstreamUrl": "https://raw.githubusercontent.com/cocowalla/wyhash-dotnet/master/src/WyHash/WyRng.cs",
       "referenceCommit": "3698f21da3a117cccfd323177138b15ae1a32dc7",
-      "sha256": "c1466d71cc39870bae43c00327d0d9bcd3079c1486a0a3cf2155cf5bd69f3d58"
+      "sha256": "c1466d71cc39870bae43c00327d0d9bcd3079c1486a0a3cf2155cf5bd69f3d58",
+      "status": "pinned"
     }
   ],
   "cases": [

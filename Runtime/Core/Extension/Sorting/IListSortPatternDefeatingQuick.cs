@@ -4,6 +4,9 @@
 // Inspired by Pattern-Defeating Quicksort (pdqsort), by Orson Peters, zlib License,
 // https://github.com/orlp/pdqsort. This implementation is a median-of-three introsort and does
 // not reproduce upstream pattern detection. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/orlp/pdqsort at commit
+// b1ef26a55cdb60d236a5cb199c4234c704f46726 (pdqsort.h, zlib License). See
+// scripts/reference-upstreams.json for documented deviations.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

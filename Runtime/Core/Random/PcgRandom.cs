@@ -2,8 +2,10 @@
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
 // The algorithm in this file is PCG (Permuted Congruential Generator), by Melissa O'Neill,
-// Apache License 2.0, https://www.pcg-random.org/. This is an adaptation of that work; the design is
+// Apache License 2.0 OR MIT License, https://www.pcg-random.org/. This is an adaptation of that work; the design is
 // the original author's. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/imneme/pcg-cpp at commit
+// 428802d1a5634f96bcd0705fab379ff0113bcf13 (pcg_random.hpp, Apache OR MIT License).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

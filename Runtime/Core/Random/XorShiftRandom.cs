@@ -5,6 +5,8 @@
 // Statistical Software (2003), https://doi.org/10.18637/jss.v008.i14. This is an independent
 // implementation of a published algorithm; the design is the original author's.
 // See docs/project/third-party-notices.md.
+// Independent implementation of Marsaglia's published xorshift (13, 17, 5);
+// no code upstream pinned.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

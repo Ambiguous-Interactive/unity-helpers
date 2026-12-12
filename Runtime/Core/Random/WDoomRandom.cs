@@ -4,6 +4,8 @@
 // Clean-room. An "index-into-array" random number generator, inspired by id's original DOOM
 // technique. No third-party code or data is used: the table is this package's own, drawn from
 // SplitMix64 at a fixed seed and built at type load.
+// Original clean-room implementation for this package; no upstream. See
+// scripts/reference-upstreams.json.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {
@@ -68,7 +70,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     [RandomGeneratorMetadata(
         RandomQuality.Poor,
         "Index-into-array generator over a fixed 1024-entry table of 32-bit values. One entry serves one NextUint, so the period is exactly 1024 draws. Deterministic by design, not statistically random.",
-        "",
+        "Original (clean-room; this package)",
         "",
         period: "1024 draws (measured: 10 state bits live)"
     )]

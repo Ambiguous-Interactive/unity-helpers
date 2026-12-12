@@ -5,6 +5,8 @@
 // CC0 1.0 Universal (Public Domain), https://prng.di.unimi.it/xoshiro256starstar.c. This is an
 // adaptation of that work; the design is the original authors'.
 // See docs/project/third-party-notices.md.
+// Reference pin by SHA-256 (unversioned upstream file, version 1.0):
+// https://prng.di.unimi.it/xoshiro256starstar.c (CC0 1.0 Universal).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

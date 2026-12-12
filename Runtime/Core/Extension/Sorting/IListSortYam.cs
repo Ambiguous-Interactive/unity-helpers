@@ -4,6 +4,9 @@
 // The algorithm in this file is YamSort, Copyright (c) 2026 Gary Gende, MIT License,
 // https://github.com/gendeg/YamSort. This is an adaptation of that work; the design is the
 // original author's. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/gendeg/YamSort at commit
+// aa849b59618ab0c0faf090f7c93f8b248ba1d94a (MIT License). Deviations are
+// documented on YamSort below and in scripts/reference-upstreams.json.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension
