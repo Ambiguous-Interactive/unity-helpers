@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix `SquirrelRandom.Instance` sharing one instance across threads; it now returns a per-thread instance like the other generators ([#1447](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1447)).
 - Fix seeded Gaussian, exponential, Gumbel and weighted-race draws differing by platform in the last bit; they now use a deterministic logarithm, so identical seeds match on every platform ([#1506](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1506)).
 - Fix JSON loads of `Matrix4x4`, `Hash128`, `SphericalHarmonicsL2`, `RenderTextureDescriptor` and `ImmutableBitSet` misreading omitted fields; a saved default `ImmutableBitSet` (`{"capacity":0,...}`) now loads with capacity 0, not 64 ([#1457](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1457)).
 - Fix WallstopProto and hybrid `Serializer` protobuf loads refusing an empty `Uri` region, including older bytes; it now reads as `new Uri("", UriKind.Relative)`, while protobuf-net itself still reads `null` ([#1459](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1459)).

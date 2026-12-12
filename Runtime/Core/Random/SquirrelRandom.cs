@@ -82,7 +82,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         private const uint BitNoise3 = 0x1B56C4E9;
         private const int LargePrime = 198491317;
 
-        public static readonly SquirrelRandom Instance = ThreadLocalRandom<SquirrelRandom>.Instance;
+        public static SquirrelRandom Instance => ThreadLocalRandom<SquirrelRandom>.Instance;
 
         public override RandomState InternalState => BuildState(_position);
 

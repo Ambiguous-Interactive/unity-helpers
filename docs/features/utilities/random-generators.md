@@ -617,11 +617,11 @@ allocate a tail array. Calling the extension explicitly as
 <!-- doc-sample: compiles -->
 
 ```csharp
-// Safe - each thread gets its own instance
+// Safe when SINGLE_THREADED is not defined - each thread gets its own instance
 Parallel.For(0, 1000, i =>
 {
     int value = PRNG.Instance.Next(0, 100);
-    // No race conditions
+    // No race conditions (without SINGLE_THREADED)
 });
 ```
 
