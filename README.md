@@ -35,7 +35,7 @@
 
 **Reduce time spent on boilerplate and focus more on features.**
 
-Unity Helpers provides tested utilities for common Unity patterns. Random generators use thread-local instances unless `SINGLE_THREADED` is defined, in which case they use one static instance (see [performance docs](./docs/performance/random-performance.md)). UnityRandom and PerlinNoise expose one shared instance in every configuration. Spatial queries on the pruning trees skip nodes outside the query region, and declarative inspector attributes reduce custom editor code.
+Unity Helpers provides tested utilities for common Unity patterns. Random generators use thread-local instances unless `SINGLE_THREADED` is defined, in which case they use one static instance (see [performance docs](./docs/performance/random-performance.md)). SquirrelRandom, UnityRandom and PerlinNoise expose one shared instance in every configuration. Spatial queries on the pruning trees skip nodes outside the query region, and declarative inspector attributes reduce custom editor code.
 
 ---
 
@@ -1247,7 +1247,7 @@ Unity Helpers is built with performance as a top priority:
 **Random Number Generation:**
 
 - Random generation is benchmarked per generator and operation, so results vary by generator and operation; see performance documentation for details.
-- Zero GC pressure with thread-local instances (one static instance when `SINGLE_THREADED` is defined; UnityRandom and PerlinNoise share one instance)
+- Zero GC pressure with thread-local instances (one static instance when `SINGLE_THREADED` is defined; SquirrelRandom, UnityRandom and PerlinNoise share one instance)
 - [📊 Full Random Performance Benchmarks](./docs/performance/random-performance.md)
 
 **Spatial Queries:**
