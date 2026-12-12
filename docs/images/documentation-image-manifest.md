@@ -82,7 +82,7 @@ SettingsProvider before and after adding the Build Profiles group. The native
 Unity 6000.6.7 light-skin captures use the strict IMGUI executor to provide a real
 Repaint context. The temporary fixture has been removed; its source, controller,
 PNG hashes and healthy process receipts remain in the
-[qualification record](../features/editor-tools/build-profile-settings-20261114.json).
+[qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/build-profile-settings-20261114.json).
 These historical comparisons are separate from catalog regeneration.
 
 ## Generated images

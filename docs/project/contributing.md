@@ -1348,7 +1348,7 @@ excluded-source control recognizes its audit wrapper only after a complete repor
 summary with exactly the expected findings, the named audit command, and exit code one.
 Missing or fatal audit reports, other commands and other exit codes fail.
 
-The [launcher and compiler-control qualification record](./tool-launcher-control-qualification.csv)
+The [launcher and compiler-control qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/tool-launcher-control-qualification.csv)
 lists capture outcomes, source hashes and selected log hashes. Frozen original observations and
 control sources live under `scripts/`; raw logs and original executables remain in ignored `progress/`.
 The uv 0.13.8 Windows runs cover 346 passing controls, including malformed paths and metadata
