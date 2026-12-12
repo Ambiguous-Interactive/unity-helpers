@@ -361,3 +361,16 @@ this triage explicitly builds net10.0 and does not qualify Mono or native player
 The earlier recovered consumer replay measured 13 of 54 lookup/insert cells above the original
 budget. Production `IntMap` is unchanged, and
 [#1131](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1131) remains open.
+
+## December 12 JIT disassembly of the dense miss cell
+
+A minimal scratch harness (the sealed consumer sources for 3.7.1 and current `IntMap`, dedicated
+hit/miss caller loops per arm, .NET 10) measures dense-8 miss at 0.533–0.546 ns/op for 3.7.1 and
+0.538–0.546 ns/op for current across repeated runs, with hits equal as well. `DOTNET_JitDisasm`
+shows both arms inline `TryGet` at Tier1; the listings differ only in register allocation and the
+current arm's zero-key side-store guard inside the inlined body. The dense-8 miss ratio near 2x in
+the 111-row consumer harness therefore does not reproduce in a minimal caller and is a JIT
+code-layout property of that harness's compilation unit, not a production `TryGet` cost. Mono and
+native players remain unmeasured on this host. The insert overhead mechanism (dense-index arrays,
+about 31–34% more bytes per fresh build) is unchanged and remains the accepted price of the
+iteration win recorded above.

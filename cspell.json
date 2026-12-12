@@ -1310,7 +1310,8 @@
     "XCS",
     "PRRT",
     "jsonutility",
-    "trinkle"
+    "trinkle",
+    "Disasm"
   ],
   "flagWords": [],
   "minWordLength": 3,
