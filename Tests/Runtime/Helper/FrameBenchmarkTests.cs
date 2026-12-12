@@ -1,0 +1,239 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Tests.Helper
+{
+    using System;
+    using System.Collections;
+    using NUnit.Framework;
+    using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+
+    // UNH-SUPPRESS UNH008: FrameBenchmark is the sampler under test, not a performance benchmark fixture.
+    [TestFixture]
+    [Category("Fast")]
+    public sealed class FrameBenchmarkTests
+    {
+        [Test]
+        public void TryCreateReturnsFalseForEmptySamples()
+        {
+            double[] samples = Array.Empty<double>();
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsFalse(created);
+            Assert.That(summary.Count, Is.EqualTo(0));
+            Assert.That(summary, Is.EqualTo(default(FrameTimeSummary)));
+            Assert.IsTrue(summary == default(FrameTimeSummary));
+        }
+
+        [Test]
+        public void TryCreateReturnsFalseForNegativeSample()
+        {
+            double[] samples = { 0.016d, -0.001d, 0.02d };
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsFalse(created);
+            Assert.That(summary.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void TryCreateReturnsFalseForNanSample()
+        {
+            double[] samples = { 0.016d, double.NaN };
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsFalse(created);
+            Assert.That(summary.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void TryCreateReturnsFalseForInfinitySample()
+        {
+            double[] positiveSamples = { 0.016d, double.PositiveInfinity };
+            double[] negativeSamples = { 0.016d, double.NegativeInfinity };
+            Assert.IsFalse(
+                FrameTimeSummary.TryCreate(positiveSamples, out FrameTimeSummary positiveSummary)
+            );
+            Assert.That(positiveSummary.Count, Is.EqualTo(0));
+            Assert.IsFalse(
+                FrameTimeSummary.TryCreate(negativeSamples, out FrameTimeSummary negativeSummary)
+            );
+            Assert.That(negativeSummary.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void TryCreateComputesAllStatisticsForSingleSample()
+        {
+            double[] samples = { 2d };
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsTrue(created);
+            Assert.That(summary.Count, Is.EqualTo(1));
+            Assert.That(summary.MeanSeconds, Is.EqualTo(2d));
+            Assert.That(summary.MedianSeconds, Is.EqualTo(2d));
+            Assert.That(summary.P99Seconds, Is.EqualTo(2d));
+            Assert.That(summary.LongestSeconds, Is.EqualTo(2d));
+        }
+
+        [Test]
+        public void TryCreateComputesStatisticsForFourSamples()
+        {
+            double[] samples = { 1d, 2d, 3d, 4d };
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsTrue(created);
+            Assert.That(summary.Count, Is.EqualTo(4));
+            Assert.That(summary.MeanSeconds, Is.EqualTo(2.5d));
+            Assert.That(summary.MedianSeconds, Is.EqualTo(2.5d));
+            Assert.That(summary.P99Seconds, Is.EqualTo(4d));
+            Assert.That(summary.LongestSeconds, Is.EqualTo(4d));
+        }
+
+        [Test]
+        public void TryCreateComputesStatisticsAndLeavesInputUnchangedForUnsortedSamples()
+        {
+            double[] samples = { 4d, 1d, 3d, 2d };
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsTrue(created);
+            Assert.That(summary.Count, Is.EqualTo(4));
+            Assert.That(summary.MeanSeconds, Is.EqualTo(2.5d));
+            Assert.That(summary.MedianSeconds, Is.EqualTo(2.5d));
+            Assert.That(summary.P99Seconds, Is.EqualTo(4d));
+            Assert.That(summary.LongestSeconds, Is.EqualTo(4d));
+            Assert.That(samples, Is.EqualTo(new[] { 4d, 1d, 3d, 2d }));
+        }
+
+        [Test]
+        public void TryCreateComputesPercentileAndMedianForHundredSamples()
+        {
+            double[] samples = new double[100];
+            for (int index = 0; index < samples.Length; ++index)
+            {
+                samples[index] = index + 1;
+            }
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsTrue(created);
+            Assert.That(summary.Count, Is.EqualTo(100));
+            Assert.That(summary.MeanSeconds, Is.EqualTo(50.5d));
+            Assert.That(summary.MedianSeconds, Is.EqualTo(50.5d));
+            Assert.That(summary.P99Seconds, Is.EqualTo(99d));
+            Assert.That(summary.LongestSeconds, Is.EqualTo(100d));
+        }
+
+        [Test]
+        public void TryCreateKeepsMeanFiniteForOverflowingSum()
+        {
+            double[] samples = { 1e308d, 1e308d };
+            bool created = FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary);
+            Assert.IsTrue(created);
+            Assert.That(summary.Count, Is.EqualTo(2));
+            Assert.That(summary.MeanSeconds, Is.EqualTo(1e308d));
+            Assert.That(summary.LongestSeconds, Is.EqualTo(1e308d));
+            Assert.That(summary.MedianSeconds, Is.EqualTo(1e308d));
+        }
+
+        [Test]
+        public void SummaryEqualityComparesEveryStatistic()
+        {
+            double[] samples = { 1d, 2d, 3d, 4d };
+            double[] otherSamples = { 1d, 2d, 3d, 5d };
+            Assert.IsTrue(FrameTimeSummary.TryCreate(samples, out FrameTimeSummary summary));
+            Assert.IsTrue(FrameTimeSummary.TryCreate(samples, out FrameTimeSummary sameSummary));
+            Assert.IsTrue(
+                FrameTimeSummary.TryCreate(otherSamples, out FrameTimeSummary differentSummary)
+            );
+            Assert.IsTrue(summary.Equals(sameSummary));
+            Assert.IsTrue(summary.Equals((object)sameSummary));
+            Assert.IsTrue(summary == sameSummary);
+            Assert.IsFalse(summary != sameSummary);
+            Assert.That(summary.GetHashCode(), Is.EqualTo(sameSummary.GetHashCode()));
+            Assert.IsFalse(summary.Equals(differentSummary));
+            Assert.IsFalse(summary.Equals((object)differentSummary));
+            Assert.IsFalse(summary.Equals(null));
+            Assert.IsFalse(summary == differentSummary);
+            Assert.IsTrue(summary != differentSummary);
+        }
+
+        [Test]
+        public void DefaultSummaryHasZeroCount()
+        {
+            FrameTimeSummary summary = default;
+            Assert.That(summary.Count, Is.EqualTo(0));
+            Assert.That(summary.MeanSeconds, Is.EqualTo(0d));
+            Assert.That(summary.MedianSeconds, Is.EqualTo(0d));
+            Assert.That(summary.P99Seconds, Is.EqualTo(0d));
+            Assert.That(summary.LongestSeconds, Is.EqualTo(0d));
+            FrameBenchmarkReport report = default;
+            Assert.That(report.Wall.Count, Is.EqualTo(0));
+            Assert.That(report.MainThread.Count, Is.EqualTo(0));
+            Assert.That(report.RenderThread.Count, Is.EqualTo(0));
+            Assert.That(report.Gpu.Count, Is.EqualTo(0));
+            Assert.IsTrue(report == default(FrameBenchmarkReport));
+            Assert.IsFalse(report != default(FrameBenchmarkReport));
+        }
+
+        [Test]
+        public void TryStopWithoutStartReturnsFalse()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark();
+            Assert.IsFalse(benchmark.Running);
+            bool stopped = benchmark.TryStop(out FrameBenchmarkReport report);
+            Assert.IsFalse(stopped);
+            Assert.That(report, Is.EqualTo(default(FrameBenchmarkReport)));
+            Assert.That(report.Wall.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void SampleBeforeStartDoesNotThrowAndDoesNotStart()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark();
+            Assert.DoesNotThrow(() => benchmark.Sample());
+            Assert.IsFalse(benchmark.Running);
+            Assert.IsFalse(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(0));
+        }
+
+        [Test]
+        public void CapacityBelowOneIsClampedToOneFrame()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark(0);
+            benchmark.Start();
+            Assert.IsTrue(benchmark.Running);
+            benchmark.Sample();
+            benchmark.Sample();
+            benchmark.Sample();
+            bool stopped = benchmark.TryStop(out FrameBenchmarkReport report);
+            Assert.IsTrue(stopped);
+            Assert.IsFalse(benchmark.Running);
+            Assert.That(report.Wall.Count, Is.EqualTo(1));
+        }
+
+        [UnityTest]
+        public IEnumerator SamplerRecordsWallAndCounterSeries()
+        {
+            FrameBenchmark benchmark = new FrameBenchmark(128);
+            try
+            {
+                benchmark.Start();
+                for (int iteration = 0; iteration < 30; ++iteration)
+                {
+                    yield return null;
+                    benchmark.Sample();
+                }
+                bool stopped = benchmark.TryStop(out FrameBenchmarkReport report);
+                Assert.IsTrue(stopped);
+                Assert.That(report.Wall.Count, Is.EqualTo(29));
+                Assert.That(report.Wall.MeanSeconds, Is.GreaterThan(0d));
+                Assert.That(
+                    report.Wall.LongestSeconds,
+                    Is.GreaterThanOrEqualTo(report.Wall.MedianSeconds)
+                );
+                Assert.That(report.MainThread.Count, Is.LessThanOrEqualTo(26));
+                if (0 < report.MainThread.Count)
+                {
+                    Assert.That(report.MainThread.LongestSeconds, Is.GreaterThanOrEqualTo(0d));
+                    Assert.That(report.MainThread.MeanSeconds, Is.GreaterThanOrEqualTo(0d));
+                }
+            }
+            finally
+            {
+                benchmark.Dispose();
+            }
+        }
+    }
+}
