@@ -158,9 +158,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <returns><see langword="true"/> when sampling was running and at least one wall-clock frame was recorded.</returns>
         public bool TryStop(out FrameBenchmarkReport report)
         {
-            report = default;
             if (!Running)
             {
+                report = default;
                 return false;
             }
             StopRecorders();

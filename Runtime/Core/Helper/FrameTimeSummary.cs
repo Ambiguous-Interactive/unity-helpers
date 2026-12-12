@@ -75,10 +75,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             out FrameTimeSummary summary
         )
         {
-            summary = default;
             int count = samplesSeconds.Length;
             if (count == 0)
             {
+                summary = default;
                 return false;
             }
             double sum = 0d;
@@ -86,6 +86,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 if (double.IsNaN(sample) || double.IsInfinity(sample) || sample < 0d)
                 {
+                    summary = default;
                     return false;
                 }
                 sum += sample;
