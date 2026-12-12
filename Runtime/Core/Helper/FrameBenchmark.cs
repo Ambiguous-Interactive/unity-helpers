@@ -122,9 +122,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         /// <summary>Records the current frame's wall-clock time and the latest profiler frame times.</summary>
         /// <remarks>
-        /// This is a no-op while sampling is not running. Profiler counters lag four frames, so
-        /// the first four samples read no counter series and the first counter values would belong
-        /// to frames before the window.
+        /// This is a no-op while sampling is not running. The first call after
+        /// <see cref="Start"/> only sets the wall-clock baseline, so every wall sample is the time
+        /// between two successive calls. Profiler counters lag four frames, so the first four
+        /// samples read no counter series and the first counter values would belong to frames
+        /// before the window.
         /// </remarks>
         public void Sample()
         {
@@ -133,9 +135,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return;
             }
             long now = Stopwatch.GetTimestamp();
-            double wallSeconds = StopwatchTimestamp.ToSeconds(now - _lastTimestamp);
-            if (_wallCount < _capacity)
+            if (0 < _frames && _wallCount < _capacity)
             {
+                double wallSeconds = StopwatchTimestamp.ToSeconds(now - _lastTimestamp);
                 _wallSamples[_wallCount] = wallSeconds;
                 ++_wallCount;
             }

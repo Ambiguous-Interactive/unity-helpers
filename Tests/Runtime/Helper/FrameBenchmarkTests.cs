@@ -217,7 +217,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 }
                 bool stopped = benchmark.TryStop(out FrameBenchmarkReport report);
                 Assert.IsTrue(stopped);
-                Assert.That(report.Wall.Count, Is.EqualTo(30));
+                Assert.That(report.Wall.Count, Is.EqualTo(29));
                 Assert.That(report.Wall.MeanSeconds, Is.GreaterThan(0d));
                 Assert.That(
                     report.Wall.LongestSeconds,
