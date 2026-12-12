@@ -64,14 +64,14 @@ cross-checks) still hold.
 `analyzer-policy-member-order-before.png` and `analyzer-policy-member-order-after.png`
 show the real Analyzer Policy surface with the same `WUH029` query, before and after its
 catalog entry. Both use a real graphics device and the light editor skin without changing
-preferences. The [qualification record](../performance/analyzer-policy-member-order-20261114.json)
+preferences. The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/analyzer-policy-member-order-20261114.json)
 retains the temporary fixture, controller, PNG hashes, native metadata and process receipts.
 The fixture is removed after capture; these historical comparisons are separate from the
-catalog regeneration command below. The [analyzer guide](../performance/analyzers.md) shows both.
+catalog regeneration command below. The [analyzer guide](../features/analyzers.md) shows both.
 
 The string-policy comparison pair, `analyzer-policy-string-policy-before.png` and
 `analyzer-policy-string-policy-after.png`, uses the same real UI with a `WUH030`
-query. Its [qualification record](../performance/analyzer-policy-string-policy-20261114.json)
+query. Its [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/analyzer-policy-string-policy-20261114.json)
 retains the removed temporary fixture, controller, hashes, and healthy receipts.
 
 ## Build Profile settings comparison captures

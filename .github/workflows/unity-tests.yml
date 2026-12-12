@@ -494,7 +494,7 @@ jobs:
       # the PR path (the unity-benchmarks workflow commits perf results from a
       # DISPATCH run, not a PR), so that detection is intentionally DROPPED for
       # simplicity. If a perf-doc auto-update PR flow is added later, repoint a
-      # docs-only gate at docs/performance/ rather than DxMessaging's
+      # docs-only gate at Tests/PerformanceEvidence/ rather than DxMessaging's
       # docs/architecture/performance.md path.
       - name: Resolve release editor version
         id: release_version

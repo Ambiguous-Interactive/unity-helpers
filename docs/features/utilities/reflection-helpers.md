@@ -445,7 +445,7 @@ must also stay on one thread or be externally synchronized.
 ## Benchmarking & Verification
 
 Numbers and methodology live in the
-[Reflection Performance benchmarks](../../performance/reflection-performance.md).
+[Reflection Performance benchmarks](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/reflection-performance.md).
 Compare the same operation and overload, and include setup if the adapter is short-lived.
 The historical Windows table contains both wins and regressions. It is not evidence for a different
 backend or a guarantee that any typed call is allocation-free.

@@ -53,7 +53,7 @@ Quick reference for terms used throughout Unity Helpers documentation.
 - Random number generator that accepts a seed value for deterministic output
 - Same seed = same sequence of random numbers
 - Essential for replay systems, networked games, procedural generation
-- See: [Random Performance](../performance/random-performance.md)
+- See: [Random Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md)
 
 ## Data Structures
 

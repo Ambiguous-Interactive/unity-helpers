@@ -8,14 +8,14 @@ Start with `Dictionary<TKey, TValue>` and its default comparer. Choose another c
 your key domain or access contract gives you a reason. The measurements below describe one small,
 hit-only workload on Editor Mono; they do not rank every dictionary on every backend.
 
-| Your workload                     | Starting choice                                                               | Check before changing it                                              |
-| --------------------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| Enum keys                         | `Dictionary<TEnum, TValue>` with the default comparer                         | A custom comparer must preserve equality and justify its cost.        |
-| Small, dense integer indices      | Array or list                                                                 | Validate indices and account for unused slots.                        |
-| Sparse integer keys, mostly reads | `Dictionary<int, TValue>`; consider `IntMap<TValue>` after measuring          | Reserved keys, miss rate, capacity, interfaces and enumeration order. |
-| Multiple threads publish entries  | A synchronized collection or explicit locking                                 | `IntMap<TValue>` does not provide concurrent publication.             |
-| Sorted results                    | A sorted collection or an explicit sort                                       | Hash-table enumeration is not a priority or tie-breaking contract.    |
-| Unity-serialized inspector data   | A [serializable collection](../features/serialization/serialization-types.md) | Runtime dictionary speed does not supply Unity serialization.         |
+| Your workload                     | Starting choice                                                                       | Check before changing it                                              |
+| --------------------------------- | ------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Enum keys                         | `Dictionary<TEnum, TValue>` with the default comparer                                 | A custom comparer must preserve equality and justify its cost.        |
+| Small, dense integer indices      | Array or list                                                                         | Validate indices and account for unused slots.                        |
+| Sparse integer keys, mostly reads | `Dictionary<int, TValue>`; consider `IntMap<TValue>` after measuring                  | Reserved keys, miss rate, capacity, interfaces and enumeration order. |
+| Multiple threads publish entries  | A synchronized collection or explicit locking                                         | `IntMap<TValue>` does not provide concurrent publication.             |
+| Sorted results                    | A sorted collection or an explicit sort                                               | Hash-table enumeration is not a priority or tie-breaking contract.    |
+| Unity-serialized inspector data   | A [serializable collection](../../docs/features/serialization/serialization-types.md) | Runtime dictionary speed does not supply Unity serialization.         |
 
 ## The Measurement
 
@@ -77,7 +77,7 @@ Before replacing a dictionary, answer these questions for your own caller:
 6. **What does the complete operation cost?** Include initialization, growth, misses, churn and
    retained capacity. Compare an indexed array as well when keys are dense and bounded.
 
-See [IntMap usage and limits](../features/utilities/data-structures.md#intmap-int-keyed-open-addressing-map) before adoption.
+See [IntMap usage and limits](../../docs/features/utilities/data-structures.md#intmap-int-keyed-open-addressing-map) before adoption.
 Use the [performance measurement guide](./baseline-tests-performance.md) to interpret a result;
 a dense, hit-only microbenchmark cannot establish a win for a large, miss-heavy cache.
 

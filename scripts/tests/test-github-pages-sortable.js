@@ -106,7 +106,7 @@ runTest("Pass_RandomBenchmarkBuilderEmitsSemanticSortValues", () => {
 });
 
 runTest("Pass_RandomBenchmarkDocumentContainsSemanticSortValues", () => {
-  const markdown = readRelative("docs/performance/random-performance.md");
+  const markdown = readRelative("Tests/PerformanceEvidence/random-performance.md");
   const summarySectionMatch = markdown.match(
     /## Summary \(fastest first\)([\s\S]*?)## Detailed Metrics/
   );

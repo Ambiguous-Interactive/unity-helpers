@@ -297,12 +297,12 @@ def test_focused_ids_cli_returns_owned_controls(capsys: pytest.CaptureFixture[st
 @pytest.mark.parametrize(
     ("paths", "focused"),
     [
-        (["docs/performance/agent-iteration.md"], False),
-        (["docs/performance/agent-ci-baseline.json"], False),
+        (["Tests/PerformanceEvidence/agent-iteration.md"], False),
+        (["Tests/PerformanceEvidence/agent-ci-baseline.json"], False),
         (["docs/features/serialization/wallstop-proto-public-survey.md"], True),
         (
             [
-                "docs/performance/agent-iteration.md",
+                "Tests/PerformanceEvidence/agent-iteration.md",
                 "docs/features/serialization/wallstop-proto-public-survey.md",
             ],
             True,

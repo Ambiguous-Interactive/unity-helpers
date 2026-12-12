@@ -134,7 +134,7 @@ status and actionable message text are preserved. All 184 Python files join stri
 Seven alternating Linux tmpfs process pairs after two warmups per arm measured repository
 validation at 279.06 → 42.45 ms and a 500-workflow fixture at 331.75 → 43.26 ms, including uv startup.
 Every pair matches successful stdout/stderr and exit status and retains input/source hashes.
-The [qualification record](../performance/devcontainer-config-qualification.json) preserves those
+The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/devcontainer-config-qualification.json) preserves those
 observations, original decisions and setup limitations. Windows, cold-host and whole-CI speed
 remain unmeasured.
 
@@ -149,7 +149,7 @@ streams, curl arguments and retry delays, and runs the Dockerfile's nested Lyche
 for both architectures on Linux. All 51 original assertions also pass through the Python port.
 Seven paired Linux measurements of `--list-tools` measured median times of 97.32 to 33.41 ms
 on the repository Dockerfile and 724.38 to 35.94 ms on a 120-tool fixture, including uv startup.
-The [qualification record](../performance/devcontainer-url-validation.json) retains the inputs,
+The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/devcontainer-url-validation.json) retains the inputs,
 source hashes, raw pairs and scope of the measurements.
 
 GitHub Pages CSS validation uses `scripts/validate_github_pages_css.py` through locked uv.
@@ -163,7 +163,7 @@ the real theme, foreign-directory launchers, Unicode output, read failures and a
 Seven alternating fresh-process pairs after two warmups per arm on Linux tmpfs measured the
 real theme at 49.15 → 44.25 ms and a 100 KiB comment fixture at 55.23 → 42.68 ms, including uv
 startup. Every pair matches stdout, stderr and exit status and preserves inputs and source hashes.
-The [qualification record](../performance/github-pages-css-qualification.json) also retains the
+The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/github-pages-css-qualification.json) also retains the
 rejected initial port: its 100 KiB fixture took 4,587.62 ms because of regex backtracking.
 A real 1 MiB child and repeated declaration/media-prefix controls each timed out at five seconds
 before correction and complete afterward. Literal input-path spelling and the legacy GNU grep
@@ -201,7 +201,7 @@ execute semantic policy and path controls in place of checks for PowerShell sour
 Seven alternating fresh-process pairs with pinned uv 0.13.8 and Node 22.23.4 on Linux tmpfs
 measured small-package validation at 539.82 → 225.71 ms and validation with 250 extra
 source/meta pairs at 811.76 → 348.76 ms. Every pair matched normal output bytes and kept
-inputs unchanged. The [qualification record](../performance/npm-package-qualification.json)
+inputs unchanged. The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/npm-package-qualification.json)
 retains both captures, all timed rows, input manifest hashes and source identities. These are local
 warm observations; native Windows, cold-machine and whole-CI performance remain unverified.
 
@@ -226,7 +226,7 @@ and integer overflow can differ from PowerShell. These local captures do not est
 Seven alternating fresh-process pairs on Linux tmpfs with pinned uv 0.13.8 measured median
 small preparation dry runs at 283.27 → 53.34 ms, 1,000-line dry runs at 288.11 → 51.31 ms,
 and 1,000-line note extraction at 246.25 → 51.13 ms. Every pair matched stdout bytes and
-left its input files unchanged. The [qualification record](../performance/release-tooling-qualification.json)
+left its input files unchanged. The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/release-tooling-qualification.json)
 retains the raw rows and source identities. These are local warm observations; release-job,
 cold-machine and Windows performance remain unverified.
 
@@ -242,7 +242,7 @@ Seven alternating Linux tmpfs process pairs with pinned uv 0.13.8 and Node 22.23
 fixture publication orchestration at 19.30 → 50.57 ms for four workflow runs, and
 20.00 → 51.53 ms for 1,004 runs. Python is slower at both sizes. These fixture APIs perform
 no network calls or real release mutations. The
-[qualification record](../performance/release-orchestration-qualification.json) retains every
+[qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/release-orchestration-qualification.json) retains every
 pair and source hash. It does not measure production publication or Windows speed. HTTP requests
 refuse redirects. Each request uses an owned Python child with a parent-enforced 30-second
 deadline. The token travels through stdin, and a timed-out child is killed and reaped.
@@ -259,7 +259,7 @@ PowerShell helper still returns a result table, preserves the caller's exit stat
 does not start another PowerShell host. A missing uv tool produces a failure result.
 The Windows PowerShell 5.1 contract has a dedicated Windows control.
 
-The [qualification record](../performance/push-defaults-qualification.json)
+The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/push-defaults-qualification.json)
 retains 34 original profile observations and 67 registered controls. Configuration writes
 only the two local push-default keys; it preserves other local settings and global/system
 configuration. Another writer's configuration lock remains untouched. A later write failure
@@ -279,7 +279,7 @@ It changes no configuration or files. The existing Bash checker runs only when a
 Dev Containers helper is registered; it reads configuration and declared host names,
 and does not request a token. Git reads and the checker have 30-second process deadlines.
 
-The [qualification record](../performance/push-validation-qualification.json)
+The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/push-validation-qualification.json)
 retains 39 original CLI observations and 56 typed controls. The real container
 integration uses disposable Git configuration. A PowerShell probe verifies the
 case-sensitive versus case-insensitive filename boundary. Historical measurements from
@@ -303,7 +303,7 @@ The adapter preserves prior or undefined native exit status and closes its nativ
 read handle on success and failure. The native handle retains
 [FileShare.Read semantics](https://learn.microsoft.com/en-us/dotnet/api/system.io.file.openread?view=net-10.0).
 
-The [log qualification record](../performance/log-patterns-qualification.json)
+The [log qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/log-patterns-qualification.json)
 retains the original implementation, all pattern values, host profiles and performance
 misses. Seven alternating pairs after two warmup pairs in an existing PowerShell parent
 measured catalogue loading at 0.11 → 0.59 ms, a tiny scan at 4.09 → 49.90 ms and a
@@ -341,7 +341,7 @@ the floor without interpreting unused candidate sizes. A planning failure logs a
 skips best-effort pruning before any deletion; workspace resolution and retention
 errors remain fatal.
 
-The [workspace qualification record](../performance/project-workspace-qualification.json)
+The [workspace qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/project-workspace-qualification.json)
 retains original implementations, host comparisons and paired Linux measurements.
 Seven alternating pairs after two warmup pairs measured workspace resolution at
 0.63 → 33.68 ms and prune planning at 0.83 → 34.83 ms. Empty-project retention checks
@@ -369,7 +369,7 @@ another directory repairs the same repository that validation inspected.
 Keep noncooperating index writers idle; a failed readback after mutation requires
 inspection before retrying and does not roll back the index.
 
-The [qualification record](../performance/hook-permissions-qualification.json)
+The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/hook-permissions-qualification.json)
 retains original CLI decisions, the original shell driver and portable repair controls.
 The original bare chmod operation could stage working-file content; the coordinated
 repair preserves the staged blob even when working content differs. Diagnostics are
@@ -388,7 +388,7 @@ tokens keep their case-insensitive presence rules. These rules also match commen
 they do not parse or execute PowerShell. UTF-8, UTF-16 and UTF-32 BOM files retain their original behavior. Empty,
 unreadable, and malformed hook files fail. The previous validator incorrectly accepted empty hook files.
 
-The [qualification record](../performance/hook-validation-qualification.json)
+The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/hook-validation-qualification.json)
 retains 24 original CLI observations and the three intentional empty-file corrections.
 The 50 controls cover each required and forbidden token, both retained launchers,
 and the current hooks. Seven alternating Linux pairs measured median CLI times of
@@ -426,7 +426,7 @@ two warmups per arm on Linux tmpfs measured:
 
 Banner rewrites are slower at both sizes. Small template rewrite medians are effectively equal.
 A separate call inside an already running PowerShell parent measured 147.28 → 92.14 ms,
-excluding parent startup. The [qualification record](../performance/version-sync-qualification.json)
+excluding parent startup. The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/version-sync-qualification.json)
 retains every pair, source seals, fixtures and limits. These historical rows do not measure the
 corrected banner implementation, Windows, cold-machine, complete Git-commit or CI speed.
 
@@ -463,12 +463,12 @@ PowerShell 7.5.3 and Python 3.14.10 measured these median command times:
 | Full instruction validation | 1050.85 ms |         196.17 ms |
 
 Split verification is slower. Keep that cost beside the index and validation gains.
-The [qualification record](../performance/skill-tooling-qualification.json) retains every
+The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/skill-tooling-qualification.json) retains every
 paired observation, source and runtime identities, the earlier bootstrap-tool regression,
 and the filesystem-label correction. Guidance and discovery inputs are identical across the two
 worktrees. Each implementation’s source seals remain unchanged during its capture. These observations do not establish Windows, cold-machine or whole-CI performance.
 
-The [portability qualification](../performance/python-tooling-portability-qualification.json)
+The [portability qualification](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/python-tooling-portability-qualification.json)
 records the Windows failures and their local regression controls. Explicit generated manifests
 bypass formatter ignore rules, matching the former Prettier API. Index stdout stays LF across
 platforms. The registry CLI restores its caller's output mode. Release preparation requires
@@ -1124,7 +1124,7 @@ corpora freeze its output. Pure parser controls cover fence lengths, indentation
 multiple findings and physical line endings; the suite also invokes both shell launchers.
 
 Six pure singleton policy tests avoid asset setup and refresh while integration
-cases retain their cleanup. See the [fixture measurements](../performance/singleton-policy-fixtures.md).
+cases retain their cleanup. See the [fixture measurements](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/singleton-policy-fixtures.md).
 
 Earlier installer comparisons measured the bootstrap costs. On Python 3.11, fresh environments with separate cold and
 warm caches gave documentation installs of 8.66/5.90 seconds with pip and 5.42/0.15 seconds

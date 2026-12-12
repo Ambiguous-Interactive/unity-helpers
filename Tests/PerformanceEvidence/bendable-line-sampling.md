@@ -2,7 +2,7 @@
 
 `BendableLine` keeps neighboring sheet colors out of its sprite region. Its shader clamps samples
 to texel centers within that region and selects the finest resident mip. It leaves texture and
-importer settings unchanged. The [visual guide](../features/inspector/visual-components.md#bendable-lines)
+importer settings unchanged. The [visual guide](../../docs/features/inspector/visual-components.md#bendable-lines)
 explains the supported inputs and the mip-residency requirement.
 
 The native regression renders opaque red sprite regions surrounded by green. It checks every

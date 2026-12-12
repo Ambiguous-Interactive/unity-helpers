@@ -5,7 +5,7 @@ site_dir: .artifacts/site
 validation:
   nav:
     # A page that exists but is in no nav entry is reachable only by search. That is right for a
-    # runbook and wrong for a feature guide: docs/performance/analyzers.md documents the shipped
+    # runbook and wrong for a feature guide: docs/features/analyzers.md documents the shipped
     # WUH### analyzers, has CHANGELOG entries pointing at it, and was unreachable from the site's
     # navigation. Anything deliberately off the nav belongs in not_in_nav below instead.
     omitted_files: warn
@@ -242,29 +242,8 @@ nav:
           - Asset Change Detection: features/editor-tools/asset-change-detection.md
           - Failed Tests Exporter: features/editor-tools/failed-tests-exporter.md
           - Test Run Reporter: features/editor-tools/test-run-reporter.md
-  - Performance:
-      - Agent Iteration: performance/agent-iteration.md
-      - Local Pool Costs: performance/local-pools.md
-      - Bendable Line Sampling: performance/bendable-line-sampling.md
-      - Sprite Rectangle Reads: performance/sprite-region-read.md
-      - Singleton Policy Fixtures: performance/singleton-policy-fixtures.md
-      - Synchronous Test Lifecycles: performance/synchronous-test-lifecycle.md
-      - Sprite Bounds Row Scans: performance/sprite-bounds-row-scan.md
-      - Sprite Ink Traversal: performance/sprite-ink-traversal.md
-      - Integer Bit Lookup Tables: performance/bit-lookup-tables.md
-      - Avoid Enumerator Boxing: performance/enumeration-audit.md
-      - Pooled Resource Ownership: performance/ownership-audit.md
-      - Random Generators: performance/random-performance.md
-      - Spatial Trees 2D: performance/spatial-tree-2d-performance.md
-      - Spatial Trees 3D: performance/spatial-tree-3d-performance.md
-      - Relational Components: performance/relational-components-performance.md
-      - Reflection Helpers: performance/reflection-performance.md
-      - IList Sorting: performance/ilist-sorting-performance.md
-      - Dictionary Key Performance: performance/dictionary-key-performance.md
-      - Enum Helper Performance: performance/enum-helpers-performance.md
-      - Custom JSON Converters: performance/json-codegen-performance.md
-      - Reading Performance Measurements: performance/baseline-tests-performance.md
-      - "Analyzers (WUH###)": performance/analyzers.md
+      - Code Analysis:
+          - "Analyzers (WUH###)": features/analyzers.md
   - Guides:
       - Odin Migration: guides/odin-migration-guide.md
 

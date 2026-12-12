@@ -448,13 +448,13 @@
     },
     {
       "name": "update-documentation",
-      "sha256": "481b90f963b744789782511009d104b2859ee396f936195b654bac2c88aea092",
+      "sha256": "85197002145961952047ac774cc200ffb6f2e79168e4ec62460835bd8d40a606",
       "parts": [
         "update-documentation-part-1.md",
         "update-documentation-part-2.md",
         "update-documentation-part-3.md"
       ],
-      "routerSha256": "ce1bce2f5675228112f419d1ea9b43984a46ba9114aaa7f5b01860e5d8f47f1b"
+      "routerSha256": "d1efa0ce2d57d94f5dbba4d5f1d9cd9952a9d9ab195affcca65003533afae959"
     },
     {
       "name": "use-algorithmic-structures",
@@ -504,7 +504,7 @@
     },
     {
       "name": "use-pooling",
-      "sha256": "a298254dc5bfea4480ff0acbba6b16ac9a8ac7f8676efa616761ca4916aba13e",
+      "sha256": "646749626571b2f71166426b698febb50ec5192579d0632ed8430e95b2389a70",
       "parts": ["use-pooling-part-1.md", "use-pooling-part-2.md", "use-pooling-part-3.md"],
       "routerSha256": "7e9ecdfacd23a6098c4aa910e5a8041cc2224098892a777329d3b79d36476295"
     },

@@ -8,7 +8,7 @@ deferred destruction, asset reloads or scene transitions are part of the subject
 `WallstopStudios.UnityHelpers.TestSupport` assembly. It tracks owned transient objects, destroys
 them immediately in reverse order, tolerates duplicates and objects already destroyed, and
 refuses persistent assets in the Editor. It leaves the caller's logging policy alone. The
-[testing guide](../contributing/testing-patterns.md#reuse-the-packaged-test-helpers) describes
+[testing guide](../../docs/contributing/testing-patterns.md#reuse-the-packaged-test-helpers) describes
 assembly references and allocation controls.
 
 Four existing fixtures retain all 106 case identities and assertions. `WShowIfPropertyDrawerTests`,

@@ -1131,7 +1131,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Performance
             BenchmarkReadmeUpdater.UpdateSection(
                 token,
                 outputLines,
-                "docs/performance/reflection-performance.md"
+                "Tests/PerformanceEvidence/reflection-performance.md"
             );
         }
 

@@ -636,7 +636,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Performance
             BenchmarkReadmeUpdater.UpdateSection(
                 "SPATIAL_TREE_3D_BENCHMARKS",
                 finalReadmeLines,
-                "docs/performance/spatial-tree-3d-performance.md"
+                "Tests/PerformanceEvidence/spatial-tree-3d-performance.md"
             );
 
             yield break;

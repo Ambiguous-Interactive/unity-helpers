@@ -41,7 +41,14 @@ rewrite the whole page in the same pass.
 | Feature documentation     | `docs/features/<category>/` | New features, API changes           |
 | Usage guides              | `docs/guides/`              | New features, workflow changes      |
 | API reference             | `docs/features/`            | API additions, modifications        |
-| Performance documentation | `docs/performance/`         | Performance changes, new benchmarks |
+| Analyzer documentation    | [Analyzers](../../docs/features/analyzers.md) | Shipped `WUH###` analyzer changes (user-facing) |
+| Performance evidence (internal) | `Tests/PerformanceEvidence/` | Performance changes, new benchmarks, qualification records — test artifacts, never shipped docs |
+
+## Performance Evidence Placement
+
+Internal performance knowledge — benchmarks, qualification records, measurements, and
+rejection evidence — lives under `Tests/PerformanceEvidence/`, never in shipped docs. The shipped
+`WUH###` [analyzer guide](../../docs/features/analyzers.md) is user-facing documentation.
 
 ### 2. XML Documentation Comments (inline `///`)
 

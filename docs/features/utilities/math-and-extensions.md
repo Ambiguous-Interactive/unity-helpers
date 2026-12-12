@@ -962,7 +962,7 @@ image's RGB intact instead of flattening it to black.
 
 ### Value Enumeration
 
-See [avoiding enumerator boxing](../../performance/enumeration-audit.md) to choose a traversal,
+See [avoiding enumerator boxing](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/enumeration-audit.md) to choose a traversal,
 handle null sources and understand allocation limits.
 
 `WAsValueEnumerable` provides a lazy value view over `IEnumerable<T>`, including
@@ -1537,7 +1537,7 @@ static string Describe<T>(T value) where T : unmanaged, Enum
 
 That call keeps using `EnumNameCache<T>`; use a concrete call site where the fast path matters.
 For the measured hot-path and cold-start differences, see
-[Enum Helper Performance](../../performance/enum-helpers-performance.md).
+[Enum Helper Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/enum-helpers-performance.md).
 
 ### Formatting Into a Span
 
@@ -1955,7 +1955,7 @@ await myValueTask.WithContinuation(() => Debug.Log("Done!"));
 
 ## Related Docs
 
-- Random performance details: [Random Performance](../../performance/random-performance.md)
+- Random performance details: [Random Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md)
 - Serialization formats: [Serialization Guide](../serialization/serialization.md)
 - Effects system: [Effects System](../effects/effects-system.md)
 - Relational Components: [Relational Components](../relational-components/relational-components.md)

@@ -544,7 +544,7 @@ jobs:
           node scripts/unity/lib/publish-benchmark-docs.js \
             --decision "${RUNNER_TEMP}/perf-refresh-decision.json" \
             --current perf-results/perf-current.json \
-            --document docs/performance/baseline-tests-performance.md \
+            --document Tests/PerformanceEvidence/baseline-tests-performance.md \
             --run-url "${BENCHMARK_RUN_URL}" \
             --run-attempt "${BENCHMARK_RUN_ATTEMPT}" \
             --commit "${BENCHMARK_COMMIT}" \
@@ -605,7 +605,7 @@ jobs:
           # The canonical acceptance baseline stays read-only.
           # perf-results/** is in .oxfmtrc.json ignorePatterns and cspell's ignorePaths, so
           # these generated files never trip the oxfmt/cspell CI checks.
-          file_pattern: perf-results/** docs/performance/baseline-tests-performance.md
+          file_pattern: perf-results/** Tests/PerformanceEvidence/baseline-tests-performance.md
           commit_user_name: "github-actions[bot]"
           commit_user_email: "41898282+github-actions[bot]@users.noreply.github.com"
           commit_author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"

@@ -116,7 +116,7 @@ Avoiding enumerator boxing removes one possible allocation. It does not remove:
 Profile the complete call in your target player, with representative source types and sizes.
 Editor and host results do not predict every Mono, IL2CPP or WebGL workload. See
 [performance measurements](./baseline-tests-performance.md) for how to interpret the published tables,
-and [collection extensions](../features/utilities/math-and-extensions.md#value-enumeration)
+and [collection extensions](../../docs/features/utilities/math-and-extensions.md#value-enumeration)
 for additional view examples.
 
 ## Read-only list interfaces and indexed loops

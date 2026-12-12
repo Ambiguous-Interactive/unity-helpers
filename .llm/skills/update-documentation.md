@@ -18,6 +18,10 @@
 
 ### [1. Markdown Documentation (`docs/` folder)](../references/update-documentation-part-1.md#1-markdown-documentation-docs-folder)
 
+## Performance Evidence Placement
+
+[Read section](../references/update-documentation-part-1.md#performance-evidence-placement)
+
 ### [2. XML Documentation Comments (inline `///`)](../references/update-documentation-part-1.md#2-xml-documentation-comments-inline-)
 
 ### [3. Code Samples](../references/update-documentation-part-1.md#3-code-samples)
