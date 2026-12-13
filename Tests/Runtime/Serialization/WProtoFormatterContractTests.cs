@@ -253,6 +253,109 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.IsTrue(reader.End);
         }
 
+        [Test]
+        public void CompletedReaderOverTheSameSliceSucceeds()
+        {
+            byte[] backing = { 0x09, 0x01, 65, 0x09 };
+            ReadOnlySpan<byte> payload = backing.AsSpan(1, 2);
+            WProtoReader expected = new WProtoReader(payload);
+            WProtoReader reader = new WProtoReader(payload);
+
+            Assert.IsTrue(reader.TryReadString(out string text));
+            Assert.AreEqual("A", text);
+            Assert.IsTrue(WProtoReader.ReadCompleted(true, in reader, in expected));
+            Assert.IsFalse(WProtoReader.ReadCompleted(false, in reader, in expected));
+        }
+
+        [Test]
+        public void CompletedReaderOverADifferentOffsetOfTheSameArrayIsRejected()
+        {
+            byte[] backing = { 0x01, 65, 0x01, 65 };
+            WProtoReader expected = new WProtoReader(backing.AsSpan(0, 2));
+            WProtoReader reader = new WProtoReader(backing.AsSpan(2, 2));
+
+            Assert.IsTrue(reader.TryReadString(out string text));
+            Assert.AreEqual("A", text);
+            Assert.IsFalse(WProtoReader.ReadCompleted(true, in reader, in expected));
+        }
+
+        [Test]
+        public void CompletedReaderOverADifferentArrayWithTheSameBytesIsRejected()
+        {
+            byte[] expectedBytes = { 0x01, 65 };
+            byte[] readerBytes = { 0x01, 65 };
+            WProtoReader expected = new WProtoReader(expectedBytes);
+            WProtoReader reader = new WProtoReader(readerBytes);
+
+            Assert.IsTrue(reader.TryReadString(out string text));
+            Assert.AreEqual("A", text);
+            Assert.IsFalse(WProtoReader.ReadCompleted(true, in reader, in expected));
+        }
+
+        [Test]
+        public void CompletedReaderOverALongerSliceOfTheSameArrayIsRejected()
+        {
+            byte[] backing = { 0x01, 65, 0x00 };
+            WProtoReader expected = new WProtoReader(backing.AsSpan(0, 2));
+            WProtoReader reader = new WProtoReader(backing.AsSpan(0, 3));
+
+            Assert.IsTrue(reader.TryReadString(out string text));
+            Assert.AreEqual("A", text);
+            Assert.IsTrue(reader.TryReadVarint64(out ulong tail));
+            Assert.AreEqual(0UL, tail);
+            Assert.IsFalse(WProtoReader.ReadCompleted(true, in reader, in expected));
+        }
+
+        [Test]
+        public void CompletedReaderOverTheSameEmptySliceSucceeds()
+        {
+            byte[] backing = { 0x01, 0x02, 0x03 };
+            ReadOnlySpan<byte> payload = backing.AsSpan(1, 0);
+            WProtoReader expected = new WProtoReader(payload);
+            WProtoReader reader = new WProtoReader(payload);
+
+            Assert.IsTrue(WProtoReader.ReadCompleted(true, in reader, in expected));
+        }
+
+        [Test]
+        public void CompletedReaderOverDifferentEmptyOffsetsIsRejected()
+        {
+            byte[] backing = { 0x01, 0x02, 0x03 };
+            WProtoReader expected = new WProtoReader(backing.AsSpan(1, 0));
+            WProtoReader reader = new WProtoReader(backing.AsSpan(2, 0));
+
+            Assert.IsFalse(WProtoReader.ReadCompleted(true, in reader, in expected));
+        }
+
+        [Test]
+        public void CompletedReaderOverAnEmptySliceOfADifferentArrayIsRejected()
+        {
+            byte[] expectedBytes = { 0x01, 0x02, 0x03 };
+            byte[] readerBytes = { 0x01, 0x02, 0x03 };
+            WProtoReader expected = new WProtoReader(expectedBytes.AsSpan(0, 0));
+            WProtoReader reader = new WProtoReader(readerBytes.AsSpan(0, 0));
+
+            Assert.IsFalse(WProtoReader.ReadCompleted(true, in reader, in expected));
+        }
+
+        [Test]
+        public void CompletedReaderOverDefaultEmptyBuffersSucceeds()
+        {
+            WProtoReader expected = new WProtoReader(default(ReadOnlySpan<byte>));
+            WProtoReader reader = new WProtoReader(default(ReadOnlySpan<byte>));
+
+            Assert.IsTrue(WProtoReader.ReadCompleted(true, in reader, in expected));
+        }
+
+        [Test]
+        public void CompletedReaderOverDefaultVersusEmptyArrayBuffersIsRejected()
+        {
+            WProtoReader expected = new WProtoReader(Array.Empty<byte>());
+            WProtoReader reader = new WProtoReader(default(ReadOnlySpan<byte>));
+
+            Assert.IsFalse(WProtoReader.ReadCompleted(true, in reader, in expected));
+        }
+
         /// <summary>
         /// A consumer-shaped contract: private state, private hooks, and a nested formatter.
         /// </summary>

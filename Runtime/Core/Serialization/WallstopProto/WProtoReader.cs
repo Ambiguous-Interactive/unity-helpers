@@ -197,6 +197,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
                 && reader.Depth == expected.Depth
                 && reader.Position == expected.Remaining
                 && reader._buffer.Length == expected._buffer.Length
+                /*
+                    AreSame only compares the identity of the two buffer starts and yields a
+                    bool; it cannot read, write or reinterpret either buffer, which is why the
+                    syntax policy permits it by name. The question is whether the formatter
+                    consumed the snapshot's own buffer rather than a replacement reader's, and
+                    no Unsafe-free span comparison preserves that answer for empty buffers of
+                    different origin.
+                */
                 && Unsafe.AreSame(
                     ref MemoryMarshal.GetReference(reader._buffer),
                     ref MemoryMarshal.GetReference(expected._buffer)
