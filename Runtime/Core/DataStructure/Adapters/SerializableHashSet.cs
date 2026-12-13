@@ -493,13 +493,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             }
 
             EqualityComparer<T> comparer = EqualityComparer<T>.Default;
-
-            /*
-               The value view enumerates an exact HashSet<T> without boxing; struct set
-               implementations box once per enumeration instead, the accepted trade for the
-               shipped HashSet-backed sets.
-            */
-            foreach (T value in _set.AsValueEnumerableRequired())
+            foreach (T value in _set)
             {
                 if (comparer.Equals(value, equalValue))
                 {
@@ -794,7 +788,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         protected virtual int RemoveWhereInternal(Predicate<T> match)
         {
             using PooledResource<List<T>> bufferResource = Buffers<T>.List.Get(out List<T> buffer);
-            foreach (T value in _set.AsValueEnumerableRequired())
+            foreach (T value in _set)
             {
                 if (match(value))
                 {
@@ -880,12 +874,29 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             }
             else
             {
-                // Untracked elements have no insertion order to recover.
-                foreach (T item in _set.AsValueEnumerableRequired())
+                /*
+                   Untracked elements have no insertion order to recover. The HashSet branch
+                   enumerates by value (including the shipped storage subclass); other set
+                   shapes keep the constrained enumeration they had before.
+                */
+                if (_set is HashSet<T> hashSet)
                 {
-                    if (seenItems.Add(item))
+                    foreach (T item in hashSet)
                     {
-                        newItems.Add(item);
+                        if (seenItems.Add(item))
+                        {
+                            newItems.Add(item);
+                        }
+                    }
+                }
+                else
+                {
+                    foreach (T item in _set)
+                    {
+                        if (seenItems.Add(item))
+                        {
+                            newItems.Add(item);
+                        }
                     }
                 }
             }
