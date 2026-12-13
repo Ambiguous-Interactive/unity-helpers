@@ -19,6 +19,7 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
 
@@ -416,6 +417,19 @@ def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
 
 # Unity's own message when the licensing client withdraws the editor's entitlement (#1458).
 LICENSE_REVOKED = "License revoked:"
+# Healthy editors print this once the Unity Data Store is initialised, and several editors
+# initialising it at once raced and crashed one (#1452, #1144), so launches serialise on it.
+UDS_READY = "Initialising UDS system complete:"
+WORKER_STARTUP_BUDGET_SECONDS = 300.0
+WORKER_STARTUP_POLL_SECONDS = 0.25
+
+
+class WorkerStartup(StrEnum):
+    """How a worker's UDS startup wait ended."""
+
+    READY = "ready"
+    EXITED = "exited"
+    TIMED_OUT = "timed-out"
 
 
 def log_contains(path: Path, marker: str, chunk_bytes: int = 1 << 20) -> bool:
@@ -433,6 +447,50 @@ def log_contains(path: Path, marker: str, chunk_bytes: int = 1 << 20) -> bool:
                 return True
             carry = window[-(len(needle) - 1) :]
     return False
+
+
+def await_worker_startup(
+    worker: Worker,
+    log_path: Path,
+    *,
+    stream: BinaryIO | None = None,
+    budget_seconds: float = WORKER_STARTUP_BUDGET_SECONDS,
+    deadline: float | None = None,
+    poll_seconds: float = WORKER_STARTUP_POLL_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> WorkerStartup:
+    """Wait for one worker to finish starting Unity, so the next launch cannot race its UDS init.
+
+    Returns ``READY`` when the log shows UDS_READY, ``EXITED`` when the worker process ends
+    first, and ``TIMED_OUT`` when the startup budget expires with the worker still running;
+    the caller fails open on that last result. An unreadable log (for example Windows sharing
+    while the child writes) counts as not ready and is retried until a deadline above binds.
+    The worker's exit is not recorded here: wait()'s record_exits owns that. When the caller's
+    overall ``deadline`` expires first, this raises TimeoutError like wait() does.
+    """
+    budget_deadline = clock() + budget_seconds
+    while True:
+        if stream is not None:
+            with contextlib.suppress(OSError):
+                stream.flush()
+        try:
+            ready = log_contains(log_path, UDS_READY)
+        except OSError:
+            ready = False
+        if ready:
+            return WorkerStartup.READY
+        if worker.process.poll() is not None:
+            return WorkerStartup.EXITED
+        now = clock()
+        if deadline is not None and now >= deadline:
+            raise TimeoutError("Unity mode deadline expired")
+        if now >= budget_deadline:
+            return WorkerStartup.TIMED_OUT
+        wait_for = min(poll_seconds, budget_deadline - now)
+        if deadline is not None:
+            wait_for = min(wait_for, deadline - now)
+        sleep(max(0.0, wait_for))
 
 
 def describe_exit(code: int | None) -> str:
@@ -806,7 +864,29 @@ def run(
                     folder.mkdir(parents=True, exist_ok=True)
                     stream = streams.enter_context((folder / "mode-controller.log").open("wb"))
                     worker_logs[mode.key] = stream
-                    workers.append(launch(mode, private, shell, environment, stream, windows_job))
+                    launched = launch(mode, private, shell, environment, stream, windows_job)
+                    workers.append(launched)
+                    # Serialise only startup: the next editor must not initialise UDS while
+                    # this one still is (#1452, #1144); test execution stays parallel. This
+                    # blocks wait()'s loop, so other workers' exits are stamped on its next
+                    # record_exits pass, which only delays a later launch by one poll.
+                    if pending and sum(worker.ended is None for worker in workers) < max_workers:
+                        startup = await_worker_startup(
+                            launched,
+                            folder / "mode-controller.log",
+                            stream=stream,
+                            budget_seconds=WORKER_STARTUP_BUDGET_SECONDS,
+                            deadline=started + timeout,
+                            poll_seconds=WORKER_STARTUP_POLL_SECONDS,
+                        )
+                        if startup is WorkerStartup.TIMED_OUT:
+                            print(
+                                "::warning::Unity mode worker "
+                                f"{launched.mode.key} did not report UDS startup within "
+                                f"{WORKER_STARTUP_BUDGET_SECONDS:.0f} s; "
+                                "launching the next worker anyway.",
+                                flush=True,
+                            )
                 return False
 
             if windows_job is not None:
