@@ -50,12 +50,23 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     fence: tuple[str, int] | None = None
     for number, line in enumerate(lines, 1):
         stripped = line.lstrip()
-        run_match = re.match(r"(`{3,}|~{3,})", stripped)
+        run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped)
         fence_run = run_match[1] if run_match else None
-        if fence_run is not None and (
-            fence is None or (fence_run[0] == fence[0] and len(fence_run) >= fence[1])
-        ):
-            fence = (fence_run[0], len(fence_run)) if fence is None else None
+        fence_tail = run_match[2] if run_match else ""
+        opens_fence = (
+            fence_run is not None
+            and fence is None
+            and (fence_run[0] == "~" or "`" not in fence_tail)
+        )
+        closes_fence = (
+            fence_run is not None
+            and fence is not None
+            and fence_run[0] == fence[0]
+            and len(fence_run) >= fence[1]
+            and not fence_tail.strip()
+        )
+        if opens_fence or closes_fence:
+            fence = (fence_run[0], len(fence_run)) if opens_fence else None
             bullet_line = None
             wrapped_reported = False
             previous_indent = None
@@ -111,7 +122,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             report.errors.append(
                 f"Line {number}: Empty bullet list item detected. Remove the stray list marker or add entry text."
             )
-        thematic_break = re.fullmatch(r"\s*([-*_]\s*){3,}", line)
+        thematic_break = re.fullmatch(r"\s*([-*_])(?:\s*\1){2,}\s*", line)
         bullet = None if thematic_break else re.match(r"^(\s*)[-*]\s+\S", line)
         if bullet:
             bullet_line = number

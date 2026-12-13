@@ -88,6 +88,8 @@ def test_released_long_entries_and_loose_lists_remain_accepted() -> None:
         ("- Fix an entry.", "- Fix an entry.\nwrapped onto a second line.", 13),
         ("- Add an older entry.", "- Add an older entry.\n  wrapped onto a second line.", 19),
         ("- Add an entry.", "- Add an entry.\n#123 issue reference continuation.", 7),
+        ("- Add an entry.", "- Add an entry.\n```literal```", 7),
+        ("- Add an entry.", "- Add an entry.\n-_*\nSeparate prose.", 7),
     ],
 )
 def test_wrapped_entry_is_an_error_in_every_section(old: str, new: str, entry_line: int) -> None:
@@ -116,6 +118,10 @@ def test_wrapped_entry_is_an_error_in_every_section(old: str, new: str, entry_li
         ("- Add an entry.", "- Add an entry.\n- - -\nSeparate prose after the break."),
         ("- Fix an entry.", "- Fix an entry.\n* * *\nSeparate prose after the break."),
         ("- Add an entry.", "- Add an entry.\n# A heading\nSeparate prose after the heading."),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n```text\ncode\n```literal\n- example bullet\nmore code\n```\nSeparate prose after the fence.",
+        ),
     ],
 )
 def test_lines_after_entry_that_are_not_wrapped_are_accepted(old: str, new: str) -> None:
