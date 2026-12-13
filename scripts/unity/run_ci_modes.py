@@ -469,6 +469,8 @@ def await_worker_startup(
     The worker's exit is not recorded here: wait()'s record_exits owns that. When the caller's
     overall ``deadline`` expires first, this raises TimeoutError like wait() does.
     """
+    if poll_seconds <= 0:
+        raise ValueError("Startup poll interval must be positive")
     budget_deadline = clock() + budget_seconds
     while True:
         if stream is not None:
@@ -866,11 +868,9 @@ def run(
                     worker_logs[mode.key] = stream
                     launched = launch(mode, private, shell, environment, stream, windows_job)
                     workers.append(launched)
-                    # Serialise only startup: the next editor must not initialise UDS while
-                    # this one still is (#1452, #1144); test execution stays parallel. This
-                    # blocks wait()'s loop, so other workers' exits are stamped on its next
-                    # record_exits pass, which only delays a later launch by one poll.
-                    if pending and sum(worker.ended is None for worker in workers) < max_workers:
+                    # Serialise only startup; test execution stays parallel (#1452, #1144). Barrier every
+                    # launch another can follow, slot-filling included, or a refill launches unchecked beside it.
+                    if pending and max_workers > 1:
                         startup = await_worker_startup(
                             launched,
                             folder / "mode-controller.log",

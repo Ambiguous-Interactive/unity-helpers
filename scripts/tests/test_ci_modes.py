@@ -1293,6 +1293,17 @@ def test_worker_startup_treats_an_unreadable_log_as_not_ready(tmp_path: Path) ->
     assert clock.sleeps == [0.25, 0.25]
 
 
+@pytest.mark.parametrize("poll_seconds", [0.0, -1.0])
+def test_worker_startup_rejects_a_nonpositive_poll_interval(
+    tmp_path: Path, poll_seconds: float
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"starting\n")
+    worker = startup_worker(tmp_path, StubProcess(None))
+    with pytest.raises(ValueError, match="poll interval"):
+        await_worker_startup(worker, log, poll_seconds=poll_seconds)
+
+
 class StartupScriptedProcess(StubProcess):
     """Runs for `exit_polls` polls, writing the UDS marker at `marker_polls` if it has one."""
 
@@ -1327,17 +1338,36 @@ class StartupScriptedProcess(StubProcess):
 
 
 class FakeLaunches:
-    """Stand-in launch() for run(): the first real worker follows a startup script."""
+    """Stand-in launch() for run(): scripted real workers follow `scripts` in launch order.
 
-    def __init__(self, tmp_path: Path, marker_polls: int | None, first_exit_polls: int) -> None:
+    Each script is (marker_polls, exit_polls) for one StartupScriptedProcess; real workers
+    beyond the scripts exit at once. Snapshots at every launch record whether the editmode
+    and standalone logs held the marker yet, and each scripted worker's poll count so far.
+    """
+
+    def __init__(self, tmp_path: Path, scripts: list[tuple[int | None, int]]) -> None:
         self._tmp_path = tmp_path
-        self._marker_polls = marker_polls
-        self._first_exit_polls = first_exit_polls
+        self._scripts = scripts
         self.modes: list[str] = []
         self.launch_times: list[float] = []
         self.marker_seen_at_launch: list[bool] = []
+        self.second_marker_seen_at_launch: list[bool] = []
         self.first_polls_at_launch: list[int] = []
+        self.second_polls_at_launch: list[int] = []
+        self.first_ended_at_launch: list[bool] = []
+        self.processes: list[StartupScriptedProcess] = []
         self.first_process: StartupScriptedProcess | None = None
+        self.second_process: StartupScriptedProcess | None = None
+        self._first_worker: Worker | None = None
+
+    def _log_has_marker(self, folder: str) -> bool:
+        log = self._tmp_path / folder / "mode-controller.log"
+        if not log.is_file():
+            return False
+        try:
+            return UDS_READY in log.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return False
 
     def launch(
         self,
@@ -1350,34 +1380,43 @@ class FakeLaunches:
     ) -> Worker:
         self.modes.append(mode.key)
         self.launch_times.append(time.monotonic())
-        first_log = self._tmp_path / "editmode" / "mode-controller.log"
-        seen = False
-        if first_log.is_file():
-            try:
-                seen = UDS_READY in first_log.read_text(encoding="utf-8", errors="ignore")
-            except OSError:
-                seen = False
-        self.marker_seen_at_launch.append(seen)
+        self.marker_seen_at_launch.append(self._log_has_marker("editmode"))
+        self.second_marker_seen_at_launch.append(self._log_has_marker("standalone"))
         self.first_polls_at_launch.append(
             self.first_process.polls if self.first_process is not None else 0
         )
+        self.second_polls_at_launch.append(
+            self.second_process.polls if self.second_process is not None else 0
+        )
+        self.first_ended_at_launch.append(
+            self._first_worker.ended is not None if self._first_worker is not None else False
+        )
         if mode.name == "prepare" or mode.name.startswith("initialize-"):
             return Worker(mode, StubProcess(0), time.monotonic())
-        if self.first_process is None:
+        if len(self.processes) < len(self._scripts):
+            marker_polls, exit_polls = self._scripts[len(self.processes)]
 
             def write_marker() -> None:
                 stream.write(f"{UDS_READY} done\n".encode())
                 stream.flush()
 
-            process = StartupScriptedProcess(
-                write_marker, self._marker_polls, self._first_exit_polls
-            )
-            self.first_process = process
-            return Worker(mode, process, time.monotonic())
-        return Worker(mode, StubProcess(0), time.monotonic())
+            process = StartupScriptedProcess(write_marker, marker_polls, exit_polls)
+            self.processes.append(process)
+            if self.first_process is None:
+                self.first_process = process
+            if len(self.processes) == 2:
+                self.second_process = process
+            worker = Worker(mode, process, time.monotonic())
+        else:
+            worker = Worker(mode, StubProcess(0), time.monotonic())
+        if self._first_worker is None:
+            self._first_worker = worker
+        return worker
 
 
-def fake_run_inputs(tmp_path: Path) -> tuple[list[Mode], Mode, Path]:
+def fake_run_inputs(
+    tmp_path: Path, names: tuple[str, ...] = ("editmode", "playmode")
+) -> tuple[list[Mode], Mode, Path]:
     private = tmp_path / "private"
     private.mkdir()
     session = private / "session.json"
@@ -1393,7 +1432,7 @@ def fake_run_inputs(tmp_path: Path) -> tuple[list[Mode], Mode, Path]:
                 "UnityVersion": "6000.6.0f1",
             },
         )
-        for name in ("editmode", "playmode")
+        for name in names
     ]
     preparation = Mode(
         "prepare",
@@ -1406,7 +1445,7 @@ def test_run_gates_the_next_launch_on_the_first_workers_startup_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     modes, preparation, private = fake_run_inputs(tmp_path)
-    launches = FakeLaunches(tmp_path, marker_polls=3, first_exit_polls=6)
+    launches = FakeLaunches(tmp_path, [(3, 6)])
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
     shell = "pwsh"
@@ -1434,7 +1473,7 @@ def test_run_warns_and_launches_anyway_when_startup_marker_never_comes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     modes, preparation, private = fake_run_inputs(tmp_path)
-    launches = FakeLaunches(tmp_path, marker_polls=None, first_exit_polls=16)
+    launches = FakeLaunches(tmp_path, [(None, 16)])
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.6)
@@ -1457,6 +1496,44 @@ def test_run_warns_and_launches_anyway_when_startup_marker_never_comes(
     output = capsys.readouterr().out
     assert output.count("did not report UDS startup") == 1
     assert "::warning::Unity mode worker editmode did not report UDS startup" in output
+
+
+def test_run_barriers_the_slot_filling_worker_before_the_next_launch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Slot-filler hole: with max_workers=2, editmode exits during its barrier (never
+    # writing a marker, unstamped when standalone launches), so standalone fills the
+    # last counted slot. Its delayed marker must still gate the playmode launch.
+    modes, preparation, private = fake_run_inputs(tmp_path, ("editmode", "standalone", "playmode"))
+    launches = FakeLaunches(tmp_path, [(None, 2), (3, 6)])
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    shell = "pwsh"
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=30,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=2,
+    )
+    assert success is True
+    assert launches.modes[-3:] == ["editmode", "standalone", "playmode"]
+    # The repro shape: editmode had exited (2+ polls) but was not yet stamped as ended
+    # when standalone launched, and editmode never wrote a marker.
+    assert launches.first_polls_at_launch[-2] >= 2
+    assert launches.first_ended_at_launch[-2] is False
+    assert launches.marker_seen_at_launch[-1] is False
+    # The playmode launch happened only after standalone's delayed marker appeared.
+    assert launches.second_marker_seen_at_launch[-2] is False
+    assert launches.second_marker_seen_at_launch[-1] is True
+    assert launches.second_polls_at_launch[-1] >= 3
+    assert launches.second_process is not None
+    assert launches.second_process.marker_written
+    assert "did not report UDS startup" not in capsys.readouterr().out
 
 
 def test_exit_evidence_runs_once_without_blocking_the_wait_loop(tmp_path: Path) -> None:
