@@ -54,15 +54,24 @@ let semanticPolicyFailure = null;
     type, layout or index assumption here is undefined behaviour on IL2CPP exactly as a raw pointer
     would be, and it needs no `unsafe` flag to compile -- so the asmdef check above cannot see it.
 
-    The line is REINTERPRETATION, not the word "address". Banned are the members that manufacture
+    The line is REINTERPRETATION, not the word "address". Refused are the members that manufacture
     or consume a reference the type system did not sanction -- As, AsRef, AsPointer, Unbox (which
     hands back a ref into a box, the same wrong-layout hazard with a friendlier spelling), NullRef,
-    SkipInit, the offset arithmetic, and the Read/Write/Copy/InitBlock family.
+    SkipInit, the offset arithmetic, and the Read/Write/Copy/InitBlock family -- refused by omission
+    from the allowlist below rather than by name.
 
-    Permitted, matching #637's size-only allowance, are the pure predicates that cannot read, write
-    or reinterpret anything: SizeOf, AreSame, ByteOffset, IsNullRef and the address comparisons.
-    WProtoReader uses AreSame to ask whether two spans start at the same element, which is a
-    question about identity, not an access.
+    The allowlist in the syntax policy is exhaustive and contains exactly two members, each
+    justified at its site: SizeOf, a compile-time size query with no shipped site, and AreSame.
+    Every other member -- ByteOffset and IsNullRef included, which an earlier denylist permitted
+    by omission and which have no shipped site either -- is refused, so a member Unsafe gains
+    later fails closed instead of quietly escaping. WProtoReader uses AreSame to ask whether
+    two spans start at the same element, which is a question about identity, not an access: it
+    yields only a bool and cannot read, write or reinterpret either buffer. No Unsafe-free span
+    comparison preserves that answer for empty spans of different origin (a first-element
+    overlap test matches every non-empty case but collapses distinct empty origins), and
+    MemoryMarshal.TryGetArray has no ReadOnlySpan overload to recover array-plus-offset
+    identity from the operands this call site holds. #637's allowance is therefore these two
+    named members and no others.
 */
 /*
     IL2CPP emits a null check on every reference dereference, a bounds check on every array index

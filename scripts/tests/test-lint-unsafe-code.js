@@ -881,6 +881,19 @@ runTest("Unsafe.SizeOf is a size query, not memory access", () => {
   );
 });
 
+runTest("Unsafe.AreSame is an identity query, not memory access", () => {
+  assert.deepStrictEqual(
+    unsafeAccess(
+      "class Sample { static bool Same(ref byte left, ref byte right) => Unsafe.AreSame(ref left, ref right); }\n"
+    ),
+    []
+  );
+});
+
+runTest("an Unsafe member outside the permitted allowlist is refused fail-closed", () => {
+  assert.strictEqual(unsafeAccess("Unsafe.SomeNewMember(ref value);").length, 1);
+});
+
 runTest("the word appears in a comment without being a violation", () => {
   assert.deepStrictEqual(unsafeAccess("class Sample { /* Unsafe.As was here once. */ }\n"), []);
 });
@@ -911,7 +924,9 @@ for (const member of [
   "CopyBlockUnaligned",
   "InitBlock",
   "InitBlockUnaligned",
-  "SkipInit"
+  "SkipInit",
+  "ByteOffset",
+  "IsNullRef"
 ]) {
   runTest(`Unsafe.${member} is rejected`, () => {
     assert.strictEqual(unsafeAccess(`Unsafe.${member}(ref value);`).length, 1);
