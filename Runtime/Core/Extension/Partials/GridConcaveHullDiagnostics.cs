@@ -458,10 +458,10 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 }
 
                 /*
-                 * Direct visits in right/left/up/down order: a yield iterator here allocated its
-                 * state machine per dequeued node, and the loop body never breaks, so laziness
-                 * was unobservable.
-                 */
+                   Direct visits in right/left/up/down order: a yield iterator here allocated
+                   its state machine per dequeued node, and the loop body never breaks, so
+                   laziness was unobservable.
+                */
                 VisitAxisNeighbor(
                     current,
                     new FastVector3Int(current.x + 1, current.y, current.z),
