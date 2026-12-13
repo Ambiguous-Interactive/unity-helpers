@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -26,6 +27,7 @@ from typing import TYPE_CHECKING, BinaryIO, cast
 from credential_patterns import redact_credentials
 from desktop_worker import create_worker_job
 from editmode_shards import merge_results, partition_assemblies
+from project_workspace import workspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -500,6 +502,167 @@ def await_worker_startup(
         sleep(max(0.0, wait_for))
 
 
+# A corrupted persistent Library/DataStore aborts the editor during UDS initialisation,
+# before any test runs (#1452, #1144); every warm reuse of that project then dies the same way.
+UDS_FAILURE_SIGNATURES = ("MDB_CORRUPTED", "Failed to initialise UDS client")
+# The wrapper's generation-fingerprint inputs, mirroring Get-UnityTestFrameworkProjectFingerprint.
+FRAMEWORK_FINGERPRINT_FILES = (
+    ".github/unity-test-framework.json",
+    "scripts/unity/test-framework-evidence.cs.txt",
+    "scripts/unity/test-framework-evidence.asmdef.txt",
+)
+
+
+def uds_failure_signature(log_path: Path) -> str | None:
+    """Name a log's UDS startup-corruption signature, unless the healthy UDS marker also appears.
+
+    A worker that reached UDS_READY started its editor successfully, so a later failure is a
+    test failure rather than this startup corruption and must never be repaired by relaunching.
+    An unreadable log cannot prove the signature, so it yields no repair.
+    """
+    try:
+        signature = next(
+            (marker for marker in UDS_FAILURE_SIGNATURES if log_contains(log_path, marker)),
+            None,
+        )
+        if signature is None or log_contains(log_path, UDS_READY):
+            return None
+    except OSError:
+        return None
+    return signature
+
+
+def logged_project_paths(log_path: Path) -> list[Path]:
+    """Return the distinct ProjectPath values the wrapper printed to this worker's own log.
+
+    The wrapper prints its resolved project path once, before it launches the editor, so a
+    UDS startup crash (which happens inside that editor launch) always follows the line.
+    """
+    paths: list[Path] = []
+    try:
+        with log_path.open("rb") as stream:
+            for raw_line in stream:
+                line = raw_line.strip()
+                if not line.startswith(b"ProjectPath:"):
+                    continue
+                value = line.removeprefix(b"ProjectPath:").decode("utf-8", errors="replace").strip()
+                if value:
+                    candidate = Path(value)
+                    if candidate not in paths:
+                        paths.append(candidate)
+    except OSError:
+        return []
+    return paths
+
+
+def framework_text_hash(path: Path) -> str:
+    """Hash one fingerprint input the way Get-UnityFrameworkTextHash does (CRLF-normalised text)."""
+    text = path.read_text(encoding="utf-8-sig")
+    normalized = text.replace("\r\n", "\n").rstrip("\r\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def project_generation_fingerprint(repository: Path) -> str | None:
+    """Replicate the wrapper's generation fingerprint, or None when its inputs are unavailable."""
+    hashes: list[str] = []
+    try:
+        for relative in FRAMEWORK_FINGERPRINT_FILES:
+            evidence = repository / relative
+            if not evidence.is_file():
+                return None
+            hashes.append(framework_text_hash(evidence))
+    except (OSError, UnicodeDecodeError):
+        return None
+    hashes.append("player-input-manager-v1")
+    return hashlib.sha256("\n".join(hashes).encode("utf-8")).hexdigest()[:16]
+
+
+def computed_project_path(mode: Mode) -> Path | None:
+    """Resolve a mode's project through project_workspace, as the wrapper's workspace policy does.
+
+    The persistent root is the mode's ProjectRoot parameter and the leaf scope is its
+    ProjectScope/TestMode/ShareEditorProject parameters; the generation fingerprint is
+    recomputed from the mode's RepoRoot exactly as the wrapper computes it. Without the
+    fingerprint evidence files under RepoRoot the wrapper itself would fail before launching
+    an editor, so no path is guessed here.
+    """
+    parameters = mode.parameters
+    version = parameters.get("UnityVersion")
+    test_mode = parameters.get("TestMode")
+    repository = parameters.get("RepoRoot")
+    if not isinstance(version, str) or not version.strip():
+        return None
+    if not isinstance(test_mode, str) or not test_mode.strip():
+        return None
+    if not isinstance(repository, str) or not repository.strip():
+        return None
+    persistent = parameters.get("ProjectRoot")
+    if persistent is not None and not isinstance(persistent, str):
+        return None
+    scope = parameters.get("ProjectScope")
+    if scope is not None and not isinstance(scope, str):
+        return None
+    share = parameters.get("ShareEditorProject")
+    share_editor = share is True or (isinstance(share, str) and share.strip().lower() == "true")
+    fingerprint = project_generation_fingerprint(Path(repository))
+    if fingerprint is None:
+        return None
+    try:
+        resolved = workspace(
+            repository,
+            version,
+            test_mode,
+            scope or "",
+            share_editor=share_editor,
+            persistent=persistent or "",
+            fingerprint=fingerprint,
+        )
+    except ValueError:
+        return None
+    project = resolved["ProjectPath"]
+    return Path(project) if isinstance(project, str) and project.strip() else None
+
+
+def corrupted_datastore_path(mode: Mode, log_path: Path) -> Path | None:
+    """Return the single DataStore directory a UDS repair may delete for this mode, or None.
+
+    Resolution precedence follows the wrapper's own authorities: an explicit ProjectPath
+    parameter wins; otherwise the ProjectPath the wrapper printed to the worker log is the
+    project that actually ran; otherwise the workspace policy recomputes it from the mode
+    parameters. More than one distinct logged path is ambiguous and yields no candidate, as
+    does a candidate whose Library/DataStore is missing or linked, so a wrong guess can never
+    delete another project's store (or anything outside this project's Library).
+    """
+    explicit = mode.parameters.get("ProjectPath")
+    if isinstance(explicit, str) and explicit.strip():
+        candidates = [Path(explicit.strip())]
+    else:
+        logged = logged_project_paths(log_path)
+        if len(logged) > 1:
+            return None
+        if logged:
+            candidates = logged
+        else:
+            computed = computed_project_path(mode)
+            candidates = [] if computed is None else [computed]
+    for project in candidates:
+        if not project.name:
+            continue
+        datastore = project / "Library" / "DataStore"
+        try:
+            if (
+                linked_path(project)
+                or linked_path(project / "Library")
+                or linked_path(datastore)
+                or not datastore.is_dir()
+            ):
+                continue
+        except OSError:
+            continue
+        return datastore
+    return None
+
+
 def describe_exit(code: int | None) -> str:
     if code is not None and (code < 0 or code >= 0x80000000):
         return f"exited {code} (0x{code & 0xFFFFFFFF:08X})"
@@ -871,9 +1034,126 @@ def run(
                         note_worker_exit(worker, evidence)
 
             pending = sorted(modes, key=lambda mode: WORKER_PRIORITY.index(mode.name))
+            # Each mode key enters this set the first time an ended worker is judged for a
+            # UDS repair, whatever the verdict, so its log is scanned and its store considered
+            # exactly once and a replacement's failure can never queue a second repair.
+            uds_repair_decided: set[str] = set()
+            # Identities of crashed attempts a repair relaunch replaced; they leave the
+            # workers list before evidence publishing and receipt generation, so only the
+            # replacement worker counts for outcomes. Their logs survive as attempt-1 files.
+            repaired_workers: set[int] = set()
+
+            def queue_uds_datastore_repairs() -> bool:
+                """Preserve and queue one repair relaunch per UDS-corrupted startup failure.
+
+                A worker qualifies only when it exited nonzero, its log carries a UDS
+                corruption signature without the UDS_READY marker, and it produced no
+                results.xml in its artifacts folder (the wrapper's authoritative results
+                file, so a failure after tests ran is never mistaken for startup
+                corruption). The failed log is preserved before the resolved project's
+                Library/DataStore is deleted; a preservation or deletion failure leaves the
+                original failure standing with no relaunch into a still-corrupt store.
+                Qualifying modes re-enter the front of pending, so the next slot refill
+                launches them through the same slot accounting and startup barrier as any
+                other launch, under the same overall deadline. Exits are already stamped
+                exactly once by wait()'s record_exits (or the barrier's stamp_worker_exits)
+                before this scan can see an ended worker.
+                """
+                if started + timeout <= time.monotonic():
+                    return False
+                repaired_modes: list[Mode] = []
+                for worker in workers:
+                    key = worker.mode.key
+                    if key in uds_repair_decided or worker.ended is None:
+                        continue
+                    code = worker.process.returncode
+                    if code == 0 or code is None or worker.forced:
+                        uds_repair_decided.add(key)
+                        continue
+                    uds_repair_decided.add(key)
+                    artifacts = worker.mode.parameters.get("ArtifactsPath")
+                    if not isinstance(artifacts, str) or not artifacts.strip():
+                        print(
+                            f"::warning::Unity mode worker {key} failed, but it has no "
+                            "artifacts folder to judge a UDS repair from; not relaunching it.",
+                            flush=True,
+                        )
+                        continue
+                    folder = Path(artifacts)
+                    log_path = folder / "mode-controller.log"
+                    stream = worker_logs.get(key)
+                    if stream is not None:
+                        # The process has exited, so close our end before reading the log
+                        # back: scanning, copying and any relaunch truncation then cannot
+                        # contend with a still-open writer handle. Re-closing is harmless.
+                        with contextlib.suppress(OSError):
+                            stream.flush()
+                            stream.close()
+                    signature = uds_failure_signature(log_path)
+                    if signature is None:
+                        continue
+                    try:
+                        has_results = (folder / "results.xml").is_file()
+                    except OSError:
+                        has_results = True
+                    if has_results:
+                        continue
+                    datastore = corrupted_datastore_path(worker.mode, log_path)
+                    if datastore is None:
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its project DataStore could not be determined "
+                            f"safely; not relaunching {key}.",
+                            flush=True,
+                        )
+                        continue
+                    preserved_log = folder / "mode-controller-attempt-1.log"
+                    try:
+                        if preserved_log.exists():
+                            raise FileExistsError(f"preserved log already exists: {preserved_log}")
+                        shutil.copyfile(log_path, preserved_log)
+                    except OSError as error:
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its log could not be preserved at "
+                            f"{preserved_log}: {error}; not relaunching {key}.",
+                            flush=True,
+                        )
+                        continue
+                    try:
+                        shutil.rmtree(datastore)
+                    except OSError as error:
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its corrupted DataStore {datastore} could not "
+                            f"be deleted: {error}; not relaunching {key}, so the original "
+                            "failure stands.",
+                            flush=True,
+                        )
+                        continue
+                    if datastore.exists():
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its corrupted DataStore {datastore} still "
+                            f"exists after deletion; not relaunching {key}, so the original "
+                            "failure stands.",
+                            flush=True,
+                        )
+                        continue
+                    print(
+                        f"::warning::Unity mode worker {key} failed at UDS startup ({signature}); "
+                        f"deleted corrupted DataStore {datastore}; performing the single "
+                        f"repair relaunch of {key}.",
+                        flush=True,
+                    )
+                    repaired_workers.add(id(worker))
+                    repaired_modes.append(worker.mode)
+                pending[:0] = repaired_modes
+                return bool(repaired_modes)
 
             def fill_available_slots() -> bool:
                 """Launch into free slots; report whether any mode still waits for one."""
+                queue_uds_datastore_repairs()
                 while pending:
                     # Count exits wait() has recorded, so a slot frees only after the
                     # finished worker's end time is stamped and the receipt never overlaps.
@@ -917,6 +1197,20 @@ def run(
                 fill_available_slots,
                 lambda worker: note_worker_exit(worker, evidence),
             )
+            # A worker can exit after the last refill scan but before wait() returns, too
+            # late for fill_available_slots to queue its repair; sweep once more here, and
+            # repeat while a sweep queues a relaunch (bounded by the once-per-mode decision
+            # set). This still precedes the job close, evidence join and all publishing, so
+            # replacements are the workers those steps see.
+            while queue_uds_datastore_repairs():
+                wait(
+                    workers,
+                    started + timeout,
+                    fill_available_slots,
+                    lambda worker: note_worker_exit(worker, evidence),
+                )
+            if repaired_workers:
+                workers[:] = [worker for worker in workers if id(worker) not in repaired_workers]
             if evidence is not None:
                 evidence.join()
             if windows_job is not None:

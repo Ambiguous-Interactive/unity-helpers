@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import calendar
 import ctypes
+import hashlib
 import io
 import json
 import os
@@ -37,18 +38,21 @@ from run_ci_modes import (
     await_worker_startup,
     build_modes,
     capture_exit_evidence,
+    corrupted_datastore_path,
     describe_exit,
     exit_cause,
     git,
     isolate_sources,
     log_contains,
     note_worker_exit,
+    project_generation_fingerprint,
     publish_isolated_evidence,
     read_log_tail,
     read_selection,
     report_failed_workers,
     run,
     stop,
+    uds_failure_signature,
     wait,
 )
 
@@ -1659,6 +1663,374 @@ def test_run_notes_a_crashed_worker_before_the_startup_deadline_raises(
     assert output.index("Unity mode worker editmode exited 1 at") < output.index(
         "::error::Unity mode worker editmode exited 1,"
     )
+
+
+UDS_CORRUPTION_LOG = (
+    "Failed to open ReferencesTable: MDB_CORRUPTED: Located page was wrong type\n"
+    "Failed to initialise UDS client in the Editor\n"
+)
+FRAMEWORK_FINGERPRINT_INPUTS = (
+    ".github/unity-test-framework.json",
+    "scripts/unity/test-framework-evidence.cs.txt",
+    "scripts/unity/test-framework-evidence.asmdef.txt",
+)
+
+
+def expected_wrapper_fingerprint(repository: Path) -> str:
+    """Recompute the wrapper fingerprint from its documented inputs, CRLF-normalised."""
+    hashes: list[str] = []
+    for relative in FRAMEWORK_FINGERPRINT_INPUTS:
+        text = (repository / relative).read_bytes().decode("utf-8-sig")
+        normalized = text.replace("\r\n", "\n").rstrip("\r\n")
+        hashes.append(hashlib.sha256(normalized.encode("utf-8")).hexdigest())
+    hashes.append("player-input-manager-v1")
+    return hashlib.sha256("\n".join(hashes).encode("utf-8")).hexdigest()[:16]
+
+
+def make_uds_repair_inputs(
+    tmp_path: Path,
+) -> tuple[list[Mode], Mode, Path, dict[str, Path]]:
+    """Modes whose projects live under a tmp persistent root, each with a DataStore directory."""
+    modes, preparation, private = fake_run_inputs(tmp_path)
+    repository = tmp_path / "repo"
+    contents = {
+        FRAMEWORK_FINGERPRINT_INPUTS[0]: b'{"framework": true}\r\n\r\n',
+        FRAMEWORK_FINGERPRINT_INPUTS[1]: b"evidence source\r\nline two\n\n",
+        FRAMEWORK_FINGERPRINT_INPUTS[2]: b"evidence asmdef\n",
+    }
+    for relative, data in contents.items():
+        path = repository / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    fingerprint = expected_wrapper_fingerprint(repository)
+    persistent_root = tmp_path / "unity-workspace"
+    datastores: dict[str, Path] = {}
+    resolved_modes: list[Mode] = []
+    for mode in modes:
+        scope = "shard-1" if mode.name == "editmode" else ""
+        parameters = {
+            **mode.parameters,
+            "RepoRoot": str(repository),
+            "ProjectRoot": str(persistent_root),
+            "TestMode": mode.name,
+            "ProjectScope": scope,
+        }
+        resolved_modes.append(Mode(mode.name, parameters))
+        project = Path(
+            str(
+                workspace(
+                    str(repository),
+                    "6000.6.0f1",
+                    mode.name,
+                    scope,
+                    share_editor=False,
+                    persistent=str(persistent_root),
+                    fingerprint=fingerprint,
+                )["ProjectPath"]
+            )
+        )
+        datastore = project / "Library" / "DataStore"
+        datastore.mkdir(parents=True)
+        (datastore / "mdb.dat").write_text(f"{mode.name} store\n", encoding="utf-8")
+        datastores[mode.key] = datastore
+    return resolved_modes, preparation, private, datastores
+
+
+class UdsRepairLaunches:
+    """Stand-in launch() whose target mode crashes at UDS startup, then optionally recovers."""
+
+    def __init__(
+        self,
+        datastores: dict[str, Path],
+        *,
+        target: str = "editmode",
+        signature: bool = True,
+        results_first: bool = False,
+        second_signature: bool = False,
+    ) -> None:
+        self._datastores = datastores
+        self._target = target
+        self._signature = signature
+        self._results_first = results_first
+        self._second_signature = second_signature
+        self.launches: list[str] = []
+        self.datastore_present_at_target_launch: list[bool] = []
+
+    def real_launches(self) -> list[str]:
+        return [key for key in self.launches if key in self._datastores]
+
+    def launch(
+        self,
+        mode: Mode,
+        _directory: Path,
+        _shell: str,
+        _environment: dict[str, str],
+        stream: BinaryIO,
+        _job: object,
+    ) -> Worker:
+        self.launches.append(mode.key)
+        if mode.name == "prepare" or mode.name.startswith("initialize-"):
+            return Worker(mode, StubProcess(0), time.monotonic())
+        if mode.key != self._target:
+            stream.write(f"{UDS_READY} ok\n".encode())
+            stream.flush()
+            return Worker(mode, StubProcess(0), time.monotonic())
+        datastore = self._datastores[mode.key]
+        self.datastore_present_at_target_launch.append(datastore.is_dir())
+        count = len(self.datastore_present_at_target_launch)
+        if count == 1:
+            if self._signature:
+                stream.write(UDS_CORRUPTION_LOG.encode())
+            else:
+                stream.write(b"Controlled startup failure without a UDS signature.\n")
+            stream.flush()
+            if self._results_first:
+                folder = Path(str(mode.parameters["ArtifactsPath"]))
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / "results.xml").write_text("<test-run />\n", encoding="utf-8")
+            return Worker(mode, StubProcess(1), time.monotonic())
+        if count > 2:
+            return Worker(mode, StubProcess(0), time.monotonic())
+        if self._second_signature:
+            stream.write(UDS_CORRUPTION_LOG.encode())
+            stream.flush()
+            datastore.mkdir(parents=True, exist_ok=True)
+            (datastore / "recreated.dat").write_text("second failure store\n", encoding="utf-8")
+            return Worker(mode, StubProcess(1), time.monotonic())
+        stream.write(f"{UDS_READY} ok\n".encode())
+        stream.flush()
+        return Worker(mode, StubProcess(0), time.monotonic())
+
+
+def run_uds_repair_scenario(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    launches: UdsRepairLaunches,
+    modes: list[Mode],
+    preparation: Mode,
+    private: Path,
+) -> bool:
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    shell = "pwsh"
+    return run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=30,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+    )
+
+
+def test_uds_repair_relaunches_once_after_deleting_only_the_corrupted_datastore(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = UdsRepairLaunches(datastores)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    # Exactly one relaunch of the crashed mode, after the deletion took effect.
+    assert launches.real_launches() == ["editmode", "playmode", "editmode"]
+    assert launches.datastore_present_at_target_launch == [True, False]
+    assert not datastores["editmode"].exists()
+    # The other mode's store was never touched.
+    assert (datastores["playmode"] / "mdb.dat").read_text(encoding="utf-8") == "playmode store\n"
+    # The failed attempt's log is preserved; the replacement's log took its place.
+    preserved = (tmp_path / "editmode" / "mode-controller-attempt-1.log").read_text(
+        encoding="utf-8"
+    )
+    assert "MDB_CORRUPTED" in preserved
+    assert "Failed to initialise UDS client" in preserved
+    replacement_log = (tmp_path / "editmode" / "mode-controller.log").read_text(encoding="utf-8")
+    assert UDS_READY in replacement_log
+    assert "MDB_CORRUPTED" not in replacement_log
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {"editmode": "success", "playmode": "success"}
+    assert sorted(worker["Mode"] for worker in receipt["Workers"]) == [
+        "editmode",
+        "playmode",
+    ]
+    output = capsys.readouterr().out
+    repair_lines = [line for line in output.splitlines() if "single repair relaunch" in line]
+    assert len(repair_lines) == 1
+    assert "editmode" in repair_lines[0]
+    assert "MDB_CORRUPTED" in repair_lines[0]
+    assert str(datastores["editmode"]) in repair_lines[0]
+    # The crashed attempt was live-noted exactly once and is not reported as a failed worker.
+    assert output.count("Unity mode worker editmode exited 1 at") == 1
+    assert "::error::Unity mode worker editmode" not in output
+
+
+def test_uds_repair_never_relaunches_a_worker_that_produced_results(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = UdsRepairLaunches(datastores, results_first=True)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is False
+    assert launches.real_launches() == ["editmode", "playmode"]
+    assert (datastores["editmode"] / "mdb.dat").is_file()
+    assert not (tmp_path / "editmode" / "mode-controller-attempt-1.log").exists()
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {"editmode": "failure", "playmode": "success"}
+    output = capsys.readouterr().out
+    assert "single repair relaunch" not in output
+    assert "::error::Unity mode worker editmode exited 1," in output
+
+
+def test_uds_repair_leaves_an_ordinary_startup_failure_untouched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = UdsRepairLaunches(datastores, signature=False)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is False
+    assert launches.real_launches() == ["editmode", "playmode"]
+    assert (datastores["editmode"] / "mdb.dat").is_file()
+    assert not (tmp_path / "editmode" / "mode-controller-attempt-1.log").exists()
+    output = capsys.readouterr().out
+    assert "single repair relaunch" not in output
+    assert "deleted corrupted DataStore" not in output
+
+
+def test_uds_repair_is_final_when_the_relaunch_fails_the_same_way(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = UdsRepairLaunches(datastores, second_signature=True)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is False
+    # One repair relaunch and no second: the loop is bounded at a single repair per mode.
+    assert launches.real_launches() == ["editmode", "playmode", "editmode"]
+    assert launches.datastore_present_at_target_launch == [True, False]
+    # The store the second launch recreated was not deleted again.
+    assert (datastores["editmode"] / "recreated.dat").read_text(
+        encoding="utf-8"
+    ) == "second failure store\n"
+    preserved = (tmp_path / "editmode" / "mode-controller-attempt-1.log").read_text(
+        encoding="utf-8"
+    )
+    assert "MDB_CORRUPTED" in preserved
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {"editmode": "failure", "playmode": "success"}
+    assert sorted(worker["Mode"] for worker in receipt["Workers"]) == [
+        "editmode",
+        "playmode",
+    ]
+    output = capsys.readouterr().out
+    assert output.count("single repair relaunch") == 1
+    # Each distinct worker was live-noted once; only the replacement is reported as failed.
+    assert output.count("Unity mode worker editmode exited 1 at") == 2
+    assert output.count("::error::Unity mode worker editmode exited 1,") == 1
+
+
+def test_uds_repair_deletion_failure_keeps_the_original_failure_without_relaunching(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = UdsRepairLaunches(datastores)
+    original_rmtree = shutil.rmtree
+
+    def refusing_rmtree(source: str | Path) -> None:
+        if Path(source) == datastores["editmode"]:
+            raise OSError("controlled deletion fault")
+        original_rmtree(source)
+
+    monkeypatch.setattr(shutil, "rmtree", refusing_rmtree)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is False
+    assert launches.real_launches() == ["editmode", "playmode"]
+    assert (datastores["editmode"] / "mdb.dat").is_file()
+    # The log was preserved before the deletion attempt, and never truncated by a relaunch.
+    preserved = (tmp_path / "editmode" / "mode-controller-attempt-1.log").read_text(
+        encoding="utf-8"
+    )
+    assert "MDB_CORRUPTED" in preserved
+    assert "MDB_CORRUPTED" in (tmp_path / "editmode" / "mode-controller.log").read_text(
+        encoding="utf-8"
+    )
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {"editmode": "failure", "playmode": "success"}
+    output = capsys.readouterr().out
+    assert "single repair relaunch" not in output
+    warning = next(line for line in output.splitlines() if "controlled deletion fault" in line)
+    assert str(datastores["editmode"]) in warning
+    assert "original failure stands" in warning
+
+
+@pytest.mark.parametrize(
+    ("log_text", "expected"),
+    [
+        (
+            "Failed to open ReferencesTable: MDB_CORRUPTED: Located page was wrong type\n",
+            "MDB_CORRUPTED",
+        ),
+        (
+            "Failed to initialise UDS client in the Editor\n",
+            "Failed to initialise UDS client",
+        ),
+        (UDS_CORRUPTION_LOG + f"{UDS_READY} done\n", None),
+        (f"{UDS_READY} done\nordinary failure\n", None),
+        ("ordinary failure\n", None),
+    ],
+    ids=["mdb", "uds-init", "signature-with-ready-marker", "ready-only", "ordinary"],
+)
+def test_uds_failure_signature_needs_a_signature_and_no_ready_marker(
+    tmp_path: Path, log_text: str, expected: str | None
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_text(log_text, encoding="utf-8")
+    assert uds_failure_signature(log) == expected
+    assert uds_failure_signature(tmp_path / "absent.log") is None
+
+
+def test_project_generation_fingerprint_matches_the_wrapper_inputs(
+    tmp_path: Path,
+) -> None:
+    modes, _preparation, _private, _datastores = make_uds_repair_inputs(tmp_path)
+    assert modes
+    repository = Path(str(modes[0].parameters["RepoRoot"]))
+    assert project_generation_fingerprint(repository) == expected_wrapper_fingerprint(repository)
+    (repository / FRAMEWORK_FINGERPRINT_INPUTS[0]).unlink()
+    assert project_generation_fingerprint(repository) is None
+
+
+def test_corrupted_datastore_path_uses_logged_then_computed_project(
+    tmp_path: Path,
+) -> None:
+    modes, _preparation, _private, datastores = make_uds_repair_inputs(tmp_path)
+    log = tmp_path / "mode-controller.log"
+    # No logged ProjectPath: the workspace recomputation from the mode parameters decides.
+    log.write_text(UDS_CORRUPTION_LOG, encoding="utf-8")
+    assert corrupted_datastore_path(modes[0], log) == datastores["editmode"]
+    # A logged ProjectPath is the project that actually ran and outranks the recomputation.
+    other_project = tmp_path / "logged-project"
+    other_datastore = other_project / "Library" / "DataStore"
+    other_datastore.mkdir(parents=True)
+    log.write_text(f"ProjectPath: {other_project}\n{UDS_CORRUPTION_LOG}", encoding="utf-8")
+    assert corrupted_datastore_path(modes[0], log) == other_datastore
+    # Two distinct logged paths are ambiguous: nothing may be deleted.
+    second_project = tmp_path / "second-logged-project"
+    (second_project / "Library" / "DataStore").mkdir(parents=True)
+    log.write_text(
+        f"ProjectPath: {other_project}\nProjectPath: {second_project}\n{UDS_CORRUPTION_LOG}",
+        encoding="utf-8",
+    )
+    assert corrupted_datastore_path(modes[0], log) is None
+    # An explicit ProjectPath parameter outranks every logged value.
+    explicit_project = tmp_path / "explicit-project"
+    explicit_datastore = explicit_project / "Library" / "DataStore"
+    explicit_datastore.mkdir(parents=True)
+    explicit_mode = Mode("editmode", {**modes[0].parameters, "ProjectPath": str(explicit_project)})
+    assert corrupted_datastore_path(explicit_mode, log) == explicit_datastore
+    # A candidate without an existing DataStore yields no deletion at all.
+    bare_project = tmp_path / "bare-project"
+    bare_project.mkdir()
+    log.write_text(f"ProjectPath: {bare_project}\n{UDS_CORRUPTION_LOG}", encoding="utf-8")
+    assert corrupted_datastore_path(modes[0], log) is None
 
 
 def test_exit_evidence_runs_once_without_blocking_the_wait_loop(tmp_path: Path) -> None:
