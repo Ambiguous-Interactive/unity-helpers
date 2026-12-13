@@ -92,6 +92,7 @@ def test_released_long_entries_and_loose_lists_remain_accepted() -> None:
         ("- Add an entry.", "- Add an entry.\n-_*\nSeparate prose.", 7),
         ("- Add an entry.", "- Add an entry.\n\n  wrapped onto a second line.", 7),
         ("- Add an entry.", "- Add an entry.\n    ```\nwrapped text", 7),
+        ("- Add an entry.", "- Add an entry.\n\u00a0~~~\n- Wrapped entry.\ncontinued text", 7),
     ],
 )
 def test_wrapped_entry_is_an_error_in_every_section(old: str, new: str, entry_line: int) -> None:

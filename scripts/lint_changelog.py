@@ -50,7 +50,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     blank_pending = False
     fence: tuple[str, int] | None = None
     for number, line in enumerate(lines, 1):
-        stripped = line.lstrip()
+        stripped = line.lstrip(" \t")
         indent_prefix = line[: len(line) - len(stripped)]
         fence_indent_ok = "\t" not in indent_prefix and len(indent_prefix) <= 3
         run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped) if fence_indent_ok else None
