@@ -75,8 +75,8 @@ jobs:
     steps:
       - run: echo omitted
 """
-RAW_HASH = "be6856e63a7fd02618b2d9dde990e694004686817a7a2e940f50d2c8877bf0a4"
-FORMATTED_HASH = "80ce909a371d99305fd48ee68c1c37f5732b8e7fddb440c1327b25cd4e15eb88"
+RAW_HASH = "ca43014b433dcf741e539449a113d56d98c0ea7fd9634f1479202b903e37f6fe"
+FORMATTED_HASH = "3b134b4af64a1d5ffdf3364d0f19b570ed1dd917f1ffb713dfa7c45ddb6d38c1"
 VALIDATOR = ROOT / "scripts/unity/generate_compatibility_workflow.py"
 
 

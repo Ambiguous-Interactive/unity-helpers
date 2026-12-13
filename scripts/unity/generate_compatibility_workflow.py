@@ -30,6 +30,8 @@ DISPATCH_DEFAULTS = {
     "unity-version": "''",
     "native-readback-run-id": "''",
     "native-readback-build-receipt-sha256": "''",
+    "native-readback-runner": "''",
+    "native-readback-machine": "''",
     "acceptance": "'none'",
     "latest-mode-scheduling": "'split'",
     "test-mode": "'all'",
@@ -128,6 +130,12 @@ def render_job(job: str, block: str) -> str:
         )
     if job == "runner-preflight":
         block = re.sub(
+            r"      - name: Require the original runner for historical readback\n[\s\S]*?(?=      # Verifies only)",
+            "",
+            block,
+            count=1,
+        )
+        block = re.sub(
             r"      group: >-\n(?:        .*\n)+",
             "      group: ${{ github.workflow }}-runner-preflight-${{ github.sha }}\n",
             block,
@@ -135,19 +143,14 @@ def render_job(job: str, block: str) -> str:
         )
         block = re.sub(
             r"          required-label-sets: >-\n(?:            .*\n?)+",
-            """          required-label-sets: '[["self-hosted","Windows","RAM-64GB","DAD-MACHINE"]]'\n""",
+            """          required-label-sets: '[["self-hosted","Windows","RAM-64GB"]]'\n""",
             block,
             count=1,
         )
     if job == "unity-tests":
-        block = block.replace(
-            "    runs-on: [self-hosted, Windows, RAM-64GB]",
-            "    runs-on: [self-hosted, Windows, RAM-64GB, DAD-MACHINE]",
-            1,
-        )
         block = re.sub(
             r"      # No max-parallel[\s\S]*?(?=      # The enrollment audit)",
-            "      # Keep one runner available for new fast validation.\n",
+            "      # Limit compatibility to one runner at a time.\n",
             block,
             count=1,
         )

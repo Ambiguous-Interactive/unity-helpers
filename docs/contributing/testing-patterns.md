@@ -204,7 +204,8 @@ accept those skips; for Dependabot, `Unity CI Success` also requires the hosted 
 pass. Pushes and Unity
 Compatibility keep full coverage. A manual dispatch keeps full coverage with default inputs.
 Setting `test-mode` limits the parallel test jobs to that mode, while the single-threaded variant
-still runs every mode. Setting `native-readback-run-id` runs no licensed Unity test job.
+still runs every mode. To read historical native evidence, set `native-readback-run-id` to the source run ID, `native-readback-runner` to the registered runner label,
+and `native-readback-machine` to the original Windows machine name from the evidence. This dispatch skips licensed Unity tests.
 
 Repository check processes disable automatic Python bytecode cache writes. This keeps parallel checks
 from changing inputs while the acceptance runner records its strict source census.

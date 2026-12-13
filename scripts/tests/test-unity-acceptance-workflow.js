@@ -59,6 +59,7 @@ function expression(text) {
     "failure",
     "contains",
     "fromJSON",
+    "toJSON",
     "format",
     `return (${body.replace(/\.([A-Za-z_][A-Za-z0-9_]*-[A-Za-z0-9_-]+)/g, '["$1"]')});`
   );
@@ -75,6 +76,7 @@ function expression(text) {
       () => context.failure,
       (values, value) => values.includes(value),
       JSON.parse,
+      JSON.stringify,
       (template, ...values) => template.replace(/\{(\d+)\}/g, (_, index) => values[Number(index)])
     );
 }
@@ -585,8 +587,13 @@ assert.match(historicalJob, /^    needs: runner-preflight$/m);
 const historicalRunsOn = expression(historicalJob.match(/^    runs-on: (.+)$/m)?.[1]);
 for (const buildHash of ["", "a".repeat(64)]) {
   assert.deepEqual(
-    historicalRunsOn({ inputs: { "native-readback-build-receipt-sha256": buildHash } }),
-    ["self-hosted", "Windows", "RAM-64GB", buildHash ? "DAD-MACHINE" : "fast"]
+    historicalRunsOn({
+      inputs: {
+        "native-readback-build-receipt-sha256": buildHash,
+        "native-readback-runner": "source-runner"
+      }
+    }),
+    ["self-hosted", "Windows", "RAM-64GB", "source-runner"]
   );
 }
 assert.match(historicalJob, /^      actions: read$/m);
@@ -771,6 +778,7 @@ for (const event of ["push", "pull_request", "workflow_dispatch"]) {
           github: { event_name: event },
           inputs: {
             "native-readback-run-id": request,
+            "native-readback-runner": "source-runner",
             "native-readback-build-receipt-sha256": buildHash
           }
         })
@@ -780,58 +788,24 @@ for (const event of ["push", "pull_request", "workflow_dispatch"]) {
           "self-hosted",
           "Windows",
           "RAM-64GB",
-          ...(event === "workflow_dispatch" && request !== ""
-            ? [buildHash ? "DAD-MACHINE" : "fast"]
-            : [])
+          ...(event === "workflow_dispatch" && request !== "" ? ["source-runner"] : [])
         ]
       ]);
       readbackJobControls++;
     }
   }
 }
-const registeredWindowsRunners = [
-  { name: "DAD-MACHINE", labels: ["self-hosted", "X64", "Windows", "RAM-64GB"] },
-  { name: "ELI-MACHINE", labels: ["self-hosted", "X64", "Windows", "RAM-64GB", "fast"] }
-];
-const historicalLabels = JSON.parse(
-  requiredLabels({
-    github: { event_name: "workflow_dispatch" },
-    inputs: { "native-readback-run-id": "39132725629" }
-  })
-)[0];
-assert.deepEqual(
-  registeredWindowsRunners
-    .filter((runner) => historicalLabels.every((label) => runner.labels.includes(label)))
-    .map((runner) => runner.name),
-  ["ELI-MACHINE"]
-);
 const historicalSelection = historicalStep("Validate historical readback selection");
+assert.match(historicalJob, /UH_READBACK_MACHINE: \$\{\{ inputs\.native-readback-machine \}\}/);
 assert.ok(
   historicalSelection.includes(
-    "$expectedMachine = if ($env:UH_BUILD_RECEIPT_SHA256) { 'DAD-MACHINE' } else { 'ELI-MACHINE' }"
+    "if ([Environment]::MachineName -ine $env:UH_READBACK_MACHINE) { throw 'Historical readback requires the original machine.' }"
   )
 );
-assert.ok(
-  historicalSelection.includes(
-    "if ([Environment]::MachineName -cne $expectedMachine) { throw 'Historical readback requires the original machine.' }"
-  )
-);
-const buildLabels = JSON.parse(
-  requiredLabels({
-    github: { event_name: "workflow_dispatch" },
-    inputs: {
-      "native-readback-run-id": "39132725629",
-      "native-readback-build-receipt-sha256": "a".repeat(64)
-    }
-  })
-)[0];
-assert.deepEqual(
-  registeredWindowsRunners.filter((runner) =>
-    buildLabels.every((label) => runner.labels.includes(label))
-  ),
-  [],
-  "a runner name cannot substitute for its missing DAD scheduling label"
-);
+assert.match(preflightBlock, /Require the original runner for historical readback/);
+assert.match(preflightBlock, /READBACK_RUNNER: \$\{\{ inputs\.native-readback-runner \}\}/);
+assert.match(preflightBlock, /READBACK_MACHINE: \$\{\{ inputs\.native-readback-machine \}\}/);
+assert.doesNotMatch(workflow, /\b(?:DAD|ELI)-MACHINE\b/i);
 for (const buildHash of ["", "a".repeat(64)]) {
   for (const [name, allowed] of [
     ["Download original latest acceptance evidence", buildHash === ""],
@@ -890,7 +864,7 @@ for (const [name, input, build] of [
   ["Read exact historical native Build evidence", "readback_standalone_input", true]
 ]) {
   const step = historicalStep(name);
-  assert.ok(step.includes(`-ExpectedMachine '${build ? "DAD-MACHINE" : "ELI-MACHINE"}'`));
+  assert.ok(step.includes("-ExpectedMachine $env:UH_READBACK_MACHINE"));
   if (build) {
     assert.ok(step.includes("-ExpectedReceiptSha256 $env:UH_BUILD_RECEIPT_SHA256"));
     assert.ok(
