@@ -231,7 +231,7 @@ function Test-NativeBuildReadbackWorkflow {
     }
     foreach ($required in @(
             'runs-on: ${{ fromJSON(format(''["self-hosted","Windows","RAM-64GB",{0}]'', toJSON(inputs.native-readback-runner))) }}',
-            'UH_READBACK_MACHINE: ${{ inputs.native-readback-runner }}',
+            'UH_READBACK_MACHINE: ${{ inputs.native-readback-machine }}',
             '-BuildReceipt:([bool]$env:UH_BUILD_RECEIPT_SHA256)',
             'if ([Environment]::MachineName -ine $env:UH_READBACK_MACHINE)',
             "inputs.native-readback-build-receipt-sha256 == '' && steps.readback_acceptance_input.outcome == 'success'",

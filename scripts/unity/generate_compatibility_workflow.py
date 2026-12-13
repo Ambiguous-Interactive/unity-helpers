@@ -31,6 +31,7 @@ DISPATCH_DEFAULTS = {
     "native-readback-run-id": "''",
     "native-readback-build-receipt-sha256": "''",
     "native-readback-runner": "''",
+    "native-readback-machine": "''",
     "acceptance": "'none'",
     "latest-mode-scheduling": "'split'",
     "test-mode": "'all'",

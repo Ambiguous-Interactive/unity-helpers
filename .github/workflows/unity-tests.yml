@@ -74,7 +74,12 @@ on:
         default: ""
         type: string
       native-readback-runner:
-        description: "Original machine name and registered label for historical native evidence."
+        description: "Registered runner label for the host that holds the historical evidence."
+        required: false
+        default: ""
+        type: string
+      native-readback-machine:
+        description: "Original Windows machine name recorded in the historical evidence."
         required: false
         default: ""
         type: string
@@ -137,7 +142,7 @@ jobs:
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' && needs.runner-preflight.result == 'success' }}
     runs-on: ${{ fromJSON(format('["self-hosted","Windows","RAM-64GB",{0}]', toJSON(inputs.native-readback-runner))) }}
     env:
-      UH_READBACK_MACHINE: ${{ inputs.native-readback-runner }}
+      UH_READBACK_MACHINE: ${{ inputs.native-readback-machine }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -557,9 +562,10 @@ jobs:
         shell: bash
         env:
           READBACK_RUNNER: ${{ inputs.native-readback-runner }}
+          READBACK_MACHINE: ${{ inputs.native-readback-machine }}
         run: |
-          if [[ ! "$READBACK_RUNNER" =~ ^[A-Za-z0-9_.-]+$ ]]; then
-            echo "::error::Historical readback requires the original runner's registered label."
+          if [[ -z "${READBACK_RUNNER//[[:space:]]/}" || ! "$READBACK_MACHINE" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::Historical readback requires the original machine name and a registered runner label."
             exit 1
           fi
 

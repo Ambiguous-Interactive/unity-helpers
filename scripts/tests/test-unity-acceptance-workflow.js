@@ -796,13 +796,15 @@ for (const event of ["push", "pull_request", "workflow_dispatch"]) {
   }
 }
 const historicalSelection = historicalStep("Validate historical readback selection");
-assert.match(historicalJob, /UH_READBACK_MACHINE: \$\{\{ inputs\.native-readback-runner \}\}/);
+assert.match(historicalJob, /UH_READBACK_MACHINE: \$\{\{ inputs\.native-readback-machine \}\}/);
 assert.ok(
   historicalSelection.includes(
     "if ([Environment]::MachineName -ine $env:UH_READBACK_MACHINE) { throw 'Historical readback requires the original machine.' }"
   )
 );
 assert.match(preflightBlock, /Require the original runner for historical readback/);
+assert.match(preflightBlock, /READBACK_RUNNER: \$\{\{ inputs\.native-readback-runner \}\}/);
+assert.match(preflightBlock, /READBACK_MACHINE: \$\{\{ inputs\.native-readback-machine \}\}/);
 assert.doesNotMatch(workflow, /\b(?:DAD|ELI)-MACHINE\b/i);
 for (const buildHash of ["", "a".repeat(64)]) {
   for (const [name, allowed] of [
