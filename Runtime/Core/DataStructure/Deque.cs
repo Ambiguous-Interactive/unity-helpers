@@ -212,7 +212,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 {
                     int capacity = Math.Max(DefaultCapacity, inputCollection.Count);
                     _items = new T[capacity];
-                    foreach (T item in inputCollection.AsValueEnumerableRequired())
+                    foreach (T item in inputCollection)
                     {
                         PushBack(item);
                     }
