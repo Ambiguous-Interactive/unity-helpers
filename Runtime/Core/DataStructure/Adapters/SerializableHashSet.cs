@@ -493,7 +493,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             }
 
             EqualityComparer<T> comparer = EqualityComparer<T>.Default;
-            foreach (T value in _set)
+            foreach (T value in _set.AsValueEnumerableRequired())
             {
                 if (comparer.Equals(value, equalValue))
                 {
@@ -788,7 +788,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         protected virtual int RemoveWhereInternal(Predicate<T> match)
         {
             using PooledResource<List<T>> bufferResource = Buffers<T>.List.Get(out List<T> buffer);
-            foreach (T value in _set)
+            foreach (T value in _set.AsValueEnumerableRequired())
             {
                 if (match(value))
                 {
@@ -875,7 +875,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             else
             {
                 // Untracked elements have no insertion order to recover.
-                foreach (T item in _set)
+                foreach (T item in _set.AsValueEnumerableRequired())
                 {
                     if (seenItems.Add(item))
                     {
