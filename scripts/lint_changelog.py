@@ -47,10 +47,13 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     blank_since_bullet = False
     bullet_line: int | None = None
     wrapped_reported = False
+    blank_pending = False
     fence: tuple[str, int] | None = None
     for number, line in enumerate(lines, 1):
         stripped = line.lstrip()
-        run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped)
+        indent_prefix = line[: len(line) - len(stripped)]
+        fence_indent_ok = "\t" not in indent_prefix and len(indent_prefix) <= 3
+        run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped) if fence_indent_ok else None
         fence_run = run_match[1] if run_match else ""
         fence_tail = run_match[2] if run_match else ""
         opens_fence = (
@@ -67,6 +70,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             fence = (fence_run[0], len(fence_run)) if opens_fence else None
             bullet_line = None
             wrapped_reported = False
+            blank_pending = False
             previous_indent = None
             blank_since_bullet = False
             continue
@@ -77,6 +81,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             blank_since_bullet = False
             bullet_line = None
             wrapped_reported = False
+            blank_pending = False
         if re.fullmatch(r"##\s+\[Unreleased\]\s*", line, re.IGNORECASE):
             unreleased_line = number
             section = "Unreleased"
@@ -125,16 +130,21 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
         if bullet:
             bullet_line = number
             wrapped_reported = False
+            blank_pending = False
+        elif not line.strip():
+            blank_pending = bullet_line is not None
         elif (
-            not line.strip()
-            or thematic_break
+            thematic_break
             or re.fullmatch(r"\s*[-*]\s*", line)
             or re.match(r"^\s*#{1,6}(?:\s|$)", line)
             or re.match(r"^##[^\s]|^###[^\s]", line)
+            or (blank_pending and len(indent_prefix.expandtabs(4)) < 2)
         ):
             bullet_line = None
             wrapped_reported = False
+            blank_pending = False
         elif bullet_line is not None and not wrapped_reported:
+            blank_pending = False
             report.errors.append(
                 f"Line {bullet_line}: Changelog entry wraps onto line {number}. "
                 "Keep each entry on a single line."
