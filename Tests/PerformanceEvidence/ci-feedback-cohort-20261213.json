@@ -1,37 +1,55 @@
 {
-  "collected_at": "2026-12-13T02:48:12+00:00",
+  "collected_at": "2026-12-13T03:29:35+00:00",
   "repository": "Ambiguous-Interactive/unity-helpers",
   "required_contexts": ["Unity CI Success", "Repo Lint", "Contract Suites"],
   "sample_limit": 60,
   "summary": {
     "distinct_heads": 60,
-    "green": 36,
+    "green": 35,
     "failed": 13,
     "superseded": 11,
-    "pending": 0,
+    "pending": 1,
     "push_to_green_seconds": {
-      "count": 36,
+      "count": 35,
       "min": 304.0,
-      "median": 703.0,
+      "median": 738.0,
       "p95": 3265.0,
       "max": 5269.0
     },
     "selected_modes_seconds": {
-      "count": 36,
-      "min": -1.0,
-      "median": 425.0,
+      "count": 33,
+      "min": 384.0,
+      "median": 430.0,
       "p95": 1390.0,
       "max": 1467.0
     },
     "selected_modes_queue_seconds": {
-      "count": 36,
-      "min": 0.0,
-      "median": 70.5,
+      "count": 33,
+      "min": 1.0,
+      "median": 87.0,
       "p95": 2803.0,
       "max": 4782.0
     }
   },
   "revisions": [
+    {
+      "head": "461ceb0513764d78ed1ecc379857a626cf704d36",
+      "branch": "docs/1332-cohort-20261213-refresh",
+      "pull_request": 1529,
+      "published": "2026-12-13T02:55:33Z",
+      "successor": null,
+      "last_required": null,
+      "seconds": null,
+      "outcome": "pending",
+      "required": {
+        "Unity CI Success": "missing",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
     {
       "head": "0e05ee1ba44ac68222f538fc768b6c9643df1f6a",
       "branch": "docs/1523-internal-docs-sweep",
@@ -100,8 +118,8 @@
         "Repo Lint": "success",
         "Contract Suites": "success"
       },
-      "selected_modes_seconds": 0.0,
-      "selected_modes_queue_seconds": 0.0,
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
       "selected_modes_runner": null
     },
     {
@@ -136,8 +154,8 @@
         "Repo Lint": "success",
         "Contract Suites": "success"
       },
-      "selected_modes_seconds": -1.0,
-      "selected_modes_queue_seconds": 0.0,
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
       "selected_modes_runner": null
     },
     {
@@ -1092,24 +1110,6 @@
       },
       "selected_modes_seconds": 413.0,
       "selected_modes_queue_seconds": 1.0,
-      "selected_modes_runner": "ELI-MACHINE"
-    },
-    {
-      "head": "6b8e5c1d3dd03d4708f777932bcb2a4bae59c038",
-      "branch": "fix/1496-uv-retry",
-      "pull_request": null,
-      "published": "2026-12-09T19:46:40Z",
-      "successor": "2026-12-09T20:03:00Z",
-      "last_required": "2026-12-09T19:56:05Z",
-      "seconds": 565.0,
-      "outcome": "green",
-      "required": {
-        "Unity CI Success": "success",
-        "Repo Lint": "success",
-        "Contract Suites": "success"
-      },
-      "selected_modes_seconds": 418.0,
-      "selected_modes_queue_seconds": 103.0,
       "selected_modes_runner": "ELI-MACHINE"
     }
   ]

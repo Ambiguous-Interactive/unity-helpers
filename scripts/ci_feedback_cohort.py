@@ -202,9 +202,16 @@ def selected_modes(
             completed = parse_time(cast("str | None", job.get("completed_at")))
             if started is None or completed is None:
                 continue
-            queue = (started - created).total_seconds() if created is not None else None
+            duration = (completed - started).total_seconds()
+            if duration <= 0:
+                continue
+            queue = None
+            if created is not None:
+                queue_seconds = (started - created).total_seconds()
+                if 0 <= queue_seconds:
+                    queue = queue_seconds
             return (
-                (completed - started).total_seconds(),
+                duration,
                 queue,
                 cast("str | None", job.get("runner_name")),
             )
