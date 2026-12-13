@@ -493,6 +493,12 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             }
 
             EqualityComparer<T> comparer = EqualityComparer<T>.Default;
+
+            /*
+               The value view enumerates an exact HashSet<T> without boxing; struct set
+               implementations box once per enumeration instead, the accepted trade for the
+               shipped HashSet-backed sets.
+            */
             foreach (T value in _set.AsValueEnumerableRequired())
             {
                 if (comparer.Equals(value, equalValue))
