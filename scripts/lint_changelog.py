@@ -51,15 +51,13 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     for number, line in enumerate(lines, 1):
         stripped = line.lstrip()
         run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped)
-        fence_run = run_match[1] if run_match else None
+        fence_run = run_match[1] if run_match else ""
         fence_tail = run_match[2] if run_match else ""
         opens_fence = (
-            fence_run is not None
-            and fence is None
-            and (fence_run[0] == "~" or "`" not in fence_tail)
+            bool(fence_run) and fence is None and (fence_run[0] == "~" or "`" not in fence_tail)
         )
         closes_fence = (
-            fence_run is not None
+            bool(fence_run)
             and fence is not None
             and fence_run[0] == fence[0]
             and len(fence_run) >= fence[1]
