@@ -1,0 +1,1116 @@
+{
+  "collected_at": "2026-12-13T03:29:35+00:00",
+  "repository": "Ambiguous-Interactive/unity-helpers",
+  "required_contexts": ["Unity CI Success", "Repo Lint", "Contract Suites"],
+  "sample_limit": 60,
+  "summary": {
+    "distinct_heads": 60,
+    "green": 35,
+    "failed": 13,
+    "superseded": 11,
+    "pending": 1,
+    "push_to_green_seconds": {
+      "count": 35,
+      "min": 304.0,
+      "median": 738.0,
+      "p95": 3265.0,
+      "max": 5269.0
+    },
+    "selected_modes_seconds": {
+      "count": 33,
+      "min": 384.0,
+      "median": 430.0,
+      "p95": 1390.0,
+      "max": 1467.0
+    },
+    "selected_modes_queue_seconds": {
+      "count": 33,
+      "min": 1.0,
+      "median": 87.0,
+      "p95": 2803.0,
+      "max": 4782.0
+    }
+  },
+  "revisions": [
+    {
+      "head": "461ceb0513764d78ed1ecc379857a626cf704d36",
+      "branch": "docs/1332-cohort-20261213-refresh",
+      "pull_request": 1529,
+      "published": "2026-12-13T02:55:33Z",
+      "successor": null,
+      "last_required": null,
+      "seconds": null,
+      "outcome": "pending",
+      "required": {
+        "Unity CI Success": "missing",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "0e05ee1ba44ac68222f538fc768b6c9643df1f6a",
+      "branch": "docs/1523-internal-docs-sweep",
+      "pull_request": null,
+      "published": "2026-12-13T02:12:43Z",
+      "successor": null,
+      "last_required": "2026-12-13T02:39:59Z",
+      "seconds": 1636.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 414.0,
+      "selected_modes_queue_seconds": 1178.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "cfb38475e11ec67c8a389026eabbe41b3c6ce617",
+      "branch": "docs/1523-perf-evidence-move",
+      "pull_request": null,
+      "published": "2026-12-13T00:19:56Z",
+      "successor": null,
+      "last_required": "2026-12-13T01:14:21Z",
+      "seconds": 3265.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 418.0,
+      "selected_modes_queue_seconds": 2803.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "a31c3ad8e6e5b593f7fb10ad97ac9cc242c8efc4",
+      "branch": "docs/1523-perf-evidence-move",
+      "pull_request": null,
+      "published": "2026-12-12T23:18:49Z",
+      "successor": "2026-12-13T00:19:56Z",
+      "last_required": "2026-12-13T00:20:07Z",
+      "seconds": 3678.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "706c60748cc1faec7b50e5cb993cb51dd9f4cae6",
+      "branch": "review-budget/coordinator-cutover",
+      "pull_request": null,
+      "published": "2026-12-12T23:17:25Z",
+      "successor": null,
+      "last_required": "2026-12-12T23:22:29Z",
+      "seconds": 304.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "58f509003a83ac3bbb70a819e92acab7a0d7afa6",
+      "branch": "docs/1523-perf-evidence-move",
+      "pull_request": null,
+      "published": "2026-12-12T23:07:56Z",
+      "successor": "2026-12-12T23:18:49Z",
+      "last_required": "2026-12-12T23:19:02Z",
+      "seconds": 666.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "9fe8950afb921ba5d0027d718f60c84302ab52b8",
+      "branch": "review-budget/coordinator-cutover",
+      "pull_request": null,
+      "published": "2026-12-12T23:06:39Z",
+      "successor": "2026-12-12T23:17:25Z",
+      "last_required": "2026-12-12T23:12:15Z",
+      "seconds": 336.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "17147b9e77ce76e1fbd414ebdbb571b198abb7ff",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T22:20:29Z",
+      "successor": null,
+      "last_required": "2026-12-12T23:04:40Z",
+      "seconds": 2651.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 455.0,
+      "selected_modes_queue_seconds": 2153.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "3d3ddbafff0920cfc1c00c106cda22fcebd5c800",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T22:08:28Z",
+      "successor": "2026-12-12T22:20:29Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "failure",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "fa576d2acd85aa5f6a5114b3bf06735027176cf6",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T21:47:03Z",
+      "successor": "2026-12-12T22:08:28Z",
+      "last_required": "2026-12-12T22:08:42Z",
+      "seconds": 1299.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "306bf433678382c0d7378fe0dd4549cd18e71988",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T21:34:45Z",
+      "successor": "2026-12-12T21:47:03Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "c0ef5da4a41b50f2f9395adcd7f239d02f7f2448",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T21:23:39Z",
+      "successor": "2026-12-12T21:34:45Z",
+      "last_required": "2026-12-12T21:35:04Z",
+      "seconds": 685.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "70d4eee330361194ab0588a42995c3faee2a5d79",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T20:41:55Z",
+      "successor": "2026-12-12T21:23:39Z",
+      "last_required": "2026-12-12T21:24:41Z",
+      "seconds": 2566.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "89994d646a88b3d8a49b127bc9e9810c8ab1c7c1",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T20:21:57Z",
+      "successor": "2026-12-12T20:41:55Z",
+      "last_required": "2026-12-12T20:42:51Z",
+      "seconds": 1254.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "f1fc3074135fba403ff89319d732c8cc0cd5549f",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T20:01:44Z",
+      "successor": "2026-12-12T20:21:57Z",
+      "last_required": "2026-12-12T20:12:46Z",
+      "seconds": 662.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 438.0,
+      "selected_modes_queue_seconds": 188.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "8aba591acc91c7e07c8cc1d5e3df3289eeb4a3da",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T19:36:20Z",
+      "successor": "2026-12-12T20:01:44Z",
+      "last_required": "2026-12-12T19:50:58Z",
+      "seconds": 878.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 438.0,
+      "selected_modes_queue_seconds": 401.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "54e2cb8956278d67414970ac20ef7a33a085a77f",
+      "branch": "feat/1455-frame-benchmark",
+      "pull_request": null,
+      "published": "2026-12-12T19:15:57Z",
+      "successor": "2026-12-12T19:36:20Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "failure"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "55d18d4a1636df929ae70c0c0c68350f625932fc",
+      "branch": "docs/1332-cohort-20261212-refresh",
+      "pull_request": null,
+      "published": "2026-12-12T16:24:37Z",
+      "successor": null,
+      "last_required": "2026-12-12T16:44:59Z",
+      "seconds": 1222.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 416.0,
+      "selected_modes_queue_seconds": 763.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "e0ace5528301ba8d7ab01576f4ee05b64c87f860",
+      "branch": "docs/intmap-jit-disasm-1378",
+      "pull_request": null,
+      "published": "2026-12-12T16:08:58Z",
+      "successor": null,
+      "last_required": "2026-12-12T16:16:38Z",
+      "seconds": 460.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 415.0,
+      "selected_modes_queue_seconds": 1.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "66fbc32cd238cc07415983b9d594b17ca104fc30",
+      "branch": "docs/intmap-jit-disasm-1378",
+      "pull_request": null,
+      "published": "2026-12-12T14:05:09Z",
+      "successor": "2026-12-12T16:08:58Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "18792654696899dedfa87cf3872bced744799239",
+      "branch": "docs/1332-cohort-20261212",
+      "pull_request": null,
+      "published": "2026-12-12T11:59:14Z",
+      "successor": null,
+      "last_required": "2026-12-12T12:07:00Z",
+      "seconds": 466.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 425.0,
+      "selected_modes_queue_seconds": 2.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "924550cd24843643c74d68de461f8560834482e1",
+      "branch": "docs/1332-cohort-20261210",
+      "pull_request": null,
+      "published": "2026-12-12T08:39:39Z",
+      "successor": null,
+      "last_required": "2026-12-12T09:20:37Z",
+      "seconds": 2458.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 425.0,
+      "selected_modes_queue_seconds": 1151.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "6ad18cb5b945174267c7ee55010b4ead64b398a1",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-12T08:19:05Z",
+      "successor": null,
+      "last_required": "2026-12-12T08:37:11Z",
+      "seconds": 1086.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 384.0,
+      "selected_modes_queue_seconds": 563.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "f358b1a8e1b21317f69e46747ebfd701bc2455b8",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-12T07:00:20Z",
+      "successor": "2026-12-12T08:19:05Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "cb6afbb627351eef6ccbed635a41204eca4843c5",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-12T06:35:42Z",
+      "successor": "2026-12-12T07:00:20Z",
+      "last_required": "2026-12-12T07:00:32Z",
+      "seconds": 1490.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "5da93aed50e904aa264e80ed120747229b6628bf",
+      "branch": "perf/764-generator-stringbuilders",
+      "pull_request": null,
+      "published": "2026-12-12T06:06:22Z",
+      "successor": null,
+      "last_required": "2026-12-12T06:33:11Z",
+      "seconds": 1609.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 612.0,
+      "selected_modes_queue_seconds": 948.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "d59cb977b12a6dade492236bbc6498dfd354fb19",
+      "branch": "audit/756-757-reference-upstreams",
+      "pull_request": null,
+      "published": "2026-12-12T04:35:58Z",
+      "successor": null,
+      "last_required": "2026-12-12T06:03:47Z",
+      "seconds": 5269.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 442.0,
+      "selected_modes_queue_seconds": 4782.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "03b7ceae538686124b2476eccf75924a8c72748a",
+      "branch": "audit/756-757-reference-upstreams",
+      "pull_request": null,
+      "published": "2026-12-10T18:31:02Z",
+      "successor": "2026-12-12T04:35:58Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "f61f82ec547606473362a87a999d43b24df096bd",
+      "branch": "audit/756-757-reference-upstreams",
+      "pull_request": null,
+      "published": "2026-12-10T18:15:56Z",
+      "successor": "2026-12-10T18:31:02Z",
+      "last_required": "2026-12-10T18:31:50Z",
+      "seconds": 954.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "1028d687337c353278b4096cebd6fe970f19475d",
+      "branch": "audit/756-757-reference-upstreams",
+      "pull_request": null,
+      "published": "2026-12-10T18:00:14Z",
+      "successor": "2026-12-10T18:15:56Z",
+      "last_required": "2026-12-10T18:08:28Z",
+      "seconds": 494.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 442.0,
+      "selected_modes_queue_seconds": 1.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "7f53984d8debefa076aa9fb6f18190fa04ea3cba",
+      "branch": "audit/756-757-reference-upstreams",
+      "pull_request": null,
+      "published": "2026-12-10T17:44:48Z",
+      "successor": "2026-12-10T18:00:14Z",
+      "last_required": "2026-12-10T17:53:35Z",
+      "seconds": 527.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 439.0,
+      "selected_modes_queue_seconds": 2.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "fa35d3a4f19fd1d5ee6e103e8def99ac16d45e4d",
+      "branch": "audit/756-757-reference-upstreams",
+      "pull_request": null,
+      "published": "2026-12-10T17:38:47Z",
+      "successor": "2026-12-10T17:44:48Z",
+      "last_required": "2026-12-10T17:45:41Z",
+      "seconds": 414.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "b7c37a211c506fddf66b875bbedc31f07d1c39bc",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-10T17:14:00Z",
+      "successor": "2026-12-12T06:35:42Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "1103669156c429bd3518fc98b5750a1f4eb845d8",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-10T09:29:10Z",
+      "successor": "2026-12-10T17:14:00Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "979272136145513deef5730b9a6ae149e3527e89",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-10T09:18:13Z",
+      "successor": "2026-12-10T09:29:10Z",
+      "last_required": "2026-12-10T09:27:04Z",
+      "seconds": 531.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 386.0,
+      "selected_modes_queue_seconds": 104.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "07c53f96b77c93bef36371c99f43fb0a2ef5f87a",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-10T09:07:19Z",
+      "successor": "2026-12-10T09:18:13Z",
+      "last_required": "2026-12-10T09:16:14Z",
+      "seconds": 535.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 390.0,
+      "selected_modes_queue_seconds": 1.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "40cb71b621a6c63286c310a3ce016a6a379f91f4",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-10T08:36:42Z",
+      "successor": "2026-12-10T09:07:19Z",
+      "last_required": "2026-12-10T09:05:48Z",
+      "seconds": 1746.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 896.0,
+      "selected_modes_queue_seconds": 798.0,
+      "selected_modes_runner": "DAD-MACHINE"
+    },
+    {
+      "head": "b8fe02b452747dce1e3cdd87fea2a1916e0e2506",
+      "branch": "docs/1447-batch4-readme-inspector-relational",
+      "pull_request": null,
+      "published": "2026-12-10T08:35:56Z",
+      "successor": "2026-12-10T08:36:42Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "failure",
+        "Contract Suites": "failure"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "b0d809a8643731562d7b55a20703671c58ba7e72",
+      "branch": "feat/904-copy-loop-analyzer",
+      "pull_request": null,
+      "published": "2026-12-10T08:18:57Z",
+      "successor": null,
+      "last_required": "2026-12-10T08:32:38Z",
+      "seconds": 821.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 625.0,
+      "selected_modes_queue_seconds": 2.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "e29df111f3effbf5183ae8b909dcf20c6de45800",
+      "branch": "feat/904-copy-loop-analyzer",
+      "pull_request": null,
+      "published": "2026-12-10T07:42:24Z",
+      "successor": "2026-12-10T08:18:57Z",
+      "last_required": "2026-12-10T08:19:49Z",
+      "seconds": 2245.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "d70fdcbf861147571363f23f7b9fa0d106f0deee",
+      "branch": "feat/847-value-enumerators",
+      "pull_request": null,
+      "published": "2026-12-10T07:25:46Z",
+      "successor": null,
+      "last_required": "2026-12-10T07:38:13Z",
+      "seconds": 747.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 622.0,
+      "selected_modes_queue_seconds": 91.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "6baf7f23c6e29c85875e050792c5c988600aa8ef",
+      "branch": "feat/847-value-enumerators",
+      "pull_request": null,
+      "published": "2026-12-10T07:18:36Z",
+      "successor": "2026-12-10T07:25:46Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "8c10974ba02727e1e8cbc068ee750ca853c6bc9a",
+      "branch": "docs/1447-batch3-editor-serialization-effects",
+      "pull_request": null,
+      "published": "2026-12-10T07:05:23Z",
+      "successor": null,
+      "last_required": "2026-12-10T07:13:29Z",
+      "seconds": 486.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 414.0,
+      "selected_modes_queue_seconds": 1.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "d26aad668a80155dff74249030d9efb7a8de5ace",
+      "branch": "docs/1447-batch3-editor-serialization-effects",
+      "pull_request": null,
+      "published": "2026-12-10T06:50:55Z",
+      "successor": "2026-12-10T07:05:23Z",
+      "last_required": "2026-12-10T07:06:03Z",
+      "seconds": 908.0,
+      "outcome": "superseded",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "e0ade085aeb9ea5664a191b9b6e52da5302caec5",
+      "branch": "docs/1447-batch3-editor-serialization-effects",
+      "pull_request": null,
+      "published": "2026-12-10T06:38:04Z",
+      "successor": "2026-12-10T06:50:55Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "failure",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "f9b6fd8ae87297074dfbc7303303ffa03f24bb3d",
+      "branch": "docs/1447-batch2-logging-spatial",
+      "pull_request": null,
+      "published": "2026-12-10T03:08:44Z",
+      "successor": null,
+      "last_required": "2026-12-10T03:46:07Z",
+      "seconds": 2243.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 386.0,
+      "selected_modes_queue_seconds": 1793.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "2bcadcd72d70aa2e81549f60194a784583fe84a7",
+      "branch": "fix/1506-float-determinism",
+      "pull_request": null,
+      "published": "2026-12-10T02:38:31Z",
+      "successor": null,
+      "last_required": "2026-12-10T03:04:33Z",
+      "seconds": 1562.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 1467.0,
+      "selected_modes_queue_seconds": 54.0,
+      "selected_modes_runner": "DAD-MACHINE"
+    },
+    {
+      "head": "d2020e604ef4ac5f332b5f2be740fea1f683b357",
+      "branch": "fix/1506-float-determinism",
+      "pull_request": null,
+      "published": "2026-12-10T02:24:24Z",
+      "successor": "2026-12-10T02:38:31Z",
+      "last_required": "2026-12-10T02:35:32Z",
+      "seconds": 668.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 533.0,
+      "selected_modes_queue_seconds": 103.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "cd285043a4da25182ee307f863b6f6cd31d20eb8",
+      "branch": "fix/1506-float-determinism",
+      "pull_request": null,
+      "published": "2026-12-10T01:43:42Z",
+      "successor": "2026-12-10T02:24:24Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "ebd46ae005bf61af9d7fa5aac5f105781da8e6d6",
+      "branch": "perf/782-parallel-bounds",
+      "pull_request": null,
+      "published": "2026-12-10T01:25:44Z",
+      "successor": null,
+      "last_required": "2026-12-10T01:38:02Z",
+      "seconds": 738.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 460.0,
+      "selected_modes_queue_seconds": 133.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "5309ae6acff54a17cfea1167e9a3c48f54d20066",
+      "branch": "fix/1499-linq-analyzer",
+      "pull_request": null,
+      "published": "2026-12-10T00:59:21Z",
+      "successor": null,
+      "last_required": "2026-12-10T01:23:13Z",
+      "seconds": 1432.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 1390.0,
+      "selected_modes_queue_seconds": 2.0,
+      "selected_modes_runner": "DAD-MACHINE"
+    },
+    {
+      "head": "593268c989113989774dcf5377c43589ab33dece",
+      "branch": "perf/1332-local-iterate-startup",
+      "pull_request": null,
+      "published": "2026-12-09T22:59:45Z",
+      "successor": null,
+      "last_required": "2026-12-09T23:12:50Z",
+      "seconds": 785.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 746.0,
+      "selected_modes_queue_seconds": 2.0,
+      "selected_modes_runner": "DAD-MACHINE"
+    },
+    {
+      "head": "10397494a95e2cdb3b212f1789e9e31d529ee810",
+      "branch": "perf/1332-local-iterate-startup",
+      "pull_request": null,
+      "published": "2026-12-09T22:41:09Z",
+      "successor": "2026-12-09T22:59:45Z",
+      "last_required": "2026-12-09T22:49:02Z",
+      "seconds": 473.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 425.0,
+      "selected_modes_queue_seconds": 2.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "46d533c021e9efdc6ad6778a7fc6e65a156dc0f4",
+      "branch": "fix/1496-uv-retry",
+      "pull_request": null,
+      "published": "2026-12-09T21:49:53Z",
+      "successor": null,
+      "last_required": "2026-12-09T21:57:46Z",
+      "seconds": 473.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 430.0,
+      "selected_modes_queue_seconds": 1.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "302445e08d40ef1a3b76f6402acb921e730adc86",
+      "branch": "fix/1496-uv-retry",
+      "pull_request": null,
+      "published": "2026-12-09T21:39:47Z",
+      "successor": "2026-12-09T21:49:53Z",
+      "last_required": "2026-12-09T21:47:32Z",
+      "seconds": 465.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 416.0,
+      "selected_modes_queue_seconds": 2.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "4394ffa8258fdd59ba278960a1bea3e7cf307776",
+      "branch": "fix/1496-uv-retry",
+      "pull_request": null,
+      "published": "2026-12-09T21:22:39Z",
+      "successor": "2026-12-09T21:39:47Z",
+      "last_required": "2026-12-09T21:35:32Z",
+      "seconds": 773.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 729.0,
+      "selected_modes_queue_seconds": 2.0,
+      "selected_modes_runner": "DAD-MACHINE"
+    },
+    {
+      "head": "a2ce3bbce5313a49864a9633a03fe533645d72fe",
+      "branch": "fix/1496-uv-retry",
+      "pull_request": null,
+      "published": "2026-12-09T21:01:19Z",
+      "successor": "2026-12-09T21:22:39Z",
+      "last_required": "2026-12-09T21:09:02Z",
+      "seconds": 463.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 421.0,
+      "selected_modes_queue_seconds": 1.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "82850f70a66e23f89ac50d6c46564557921398e6",
+      "branch": "fix/1496-uv-retry",
+      "pull_request": null,
+      "published": "2026-12-09T20:42:31Z",
+      "successor": "2026-12-09T21:01:19Z",
+      "last_required": "2026-12-09T20:51:40Z",
+      "seconds": 549.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 423.0,
+      "selected_modes_queue_seconds": 87.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    },
+    {
+      "head": "cbe201160fd9c1f1d9d3f668e61f04b99d9e75e0",
+      "branch": "fix/1496-uv-retry",
+      "pull_request": null,
+      "published": "2026-12-09T20:18:10Z",
+      "successor": "2026-12-09T20:42:31Z",
+      "last_required": null,
+      "seconds": null,
+      "outcome": "failed",
+      "required": {
+        "Unity CI Success": "failure",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": null,
+      "selected_modes_queue_seconds": null,
+      "selected_modes_runner": null
+    },
+    {
+      "head": "83ae87d362fd269e95c037584935386e3d21ba8a",
+      "branch": "fix/1496-uv-retry",
+      "pull_request": null,
+      "published": "2026-12-09T20:03:00Z",
+      "successor": "2026-12-09T20:18:10Z",
+      "last_required": "2026-12-09T20:12:28Z",
+      "seconds": 568.0,
+      "outcome": "green",
+      "required": {
+        "Unity CI Success": "success",
+        "Repo Lint": "success",
+        "Contract Suites": "success"
+      },
+      "selected_modes_seconds": 413.0,
+      "selected_modes_queue_seconds": 1.0,
+      "selected_modes_runner": "ELI-MACHINE"
+    }
+  ]
+}

@@ -18,6 +18,16 @@
     ]
   },
   {
+    "id": "ci-feedback-cohort",
+    "name": "CI feedback cohort collector contracts",
+    "run": "npm run test:ci-feedback-cohort",
+    "inputs": [
+      "@tooling",
+      "scripts/ci_feedback_cohort.py",
+      "scripts/tests/test_ci_feedback_cohort.py"
+    ]
+  },
+  {
     "id": "jsonutility-production-gate",
     "name": "Frozen production JsonUtility interop baseline",
     "run": "npm run test:jsonutility-gate",
