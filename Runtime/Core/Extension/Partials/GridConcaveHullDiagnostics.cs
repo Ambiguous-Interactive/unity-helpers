@@ -602,6 +602,28 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 Buffers<FastVector3Int>.HashSet.Get(out HashSet<FastVector3Int> hullSet);
             hullSet.UnionWith(hull);
 
+            /*
+               Axis support is a per-coordinate multiplicity question, and insertions below only
+               add points already in the set, so one counting pass up front replaces a full scan
+               per candidate per restart.
+            */
+            using PooledResource<Dictionary<int, int>> xCountsResource = DictionaryBuffer<
+                int,
+                int
+            >.Dictionary.Get(out Dictionary<int, int> xCounts);
+            using PooledResource<Dictionary<int, int>> yCountsResource = DictionaryBuffer<
+                int,
+                int
+            >.Dictionary.Get(out Dictionary<int, int> yCounts);
+            if (pointSet != null)
+            {
+                foreach (FastVector3Int point in pointSet)
+                {
+                    xCounts[point.x] = xCounts.TryGetValue(point.x, out int seenX) ? seenX + 1 : 1;
+                    yCounts[point.y] = yCounts.TryGetValue(point.y, out int seenY) ? seenY + 1 : 1;
+                }
+            }
+
             bool added;
             do
             {
@@ -613,7 +635,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         continue;
                     }
 
-                    if (!HasAxisCornerSupport(candidate, pointSet))
+                    if (!HasAxisCornerSupport(candidate, pointSet, xCounts, yCounts))
                     {
                         continue;
                     }
@@ -638,7 +660,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
         private static bool HasAxisCornerSupport(
             FastVector3Int candidate,
-            HashSet<FastVector3Int> points
+            HashSet<FastVector3Int> points,
+            Dictionary<int, int> xCounts,
+            Dictionary<int, int> yCounts
         )
         {
             if (points == null || points.Count == 0)
@@ -646,32 +670,17 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return false;
             }
 
-            bool hasX = false;
-            bool hasY = false;
-            foreach (FastVector3Int point in points)
+            int selfShare = points.Contains(candidate) ? 1 : 0;
+            int xSupport =
+                (xCounts.TryGetValue(candidate.x, out int xCount) ? xCount : 0) - selfShare;
+            if (xSupport < 1)
             {
-                if (point == candidate)
-                {
-                    continue;
-                }
-
-                if (!hasX && point.x == candidate.x)
-                {
-                    hasX = true;
-                }
-
-                if (!hasY && point.y == candidate.y)
-                {
-                    hasY = true;
-                }
-
-                if (hasX && hasY)
-                {
-                    return true;
-                }
+                return false;
             }
 
-            return false;
+            int ySupport =
+                (yCounts.TryGetValue(candidate.y, out int yCount) ? yCount : 0) - selfShare;
+            return 1 <= ySupport;
         }
 
         private static bool TryConnectCandidateToHull(

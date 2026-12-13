@@ -137,7 +137,15 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             {
                 return false;
             }
-            return Array.Exists(_bits, bit => bit != 0);
+            foreach (ulong bit in _bits)
+            {
+                if (bit != 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public List<bool> ToList()
