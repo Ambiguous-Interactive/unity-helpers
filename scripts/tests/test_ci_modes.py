@@ -305,6 +305,9 @@ def make_control(
             if ($deadline -lt [DateTime]::UtcNow) { throw 'Workers did not overlap.' }
             Start-Sleep -Milliseconds 10
         }
+        # Stay running briefly after the gate releases, so concurrent workers genuinely
+        # overlap now that exits are stamped promptly during startup barriers.
+        Start-Sleep -Seconds 1
         if ($env:CONTROL_HANG -eq $TestMode) {
             $start = [Diagnostics.ProcessStartInfo]::new($env:CONTROL_PYTHON)
             $start.UseShellExecute = $false
@@ -1304,6 +1307,31 @@ def test_worker_startup_rejects_a_nonpositive_poll_interval(
         await_worker_startup(worker, log, poll_seconds=poll_seconds)
 
 
+def test_worker_startup_runs_on_poll_before_raising_at_the_deadline(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"starting\n")
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    calls: list[float] = []
+
+    def on_poll() -> None:
+        calls.append(clock.now)
+
+    with pytest.raises(TimeoutError, match="Unity mode deadline expired"):
+        await_worker_startup(
+            worker,
+            log,
+            budget_seconds=30,
+            deadline=0.5,
+            poll_seconds=0.25,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
+            on_poll=on_poll,
+        )
+    # The deadline iteration polls first, so exits are recorded before the raise.
+    assert calls == [0.0, 0.25, 0.5]
+
+
 class StartupScriptedProcess(StubProcess):
     """Runs for `exit_polls` polls, writing the UDS marker at `marker_polls` if it has one."""
 
@@ -1314,11 +1342,16 @@ class StartupScriptedProcess(StubProcess):
         write_marker: Callable[[], None],
         marker_polls: int | None,
         exit_polls: int,
+        exit_code: int = 0,
     ) -> None:
         super().__init__(None)
+        # Not a real process group, so run()'s cleanup killpg misses harmlessly
+        # when a deadline leaves a scripted worker still "running".
+        self.pid = 99_999_999
         self._write_marker = write_marker
         self._marker_polls = marker_polls
         self._exit_polls = exit_polls
+        self._exit_code = exit_code
         self.polls = 0
         self.marker_written = False
 
@@ -1332,20 +1365,21 @@ class StartupScriptedProcess(StubProcess):
             self.marker_written = True
             self._write_marker()
         if self.polls >= self._exit_polls:
-            self.returncode = 0
-            return 0
+            self.returncode = self._exit_code
+            return self._exit_code
         return None
 
 
 class FakeLaunches:
     """Stand-in launch() for run(): scripted real workers follow `scripts` in launch order.
 
-    Each script is (marker_polls, exit_polls) for one StartupScriptedProcess; real workers
-    beyond the scripts exit at once. Snapshots at every launch record whether the editmode
-    and standalone logs held the marker yet, and each scripted worker's poll count so far.
+    Each script is (marker_polls, exit_polls, exit_code) for one StartupScriptedProcess;
+    real workers beyond the scripts exit at once. Snapshots at every launch record whether
+    the editmode and standalone logs held the marker yet, and each scripted worker's poll
+    count so far.
     """
 
-    def __init__(self, tmp_path: Path, scripts: list[tuple[int | None, int]]) -> None:
+    def __init__(self, tmp_path: Path, scripts: list[tuple[int | None, int, int]]) -> None:
         self._tmp_path = tmp_path
         self._scripts = scripts
         self.modes: list[str] = []
@@ -1358,7 +1392,12 @@ class FakeLaunches:
         self.processes: list[StartupScriptedProcess] = []
         self.first_process: StartupScriptedProcess | None = None
         self.second_process: StartupScriptedProcess | None = None
+        self.second_marker_written_with_first_ended: bool | None = None
         self._first_worker: Worker | None = None
+
+    @property
+    def first_worker(self) -> Worker | None:
+        return self._first_worker
 
     def _log_has_marker(self, folder: str) -> bool:
         log = self._tmp_path / folder / "mode-controller.log"
@@ -1394,13 +1433,21 @@ class FakeLaunches:
         if mode.name == "prepare" or mode.name.startswith("initialize-"):
             return Worker(mode, StubProcess(0), time.monotonic())
         if len(self.processes) < len(self._scripts):
-            marker_polls, exit_polls = self._scripts[len(self.processes)]
+            marker_polls, exit_polls, exit_code = self._scripts[len(self.processes)]
+            scripted: list[StartupScriptedProcess] = []
 
             def write_marker() -> None:
                 stream.write(f"{UDS_READY} done\n".encode())
                 stream.flush()
+                if scripted and scripted[0] is self.second_process:
+                    self.second_marker_written_with_first_ended = (
+                        self._first_worker.ended is not None
+                        if self._first_worker is not None
+                        else False
+                    )
 
-            process = StartupScriptedProcess(write_marker, marker_polls, exit_polls)
+            process = StartupScriptedProcess(write_marker, marker_polls, exit_polls, exit_code)
+            scripted.append(process)
             self.processes.append(process)
             if self.first_process is None:
                 self.first_process = process
@@ -1445,7 +1492,7 @@ def test_run_gates_the_next_launch_on_the_first_workers_startup_marker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     modes, preparation, private = fake_run_inputs(tmp_path)
-    launches = FakeLaunches(tmp_path, [(3, 6)])
+    launches = FakeLaunches(tmp_path, [(3, 6, 0)])
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
     shell = "pwsh"
@@ -1473,7 +1520,9 @@ def test_run_warns_and_launches_anyway_when_startup_marker_never_comes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     modes, preparation, private = fake_run_inputs(tmp_path)
-    launches = FakeLaunches(tmp_path, [(None, 16)])
+    # Exit polls stay well past the barrier's polls, so the worker is still running
+    # when the startup budget expires and the fail-open warning fires.
+    launches = FakeLaunches(tmp_path, [(None, 40, 0)])
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.6)
@@ -1505,7 +1554,7 @@ def test_run_barriers_the_slot_filling_worker_before_the_next_launch(
     # writing a marker, unstamped when standalone launches), so standalone fills the
     # last counted slot. Its delayed marker must still gate the playmode launch.
     modes, preparation, private = fake_run_inputs(tmp_path, ("editmode", "standalone", "playmode"))
-    launches = FakeLaunches(tmp_path, [(None, 2), (3, 6)])
+    launches = FakeLaunches(tmp_path, [(None, 2, 0), (3, 6, 0)])
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
     shell = "pwsh"
@@ -1534,6 +1583,82 @@ def test_run_barriers_the_slot_filling_worker_before_the_next_launch(
     assert launches.second_process is not None
     assert launches.second_process.marker_written
     assert "did not report UDS startup" not in capsys.readouterr().out
+
+
+def test_run_records_an_exit_during_another_workers_startup_barrier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Editmode becomes ready, then crashes during standalone's barrier while
+    # standalone's marker is still delayed; playmode must not launch until the
+    # marker, and editmode must already be stamped and noted by then.
+    modes, preparation, private = fake_run_inputs(tmp_path, ("editmode", "standalone", "playmode"))
+    launches = FakeLaunches(tmp_path, [(1, 2, 1), (3, 50, 0)])
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    shell = "pwsh"
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=30,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=2,
+    )
+    assert success is False
+    assert launches.modes[-3:] == ["editmode", "standalone", "playmode"]
+    # At standalone's launch editmode was still unstamped; by the time standalone
+    # wrote its marker (inside its barrier) editmode was already stamped.
+    assert launches.first_ended_at_launch[-2] is False
+    assert launches.second_marker_written_with_first_ended is True
+    assert launches.first_ended_at_launch[-1] is True
+    assert launches.second_marker_seen_at_launch[-1] is True
+    output = capsys.readouterr().out
+    assert output.count("Unity mode worker editmode exited 1 at") == 1
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {
+        "editmode": "failure",
+        "playmode": "success",
+        "standalone": "success",
+    }
+
+
+def test_run_notes_a_crashed_worker_before_the_startup_deadline_raises(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # The overall deadline expires inside standalone's barrier (its marker never
+    # comes) after editmode has crashed during that barrier; the TimeoutError
+    # must surface with editmode's live exit note already printed exactly once.
+    modes, preparation, private = fake_run_inputs(tmp_path, ("editmode", "standalone", "playmode"))
+    launches = FakeLaunches(tmp_path, [(1, 5, 1), (None, 10_000, 0)])
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    shell = "pwsh"
+    with pytest.raises(TimeoutError, match="Unity mode deadline expired"):
+        run(
+            modes,
+            preparation,
+            private=private,
+            shell=shell,
+            environment={},
+            timeout=0.5,
+            receipt=tmp_path / "receipt.json",
+            output=None,
+            max_workers=2,
+        )
+    assert launches.modes[-1] == "standalone"
+    assert launches.first_worker is not None
+    assert launches.first_worker.ended is not None
+    assert launches.second_process is not None
+    assert launches.second_process.returncode is None
+    output = capsys.readouterr().out
+    assert output.count("Unity mode worker editmode exited 1 at") == 1
+    # The live note preceded the end-of-run failure report for the same worker.
+    assert output.index("Unity mode worker editmode exited 1 at") < output.index(
+        "::error::Unity mode worker editmode exited 1,"
+    )
 
 
 def test_exit_evidence_runs_once_without_blocking_the_wait_loop(tmp_path: Path) -> None:

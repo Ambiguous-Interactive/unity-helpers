@@ -459,6 +459,7 @@ def await_worker_startup(
     poll_seconds: float = WORKER_STARTUP_POLL_SECONDS,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
+    on_poll: Callable[[], None] | None = None,
 ) -> WorkerStartup:
     """Wait for one worker to finish starting Unity, so the next launch cannot race its UDS init.
 
@@ -466,13 +467,17 @@ def await_worker_startup(
     first, and ``TIMED_OUT`` when the startup budget expires with the worker still running;
     the caller fails open on that last result. An unreadable log (for example Windows sharing
     while the child writes) counts as not ready and is retried until a deadline above binds.
-    The worker's exit is not recorded here: wait()'s record_exits owns that. When the caller's
-    overall ``deadline`` expires first, this raises TimeoutError like wait() does.
+    ``on_poll``, when given, runs at the top of every iteration, before the readiness and
+    deadline checks, so the caller can record other workers' exits while this wait blocks
+    the wait() loop; the caller guards recording on ``ended`` so each exit is noted once.
+    When the caller's overall ``deadline`` expires first, this raises TimeoutError like wait().
     """
     if poll_seconds <= 0:
         raise ValueError("Startup poll interval must be positive")
     budget_deadline = clock() + budget_seconds
     while True:
+        if on_poll is not None:
+            on_poll()
         if stream is not None:
             with contextlib.suppress(OSError):
                 stream.flush()
@@ -849,6 +854,22 @@ def run(
                         folder / "project-initialization.log",
                     )
                     raise RuntimeError(f"Unity project initialization failed for {mode.key}")
+            if windows_job is not None:
+                evidence = ExitEvidence(exit_evidence_commands(shell))
+
+            def stamp_worker_exits() -> None:
+                """Stamp and note every exited worker not yet recorded.
+
+                Called from the startup barrier while wait()'s loop is blocked in refill.
+                The ended-is-None check-and-set is the same guard wait()'s record_exits
+                uses, on this one thread, so each exit is stamped and noted exactly once
+                across both paths.
+                """
+                for worker in workers:
+                    if worker.ended is None and worker.process.poll() is not None:
+                        worker.ended = time.monotonic()
+                        note_worker_exit(worker, evidence)
+
             pending = sorted(modes, key=lambda mode: WORKER_PRIORITY.index(mode.name))
 
             def fill_available_slots() -> bool:
@@ -878,6 +899,7 @@ def run(
                             budget_seconds=WORKER_STARTUP_BUDGET_SECONDS,
                             deadline=started + timeout,
                             poll_seconds=WORKER_STARTUP_POLL_SECONDS,
+                            on_poll=stamp_worker_exits,
                         )
                         if startup is WorkerStartup.TIMED_OUT:
                             print(
@@ -889,8 +911,6 @@ def run(
                             )
                 return False
 
-            if windows_job is not None:
-                evidence = ExitEvidence(exit_evidence_commands(shell))
             wait(
                 workers,
                 started + timeout,
