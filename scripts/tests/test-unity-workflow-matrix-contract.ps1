@@ -224,15 +224,16 @@ function Test-NativeBuildReadbackWorkflow {
             "steps.readback_host_idle.outcome == 'success'",
             'read-native-build-evidence.ps1',
             '-BuildReceiptPath ''.artifacts/native-readback/input/standalone/build-only-diagnostics/wproto/native-build-diagnostics/receipt.json''',
-            '-ExpectedReceiptSha256 $env:UH_BUILD_RECEIPT_SHA256 -ExpectedMachine ''DAD-MACHINE''',
+            '-ExpectedReceiptSha256 $env:UH_BUILD_RECEIPT_SHA256 -ExpectedMachine $env:UH_READBACK_MACHINE',
             'UH_BUILD_RECEIPT_SHA256: ${{ inputs.native-readback-build-receipt-sha256 }}'
         )) {
         if (-not $build.Contains($required)) { return $false }
     }
     foreach ($required in @(
-            'runs-on: ${{ fromJSON(inputs.native-readback-build-receipt-sha256 != '''' && ''["self-hosted","Windows","RAM-64GB","DAD-MACHINE"]'' || ''["self-hosted","Windows","RAM-64GB","fast"]'') }}',
+            'runs-on: ${{ fromJSON(format(''["self-hosted","Windows","RAM-64GB",{0}]'', toJSON(inputs.native-readback-runner))) }}',
+            'UH_READBACK_MACHINE: ${{ inputs.native-readback-runner }}',
             '-BuildReceipt:([bool]$env:UH_BUILD_RECEIPT_SHA256)',
-            "if ([Environment]::MachineName -cne `$expectedMachine)",
+            'if ([Environment]::MachineName -ine $env:UH_READBACK_MACHINE)',
             "inputs.native-readback-build-receipt-sha256 == '' && steps.readback_acceptance_input.outcome == 'success'",
             "inputs.native-readback-build-receipt-sha256 == '' && steps.readback_standalone_input.outcome == 'success'"
         )) {
@@ -244,7 +245,7 @@ function Test-NativeBuildReadbackWorkflow {
 
 if (-not (Test-NativeBuildReadbackWorkflow -Content $nativeNodeWorkflow)) { throw 'Actual Build readback workflow must retain source, hash, host and outcome guards.' }
 foreach ($control in @(
-        @("-ExpectedMachine 'DAD-MACHINE'", "-ExpectedMachine 'ELI-MACHINE'"),
+        @('-ExpectedMachine $env:UH_READBACK_MACHINE', "-ExpectedMachine 'other-runner'"),
         @('-ExpectedReceiptSha256 $env:UH_BUILD_RECEIPT_SHA256', '-ExpectedReceiptSha256 (''0'' * 64)'),
         @('native-build-diagnostics/receipt.json', 'native-build-diagnostics/other.json'),
         @("steps.readback_host_idle.outcome == 'success'", 'true'),
@@ -1890,12 +1891,10 @@ $runnerBootstrapPinsRequestedMachine = (
     $runnerBootstrapJobTexts.ContainsKey('maintain-unity') -and
     $runnerPreflightJob.Contains("uses: $runnerPreflightAction # $runnerAvailabilityActionVersion") -and
     $runnerPreflightJob -match $readerAppCredentialsPattern -and
-    $runnerPreflightJob.Contains('required-label-sets: ''[["self-hosted","Windows","RAM-64GB","${{ inputs.runner-label }}"]]''') -and
+    $runnerPreflightJob.Contains('required-label-sets: ${{ format(''[["self-hosted","Windows","RAM-64GB",{0}]]'', toJSON(inputs.runner-label)) }}') -and
     $bootstrapHostJob -match $bootstrapRunsOnPattern -and
     $maintainUnityJob -match $bootstrapRunsOnPattern -and
     $bootstrapHostJob.Contains('custom ''$requested'' label') -and
-    $actionlintContent.Contains('- DAD-MACHINE') -and
-    $actionlintContent.Contains('- ELI-MACHINE') -and
     -not $runnerBootstrapContent.Contains('take the unwanted runner offline') -and
     -not $runnerBootstrapContent.Contains('take ``$actual`` offline')
 )
@@ -1914,7 +1913,7 @@ function Test-UnityRunnerPreflightLabels {
     $value = $labels[0].Groups['value'].Value
     if ($value.StartsWith('>-')) { $value = [regex]::Replace($value.Substring(2), '\s+', ' ').Trim() }
     return $value -ceq '''[["self-hosted","Windows","RAM-64GB"]]''' -or ($AllowHistoricalReadback -and
-        $value -ceq '${{ format(''[["self-hosted","Windows","RAM-64GB"{0}]]'', github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && (inputs.native-readback-build-receipt-sha256 != '''' && '',"DAD-MACHINE"'' || '',"fast"'') || '''') }}')
+        $value -ceq '${{ format(''[["self-hosted","Windows","RAM-64GB"{0}]]'', github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && format('',{0}'', toJSON(inputs.native-readback-runner)) || '''') }}')
 }
 
 function Test-UnityAggregateAlwaysGuard {
@@ -1946,11 +1945,9 @@ if ([string]::IsNullOrWhiteSpace($readbackLabelLine) -or [string]::IsNullOrWhite
     $failed = $true
 }
 foreach ($control in @(
-        @{ Kind = 'Labels'; Name = 'absent machine-name label'; From = ',"fast"'; To = ',"ELI-MACHINE"' },
-        @{ Kind = 'Labels'; Name = 'wrong build machine'; From = ',"DAD-MACHINE"'; To = ',"ELI-MACHINE"' },
-        @{ Kind = 'Labels'; Name = 'wrong build selector'; From = 'inputs.native-readback-build-receipt-sha256'; To = 'inputs.native-diagnostics' },
+        @{ Kind = 'Labels'; Name = 'wrong target source'; From = 'inputs.native-readback-runner'; To = 'inputs.native-diagnostics' },
+        @{ Kind = 'Labels'; Name = 'unescaped target label'; From = 'toJSON(inputs.native-readback-runner)'; To = 'inputs.native-readback-runner' },
         @{ Kind = 'Labels'; Name = 'wrong default labels'; From = '"self-hosted","Windows","RAM-64GB"{0}'; To = '"self-hosted","Linux","RAM-64GB"{0}' },
-        @{ Kind = 'Labels'; Name = 'wrong target labels'; From = ',"fast"'; To = ',"Linux","fast"' },
         @{ Kind = 'Labels'; Name = 'wrong dispatch selector'; From = "'workflow_dispatch'"; To = "'push'" },
         @{ Kind = 'Labels'; Name = 'wrong readback selector'; From = 'inputs.native-readback-run-id'; To = 'inputs.acceptance' },
         @{ Kind = 'Labels'; Name = 'inverted readback selector'; From = "!= ''"; To = "== ''" },

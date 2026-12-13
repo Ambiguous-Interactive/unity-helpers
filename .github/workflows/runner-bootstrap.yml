@@ -11,7 +11,7 @@ name: Runner Bootstrap (Windows)
 # PowerShell 7, and (where applicable) the UCRT KB.
 #
 # Root cause this workflow addresses: Unity.exe failed at startup with
-# -1073741515 / 0xC0000135 (STATUS_DLL_NOT_FOUND) on DAD-MACHINE because the
+# -1073741515 / 0xC0000135 (STATUS_DLL_NOT_FOUND) on a Windows runner because the
 # VC++ Redistributables were missing -- Unity 2021/2022/6000 depend on BOTH
 # the 2010 SP1 (MSVCP100.dll / MSVCR100.dll) AND the 2015-2022 x64 (MSVCP140 +
 # VCRUNTIME140) generations. GitHub-hosted windows-2022 ships both preinstalled;
@@ -21,8 +21,7 @@ name: Runner Bootstrap (Windows)
 # onto the runner host.
 #
 # Targeting a SPECIFIC runner (HARD-FAIL on wrong target):
-#   * Each Windows runner must carry a custom label matching its runner name
-#     (`DAD-MACHINE` or `ELI-MACHINE`).
+#   * Each Windows runner must carry a custom label matching its runner name.
 #   * The bootstrap job includes the selected runner name in `runs-on`, so the
 #     GitHub scheduler can only assign a runner that has the machine-name label.
 #   * If labels drift and the dispatch somehow lands on the wrong runner, the
@@ -52,18 +51,9 @@ on:
   workflow_dispatch:
     inputs:
       runner-label:
-        description: >-
-          (HARD-FAIL on wrong target) Name of the runner you want to bootstrap
-          (DAD-MACHINE or ELI-MACHINE). The selected runner name is also a
-          required runs-on label, so each runner must have a matching custom
-          label. If labels drift and dispatch lands on the WRONG machine, this
-          workflow FAILS FAST with exit 1; it never silently bootstraps the
-          unintended machine.
+        description: "Registered runner name. The runner must have a matching custom label."
         required: true
-        type: choice
-        options:
-          - DAD-MACHINE
-          - ELI-MACHINE
+        type: string
       detect-only:
         description: >-
           When true, run the bootstrap script with -DetectOnly (no installs);
@@ -150,7 +140,7 @@ jobs:
         with:
           reader-app-id: ${{ secrets.BUILD_LOCK_READER_APP_ID }}
           reader-app-private-key: ${{ secrets.BUILD_LOCK_READER_APP_PRIVATE_KEY }}
-          required-label-sets: '[["self-hosted","Windows","RAM-64GB","${{ inputs.runner-label }}"]]'
+          required-label-sets: ${{ format('[["self-hosted","Windows","RAM-64GB",{0}]]', toJSON(inputs.runner-label)) }}
 
   bootstrap-host:
     # F9: surface the mode (Audit vs Maintenance) in the job display name so

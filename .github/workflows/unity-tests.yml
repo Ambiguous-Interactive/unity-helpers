@@ -64,12 +64,17 @@ on:
         default: false
         type: boolean
       native-readback-run-id:
-        description: "Historical ELI evidence only: source run ID; skips all Unity jobs."
+        description: "Historical evidence source run ID. Skips all Unity jobs."
         required: false
         default: ""
         type: string
       native-readback-build-receipt-sha256:
-        description: "Read the exact historical DAD Build receipt; requires the DAD-MACHINE runner label. No new capture."
+        description: "SHA256 of the exact historical Build receipt. No new capture."
+        required: false
+        default: ""
+        type: string
+      native-readback-runner:
+        description: "Original machine name and registered label for historical native evidence."
         required: false
         default: ""
         type: string
@@ -130,7 +135,9 @@ jobs:
     name: Historical native evidence (diagnostic only)
     needs: runner-preflight
     if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' && needs.runner-preflight.result == 'success' }}
-    runs-on: ${{ fromJSON(inputs.native-readback-build-receipt-sha256 != '' && '["self-hosted","Windows","RAM-64GB","DAD-MACHINE"]' || '["self-hosted","Windows","RAM-64GB","fast"]') }}
+    runs-on: ${{ fromJSON(format('["self-hosted","Windows","RAM-64GB",{0}]', toJSON(inputs.native-readback-runner))) }}
+    env:
+      UH_READBACK_MACHINE: ${{ inputs.native-readback-runner }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -155,9 +162,8 @@ jobs:
           if ($env:UH_READBACK_ACCEPTANCE -ne 'none' -or $env:UH_READBACK_CAPTURE -eq 'true' -or $env:UH_READBACK_LOADER -eq 'true') {
             throw 'Historical readback cannot request acceptance or a new capture.'
           }
-          $expectedMachine = if ($env:UH_BUILD_RECEIPT_SHA256) { 'DAD-MACHINE' } else { 'ELI-MACHINE' }
           if ($env:UH_BUILD_RECEIPT_SHA256 -and $env:UH_BUILD_RECEIPT_SHA256 -cnotmatch '^[a-fA-F0-9]{64}$') { throw 'Build readback requires the exact original receipt SHA256.' }
-          if ([Environment]::MachineName -cne $expectedMachine) { throw 'Historical readback requires the original machine.' }
+          if ([Environment]::MachineName -ine $env:UH_READBACK_MACHINE) { throw 'Historical readback requires the original machine.' }
 
       - name: Resolve exact historical artifact identities
         id: readback_selection
@@ -211,7 +217,7 @@ jobs:
         run: |
           ./scripts/unity/capture-native-fault.ps1 `
             -ExecutionDiagnosticsPath '.artifacts/native-readback/input/acceptance/wproto/unity.execution-diagnostics.json' `
-            -ExpectedMachine 'ELI-MACHINE' -ArtifactsPath '.artifacts/native-readback/output/acceptance'
+            -ExpectedMachine $env:UH_READBACK_MACHINE -ArtifactsPath '.artifacts/native-readback/output/acceptance'
 
       - name: Read historical standalone process and package sources
         if: ${{ !cancelled() && inputs.native-readback-build-receipt-sha256 == '' && steps.readback_standalone_input.outcome == 'success' && steps.readback_host_idle.outcome == 'success' }}
@@ -221,7 +227,7 @@ jobs:
           ./scripts/unity/capture-native-fault.ps1 `
             -ExecutionDiagnosticsPath '.artifacts/native-readback/input/standalone/unity.execution-diagnostics.json' `
             -TestFrameworkLogPath '.artifacts/native-readback/input/standalone/unity.log' `
-            -ExpectedMachine 'ELI-MACHINE' -ArtifactsPath '.artifacts/native-readback/output/standalone'
+            -ExpectedMachine $env:UH_READBACK_MACHINE -ArtifactsPath '.artifacts/native-readback/output/standalone'
 
       - name: Read exact historical native Build evidence
         if: ${{ !cancelled() && inputs.native-readback-build-receipt-sha256 != '' && steps.readback_standalone_input.outcome == 'success' && steps.readback_host_idle.outcome == 'success' }}
@@ -232,7 +238,7 @@ jobs:
         run: |
           ./scripts/unity/read-native-build-evidence.ps1 `
             -BuildReceiptPath '.artifacts/native-readback/input/standalone/build-only-diagnostics/wproto/native-build-diagnostics/receipt.json' `
-            -ExpectedReceiptSha256 $env:UH_BUILD_RECEIPT_SHA256 -ExpectedMachine 'DAD-MACHINE' `
+            -ExpectedReceiptSha256 $env:UH_BUILD_RECEIPT_SHA256 -ExpectedMachine $env:UH_READBACK_MACHINE `
             -ArtifactsPath '.artifacts/native-readback/output/build'
 
       - name: Setup Python tooling for artifact redaction
@@ -251,8 +257,7 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: >-
-            native-readback-${{ inputs.native-readback-build-receipt-sha256 != '' && 'DAD-MACHINE' || 'ELI-MACHINE'
-            }}-${{ inputs.native-readback-run-id }}-${{ github.run_id }}-${{ github.run_attempt }}
+            native-readback-${{ runner.name }}-${{ inputs.native-readback-run-id }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: .artifacts/native-readback/output
           if-no-files-found: warn
           retention-days: 30
@@ -547,6 +552,17 @@ jobs:
         format('-native-readback-{0}', github.run_id) || '' }}
       cancel-in-progress: true
     steps:
+      - name: Require the original runner for historical readback
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' }}
+        shell: bash
+        env:
+          READBACK_RUNNER: ${{ inputs.native-readback-runner }}
+        run: |
+          if [[ ! "$READBACK_RUNNER" =~ ^[A-Za-z0-9_.-]+$ ]]; then
+            echo "::error::Historical readback requires the original runner's registered label."
+            exit 1
+          fi
+
       # Verifies only that every required label set has a registered runner
       # visible to the repository; the licensed jobs below depend on this job so
       # an impossible label set fails instead of queueing forever.
@@ -557,7 +573,7 @@ jobs:
           reader-app-private-key: ${{ secrets.BUILD_LOCK_READER_APP_PRIVATE_KEY }}
           required-label-sets: >-
             ${{ format('[["self-hosted","Windows","RAM-64GB"{0}]]', github.event_name == 'workflow_dispatch' &&
-            inputs.native-readback-run-id != '' && (inputs.native-readback-build-receipt-sha256 != '' && ',"DAD-MACHINE"' || ',"fast"') || '') }}
+            inputs.native-readback-run-id != '' && format(',{0}', toJSON(inputs.native-readback-runner)) || '') }}
 
   # Group all selected modes by Unity version. Each version pays checkout,
   # provisioning, organization-lock acquisition, and central cleanup once while
@@ -591,7 +607,7 @@ jobs:
       # a fresh dispatch transition, and dispatch to a self-hosted runner is what
       # is slow here. Measured on run 31130259492 (main, green): 16 legs, 70.9 min
       # of work, 2 runners -- a 35.5 min packing floor against an 88 min wall
-      # clock. ELI-MACHINE finished a leg at +9.4 min and sat idle until +22.8 with
+      # clock. A performance runner finished a leg at +9.4 min and sat idle until +22.8 with
       # four legs queued; no sibling repo touched the runners in that window
       # (checked DxMessaging, DoxReloaded, IshoBoy, qora-redux), and the
       # organization Unity lock acquired in 2-4 s on all 15 licensed legs, so

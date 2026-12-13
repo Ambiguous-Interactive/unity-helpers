@@ -43,8 +43,7 @@ test("compatibility is generated from the canonical licensed jobs and has separa
   assert.deepEqual(compatibility.jobs["unity-tests"]["runs-on"], [
     "self-hosted",
     "Windows",
-    "RAM-64GB",
-    "DAD-MACHINE"
+    "RAM-64GB"
   ]);
   const normal = canonical.jobs["unity-tests"];
   const older = compatibility.jobs["unity-tests"];
