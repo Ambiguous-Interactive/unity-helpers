@@ -208,7 +208,7 @@ def selected_modes(
             queue = None
             if created is not None:
                 queue_seconds = (started - created).total_seconds()
-                if 0 <= queue_seconds:
+                if queue_seconds >= 0:
                     queue = queue_seconds
             return (
                 duration,

@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-import pytest
+if TYPE_CHECKING:
+    import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -29,13 +31,13 @@ def job(
 
 
 def install_fetch(monkeypatch: pytest.MonkeyPatch, runs_by_head: dict[str, list[dict[str, object]]]) -> None:
-    def fake_fetch(url: str, token: str) -> tuple[object, str]:
+    def fake_fetch(url: str, _token: str) -> tuple[object, str]:
         if "/actions/runs?" in url:
             for head, runs in runs_by_head.items():
                 if head in url:
                     return {"workflow_runs": runs}, ""
             return {"workflow_runs": []}, ""
-        for head, runs in runs_by_head.items():
+        for runs in runs_by_head.values():
             for run in runs:
                 if f"/actions/runs/{run['id']}/jobs" in url:
                     return {"jobs": run["jobs"]}, ""
