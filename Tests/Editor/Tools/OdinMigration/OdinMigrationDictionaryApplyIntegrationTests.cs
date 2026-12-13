@@ -33,6 +33,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             nameof(OdinMigrationDictionaryApplyIntegrationTests) + ".Backup";
         private const string RetirementKey =
             nameof(OdinMigrationDictionaryApplyIntegrationTests) + ".Retired";
+        private const string DeferredFoldersKey =
+            nameof(OdinMigrationDictionaryApplyIntegrationTests) + ".DeferredFolders";
         private const string ConsumerName = "OdinMigrationApplyConsumer";
         private const string BaseConsumerName = "OdinMigrationApplyConsumerBase";
         private const string Source =
@@ -70,6 +72,51 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             );
         }
 
+        private static List<string> ReadDeferredFolders()
+        {
+            List<string> folders = new List<string>();
+            string stored = SessionState.GetString(DeferredFoldersKey, string.Empty);
+            if (string.IsNullOrWhiteSpace(stored))
+            {
+                return folders;
+            }
+
+            foreach (string folder in stored.Split('\n'))
+            {
+                if (!string.IsNullOrWhiteSpace(folder) && !folders.Contains(folder))
+                {
+                    folders.Add(folder);
+                }
+            }
+
+            return folders;
+        }
+
+        private static void RecordDeferredFolder(string folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                return;
+            }
+
+            List<string> folders = ReadDeferredFolders();
+            if (!folders.Contains(folder))
+            {
+                folders.Add(folder);
+            }
+
+            SessionState.SetString(DeferredFoldersKey, string.Join("\n", folders));
+        }
+
+#if !UNITY_6000_0_OR_NEWER
+        private static void ForgetDeferredFolder(string folder)
+        {
+            List<string> folders = ReadDeferredFolders();
+            folders.Remove(folder);
+            SessionState.SetString(DeferredFoldersKey, string.Join("\n", folders));
+        }
+#endif
+
         [OneTimeSetUp]
         public void RemoveStaleRecoveryFolders()
         {
@@ -88,6 +135,40 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             )
             {
                 string assetPath = "Assets/" + Path.GetFileName(directory);
+                if (AssetDatabase.IsValidFolder(assetPath))
+                {
+                    if (!AssetDatabase.DeleteAsset(assetPath) && Directory.Exists(directory))
+                    {
+                        Directory.Delete(directory, true);
+                    }
+                }
+                else
+                {
+                    Directory.Delete(directory, true);
+                }
+
+                string meta = directory + ".meta";
+                if (!Directory.Exists(directory) && File.Exists(meta))
+                {
+                    File.Delete(meta);
+                }
+            }
+
+            List<string> deferredFolders = ReadDeferredFolders();
+            foreach (
+                string directory in Directory.GetDirectories(
+                    assets,
+                    "OdinApplyIntegration-*",
+                    SearchOption.TopDirectoryOnly
+                )
+            )
+            {
+                string assetPath = "Assets/" + Path.GetFileName(directory);
+                if (deferredFolders.Contains(assetPath))
+                {
+                    continue;
+                }
+
                 if (AssetDatabase.IsValidFolder(assetPath))
                 {
                     if (!AssetDatabase.DeleteAsset(assetPath) && Directory.Exists(directory))
@@ -160,6 +241,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                     new UTF8Encoding(false)
                 );
                 WriteImporterMeta(script, false);
+                RecordDeferredFolder(folder);
                 SessionState.SetInt(PhaseKey, 1);
                 yield return new RecompileScripts();
             }
@@ -687,6 +769,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 Assert.AreEqual(OdinMigrationApplyState.Recovered, state, recoveryFailure);
             }
             folder = SessionState.GetString(FolderKey, string.Empty);
+#if !UNITY_6000_0_OR_NEWER
             if (!string.IsNullOrWhiteSpace(folder) && AssetDatabase.IsValidFolder(folder))
             {
                 string assemblyName = Path.GetFileName(folder);
@@ -763,6 +846,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 Assert.IsTrue(File.Exists(FullPath(folder + "/" + ConsumerName + ".cs")));
                 Assert.IsTrue(AssetDatabase.DeleteAsset(folder));
                 Assert.IsFalse(Directory.Exists(FullPath(folder)));
+                ForgetDeferredFolder(folder);
                 {
                     yield return null;
                     double readinessDeadline = EditorApplication.timeSinceStartup + 60;
@@ -784,6 +868,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                     Assert.IsFalse(EditorApplication.isUpdating, "Import remained pending.");
                 }
             }
+#endif
             backup = SessionState.GetString(BackupKey, string.Empty);
             if (!string.IsNullOrWhiteSpace(backup) && Directory.Exists(backup))
             {
@@ -794,5 +879,141 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             SessionState.EraseInt(PhaseKey);
             SessionState.EraseBool(RetirementKey);
         }
+
+#if UNITY_6000_0_OR_NEWER
+        [UnityOneTimeTearDown]
+        public IEnumerator RetireDeferredConsumerFolders()
+        {
+            List<string> presentFolders = new List<string>();
+            foreach (string folder in ReadDeferredFolders())
+            {
+                if (!string.IsNullOrWhiteSpace(folder) && AssetDatabase.IsValidFolder(folder))
+                {
+                    presentFolders.Add(folder);
+                }
+            }
+
+            if (presentFolders.Count != 0)
+            {
+                if (!SessionState.GetBool(RetirementKey, false))
+                {
+                    foreach (string folder in presentFolders)
+                    {
+                        string assemblyName = Path.GetFileName(folder);
+                        string definition = FullPath(folder + "/" + assemblyName + ".asmdef");
+                        if (File.Exists(definition))
+                        {
+                            File.WriteAllText(
+                                definition,
+                                "{\"name\":\""
+                                    + assemblyName
+                                    + "\",\"references\":[\"WallstopStudios.UnityHelpers\"],\"autoReferenced\":false,\"includePlatforms\":[\"Editor\"],"
+                                    + "\"defineConstraints\":[\"WALLSTOP_MIGRATION_RETIRED_CONSUMER\"]}",
+                                new UTF8Encoding(false)
+                            );
+                            File.WriteAllText(
+                                FullPath(folder + "/Base/" + assemblyName + ".Base.asmdef"),
+                                "{\"name\":\""
+                                    + assemblyName
+                                    + ".Base\",\"references\":[\"WallstopStudios.UnityHelpers\"],\"autoReferenced\":false,\"includePlatforms\":[\"Editor\"],\"defineConstraints\":[\"WALLSTOP_MIGRATION_RETIRED_CONSUMER\"]}",
+                                new UTF8Encoding(false)
+                            );
+                        }
+                    }
+
+                    SessionState.SetBool(RetirementKey, true);
+                    yield return new RecompileScripts(false);
+                }
+                {
+                    yield return null;
+                    double readinessDeadline = EditorApplication.timeSinceStartup + 60;
+                    while (
+                        (EditorApplication.isCompiling || EditorApplication.isUpdating)
+                        && EditorApplication.timeSinceStartup < readinessDeadline
+                    )
+                    {
+                        if (EditorApplication.isCompiling)
+                        {
+                            yield return new RecompileScripts(false);
+                        }
+                        else
+                        {
+                            yield return null;
+                        }
+                    }
+                    Assert.IsFalse(EditorApplication.isCompiling, "Compilation remained pending.");
+                    Assert.IsFalse(EditorApplication.isUpdating, "Import remained pending.");
+                }
+                presentFolders = new List<string>();
+                foreach (string folder in ReadDeferredFolders())
+                {
+                    if (!string.IsNullOrWhiteSpace(folder) && AssetDatabase.IsValidFolder(folder))
+                    {
+                        presentFolders.Add(folder);
+                    }
+                }
+                bool packageAssemblyPresent = false;
+                string packageAssemblyName = typeof(OdinMigrationTool).Assembly.GetName().Name;
+                foreach (
+                    UnityEditor.Compilation.Assembly assembly in UnityEditor.Compilation.CompilationPipeline.GetAssemblies()
+                )
+                {
+                    bool isPackageAssembly = string.Equals(
+                        assembly.name,
+                        packageAssemblyName,
+                        StringComparison.Ordinal
+                    );
+                    packageAssemblyPresent = packageAssemblyPresent || isPackageAssembly;
+                    foreach (string folder in presentFolders)
+                    {
+                        string assemblyName = Path.GetFileName(folder);
+                        Assert.AreNotEqual(
+                            assemblyName,
+                            assembly.name,
+                            "Retire the consumer assembly before deleting its compiler inputs."
+                        );
+                        Assert.AreNotEqual(
+                            assemblyName + ".Base",
+                            assembly.name,
+                            "Retire the base assembly before deleting its compiler inputs."
+                        );
+                    }
+                }
+                Assert.IsTrue(
+                    packageAssemblyPresent,
+                    "The compilation graph must include the package editor assembly."
+                );
+                foreach (string folder in presentFolders)
+                {
+                    Assert.IsTrue(File.Exists(FullPath(folder + "/" + ConsumerName + ".cs")));
+                    Assert.IsTrue(AssetDatabase.DeleteAsset(folder));
+                    Assert.IsFalse(Directory.Exists(FullPath(folder)));
+                }
+                {
+                    yield return null;
+                    double readinessDeadline = EditorApplication.timeSinceStartup + 60;
+                    while (
+                        (EditorApplication.isCompiling || EditorApplication.isUpdating)
+                        && EditorApplication.timeSinceStartup < readinessDeadline
+                    )
+                    {
+                        if (EditorApplication.isCompiling)
+                        {
+                            yield return new RecompileScripts(false);
+                        }
+                        else
+                        {
+                            yield return null;
+                        }
+                    }
+                    Assert.IsFalse(EditorApplication.isCompiling, "Compilation remained pending.");
+                    Assert.IsFalse(EditorApplication.isUpdating, "Import remained pending.");
+                }
+            }
+
+            SessionState.EraseString(DeferredFoldersKey);
+            SessionState.EraseBool(RetirementKey);
+        }
+#endif
     }
 }
