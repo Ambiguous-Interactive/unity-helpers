@@ -1,4 +1,4 @@
-"""Validate changelog sections and concise, contiguous unreleased entries."""
+"""Validate changelog sections and concise, single-line entries."""
 
 from __future__ import annotations
 
@@ -45,10 +45,28 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     section = ""
     previous_indent: str | None = None
     blank_since_bullet = False
+    bullet_line: int | None = None
+    wrapped_reported = False
+    fence: str | None = None
     for number, line in enumerate(lines, 1):
+        stripped = line.lstrip()
+        fence_marker = (
+            "```" if stripped.startswith("```") else "~~~" if stripped.startswith("~~~") else None
+        )
+        if fence_marker is not None and (fence is None or fence == fence_marker):
+            fence = fence_marker if fence is None else None
+            bullet_line = None
+            wrapped_reported = False
+            previous_indent = None
+            blank_since_bullet = False
+            continue
+        if fence is not None:
+            continue
         if re.match(r"^#{2,3}\s", line):
             previous_indent = None
             blank_since_bullet = False
+            bullet_line = None
+            wrapped_reported = False
         if re.fullmatch(r"##\s+\[Unreleased\]\s*", line, re.IGNORECASE):
             unreleased_line = number
             section = "Unreleased"
@@ -93,6 +111,23 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
                 f"Line {number}: Empty bullet list item detected. Remove the stray list marker or add entry text."
             )
         bullet = re.match(r"^(\s*)[-*]\s+\S", line)
+        if bullet:
+            bullet_line = number
+            wrapped_reported = False
+        elif (
+            not line.strip()
+            or re.fullmatch(r"\s*[-*]\s*", line)
+            or re.fullmatch(r"\s*([-*_]\s*){3,}", line)
+            or line.lstrip().startswith("#")
+        ):
+            bullet_line = None
+            wrapped_reported = False
+        elif bullet_line is not None and not wrapped_reported:
+            report.errors.append(
+                f"Line {bullet_line}: Changelog entry wraps onto line {number}. "
+                "Keep each entry on a single line."
+            )
+            wrapped_reported = True
         if section == "Unreleased":
             if bullet:
                 rendered = rendered_entry(line)

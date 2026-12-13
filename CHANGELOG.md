@@ -461,52 +461,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `ProtoSchemaExporter` to write selected or discovered project contracts from Editor code without opening a window. See [Serialization](./docs/features/serialization/serialization.md#exporting-a-proto3-schema) ([#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 - Add a public sprite atlas API to scan and sync folders, generate and pack atlases, and detect config drift from code or batch mode. Matching atlases are left untouched. See [Sprite Atlas Generator](./docs/features/editor-tools/editor-tools-guide.md#sprite-atlas-generator) ([#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 - Add `DurableFile.WriteAllBytesAsync` for staged, cancellable binary saves with the same durability guarantees as synchronous byte writes. See [Durable Writes for Player Data](./docs/features/utilities/helper-utilities.md#durable-writes-for-player-data) ([#816](https://github.com/Ambiguous-Interactive/unity-helpers/issues/816)).
-- Add an Odin migration preview/apply tool for proven-equivalent `ReadOnly` and
-  `EnumToggleButtons` fields. Preview reports possible Odin-owned data, including quoted keys, in scenes, prefabs, and assets;
-  source-only edits leave that data untouched. See the
-  [Odin Migration Guide](./docs/guides/odin-migration-guide.md)
-  ([#794](https://github.com/Ambiguous-Interactive/unity-helpers/issues/794)).
-- Add opt-in `WUH018` warnings for string `==` and `!=` comparisons whose ordinal comparison policy
-  is implicit. Null checks and explicit comparison APIs remain quiet. Every package-owned .NET
-  project enforces all `WUH###` policies, including the three consumer opt-ins. See
-  [Analyzers](./docs/features/analyzers.md#wuh018-implicit-string-equality-opt-in)
-  ([#807](https://github.com/Ambiguous-Interactive/unity-helpers/issues/807)).
-- Add **Analyzer Policies** under `Tools > Wallstop Studios > Unity Helpers`. It explains every
-  `WUH###` diagnostic, enables or disables the full policy set in `Assets/Default.ruleset`, preserves
-  unrelated analyzer groups, and reports missing, mixed, duplicate, or unknown-rule drift.
-- Add `WallMath.TryFisherExactTest` for exact two-sided comparisons of two binary groups with
-  bounded work and fail-soft validation. See
-  [Descriptive Statistics](./docs/features/utilities/helper-utilities.md#descriptive-statistics-wallmath)
-  ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
-- Add `WallMath.TryExactSignTest` for exact two-sided paired-result comparisons that exclude ties
-  and fail soft on invalid counts. See
-  [Descriptive Statistics](./docs/features/utilities/helper-utilities.md#descriptive-statistics-wallmath)
-  ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
-- Add `WallMath.TryClopperPearsonInterval` for exact equal-tailed binomial confidence bounds with
-  fail-soft validation. See
-  [Descriptive Statistics](./docs/features/utilities/helper-utilities.md#descriptive-statistics-wallmath)
-  ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
-- Add stable exponential-race weighted index and no-replacement subset selection over spans, with
-  allocation-free caller scratch and overflow-safe cumulative double selection. See
-  [Random Generators](./docs/features/utilities/random-generators.md) ([#792](https://github.com/Ambiguous-Interactive/unity-helpers/issues/792), [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
-- Add reusable named command-line parsing, RectTransform-to-BoxCollider2D synchronization, and
-  DPI-aware EventSystem drag thresholds. See [Helper Utilities](./docs/features/utilities/helper-utilities.md) and [Math and Extensions](./docs/features/utilities/math-and-extensions.md) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
-- Add `RandomSeeds.Mix64` and ordered numeric or UTF-8 domain seed derivation for reproducible,
-  schedule-independent gameplay streams. See
-  [Keyed Seed Derivation](./docs/features/utilities/random-generators.md#keyed-seed-derivation)
-  ([#791](https://github.com/Ambiguous-Interactive/unity-helpers/issues/791)).
-- Add `PointerEventData.TryGetWorldPoint` and `TryGetLocalPoint`, which prefer raycast hits and
-  convert clamped screen positions across overlay, camera, and world-space canvases. See
-  [Pointer Coordinates](./docs/features/utilities/math-and-extensions.md#pointer-coordinates)
-  ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
-- Add `Line2D.TryGetIntersectionPoint(Circle, out Vector2)`, which returns the first circle-boundary
-  hit along a segment. See
-  [Math and Extensions](./docs/features/utilities/math-and-extensions.md#line2d-2d-line-segment-operations)
-  ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
-- Add `ShapeHelper` circular curves, upper-semicircle fractions, and angle-centered circular
-  fractions with reusable output buffers and fail-soft validation. See
-  [Helper Utilities](./docs/features/utilities/helper-utilities.md#circular-curves-and-arcs)
-  ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
+- Add an Odin migration preview/apply tool for proven-equivalent `ReadOnly` and `EnumToggleButtons` fields. Preview reports possible Odin-owned data, including quoted keys, in scenes, prefabs, and assets; source-only edits leave that data untouched. See the [Odin Migration Guide](./docs/guides/odin-migration-guide.md) ([#794](https://github.com/Ambiguous-Interactive/unity-helpers/issues/794)).
+- Add opt-in `WUH018` warnings for string `==` and `!=` comparisons whose ordinal comparison policy is implicit. Null checks and explicit comparison APIs remain quiet. Every package-owned .NET project enforces all `WUH###` policies, including the three consumer opt-ins. See [Analyzers](./docs/features/analyzers.md#wuh018-implicit-string-equality-opt-in) ([#807](https://github.com/Ambiguous-Interactive/unity-helpers/issues/807)).
+- Add **Analyzer Policies** under `Tools > Wallstop Studios > Unity Helpers`. It explains every `WUH###` diagnostic, enables or disables the full policy set in `Assets/Default.ruleset`, preserves unrelated analyzer groups, and reports missing, mixed, duplicate, or unknown-rule drift.
+- Add `WallMath.TryFisherExactTest` for exact two-sided comparisons of two binary groups with bounded work and fail-soft validation. See [Descriptive Statistics](./docs/features/utilities/helper-utilities.md#descriptive-statistics-wallmath) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
+- Add `WallMath.TryExactSignTest` for exact two-sided paired-result comparisons that exclude ties and fail soft on invalid counts. See [Descriptive Statistics](./docs/features/utilities/helper-utilities.md#descriptive-statistics-wallmath) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
+- Add `WallMath.TryClopperPearsonInterval` for exact equal-tailed binomial confidence bounds with fail-soft validation. See [Descriptive Statistics](./docs/features/utilities/helper-utilities.md#descriptive-statistics-wallmath) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
+- Add stable exponential-race weighted index and no-replacement subset selection over spans, with allocation-free caller scratch and overflow-safe cumulative double selection. See [Random Generators](./docs/features/utilities/random-generators.md) ([#792](https://github.com/Ambiguous-Interactive/unity-helpers/issues/792), [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
+- Add reusable named command-line parsing, RectTransform-to-BoxCollider2D synchronization, and DPI-aware EventSystem drag thresholds. See [Helper Utilities](./docs/features/utilities/helper-utilities.md) and [Math and Extensions](./docs/features/utilities/math-and-extensions.md) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
+- Add `RandomSeeds.Mix64` and ordered numeric or UTF-8 domain seed derivation for reproducible, schedule-independent gameplay streams. See [Keyed Seed Derivation](./docs/features/utilities/random-generators.md#keyed-seed-derivation) ([#791](https://github.com/Ambiguous-Interactive/unity-helpers/issues/791)).
+- Add `PointerEventData.TryGetWorldPoint` and `TryGetLocalPoint`, which prefer raycast hits and convert clamped screen positions across overlay, camera, and world-space canvases. See [Pointer Coordinates](./docs/features/utilities/math-and-extensions.md#pointer-coordinates) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
+- Add `Line2D.TryGetIntersectionPoint(Circle, out Vector2)`, which returns the first circle-boundary hit along a segment. See [Math and Extensions](./docs/features/utilities/math-and-extensions.md#line2d-2d-line-segment-operations) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
+- Add `ShapeHelper` circular curves, upper-semicircle fractions, and angle-centered circular fractions with reusable output buffers and fail-soft validation. See [Helper Utilities](./docs/features/utilities/helper-utilities.md#circular-curves-and-arcs) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
 - Add `NextIntSkewed`, which averages uniform draws with a preferred target and clamps the result to the requested bounds. See [Random Generators](./docs/features/utilities/random-generators.md#ranges-a-designer-authored) ([#742](https://github.com/Ambiguous-Interactive/unity-helpers/issues/742)).
 - Add `AuthoredAssetYaml.TryResolveObjectReference`, which resolves both external and same-file Unity references without loading the asset. See [Authored Asset Validation](./docs/features/editor-tools/authored-asset-validation.md#why-text-and-why-loading-is-the-wrong-instrument) ([#779](https://github.com/Ambiguous-Interactive/unity-helpers/issues/779)).
 - Add `ColorContrast.Composite`, which produces the opaque visible color for a translucent foreground before a contrast measurement. See [Readable Text on Any Background](./docs/features/utilities/math-and-extensions.md#readable-text-on-any-background) ([#777](https://github.com/Ambiguous-Interactive/unity-helpers/issues/777)).
@@ -515,49 +481,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Improved
 
 - Speed up `[DetectAssetChanged]` watcher initialization by finding handler methods through Unity's type cache instead of inspecting every method in loaded assemblies ([#783](https://github.com/Ambiguous-Interactive/unity-helpers/issues/783), [#818](https://github.com/Ambiguous-Interactive/unity-helpers/issues/818)).
-- Avoid a staging copy for `ICollection<T>` sources in `OrderBy`, `Ordered`, and `Shuffled`, while
-  keeping compact returned lists for other sources
-  ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
-- Correct random reference documentation: identify `WyRandom`'s wyhash v1 stream, clarify
-  `XoroShiroRandom`'s high-half output, and distinguish the SplitMix design from Vigna's 2015
-  reference implementation without attributing an unsupported published PractRand result
-  ([#757](https://github.com/Ambiguous-Interactive/unity-helpers/issues/757)).
-- Describe `PatternDefeatingQuickSort` as the pdqsort-inspired introsort it implements; it does
-  not include upstream pattern-breaking heuristics
-  ([#756](https://github.com/Ambiguous-Interactive/unity-helpers/issues/756)).
-- Avoid an iterator allocation when the Animation Viewer opens or restores its
-  multi-file selector ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
+- Avoid a staging copy for `ICollection<T>` sources in `OrderBy`, `Ordered`, and `Shuffled`, while keeping compact returned lists for other sources ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
+- Correct random reference documentation: identify `WyRandom`'s wyhash v1 stream, clarify `XoroShiroRandom`'s high-half output, and distinguish the SplitMix design from Vigna's 2015 reference implementation without attributing an unsupported published PractRand result ([#757](https://github.com/Ambiguous-Interactive/unity-helpers/issues/757)).
+- Describe `PatternDefeatingQuickSort` as the pdqsort-inspired introsort it implements; it does not include upstream pattern-breaking heuristics ([#756](https://github.com/Ambiguous-Interactive/unity-helpers/issues/756)).
+- Avoid an iterator allocation when the Animation Viewer opens or restores its multi-file selector ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 
-- Improve editor reloads by removing additional query stages from attribute metadata discovery
-  ([#648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/648),
-  [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
-- Improve Sprite Atlas Generator refresh and source-sprite processing by removing temporary query
-  pipelines while preserving configuration and sprite order
-  ([#648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/648),
-  [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
-- Improve `LayeredImage` construction by keeping measured parallel blending for multi-row sprites
-  while avoiding slower scheduling for single-row sprites; overflow-safe work sizing preserves the
-  parallel path for very large dimensions
-  ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781),
-  [#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
-- Avoid Sprite Pivot parallel scheduling below 65,536 pixels and for one-row sprites, while
-  retaining measured parallel speedups for larger work, and reduce overhead when Pivot Adjuster
-  and Sprite Cropper search large asset folders
-  ([#648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/648),
-  [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781),
-  [#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
-- Avoid parallel scheduling for Image Blur passes with fewer than 256 pixels or only one
-  partition, reducing small-texture overhead while retaining parallel execution for larger work
-  ([#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
-- Resolve already-loadable `SerializableType` names before constructing the full descriptor catalog,
-  and avoid parallel sprite-crop scans below a conservative measured crossover
-  ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781),
-  [#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
-- Reduce the slowest EditMode, PlayMode, and standalone test paths without reducing case, sample, or
-  parameter counts or covered production behavior
-  ([#783](https://github.com/Ambiguous-Interactive/unity-helpers/issues/783)).
-- Format Sentinel JUnit reports sequentially, removing worker scheduling and two temporary
-  arrays while preserving report order ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781), [#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
+- Improve editor reloads by removing additional query stages from attribute metadata discovery ([#648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/648), [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
+- Improve Sprite Atlas Generator refresh and source-sprite processing by removing temporary query pipelines while preserving configuration and sprite order ([#648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/648), [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
+- Improve `LayeredImage` construction by keeping measured parallel blending for multi-row sprites while avoiding slower scheduling for single-row sprites; overflow-safe work sizing preserves the parallel path for very large dimensions ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781), [#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
+- Avoid Sprite Pivot parallel scheduling below 65,536 pixels and for one-row sprites, while retaining measured parallel speedups for larger work, and reduce overhead when Pivot Adjuster and Sprite Cropper search large asset folders ([#648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/648), [#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781), [#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
+- Avoid parallel scheduling for Image Blur passes with fewer than 256 pixels or only one partition, reducing small-texture overhead while retaining parallel execution for larger work ([#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
+- Resolve already-loadable `SerializableType` names before constructing the full descriptor catalog, and avoid parallel sprite-crop scans below a conservative measured crossover ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781), [#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
+- Reduce the slowest EditMode, PlayMode, and standalone test paths without reducing case, sample, or parameter counts or covered production behavior ([#783](https://github.com/Ambiguous-Interactive/unity-helpers/issues/783)).
+- Format Sentinel JUnit reports sequentially, removing worker scheduling and two temporary arrays while preserving report order ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781), [#782](https://github.com/Ambiguous-Interactive/unity-helpers/issues/782)).
 - Release destroyed Unity object targets from Sentinel's central result store on the next results read without discarding diagnostic details ([#669](https://github.com/Ambiguous-Interactive/unity-helpers/issues/669)).
 - Defer SerializableType ignore-pattern match counts until the settings window displays them, avoiding a scan of every loaded type on each domain reload ([#786](https://github.com/Ambiguous-Interactive/unity-helpers/issues/786)).
 - Improve Sprite Cropper and Sprite Sheet Extractor memory reuse for dynamically sized pixel output, with measured size-aware parallel row copies for large images ([#754](https://github.com/Ambiguous-Interactive/unity-helpers/issues/754)).
@@ -790,11 +726,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fix reusable tag and effect query buffers retaining stale entries when a target, handler, or
-  requested tag is unavailable ([#633](https://github.com/Ambiguous-Interactive/unity-helpers/issues/633)).
-- Fix `LineHelper.SimplifyPrecise` leaving a supplied buffer stale for null or short paths, and
-  allow both polyline simplifiers to use their input list as the destination
-  ([#633](https://github.com/Ambiguous-Interactive/unity-helpers/issues/633)).
+- Fix reusable tag and effect query buffers retaining stale entries when a target, handler, or requested tag is unavailable ([#633](https://github.com/Ambiguous-Interactive/unity-helpers/issues/633)).
+- Fix `LineHelper.SimplifyPrecise` leaving a supplied buffer stale for null or short paths, and allow both polyline simplifiers to use their input list as the destination ([#633](https://github.com/Ambiguous-Interactive/unity-helpers/issues/633)).
 - Fix per-destruction array allocation when cosmetic effects remove tracked targets. Cleanup still visits the original target snapshot when callbacks change the target list ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Fix package compiler and analyzer warnings across supported Unity versions, including the 2021.3 serialization attribute conflict and Unity 6 obsolete build-target calls ([#766](https://github.com/Ambiguous-Interactive/unity-helpers/issues/766), [#770](https://github.com/Ambiguous-Interactive/unity-helpers/issues/770)).
 - Fix the seven UI Toolkit progress controls failing to compile on Unity 6000.6. Their UXML tags and attributes remain available on Unity 2021.3 and newer ([#759](https://github.com/Ambiguous-Interactive/unity-helpers/issues/759)).
