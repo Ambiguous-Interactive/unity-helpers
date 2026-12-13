@@ -30,7 +30,9 @@ def job(
     }
 
 
-def install_fetch(monkeypatch: pytest.MonkeyPatch, runs_by_head: dict[str, list[dict[str, object]]]) -> None:
+def install_fetch(
+    monkeypatch: pytest.MonkeyPatch, runs_by_head: dict[str, list[dict[str, object]]]
+) -> None:
     def fake_fetch(url: str, _token: str) -> tuple[object, str]:
         if "/actions/runs?" in url:
             for head, runs in runs_by_head.items():
