@@ -457,19 +457,55 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     break;
                 }
 
-                foreach (FastVector3Int neighbor in EnumerateAxisNeighbors(current, pointSet))
-                {
+                /*
+                 * Direct visits in right/left/up/down order: a yield iterator here allocated its
+                 * state machine per dequeued node, and the loop body never breaks, so laziness
+                 * was unobservable.
+                 */
+                VisitAxisNeighbor(
+                    current,
+                    new FastVector3Int(current.x + 1, current.y, current.z),
+                    pointSet,
+                    parents,
+                    frontier
 #if ENABLE_CONCAVE_HULL_STATS
-                    stats?.IncrementAxisNeighborVisits();
+                    ,
+                    stats
 #endif
-                    if (parents.ContainsKey(neighbor))
-                    {
-                        continue;
-                    }
-
-                    parents[neighbor] = current;
-                    frontier.Enqueue(neighbor);
-                }
+                );
+                VisitAxisNeighbor(
+                    current,
+                    new FastVector3Int(current.x - 1, current.y, current.z),
+                    pointSet,
+                    parents,
+                    frontier
+#if ENABLE_CONCAVE_HULL_STATS
+                    ,
+                    stats
+#endif
+                );
+                VisitAxisNeighbor(
+                    current,
+                    new FastVector3Int(current.x, current.y + 1, current.z),
+                    pointSet,
+                    parents,
+                    frontier
+#if ENABLE_CONCAVE_HULL_STATS
+                    ,
+                    stats
+#endif
+                );
+                VisitAxisNeighbor(
+                    current,
+                    new FastVector3Int(current.x, current.y - 1, current.z),
+                    pointSet,
+                    parents,
+                    frontier
+#if ENABLE_CONCAVE_HULL_STATS
+                    ,
+                    stats
+#endif
+                );
             }
 
             if (!parents.ContainsKey(end))
@@ -502,34 +538,33 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return true;
         }
 
-        private static IEnumerable<FastVector3Int> EnumerateAxisNeighbors(
-            FastVector3Int origin,
-            HashSet<FastVector3Int> pointSet
+        private static void VisitAxisNeighbor(
+            FastVector3Int current,
+            FastVector3Int neighbor,
+            HashSet<FastVector3Int> pointSet,
+            Dictionary<FastVector3Int, FastVector3Int> parents,
+            Queue<FastVector3Int> frontier
+#if ENABLE_CONCAVE_HULL_STATS
+            ,
+            ConcaveHullRepairStats stats
+#endif
         )
         {
-            FastVector3Int right = new(origin.x + 1, origin.y, origin.z);
-            if (pointSet.Contains(right))
+            if (!pointSet.Contains(neighbor))
             {
-                yield return right;
+                return;
             }
 
-            FastVector3Int left = new(origin.x - 1, origin.y, origin.z);
-            if (pointSet.Contains(left))
+#if ENABLE_CONCAVE_HULL_STATS
+            stats?.IncrementAxisNeighborVisits();
+#endif
+            if (parents.ContainsKey(neighbor))
             {
-                yield return left;
+                return;
             }
 
-            FastVector3Int up = new(origin.x, origin.y + 1, origin.z);
-            if (pointSet.Contains(up))
-            {
-                yield return up;
-            }
-
-            FastVector3Int down = new(origin.x, origin.y - 1, origin.z);
-            if (pointSet.Contains(down))
-            {
-                yield return down;
-            }
+            parents[neighbor] = current;
+            frontier.Enqueue(neighbor);
         }
 
         private static void InsertCorner(
