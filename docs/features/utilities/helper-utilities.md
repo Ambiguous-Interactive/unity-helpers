@@ -1990,7 +1990,7 @@ pixels are unavailable, so an opaque color texture cannot hide transparency stor
 Read an exact `SpriteAlphaMask`, for example from the original PNG in the Editor, and use the
 mask overload for those sprites.
 
-The sprite overload scans effective alpha directly without creating a mask array. Both overloads stop scanning a row after finding its two visible edges. See the [row-scan measurements and replay](../../performance/sprite-bounds-row-scan.md).
+The sprite overload scans effective alpha directly without creating a mask array. Both overloads stop scanning a row after finding its two visible edges. See the [row-scan measurements and replay](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/sprite-bounds-row-scan.md).
 Read bounds when the sprite or its source changes. If you already hold a `SpriteAlphaMask`, use
 the mask overload to avoid reading the texture again. The mask overload checks dimensions and
 coordinates, borrows the pixel array, and allocates no result storage.
@@ -2028,7 +2028,7 @@ It does not change import settings.
   coordinates return false, a zero centre, and a reason. Scratch arrays and colour counts are pooled;
   the texture pixel read still allocates its colour array.
 
-The [ink traversal measurements](../../performance/sprite-ink-traversal.md) describe a measured
+The [ink traversal measurements](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/sprite-ink-traversal.md) describe a measured
 checkerboard improvement and the limits of that comparison.
 
 Apply `AsDrawn` for renderer flips, then `LowestCornerY` for world position, rotation and scale.
@@ -2221,7 +2221,7 @@ a chain of input comparisons.
 `Log2(0)` and `Log2(1)` return zero. Logarithm and trailing-zero lookup data use constant
 read-only spans. Mono uses fixed array caches initialized once because its span construction
 is slower on this path; warm calls create no lookup arrays. See the
-[native measurements and replay](../../performance/bit-lookup-tables.md).
+[native measurements and replay](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/bit-lookup-tables.md).
 
 <!-- doc-sample: compiles -->
 
@@ -2344,8 +2344,8 @@ time without copying, sorting, or mutating the input. Even counts return the ave
 values as a `double`. Null or empty byte input returns false and NaN. The double-span
 overload requires ascending sorted input.
 
-The [raw samples](../../performance/byte-median-20261114.csv) and
-[method](../../performance/byte-median-20261114.json) record a .NET 9 Linux benchmark of a
+The [raw samples](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/byte-median-20261114.csv) and
+[method](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/byte-median-20261114.json) record a .NET 9 Linux benchmark of a
 candidate implementation, not the shipped `WallMath` code.
 
 For a binary outcome, use an exact Clopper-Pearson interval when the sample is small or the observed

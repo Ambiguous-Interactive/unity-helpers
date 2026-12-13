@@ -104,5 +104,5 @@ no current IL2CPP or WebGL result on this page.
 - **Players:** verify converter registration, stripping and round trips in each target backend.
   A working Editor converter does not establish AOT availability.
 
-See [JSON options](../features/serialization/serialization.md#creating-custom-options) for package
+See [JSON options](../../docs/features/serialization/serialization.md#creating-custom-options) for package
 presets and [reading performance measurements](./baseline-tests-performance.md) for comparison limits.

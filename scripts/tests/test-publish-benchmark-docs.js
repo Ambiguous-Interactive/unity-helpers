@@ -245,7 +245,10 @@ test("reported distributions and literal labels do not invent aggregates or inje
 
 test("generated documentation with literal raw labels stays oxfmt clean and limits spell suppression to the table", (context) => {
   const input = fixture(context);
-  const guide = path.join(__dirname, "../../docs/performance/baseline-tests-performance.md");
+  const guide = path.join(
+    __dirname,
+    "../../Tests/PerformanceEvidence/baseline-tests-performance.md"
+  );
   fs.copyFileSync(guide, input.document);
   input.metrics = [
     { ...metric, test: "Benchmark([edge]|<value>)", sampleGroup: "A|B <tag>\n# Heading" }
@@ -314,9 +317,12 @@ test("publication requires a safe explicit ref and preserves documentation when 
   }
 });
 
-test("current guide and representative generated report have no repository asset links outside the MkDocs tree", (context) => {
+test("current guide and representative generated report have no repository asset links outside the performance evidence folder", (context) => {
   const input = fixture(context);
-  const guide = path.join(__dirname, "../../docs/performance/baseline-tests-performance.md");
+  const guide = path.join(
+    __dirname,
+    "../../Tests/PerformanceEvidence/baseline-tests-performance.md"
+  );
   fs.copyFileSync(guide, input.document);
   publish(input);
   const content = fs.readFileSync(input.document, "utf8");
@@ -326,8 +332,8 @@ test("current guide and representative generated report have no repository asset
       continue;
     }
     const resolved = path.resolve(path.dirname(guide), destination.split("#")[0]);
-    const docsRoot = path.resolve(__dirname, "../../docs") + path.sep;
-    assert.ok(resolved.startsWith(docsRoot), destination);
+    const evidenceRoot = path.resolve(__dirname, "../../Tests/PerformanceEvidence") + path.sep;
+    assert.ok(resolved.startsWith(evidenceRoot), destination);
     assert.ok(fs.existsSync(resolved), destination);
   }
   assert.ok(
@@ -347,7 +353,7 @@ test("workflow publishes only complete datasets and commits the generated guide"
   assert.ok(workflow.includes('--ref "${BENCHMARK_PUBLICATION_REF}"'));
   assert.match(
     workflow,
-    /file_pattern:.*perf-results\/\*\*.*docs\/performance\/baseline-tests-performance\.md/
+    /file_pattern:.*perf-results\/\*\*.*Tests\/PerformanceEvidence\/baseline-tests-performance\.md/
   );
   assert.ok(
     workflow.indexOf("publish-benchmark-docs.js") <

@@ -62,7 +62,7 @@ does not certify that Unity executes the coroutine in every supported editor ver
 These are semantic diagnostics, not exhaustive engine-contract validation. An unreported method is
 not proof that a camera, render pipeline, physics configuration, or Unity version dispatches it.
 
-See [`WUH015`](../../performance/analyzers.md#wuh015-an-invalid-unity-lifecycle-signature).
+See [`WUH015`](../analyzers.md#wuh015-an-invalid-unity-lifecycle-signature).
 
 ### Hidden inherited callbacks: `WUH016`
 
@@ -150,5 +150,5 @@ private new void Awake() { }
 #pragma warning restore WUH016
 ```
 
-See also: [Analyzer reference](../../performance/analyzers.md) and
+See also: [Analyzer reference](../analyzers.md) and
 [Editor Tools Guide](./editor-tools-guide.md).

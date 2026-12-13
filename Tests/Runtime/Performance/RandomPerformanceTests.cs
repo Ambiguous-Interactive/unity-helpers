@@ -417,7 +417,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Performance
                 BenchmarkReadmeUpdater.UpdateSection(
                     "RANDOM_BENCHMARKS",
                     markdown,
-                    "docs/performance/random-performance.md"
+                    "Tests/PerformanceEvidence/random-performance.md"
                 );
 
                 UnityEngine.Debug.Log("Random benchmark summary generated.");

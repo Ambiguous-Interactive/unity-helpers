@@ -41,10 +41,10 @@ Welcome to the Unity Helpers documentation. This package provides production-rea
 
 ## Performance Benchmarks
 
-- [Random Performance](./docs/performance/random-performance.md)
-- [Spatial Tree 2D Performance](./docs/performance/spatial-tree-2d-performance.md)
-- [Spatial Tree 3D Performance](./docs/performance/spatial-tree-3d-performance.md)
-- [Relational Components Performance](./docs/performance/relational-components-performance.md)
+- [Random Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md)
+- [Spatial Tree 2D Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/spatial-tree-2d-performance.md)
+- [Spatial Tree 3D Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/spatial-tree-3d-performance.md)
+- [Relational Components Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/relational-components-performance.md)
 
 ## Project
 

@@ -19,5 +19,5 @@
     "oxfmt.config.*"
   ],
   "documentation": ["docs/**", "*.md", "mkdocs.yml"],
-  "performance-documentation": ["docs/performance/**"]
+  "performance-documentation": ["Tests/PerformanceEvidence/**"]
 }

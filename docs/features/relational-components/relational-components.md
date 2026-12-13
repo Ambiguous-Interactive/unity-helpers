@@ -23,7 +23,7 @@ Having issues? Jump to Troubleshooting: see [Troubleshooting](#troubleshooting).
 
 Related systems: For data‑driven gameplay effects (attributes, tags, cosmetics), see [Effects System](../effects/effects-system.md) and the [README section Effects, Attributes, and Tags](../../readme.md#effects-attributes-and-tags).
 
-Curious how these attributes stack up against manual `GetComponent*` loops? Check the [Relational Component Performance Benchmarks](../../performance/relational-components-performance.md) for operations-per-second and allocation snapshots.
+Curious how these attributes stack up against manual `GetComponent*` loops? Check the [Relational Component Performance Benchmarks](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/relational-components-performance.md) for operations-per-second and allocation snapshots.
 
 ## TL;DR: What Problem This Solves
 
@@ -269,7 +269,7 @@ walk at the owner-relative depth, and `MaxCount` stops after enough filtered mat
 and sets reuse temporary buffers; returned arrays still allocate. The query takes a snapshot
 before rebuilding the destination, so a set comparer that changes the hierarchy cannot add
 matches to the current assignment. Disabled components remain eligible; `IncludeInactive`
-controls inactive GameObjects. See [measured costs and limits](../../performance/relational-components-performance.md#bounded-parent-collections-2026-11-09).
+controls inactive GameObjects. See [measured costs and limits](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/relational-components-performance.md#bounded-parent-collections-2026-11-09).
 
 Examples:
 
@@ -723,6 +723,6 @@ Common pitfalls and how to avoid them
 
 The `WUH025` analyzer reports unsupported relational field declarations, including multidimensional
 arrays and nested collections. In **Analyzer Policies**, select **Error** for WUH025 to reject them
-during compilation. See [relational analyzer configuration](../../performance/analyzers.md#wuh025-unsupported-relational-field).
+during compilation. See [relational analyzer configuration](../analyzers.md#wuh025-unsupported-relational-field).
 Runtime checks still protect older assemblies and generic fields whose concrete type is unknown
 at declaration time. Interface fields remain single-component contracts, including enumerable interfaces.

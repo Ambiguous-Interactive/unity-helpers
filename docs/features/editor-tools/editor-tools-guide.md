@@ -1411,7 +1411,7 @@ and rule groups owned by other analyzers. Avoid simultaneous edits from other to
 overwriting it. Ruleset writes are staged before replacement, and failures are reported without
 leaving a partly written ruleset. The ruleset is a project file change outside Unity's undo system,
 so commit it when the policy should be shared with the team. The window lists every diagnostic
-with a short explanation; the [Analyzer reference](../../performance/analyzers.md) has examples and
+with a short explanation; the [Analyzer reference](../analyzers.md) has examples and
 fixes.
 
 Editor scripts and batch mode can call `AnalyzerPolicyAPI.TrySetEnabled(true, out string message)`

@@ -12,7 +12,7 @@ Unity Helpers provides 20+ high-performance pseudo-random number generators (PRN
 
 ### Key Features
 
-- **Faster** than `UnityEngine.Random` (see [benchmarks](../../performance/random-performance.md))
+- **Faster** than `UnityEngine.Random` (see [benchmarks](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md))
 - **Thread-safe** access via `PRNG.Instance` (thread-local)
 - **Rich API**: vectors, colors, Gaussian distributions, weighted selection, subset sampling
 - **Feel-good randomness**: exact-average PRD, pity timers, and weighted shuffle bags
@@ -191,7 +191,7 @@ that compose a 64-bit draw use the base formula, and the one-advance generators 
 A generator that answers 64-bit draws in one advance produces a **different sequence** for the same
 seed than 3.5.1 did. See [Seeded streams that moved](#seeded-streams-that-moved).
 
-For detailed benchmarks, see [Random Performance](../../performance/random-performance.md).
+For detailed benchmarks, see [Random Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md).
 
 ---
 
@@ -370,7 +370,7 @@ use a fallback your game explicitly permits. Do not treat the default output as 
 
 Statistical quality, exact bounded sampling and replay compatibility are separate properties.
 A fast generator or a passing quality test does not establish the other two. See
-[random performance](../../performance/random-performance.md) for the scope of the published measurements.
+[random performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md) for the scope of the published measurements.
 
 ### Ranges a Designer Authored
 
@@ -683,6 +683,6 @@ void Update()
 
 ## See Also
 
-- [Random Performance Benchmarks](../../performance/random-performance.md)
+- [Random Performance Benchmarks](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md)
 - [Math & Extensions](./math-and-extensions.md)
 - [README - Random Generators](../../readme.md#random-number-generators)

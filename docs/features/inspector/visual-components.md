@@ -65,7 +65,7 @@ than smoothing across the sheet's mip levels, so small curves can alias. Keep th
 and disable mip-limit reduction for these textures: discarded or streamed-out detail cannot be
 recovered by the shader. Existing texture filtering and importer settings are left unchanged.
 The bundled shader requires shader model 3.0; OpenGL ES 2.0 is unsupported.
-See the [rendered regression captures](../../performance/bendable-line-sampling.md) for the
+See the [rendered regression captures](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/bendable-line-sampling.md) for the
 D3D11 filtering and mip-bias controls.
 
 The component creates and releases its own mesh and material and retains segment buffers between

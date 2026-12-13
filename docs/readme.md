@@ -37,7 +37,7 @@
 
 **Reduce time spent on boilerplate and focus more on features.**
 
-Unity Helpers provides tested utilities for common Unity patterns. Random generators use thread-local instances unless `SINGLE_THREADED` is defined, in which case they use one static instance (see [performance docs](./performance/random-performance.md)). SquirrelRandom, UnityRandom and PerlinNoise expose one shared instance in every configuration. Spatial queries on the pruning trees skip nodes outside the query region, and declarative inspector attributes reduce custom editor code.
+Unity Helpers provides tested utilities for common Unity patterns. Random generators use thread-local instances unless `SINGLE_THREADED` is defined, in which case they use one static instance (see [performance docs](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md)). SquirrelRandom, UnityRandom and PerlinNoise expose one shared instance in every configuration. Spatial queries on the pruning trees skip nodes outside the query region, and declarative inspector attributes reduce custom editor code.
 
 ---
 
@@ -59,7 +59,7 @@ External .NET projects that compile package sources with Unity compatibility shi
 **What makes this different:**
 
 - 🎨 **Inspector tooling**: Grouping, buttons, conditional display, toggle grids. Covers common use cases similar to Odin Inspector; for advanced scenarios, see the [feature comparison](./guides/odin-migration-guide.md)
-- ⚡ **Random generation** with thread-local instances unless `SINGLE_THREADED` is defined (see [performance docs](./performance/random-performance.md) for benchmarks)
+- ⚡ **Random generation** with thread-local instances unless `SINGLE_THREADED` is defined (see [performance docs](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md) for benchmarks)
 - 🔌 **Reduced boilerplate** component wiring with attributes
 - 🎮 **Designer-friendly** effects system (buffs/debuffs as ScriptableObjects)
 - 🌳 **Pruning** spatial queries that skip nodes outside the query region instead of scanning every element
@@ -656,7 +656,7 @@ IRandom replay = new IllusionFlow(seed: 12345);
 - Use `PRNG.Instance` for a thread-local default, or use each generator's `TypeName.Instance` (e.g., `IllusionFlow.Instance`, `PcgRandom.Instance`).
 - Alternatively, create one separate instance per thread.
 
-[📊 Performance Comparison](./performance/random-performance.md)
+[📊 Performance Comparison](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md)
 
 ---
 
@@ -725,7 +725,7 @@ tree.GetElementsInRange(center, radius: 50f, results);
 - Single queries
 - Already using Unity's physics system
 
-[📊 2D Benchmarks](./performance/spatial-tree-2d-performance.md) | [📊 3D Benchmarks](./performance/spatial-tree-3d-performance.md)
+[📊 2D Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/spatial-tree-2d-performance.md) | [📊 3D Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/spatial-tree-3d-performance.md)
 
 For behavior details and edge cases, see: [Spatial Tree Semantics](./features/spatial/spatial-tree-semantics.md)
 
@@ -791,7 +791,7 @@ public class Enemy : MonoBehaviour
 ```
 
 See the in-depth guide: [Relational Components](./features/relational-components/relational-components.md).
-Performance snapshots: [Relational Component Performance Benchmarks](./performance/relational-components-performance.md).
+Performance snapshots: [Relational Component Performance Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/relational-components-performance.md).
 
 ---
 
@@ -1250,14 +1250,14 @@ Unity Helpers is built with performance as a top priority:
 
 - Random generation is benchmarked per generator and operation, so results vary by generator and operation; see performance documentation for details.
 - Zero GC pressure with thread-local instances (one static instance when `SINGLE_THREADED` is defined; SquirrelRandom, UnityRandom and PerlinNoise share one instance)
-- [📊 Full Random Performance Benchmarks](./performance/random-performance.md)
+- [📊 Full Random Performance Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md)
 
 **Spatial Queries:**
 
 - Region queries skip nodes outside the query region on the pruning trees instead of scanning every element
 - QuadTree2D and KdTree2D queries skip nodes outside the query region. KdTree3D range queries skip nodes whose boundary misses the query sphere bounds. KdTree3D bounds queries that miss the tree bounds return no elements without examining any; intersecting bounds queries examine every stored element
-- [📊 2D Performance Benchmarks](./performance/spatial-tree-2d-performance.md)
-- [📊 3D Performance Benchmarks](./performance/spatial-tree-3d-performance.md)
+- [📊 2D Performance Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/spatial-tree-2d-performance.md)
+- [📊 3D Performance Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/spatial-tree-3d-performance.md)
 
 **Memory Management:**
 
@@ -1270,13 +1270,13 @@ Unity Helpers is built with performance as a top priority:
 - Cached delegates avoid raw `System.Reflection` dispatch on paths that create delegates; reflection fallback paths (for example field access on IL2CPP) can still dispatch per call. Benchmark results vary by operation
 - Safe for IL2CPP and AOT platforms, where expression and dynamic-IL compilation fall back to reflection
 - Run the benchmarks via **ReflectionPerformanceTests.Benchmark** (EditMode Test Runner) and commit the updated markdown section
-- [📘 Reflection Helpers Guide](./features/utilities/reflection-helpers.md) and [📊 Benchmarks](./performance/reflection-performance.md)
+- [📘 Reflection Helpers Guide](./features/utilities/reflection-helpers.md) and [📊 Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/reflection-performance.md)
 
 **List Sorting:**
 
 - Multiple adaptive algorithms (`Ghost`, `Meteor`, `Power`, `Grail`, `Pattern-Defeating QuickSort`, `Insertion`, `Tim`, `Jesse`, `Green`, `Ska`, `Ipn`, `Smooth`, `Block`, `IPS4o`, `Power+`, `Glide`, `Flux`) tuned for `IList<T>`
 - Deterministic datasets (sorted, nearly sorted, shuffled) across sizes from 100 to 1,000,000
-- [📊 IList Sorting Performance Benchmarks](./performance/ilist-sorting-performance.md)
+- [📊 IList Sorting Performance Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/ilist-sorting-performance.md)
 
 ---
 
@@ -1304,18 +1304,18 @@ Unity Helpers is built with performance as a top priority:
 - 2D Spatial Trees Guide: [2D Spatial Trees Guide](./features/spatial/spatial-trees-2d-guide.md)
 - 3D Spatial Trees Guide: [3D Spatial Trees Guide](./features/spatial/spatial-trees-3d-guide.md)
 - Spatial Tree Semantics: [Spatial Tree Semantics](./features/spatial/spatial-tree-semantics.md)
-- Spatial Tree 2D Performance: [Spatial Tree 2D Performance](./performance/spatial-tree-2d-performance.md)
-- Spatial Tree 3D Performance: [Spatial Tree 3D Performance](./performance/spatial-tree-3d-performance.md)
+- Spatial Tree 2D Performance: [Spatial Tree 2D Performance](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/spatial-tree-2d-performance.md)
+- Spatial Tree 3D Performance: [Spatial Tree 3D Performance](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/spatial-tree-3d-performance.md)
 - Hulls (Convex vs Concave): [Hulls](./features/spatial/hulls.md)
 
 **Performance & Reference:**
 
-- Reflection Performance Guide: [Reflection Benchmarks](./performance/reflection-performance.md)
+- Reflection Performance Guide: [Reflection Benchmarks](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/reflection-performance.md)
 - Reflection AOT/Burst Validation: [IL2CPP & Burst Validation](./features/utilities/reflection-helpers.md#il2cppwebgl-notes)
 - Reflection Benchmark Workflow: [Benchmarking & Verification](./features/utilities/reflection-helpers.md#benchmarking-verification)
-- Random Performance: [Random Performance](./performance/random-performance.md)
+- Random Performance: [Random Performance](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md)
 - Reflection Helpers: [Reflection Helpers](./features/utilities/reflection-helpers.md)
-- IList Sorting Performance: [IList Sorting Performance](./performance/ilist-sorting-performance.md)
+- IList Sorting Performance: [IList Sorting Performance](https://github.com/wallstop/unity-helpers/blob/main/Tests/PerformanceEvidence/ilist-sorting-performance.md)
 
 **Project Info:**
 

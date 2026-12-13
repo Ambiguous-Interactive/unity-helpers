@@ -1,7 +1,7 @@
 # Reflection Performance Benchmarks
 
 Use this page to compare repeated member access after setup. For choosing an overload and handling
-stripped players, start with the [Reflection Helpers guide](../features/utilities/reflection-helpers.md).
+stripped players, start with the [Reflection Helpers guide](../../docs/features/utilities/reflection-helpers.md).
 
 ## Read the results
 

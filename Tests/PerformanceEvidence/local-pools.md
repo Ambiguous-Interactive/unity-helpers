@@ -1,7 +1,7 @@
 # Local pool costs
 
 `LocalPool<T>` provides explicit rent/return for a caller that owns all access. Its optional
-disposable lease uses the existing shared disposal tracker. The [pooling guide](../features/utilities/pooling-guide.md#single-owner-pools)
+disposable lease uses the existing shared disposal tracker. The [pooling guide](../../docs/features/utilities/pooling-guide.md#single-owner-pools)
 describes return ownership and thread-local array behavior.
 
 Three fresh Unity 6000.6.7f1 Windows x64 Editor Mono processes compare a warmed `Stack<object>`,

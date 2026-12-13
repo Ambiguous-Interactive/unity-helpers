@@ -1363,8 +1363,8 @@
     },
     {
       "filename": [
-        "docs/performance/analyzer-policy-member-order-20261114.json",
-        "docs/performance/dropdown-scopes-20261114.json",
+        "Tests/PerformanceEvidence/analyzer-policy-member-order-20261114.json",
+        "Tests/PerformanceEvidence/dropdown-scopes-20261114.json",
         "cspell.json"
       ],
       "words": ["dbfsi"]
@@ -1399,7 +1399,7 @@
       "ignoreRegExpList": ["/\"bytes\":\\s*\"[A-Za-z0-9+/=]*\"/g"]
     },
     {
-      "filename": ["docs/performance/log-patterns-qualification.json", "cspell.json"],
+      "filename": ["Tests/PerformanceEvidence/log-patterns-qualification.json", "cspell.json"],
       "words": ["isnot"]
     }
   ]

@@ -75,7 +75,7 @@ retain their original enumerator and may still allocate. Concrete collections ke
 foreach. Standalone source generators cannot reference runtime views; preserve their independent
 compiler dependency boundary rather than adding a runtime dependency. Do not replace indexed loops on theory: compare actual backing shapes and element
 sizes, including read-only views, and preserve callbacks, indices, cancellation and mutations.
-The native comparison in [the enumeration guide](../../docs/performance/enumeration-audit.md)
+The native comparison in [the enumeration guide](../../Tests/PerformanceEvidence/enumeration-audit.md)
 found cached indexing faster for the parser's list-backed entries; foreach allocation savings
 are a separate question. Never claim zero allocation when its positive control does not move.
 

@@ -105,4 +105,4 @@ subregions. They preserve colours, alpha policy and local coordinates. Pass
 Full-image queries and other readable formats keep their existing conversion path. RGB24 reads
 return opaque alpha and preserve the byte channels in Unity's converted pixels. This does
 not add packed-player or unreadable-texture support. See the
-[sizes and platform limits](../../performance/sprite-region-read.md).
+[sizes and platform limits](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/sprite-region-read.md).

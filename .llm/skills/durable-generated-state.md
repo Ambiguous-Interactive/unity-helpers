@@ -8,7 +8,7 @@ Also when remapping generated asset identities or adding an analyzer or generato
 diagnostic whose remedy is "run a tool".
 
 > This is about the state, not the formatting. For committed analyzer DLLs see
-> [analyzers](../../docs/performance/analyzers.md); for the undo classification of a tool that writes
+> [analyzers](../../docs/features/analyzers.md); for the undo classification of a tool that writes
 > files see [editor-undo-complete](./editor-undo-complete.md).
 
 ---

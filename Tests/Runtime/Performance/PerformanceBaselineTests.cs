@@ -1156,7 +1156,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Performance
         /// <remarks>
         /// Run this test explicitly to generate fresh benchmark results.
         /// Results are output to TestContext.WriteLine and also update the
-        /// docs/performance/baseline-tests-performance.md file when not running in CI.
+        /// Tests/PerformanceEvidence/baseline-tests-performance.md file when not running in CI.
         /// </remarks>
         [Test]
         [Explicit]
@@ -1186,7 +1186,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Performance
             BenchmarkReadmeUpdater.UpdateSection(
                 "BASELINE_PERFORMANCE",
                 markdownLines,
-                "docs/performance/baseline-tests-performance.md"
+                "Tests/PerformanceEvidence/baseline-tests-performance.md"
             );
 
             int passedCount = 0;

@@ -8,13 +8,13 @@ Main runs all modes on that latest editor. A separate workflow runs older suppor
 one version at a time on the background runner, under
 `Unity Compatibility Success`. Back-to-back merges coalesce: the active run plus at most one pending run,
 so a superseded pending run shows as cancelled; no run cancels an active one. Protected main takes one
-squash commit per push. A pushed commit whose message contains `release: ` (the release PR's title, or the
+squash commit per push. A pushed commit whose message contains `release:` plus a space (the release PR's title, or the
 checklist line its generated body carries into the squash message) and every manual dispatch keep a
 run on their exact commit. Release publication waits for both exact-source results. If a release
 commit lacks a successful run, re-run the newest run for that commit; a re-run keeps its commit. A run never
 cancels an active one, so cancel a hung run before re-running or dispatching. Default
 manual Unity Tests dispatch retains full qualification. Local iteration checks do not
-run native tests. See [task validation](../../docs/performance/agent-iteration.md) for coverage rules.
+run native tests. See [task validation](../../Tests/PerformanceEvidence/agent-iteration.md) for coverage rules.
 Batch verified changes before pushing: a new push supersedes the prior native run and spends
 runner and review capacity.
 

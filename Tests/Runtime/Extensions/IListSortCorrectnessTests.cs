@@ -55,7 +55,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
         /*
             Stability expectations follow the SortAlgorithm API contract and the algorithm table in
-            docs/performance/ilist-sorting-performance.md.
+            Tests/PerformanceEvidence/ilist-sorting-performance.md.
         */
         private static readonly Dictionary<SortAlgorithm, bool> PromisedStability = new()
         {

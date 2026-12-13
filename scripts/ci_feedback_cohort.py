@@ -13,7 +13,7 @@ superseded, matching the documented method. The token is read from GITHUB_TOKEN
 (or TOKEN) and is never printed. Usage:
 
     GITHUB_TOKEN=... uv run --project scripts/python~ --locked --no-dev \
-        python scripts/ci_feedback_cohort.py --out docs/performance/ci-feedback-cohort.json
+        python scripts/ci_feedback_cohort.py --out Tests/PerformanceEvidence/ci-feedback-cohort.json
 """
 
 from __future__ import annotations

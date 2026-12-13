@@ -273,7 +273,7 @@ paths. These helpers support inspection; they do not establish that a file is sa
 ## Related
 
 - [Asset Validation](./asset-validation.md): the continuous, time-sliced validation engine
-- [Analyzers](../../performance/analyzers.md): `WUH012` reports the code half of the same problem
+- [Analyzers](../analyzers.md): `WUH012` reports the code half of the same problem
 
 ## Reading saved fields without loading assets
 

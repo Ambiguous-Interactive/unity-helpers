@@ -240,7 +240,7 @@ returns are ignored. Nonpositive lengths use `Array.Empty<T>()`; nonpositive ret
 still clear arrays but keep none. `ClearCurrentThread()` releases only that thread's idle storage.
 Dispose the owner after every user has stopped; simultaneous disposal and pool operations are
 unsupported. Disposed owners return null from rent and ignore returns. Neither pool disposes its
-managed items or destroys Unity objects. The [local measurements](../../performance/local-pools.md)
+managed items or destroys Unity objects. The [local measurements](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/local-pools.md)
 compare plain returns with both lease paths and describe their scope.
 
 ## PoolOptions Configuration
@@ -860,7 +860,7 @@ callback when all span access ends before the callback returns. For either form,
 operation, including input clearing and callback creation, in your target player.
 
 For examples of safe copies, returned results and interface boxing, see
-[using pooled resources safely](../../performance/ownership-audit.md).
+[using pooled resources safely](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/ownership-audit.md).
 
 ---
 

@@ -4,7 +4,7 @@ Keep a pooled resource inside a `using` scope. Dispose its lease when the work e
 using the resource after disposal. If temporary array work fits inside one synchronous callback,
 consider `SystemArrayPool<T>.TryWithBuffer` instead: it returns the buffer for you.
 
-See the [pooling guide](../features/utilities/pooling-guide.md) for pool configuration,
+See the [pooling guide](../../docs/features/utilities/pooling-guide.md) for pool configuration,
 retention limits and the complete array APIs.
 
 <a id="coverage"></a>
@@ -78,7 +78,7 @@ caller may own the same storage. Keep one clear owner even when copying the hand
 Keep the lease's concrete type in `using` declarations. Assigning a disposable struct to
 `IDisposable` or `object` boxes it. For reusable generic cleanup code, constrain the type parameter
 to `IDisposable` rather than accepting an interface value. The
-[WUH022 analyzer](./analyzers.md#wuh022-boxing-a-disposable-value-type) reports avoidable boxing.
+[WUH022 analyzer](../../docs/features/analyzers.md#wuh022-boxing-a-disposable-value-type) reports avoidable boxing.
 
 ## Array initialization and clearing
 
@@ -92,7 +92,7 @@ Reference-bearing arrays are cleared on return by the package, but other users o
 BCL pool can return arrays with different clearing policies. Clearing on return is not a promise
 that a newly rented array starts empty.
 
-For an example and details, see [renting an array](../features/utilities/pooling-guide.md#renting-an-array).
+For an example and details, see [renting an array](../../docs/features/utilities/pooling-guide.md#renting-an-array).
 
 ## Borrow a buffer for one callback
 
@@ -107,7 +107,7 @@ remain in place after failure.
 
 The span cannot outlive the synchronous callback. Element objects, explicit copies and external
 state can outlive it, so the API does not transfer deep ownership of those objects. See
-[borrowing a buffer](../features/utilities/pooling-guide.md#borrowing-a-buffer-for-one-operation)
+[borrowing a buffer](../../docs/features/utilities/pooling-guide.md#borrowing-a-buffer-for-one-operation)
 for a complete result-producing example.
 
 <a id="adoption-requirements"></a>

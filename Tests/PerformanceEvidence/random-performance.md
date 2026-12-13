@@ -128,7 +128,7 @@ Whole-inventory SmallCrush, 2026-08-26, seed `00010203-0405-0607-0809-0a0b0c0d0e
 ## Choose a generator for your game
 
 Use the tables to compare the measured operations, then read the
-[random generator guide](../features/utilities/random-generators.md) for the current generator
+[random generator guide](../../docs/features/utilities/random-generators.md) for the current generator
 choices and APIs. A generator added after the recorded benchmark run may be absent from these
 tables. Absence is not a quality or speed rating.
 
@@ -151,7 +151,7 @@ when the underlying raw stream stays the same.
 For deterministic gameplay, record the generator type, seed or saved state, package version and
 call order. Save a snapshot when you need to resume partway through a stream: a seed alone does
 not include cached Gaussian, bit or byte state. See
-[saving and restoring random state](../features/utilities/random-generators.md#saving-and-restoring-a-generator)
+[saving and restoring random state](../../docs/features/utilities/random-generators.md#saving-and-restoring-a-generator)
 for the snapshot APIs.
 
 | Generator family           | Replay consideration                                                                                                   |
