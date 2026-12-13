@@ -226,7 +226,7 @@ require_license_artifact() {
         echo "  1. Incorrect email/password credentials"
         echo "  2. License file bound to a different machine (ULF files are machine-specific)"
         echo "  3. Unity licensing service rejected this activation for the current account/machine"
-        echo "ERROR: See docs/guides/unity-devcontainer-licensing.md"
+        echo "ERROR: See Tests/InternalDocs/unity-devcontainer-licensing.md"
         exit 1
     fi
 }
@@ -509,7 +509,7 @@ if [[ "${ONLINE_CONFIRMED}" -ne 1 ]]; then
             echo "ERROR: or use a serial-based paid license if you need manual activation."
             echo "ERROR: If you already have a machine-matched .ulf file, place it at"
             echo "ERROR: .unity-secrets/license.ulf and rerun the command."
-            echo "ERROR: See docs/guides/unity-devcontainer-licensing.md for supported paths."
+            echo "ERROR: See Tests/InternalDocs/unity-devcontainer-licensing.md for supported paths."
             exit 1
         fi
     fi
@@ -520,7 +520,7 @@ if [[ "${ONLINE_CONFIRMED}" -ne 1 ]]; then
             echo "ERROR: Skipping .ulf fallback because this failure is not recoverable via local file activation."
             echo "ERROR: If logs contain Found 0 entitlement groups or com.unity.editor.headless was not found,"
             echo "ERROR: open a Unity support ticket and attach the activation log path shown above."
-            echo "ERROR: See docs/guides/unity-devcontainer-licensing.md for troubleshooting steps."
+            echo "ERROR: See Tests/InternalDocs/unity-devcontainer-licensing.md for troubleshooting steps."
             exit 1
         fi
 
@@ -546,7 +546,7 @@ if [[ "${ONLINE_CONFIRMED}" -ne 1 ]]; then
             echo "  - Invalid email/password credentials"
             echo "  - Network connectivity issues"
             echo "  - Unity returned no valid license for this machine/account"
-            echo "ERROR: See docs/guides/unity-devcontainer-licensing.md for troubleshooting steps."
+            echo "ERROR: See Tests/InternalDocs/unity-devcontainer-licensing.md for troubleshooting steps."
             exit 1
         fi
     fi

@@ -42,8 +42,8 @@ class TestTransformPathToWikiPage:
         assert transform_path_to_wiki_page("README.md") == "Home"
 
     def test_docs_overview_file(self) -> None:
-        result = transform_path_to_wiki_page("./docs/overview/roadmap.md")
-        assert result == "Overview-Roadmap"
+        result = transform_path_to_wiki_page("./docs/overview/glossary.md")
+        assert result == "Overview-Glossary"
 
     def test_docs_feature_file(self) -> None:
         result = transform_path_to_wiki_page("./docs/features/inspector.md")
@@ -68,8 +68,8 @@ class TestTransformPathToWikiPage:
         assert transform_path_to_wiki_page("../CHANGELOG.md") == "CHANGELOG"
 
     def test_preserves_anchor_links(self) -> None:
-        result = transform_path_to_wiki_page("./docs/overview/roadmap.md#future")
-        assert result == "Overview-Roadmap#future"
+        result = transform_path_to_wiki_page("./docs/overview/glossary.md#future")
+        assert result == "Overview-Glossary#future"
 
     def test_preserves_complex_anchor(self) -> None:
         result = transform_path_to_wiki_page("./README.md#installation-guide")
@@ -80,9 +80,9 @@ class TestTransformWikiLinks:
     """Tests for transform_wiki_links function."""
 
     def test_simple_link_transformation(self) -> None:
-        content = "Check out the [roadmap](./docs/overview/roadmap.md) for details."
+        content = "Check out the [glossary](./docs/overview/glossary.md) for details."
         result = transform_wiki_links(content)
-        assert "[roadmap](Overview-Roadmap)" in result
+        assert "[glossary](Overview-Glossary)" in result
 
     def test_readme_link_becomes_home(self) -> None:
         content = "See [README](./README.md) for installation."

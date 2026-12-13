@@ -67,7 +67,7 @@ catalog entry. Both use a real graphics device and the light editor skin without
 preferences. The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/analyzer-policy-member-order-20261114.json)
 retains the temporary fixture, controller, PNG hashes, native metadata and process receipts.
 The fixture is removed after capture; these historical comparisons are separate from the
-catalog regeneration command below. The [analyzer guide](../features/analyzers.md) shows both.
+catalog regeneration command below. The [analyzer guide](../../docs/features/analyzers.md) shows both.
 
 The string-policy comparison pair, `analyzer-policy-string-policy-before.png` and
 `analyzer-policy-string-policy-after.png`, uses the same real UI with a `WUH030`

@@ -43,12 +43,21 @@ rewrite the whole page in the same pass.
 | API reference             | `docs/features/`            | API additions, modifications        |
 | Analyzer documentation    | [Analyzers](../../docs/features/analyzers.md) | Shipped `WUH###` analyzer changes (user-facing) |
 | Performance evidence (internal) | `Tests/PerformanceEvidence/` | Performance changes, new benchmarks, qualification records — test artifacts, never shipped docs |
+| Internal development documentation | `Tests/InternalDocs/` | Roadmaps, decision/evaluation records, contributor process for this repo, runner/agent/devcontainer infrastructure — test artifacts, never shipped docs |
 
-## Performance Evidence Placement
+## Internal Documentation Placement
 
 Internal performance knowledge — benchmarks, qualification records, measurements, and
-rejection evidence — lives under `Tests/PerformanceEvidence/`, never in shipped docs. The shipped
-`WUH###` [analyzer guide](../../docs/features/analyzers.md) is user-facing documentation.
+rejection evidence — lives under `Tests/PerformanceEvidence/`, never in shipped docs. Other
+internal development information — roadmaps and plans, architecture, decision and evaluation
+records, qualification records, contributor process for changing this repository itself, and
+agent, runner, and devcontainer infrastructure guides for working on this repository — lives
+under `Tests/InternalDocs/`, never in shipped `docs/`. From a built surface — a shipped docs
+page, the generated readme mirror, or the README and CHANGELOG files the wiki copies — link
+to those locations with a blob URL; from a non-built file, use a relative path. The shipped `WUH###`
+[analyzer guide](../../docs/features/analyzers.md) is user-facing documentation. User-facing
+feature guides, API contracts, legal/meta pages, and consumer how-tos (including the packaged
+test-support patterns) stay in `docs/`.
 
 ### 2. XML Documentation Comments (inline `///`)
 

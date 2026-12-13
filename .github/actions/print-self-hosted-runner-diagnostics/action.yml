@@ -43,7 +43,7 @@ runs:
             [string]::IsNullOrWhiteSpace($pwshCommand.Source) -or
             -not (Test-Path $pwshCommand.Source -PathType Leaf)) {
             Write-Output ("::error title=pwsh missing on self-hosted runner::PowerShell 7 (pwsh) is not installed on runner '$env:RUNNER_NAME'. Install it before queueing Unity jobs -- see " +
-            "docs/runbooks/unity-runners-after-transfer.md (PowerShell 7 prerequisite).")
+            "Tests/InternalDocs/unity-runners-after-transfer.md (PowerShell 7 prerequisite).")
             exit 1
         }
         Write-Output "pwsh found at: $($pwshCommand.Source)"

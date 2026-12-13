@@ -7,7 +7,7 @@ shared configuration after container creation, and repairs it on every start and
 `.devcontainer/sync-mcp.sh`. Shared launchers locate the workspace at startup instead of embedding
 host-specific absolute paths. Launch clients from the repository or one of its subdirectories.
 Unity discovery runs independently and prints connection failures; it never prevents shared
-configuration repair. See [startup troubleshooting](../../docs/guides/mcp-local-setup.md#startup-failures-despite-valid-credentials)
+configuration repair. See [startup troubleshooting](../../Tests/InternalDocs/mcp-local-setup.md#startup-failures-despite-valid-credentials)
 for host/container path and loopback failures.
 
 ```bash
@@ -193,7 +193,7 @@ on rewrite.
 
 ## Setup
 
-Full walkthrough: [MCP local setup guide](../../docs/guides/mcp-local-setup.md). Install the Unity
+Full walkthrough: [MCP local setup guide](../../Tests/InternalDocs/mcp-local-setup.md). Install the Unity
 CLI per the [Unity CLI guide](https://docs.unity.com/hub/unity-cli) and the Pipeline package with
 `unity pipeline install --project-path <project>`; the default `cli` backend finds the CLI on PATH
 and under the platform install locations (`--cli <path>` overrides). On Windows, select the native

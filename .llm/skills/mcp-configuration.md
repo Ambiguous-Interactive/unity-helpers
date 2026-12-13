@@ -11,7 +11,7 @@
 Unity runs on a Windows host; agents run in a Linux devcontainer. The Windows
 relay speaks stdio, which cannot cross into the container, so `scripts/mcp/unity-mcp.mjs`
 bridges it to authenticated streamable HTTP and the container's agents point at that
-endpoint. Full setup: [MCP local setup guide](../../docs/guides/mcp-local-setup.md);
+endpoint. Full setup: [MCP local setup guide](../../Tests/InternalDocs/mcp-local-setup.md);
 script details: [MCP helper README](../../scripts/mcp/README.md).
 
 ```text

@@ -1243,4 +1243,4 @@ Testing "impossible" states is essential for dependable production code. These t
 
 When adding new features, always ask: "What happens if this input is destroyed, null, invalid, or corrupted?" Then write tests to answer that question.
 
-For more information on contributing to Unity Helpers, see the [Contributing guide](../project/contributing.md).
+For more information on contributing to Unity Helpers, see the [Contributing guide](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md).

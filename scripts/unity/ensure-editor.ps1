@@ -2056,9 +2056,9 @@ function Write-UnityHostPrereqAnnotation {
         # Build remediation line. When preflight already ran, bootstrap will not
         # help; otherwise direct the operator to run it.
         $fixLine = if ($preflightRan) {
-            "Fix: identify the missing DLL from above and install it on the host (or reimage the runner). Runbook: docs/runbooks/unity-runners-after-transfer.md (Windows host prerequisites)."
+            "Fix: identify the missing DLL from above and install it on the host (or reimage the runner). Runbook: Tests/InternalDocs/unity-runners-after-transfer.md (Windows host prerequisites)."
         } else {
-            "Fix: run scripts/unity/bootstrap-windows-runner.ps1 on this runner, or trigger .github/workflows/runner-bootstrap.yml from the Actions UI. Runbook: docs/runbooks/unity-runners-after-transfer.md (Windows host prerequisites)."
+            "Fix: run scripts/unity/bootstrap-windows-runner.ps1 on this runner, or trigger .github/workflows/runner-bootstrap.yml from the Actions UI. Runbook: Tests/InternalDocs/unity-runners-after-transfer.md (Windows host prerequisites)."
         }
         # Single-line, wrap-immune ::error:: annotation. Do NOT split across lines:
         # the runner emits each Write-Host as one CI log line, and a multi-line
@@ -2081,9 +2081,9 @@ function Write-UnityHostPrereqAnnotation {
         try {
             $fallbackPreflight = ($env:UH_RUNNER_PREREQ_INSTALLED -eq '1')
             if ($fallbackPreflight) {
-                Write-Host "::error title=Unity $Version host prerequisite missing::Unity $Version native startup failed with exit $ExitCode. Preflight already installed VC++ (both 2010 and 2015-2022 generations) this job, so a DIFFERENT host DLL is missing -- inspect the Unity.exe imports above. Runbook: docs/runbooks/unity-runners-after-transfer.md."
+                Write-Host "::error title=Unity $Version host prerequisite missing::Unity $Version native startup failed with exit $ExitCode. Preflight already installed VC++ (both 2010 and 2015-2022 generations) this job, so a DIFFERENT host DLL is missing -- inspect the Unity.exe imports above. Runbook: Tests/InternalDocs/unity-runners-after-transfer.md."
             } else {
-                Write-Host "::error title=Unity $Version host prerequisite missing::Unity $Version native startup failed with exit $ExitCode. Likely missing Microsoft Visual C++ Redistributables (2010 SP1 x64 ships MSVCP100.dll/MSVCR100.dll; 2015-2022 x64 ships VCRUNTIME140.dll/MSVCP140.dll -- both are required for Unity). Run scripts/unity/bootstrap-windows-runner.ps1. Runbook: docs/runbooks/unity-runners-after-transfer.md."
+                Write-Host "::error title=Unity $Version host prerequisite missing::Unity $Version native startup failed with exit $ExitCode. Likely missing Microsoft Visual C++ Redistributables (2010 SP1 x64 ships MSVCP100.dll/MSVCR100.dll; 2015-2022 x64 ships VCRUNTIME140.dll/MSVCP140.dll -- both are required for Unity). Run scripts/unity/bootstrap-windows-runner.ps1. Runbook: Tests/InternalDocs/unity-runners-after-transfer.md."
             }
         } catch {
             # Truly nothing more we can do; let the caller's throw fail loudly.
@@ -4114,7 +4114,7 @@ function Ensure-UnityNativeStartupHealthy {
             Write-CiNotice "UH_UNITY_FORCE_REINSTALL=1: bypassing 0xC0000135 short-circuit; will attempt managed reinstall (caller asserts the failure is install corruption, not host prereq). If the reinstall fails to recover Unity startup, the post-repair short-circuit will fire."
         } else {
             Write-UnityHostPrereqAnnotation -Version $Version -ExitCode $result.ExitCode -Description $result.Description -EditorPath $EditorPath -ProbeLog $probeLog
-            throw "Unity $Version native startup probe failed with exit code $($result.ExitCode) (0xC0000135 / STATUS_DLL_NOT_FOUND). This is a host OS prerequisite failure (the Windows loader could not find a DLL Unity.exe imports). The most likely cause is a missing Microsoft Visual C++ Redistributable: the 2010 SP1 generation ships MSVCP100.dll/MSVCR100.dll, and the 2015-2022 generation ships VCRUNTIME140.dll/MSVCP140.dll -- BOTH are required for Unity. Skipped managed reinstall (would not help: the missing DLL is on the OS, not in the Unity install). Probe log: $probeLog. Runbook: docs/runbooks/unity-runners-after-transfer.md (Windows host prerequisites). Remediation: run scripts/unity/bootstrap-windows-runner.ps1 on this runner (or trigger the runner-bootstrap workflow_dispatch from the Actions UI). If the missing DLL is Unity-shipped (libfbxsdk, optix, etc., per the MISSING DLL annotation above), set UH_UNITY_FORCE_REINSTALL=1 to bypass this short-circuit and retry with a managed reinstall."
+            throw "Unity $Version native startup probe failed with exit code $($result.ExitCode) (0xC0000135 / STATUS_DLL_NOT_FOUND). This is a host OS prerequisite failure (the Windows loader could not find a DLL Unity.exe imports). The most likely cause is a missing Microsoft Visual C++ Redistributable: the 2010 SP1 generation ships MSVCP100.dll/MSVCR100.dll, and the 2015-2022 generation ships VCRUNTIME140.dll/MSVCP140.dll -- BOTH are required for Unity. Skipped managed reinstall (would not help: the missing DLL is on the OS, not in the Unity install). Probe log: $probeLog. Runbook: Tests/InternalDocs/unity-runners-after-transfer.md (Windows host prerequisites). Remediation: run scripts/unity/bootstrap-windows-runner.ps1 on this runner (or trigger the runner-bootstrap workflow_dispatch from the Actions UI). If the missing DLL is Unity-shipped (libfbxsdk, optix, etc., per the MISSING DLL annotation above), set UH_UNITY_FORCE_REINSTALL=1 to bypass this short-circuit and retry with a managed reinstall."
         }
     }
 
@@ -4155,7 +4155,7 @@ function Ensure-UnityNativeStartupHealthy {
         # expected for 0xC0000135 -- the missing DLL is on the OS).
         if (Test-IsNativeDllNotFound -ExitCode $repairProbe.ExitCode) {
             Write-UnityHostPrereqAnnotation -Version $Version -ExitCode $repairProbe.ExitCode -Description $repairProbe.Description -EditorPath $repaired -ProbeLog $probeLog -RepairAttempted
-            throw "Unity $Version native startup probe still failed after managed reinstall with exit code $($repairProbe.ExitCode) ($($repairProbe.Description)). Host OS prerequisite damage. The managed reinstall did not help (as expected for 0xC0000135). Probe log: $probeLog. Runbook: docs/runbooks/unity-runners-after-transfer.md. Remediation: run scripts/unity/bootstrap-windows-runner.ps1 (or trigger .github/workflows/runner-bootstrap.yml)."
+            throw "Unity $Version native startup probe still failed after managed reinstall with exit code $($repairProbe.ExitCode) ($($repairProbe.Description)). Host OS prerequisite damage. The managed reinstall did not help (as expected for 0xC0000135). Probe log: $probeLog. Runbook: Tests/InternalDocs/unity-runners-after-transfer.md. Remediation: run scripts/unity/bootstrap-windows-runner.ps1 (or trigger .github/workflows/runner-bootstrap.yml)."
         }
         throw "Unity $Version native startup probe still failed after managed reinstall with exit code $($repairProbe.ExitCode) ($($repairProbe.Description)). This indicates host OS/runtime prerequisite damage rather than a package/test issue. Probe log: $probeLog"
     }
@@ -4290,7 +4290,7 @@ function Write-UnityModuleInstallPostMortem {
             $longPathsText = if ($null -eq $longPaths) { 'unknown' } else { [string]$longPaths }
             Write-Host "::notice::  Windows long-path support (LongPathsEnabled): $longPathsText"
             if ($deepestNdk -ge 240 -and $longPaths -ne $true) {
-                Write-Host "::warning::Unity $Version Android NDK extraction reached a deep path (deepest NDK path length $deepestNdk >= 240) while Windows long-path support is not enabled. NDK extraction likely hit the Windows MAX_PATH (260) limit. See docs/runbooks/unity-runners-after-transfer.md."
+                Write-Host "::warning::Unity $Version Android NDK extraction reached a deep path (deepest NDK path length $deepestNdk >= 240) while Windows long-path support is not enabled. NDK extraction likely hit the Windows MAX_PATH (260) limit. See Tests/InternalDocs/unity-runners-after-transfer.md."
             }
         }
 

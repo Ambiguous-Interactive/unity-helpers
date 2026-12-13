@@ -64,7 +64,6 @@ jobs:
             "docs/overview/getting-started.md"
             "docs/overview/glossary.md"
             "docs/overview/index.md"
-            "docs/overview/roadmap.md"
             "docs/features/inspector/inspector-overview.md"
             "docs/features/effects/effects-system.md"
             "docs/features/relational-components/relational-components.md"

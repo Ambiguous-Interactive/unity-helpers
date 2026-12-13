@@ -408,6 +408,29 @@ def test_review_source_extensions_are_not_truncated(tmp_path: Path, extension: s
     assert not scan(repository, ["program.py"]).findings
 
 
+def test_review_internal_docs_source_references_resolve_from_root(tmp_path: Path) -> None:
+    repository = populate(
+        tmp_path,
+        {
+            "Tests/InternalDocs/guide.md": "",
+            "program.py": 'path = "Tests/InternalDocs/guide.md"\n',
+        },
+    )
+    assert not scan(repository, ["program.py"]).findings
+    repository = populate(tmp_path, {"program.py": 'path = "Tests/InternalDocs/missing.md"\n'})
+    assert len(scan(repository, ["program.py"]).findings) == 1
+    repository = populate(
+        tmp_path,
+        {
+            "Tests/InternalDocs/guide.md": "",
+            "program.py": 'path = "Tests\\InternalDocs\\guide.md"\n',
+        },
+    )
+    assert not scan(repository, ["program.py"]).findings
+    repository = populate(tmp_path, {"program.py": 'path = "Tests\\InternalDocs\\missing.md"\n'})
+    assert len(scan(repository, ["program.py"]).findings) == 1
+
+
 def test_review_markdown_cannot_borrow_a_root_relative_target(tmp_path: Path) -> None:
     repository = populate(tmp_path, {"docs/page.md": "", "LICENSE": "", "program.py": ""})
     assert repository.resolve("docs/page.md", "LICENSE")

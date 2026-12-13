@@ -59,7 +59,7 @@ logs_extracted*
 
 # Machine-local Unity MCP client configuration. The bridge endpoint (host:port) and
 # its bearer token are per-developer, written by `npm run unity:mcp:configure` — never
-# commit these. See docs/guides/mcp-local-setup.md. (.vscode/** and .codex/* above
+# commit these. See Tests/InternalDocs/mcp-local-setup.md. (.vscode/** and .codex/* above
 # already cover the VS Code and Codex client configs.)
 .mcp.json
 .cursor/mcp.json

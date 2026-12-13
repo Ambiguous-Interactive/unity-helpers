@@ -47,7 +47,7 @@
     // UNITY_VERSION: Unity Editor version for Docker image (e.g., "2021.3.45f1")
     // UNITY_IMAGE_VERSION: GameCI image version tag (e.g., "3")
     // UNITY_LICENSE: Contents of .ulf license file (set via secrets, not here).
-    // Setup and troubleshooting: docs/guides/unity-devcontainer-licensing.md
+    // Setup and troubleshooting: Tests/InternalDocs/unity-devcontainer-licensing.md
     "UNITY_VERSION": "2021.3.45f1",
     "UNITY_IMAGE_VERSION": "3"
   },

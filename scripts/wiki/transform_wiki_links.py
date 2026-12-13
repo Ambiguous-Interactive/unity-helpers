@@ -3,7 +3,7 @@
 Transform relative markdown links to GitHub Wiki page references.
 
 This script converts links like:
-    (./docs/overview/roadmap.md) → (Overview-Roadmap)
+    (./docs/overview/glossary.md) → (Overview-Glossary)
     (../README.md) → (Home)
     (./docs/features/inspector/inspector-button.md) → (Features-Inspector-Inspector-Button)
 
@@ -28,14 +28,14 @@ def transform_path_to_wiki_page(path: str) -> str:
         "../README.md" -> "Home"
         "./README.md" -> "Home"
         "README.md" -> "Home"
-        "./docs/overview/roadmap.md" -> "Overview-Roadmap"
+        "./docs/overview/glossary.md" -> "Overview-Glossary"
         "./docs/features/inspector.md" -> "Features-Inspector"
         "../overview/getting-started.md" -> "Overview-Getting-Started"
         "./CHANGELOG.md" -> "CHANGELOG"
-        "./docs/overview/roadmap.md#future" -> "Overview-Roadmap#future"
+        "./docs/overview/glossary.md#future" -> "Overview-Glossary#future"
 
     Args:
-        path: Relative path like './docs/overview/roadmap.md'
+        path: Relative path like './docs/overview/glossary.md'
 
     Returns:
         Wiki page name like 'Overview-Roadmap' or 'Home'

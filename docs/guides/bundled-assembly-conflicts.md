@@ -152,6 +152,6 @@ Unsafe **6.1.2**. These versions identify the bundled files; they do not overrid
 selection. On newer editors the selected JSON-related assemblies can come from Unity instead.
 
 If you maintain the package's bundled assemblies, use the
-[dependency rebuild instructions](../project/contributing.md#rebuild-bundled-serialization-dependencies).
+[dependency rebuild instructions](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md#rebuild-bundled-serialization-dependencies).
 Game projects do not need to rebuild the package or run its historical compatibility oracles to
 resolve a duplicate-reference error.

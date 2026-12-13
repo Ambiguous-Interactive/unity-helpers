@@ -448,13 +448,13 @@
     },
     {
       "name": "update-documentation",
-      "sha256": "85197002145961952047ac774cc200ffb6f2e79168e4ec62460835bd8d40a606",
+      "sha256": "e2b32ac5b9734175781c179b7b6495ceb2e29e3ed71c9666eb8c21720c6bc195",
       "parts": [
         "update-documentation-part-1.md",
         "update-documentation-part-2.md",
         "update-documentation-part-3.md"
       ],
-      "routerSha256": "d1efa0ce2d57d94f5dbba4d5f1d9cd9952a9d9ab195affcca65003533afae959"
+      "routerSha256": "05e0229f9d2e428692619fd9a1964fc37b76463e3e7f8996de4f5db7434f8c3b"
     },
     {
       "name": "use-algorithmic-structures",
