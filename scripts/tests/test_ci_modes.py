@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import calendar
 import ctypes
+import io
 import json
 import os
 import shutil
@@ -14,7 +15,7 @@ import threading
 import time
 import uuid
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, BinaryIO, cast
 
 import pytest
 import yaml
@@ -27,10 +28,13 @@ from desktop_worker import validate_payload
 from project_workspace import workspace
 from run_ci_modes import (
     ROOT,
+    UDS_READY,
     WORKER_LOG_TAIL_BYTES,
     ExitEvidence,
     Mode,
     Worker,
+    WorkerStartup,
+    await_worker_startup,
     build_modes,
     capture_exit_evidence,
     describe_exit,
@@ -47,6 +51,9 @@ from run_ci_modes import (
     stop,
     wait,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 PROFILES = {name: f"Subject.{name}" for name in ("editmode", "playmode", "standalone")}
 
@@ -290,8 +297,10 @@ def make_control(
         if (@(Get-ChildItem -LiteralPath $env:CONTROL_EVENTS -Filter '*.initialized').Count -ne $expectedWorkers) { throw 'Workers started before all projects were prepared.' }
         Write-Host ('Mode diagnostics: ' + $TestMode)
         Write-Host ('Startup cache: ' + $env:XDG_CACHE_HOME)
+        Write-Host 'Initialising UDS system complete:'
         [IO.File]::WriteAllText((Join-Path $env:CONTROL_EVENTS ($workerName + '.started')), [string]$PID)
-        $deadline = [DateTime]::UtcNow.AddSeconds(10)
+        # Launches serialise to the UDS marker above, so the last starter is legitimately later.
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
         while (@(Get-ChildItem -LiteralPath $env:CONTROL_EVENTS -Filter '*.started').Count -lt [Math]::Min(4, $expectedWorkers)) {
             if ($deadline -lt [DateTime]::UtcNow) { throw 'Workers did not overlap.' }
             Start-Sleep -Milliseconds 10
@@ -1149,6 +1158,305 @@ def test_wait_launches_every_pending_mode_when_workers_exit_at_once(tmp_path: Pa
         "standalone",
     ]
     assert all(worker.ended is not None for worker in workers)
+
+
+class FakeStartupClock:
+    """Monotonic time advanced only by the sleeps handed to await_worker_startup."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+        self.sleeps: list[float] = []
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+class FlushRefusingStream(io.BytesIO):
+    def flush(self) -> None:
+        raise OSError("controlled flush fault")
+
+
+def startup_worker(tmp_path: Path, process: StubProcess) -> Worker:
+    return Worker(Mode("editmode", {"ArtifactsPath": str(tmp_path)}), process, 0.0)
+
+
+def test_worker_startup_is_ready_at_once_when_marker_already_present(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_text(f"Library Redirect Path: Library/\n{UDS_READY} done\n", encoding="utf-8")
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker,
+        log,
+        stream=FlushRefusingStream(),
+        budget_seconds=5,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert result is WorkerStartup.READY
+    assert clock.sleeps == []
+    assert worker.ended is None
+
+
+def test_worker_startup_waits_for_the_marker_before_returning(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"Library Redirect Path: Library/\nstarting\n")
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        if len(clock.sleeps) == 3:
+            with log.open("ab") as stream:
+                stream.write(f"{UDS_READY} done\n".encode())
+
+    result = await_worker_startup(
+        worker, log, budget_seconds=30, clock=clock.monotonic, sleep=sleep
+    )
+    assert result is WorkerStartup.READY
+    # Three sleeps prove the helper polled on while the marker was absent.
+    assert clock.sleeps == [0.25, 0.25, 0.25]
+    assert log_contains(log, UDS_READY)
+    assert worker.process.poll() is None
+    assert worker.ended is None
+
+
+def test_worker_startup_returns_exited_without_burning_its_budget(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"starting\n")
+    worker = startup_worker(tmp_path, ScriptedProcess(1, 2))
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker, log, budget_seconds=30, clock=clock.monotonic, sleep=clock.sleep
+    )
+    assert result is WorkerStartup.EXITED
+    assert clock.sleeps == [0.25, 0.25]
+    assert clock.now < 30
+    assert worker.ended is None
+
+
+def test_worker_startup_times_out_after_its_budget_without_the_marker(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"starting\n")
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker,
+        log,
+        budget_seconds=1.0,
+        poll_seconds=0.25,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert result is WorkerStartup.TIMED_OUT
+    assert clock.now == pytest.approx(1.0)
+    assert clock.sleeps == [0.25] * 4
+    assert worker.process.poll() is None
+
+
+def test_worker_startup_raises_when_the_overall_deadline_expires_first(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"starting\n")
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    with pytest.raises(TimeoutError, match="Unity mode deadline expired"):
+        await_worker_startup(
+            worker,
+            log,
+            budget_seconds=30,
+            deadline=0.5,
+            poll_seconds=0.25,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
+        )
+    assert clock.now == pytest.approx(0.5)
+
+
+def test_worker_startup_treats_an_unreadable_log_as_not_ready(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.mkdir()
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker,
+        log,
+        budget_seconds=0.5,
+        poll_seconds=0.25,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert result is WorkerStartup.TIMED_OUT
+    assert clock.sleeps == [0.25, 0.25]
+
+
+class StartupScriptedProcess(StubProcess):
+    """Runs for `exit_polls` polls, writing the UDS marker at `marker_polls` if it has one."""
+
+    returncode: int | None
+
+    def __init__(
+        self,
+        write_marker: Callable[[], None],
+        marker_polls: int | None,
+        exit_polls: int,
+    ) -> None:
+        super().__init__(None)
+        self._write_marker = write_marker
+        self._marker_polls = marker_polls
+        self._exit_polls = exit_polls
+        self.polls = 0
+        self.marker_written = False
+
+    def poll(self) -> int | None:
+        self.polls += 1
+        if (
+            not self.marker_written
+            and self._marker_polls is not None
+            and self.polls >= self._marker_polls
+        ):
+            self.marker_written = True
+            self._write_marker()
+        if self.polls >= self._exit_polls:
+            self.returncode = 0
+            return 0
+        return None
+
+
+class FakeLaunches:
+    """Stand-in launch() for run(): the first real worker follows a startup script."""
+
+    def __init__(self, tmp_path: Path, marker_polls: int | None, first_exit_polls: int) -> None:
+        self._tmp_path = tmp_path
+        self._marker_polls = marker_polls
+        self._first_exit_polls = first_exit_polls
+        self.modes: list[str] = []
+        self.launch_times: list[float] = []
+        self.marker_seen_at_launch: list[bool] = []
+        self.first_polls_at_launch: list[int] = []
+        self.first_process: StartupScriptedProcess | None = None
+
+    def launch(
+        self,
+        mode: Mode,
+        _directory: Path,
+        _shell: str,
+        _environment: dict[str, str],
+        stream: BinaryIO,
+        _job: object,
+    ) -> Worker:
+        self.modes.append(mode.key)
+        self.launch_times.append(time.monotonic())
+        first_log = self._tmp_path / "editmode" / "mode-controller.log"
+        seen = False
+        if first_log.is_file():
+            try:
+                seen = UDS_READY in first_log.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                seen = False
+        self.marker_seen_at_launch.append(seen)
+        self.first_polls_at_launch.append(
+            self.first_process.polls if self.first_process is not None else 0
+        )
+        if mode.name == "prepare" or mode.name.startswith("initialize-"):
+            return Worker(mode, StubProcess(0), time.monotonic())
+        if self.first_process is None:
+
+            def write_marker() -> None:
+                stream.write(f"{UDS_READY} done\n".encode())
+                stream.flush()
+
+            process = StartupScriptedProcess(
+                write_marker, self._marker_polls, self._first_exit_polls
+            )
+            self.first_process = process
+            return Worker(mode, process, time.monotonic())
+        return Worker(mode, StubProcess(0), time.monotonic())
+
+
+def fake_run_inputs(tmp_path: Path) -> tuple[list[Mode], Mode, Path]:
+    private = tmp_path / "private"
+    private.mkdir()
+    session = private / "session.json"
+    session.write_text(
+        json.dumps({"State": "activated", "OwnerProcessId": os.getpid()}), encoding="utf-8"
+    )
+    modes = [
+        Mode(
+            name,
+            {
+                "LicenseSessionPath": str(session),
+                "ArtifactsPath": str(tmp_path / name),
+                "UnityVersion": "6000.6.0f1",
+            },
+        )
+        for name in ("editmode", "playmode")
+    ]
+    preparation = Mode(
+        "prepare",
+        {"LicenseSessionPath": str(session), "ArtifactsPath": str(tmp_path / "editmode")},
+    )
+    return modes, preparation, private
+
+
+def test_run_gates_the_next_launch_on_the_first_workers_startup_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path)
+    launches = FakeLaunches(tmp_path, marker_polls=3, first_exit_polls=6)
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    shell = "pwsh"
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=30,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+    )
+    assert success is True
+    assert launches.modes[-2:] == ["editmode", "playmode"]
+    # The playmode launch happened only after the editmode worker wrote its marker.
+    assert launches.marker_seen_at_launch[-2] is False
+    assert launches.marker_seen_at_launch[-1] is True
+    assert launches.first_polls_at_launch[-1] >= 3
+    assert launches.first_process is not None
+    assert launches.first_process.marker_written
+
+
+def test_run_warns_and_launches_anyway_when_startup_marker_never_comes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path)
+    launches = FakeLaunches(tmp_path, marker_polls=None, first_exit_polls=16)
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.6)
+    shell = "pwsh"
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=30,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+    )
+    assert success is True
+    assert launches.modes[-2:] == ["editmode", "playmode"]
+    assert launches.marker_seen_at_launch[-1] is False
+    # The second launch waited out the (patched-down) startup budget, then failed open.
+    assert launches.launch_times[-1] - launches.launch_times[-2] >= 0.5
+    output = capsys.readouterr().out
+    assert output.count("did not report UDS startup") == 1
+    assert "::warning::Unity mode worker editmode did not report UDS startup" in output
 
 
 def test_exit_evidence_runs_once_without_blocking_the_wait_loop(tmp_path: Path) -> None:
