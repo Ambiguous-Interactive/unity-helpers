@@ -175,30 +175,16 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
 
             comparer ??= EqualityComparer<T>.Default;
 
-            using PooledResource<List<T>> listResource = Buffers<T>.List.Get(out List<T> temp);
             for (int i = 0; i < Count; ++i)
             {
-                temp.Add(_buffer[AdjustedIndexFor(i)]);
-            }
-
-            bool removed = false;
-            for (int i = 0; i < temp.Count; ++i)
-            {
-                if (comparer.Equals(temp[i], element))
+                if (comparer.Equals(_buffer[AdjustedIndexFor(i)], element))
                 {
-                    temp.RemoveAt(i);
-                    removed = true;
-                    break;
+                    RemoveAt(i);
+                    return true;
                 }
             }
 
-            if (!removed)
-            {
-                return false;
-            }
-
-            RebuildFromCache(temp);
-            return true;
+            return false;
         }
 
         public int RemoveAll(Predicate<T> predicate)

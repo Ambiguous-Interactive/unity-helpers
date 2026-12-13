@@ -412,7 +412,20 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         /// </summary>
         public bool Any()
         {
-            return Array.Exists(_bits, bit => bit != 0);
+            if (_bits == null)
+            {
+                return false;
+            }
+
+            foreach (ulong bit in _bits)
+            {
+                if (bit != 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>
