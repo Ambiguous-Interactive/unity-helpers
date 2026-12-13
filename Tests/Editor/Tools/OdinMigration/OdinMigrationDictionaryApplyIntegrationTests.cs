@@ -199,7 +199,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             {
                 folder = "Assets/OdinApplyIntegration-" + Guid.NewGuid().ToString("N");
                 SessionState.SetString(FolderKey, folder);
-                RecordDeferredFolder(folder);
                 Assert.IsFalse(
                     string.IsNullOrWhiteSpace(
                         AssetDatabase.CreateFolder("Assets", Path.GetFileName(folder))
@@ -242,6 +241,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                     new UTF8Encoding(false)
                 );
                 WriteImporterMeta(script, false);
+                RecordDeferredFolder(folder);
                 SessionState.SetInt(PhaseKey, 1);
                 yield return new RecompileScripts();
             }
@@ -943,6 +943,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                     }
                     Assert.IsFalse(EditorApplication.isCompiling, "Compilation remained pending.");
                     Assert.IsFalse(EditorApplication.isUpdating, "Import remained pending.");
+                }
+                presentFolders = new List<string>();
+                foreach (string folder in ReadDeferredFolders())
+                {
+                    if (!string.IsNullOrWhiteSpace(folder) && AssetDatabase.IsValidFolder(folder))
+                    {
+                        presentFolders.Add(folder);
+                    }
                 }
                 bool packageAssemblyPresent = false;
                 string packageAssemblyName = typeof(OdinMigrationTool).Assembly.GetName().Name;
