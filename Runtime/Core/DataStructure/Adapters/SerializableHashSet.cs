@@ -875,13 +875,23 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             else
             {
                 /*
-                   Untracked elements have no insertion order to recover. The HashSet branch
-                   enumerates by value (including the shipped storage subclass); other set
-                   shapes keep the constrained enumeration they had before.
+                   Untracked elements have no insertion order to recover. The HashSet and
+                   SortedSet branches enumerate by value (including the shipped storage
+                   subclass); other set shapes keep the constrained enumeration they had before.
                 */
                 if (_set is HashSet<T> hashSet)
                 {
                     foreach (T item in hashSet)
+                    {
+                        if (seenItems.Add(item))
+                        {
+                            newItems.Add(item);
+                        }
+                    }
+                }
+                else if (_set is SortedSet<T> sortedSet)
+                {
+                    foreach (T item in sortedSet)
                     {
                         if (seenItems.Add(item))
                         {
