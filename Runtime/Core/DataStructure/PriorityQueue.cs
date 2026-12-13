@@ -25,6 +25,10 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
     [Serializable]
     public sealed class PriorityQueue<T> : IEnumerable<T>
     {
+        private static readonly Comparer<T> ReverseDefaultComparer = Comparer<T>.Create(
+            (x, y) => Comparer<T>.Default.Compare(y, x)
+        );
+
         /// <summary>
         /// Gets the number of elements in the priority queue.
         /// </summary>
@@ -80,10 +84,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         /// </summary>
         public static PriorityQueue<T> CreateMax(int capacity = 16)
         {
-            return new PriorityQueue<T>(
-                Comparer<T>.Create((x, y) => Comparer<T>.Default.Compare(y, x)),
-                capacity
-            );
+            return new PriorityQueue<T>(ReverseDefaultComparer, capacity);
         }
 
         /// <summary>
@@ -99,10 +100,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         /// </summary>
         public static PriorityQueue<T> CreateMax(IEnumerable<T> items)
         {
-            return new PriorityQueue<T>(
-                items,
-                Comparer<T>.Create((x, y) => Comparer<T>.Default.Compare(y, x))
-            );
+            return new PriorityQueue<T>(items, ReverseDefaultComparer);
         }
 
         /// <summary>
