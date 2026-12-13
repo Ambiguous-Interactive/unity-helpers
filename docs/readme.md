@@ -68,7 +68,7 @@ External .NET projects that compile package sources with Unity compatibility shi
 
 ---
 
-**🗺️ Roadmap Snapshot**: See the [Roadmap](https://github.com/wallstop/unity-helpers/blob/main/Tests/InternalDocs/roadmap.md) for prioritized details.
+**🗺️ Roadmap Snapshot**: See the [Roadmap](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/roadmap.md) for prioritized details.
 
 - Inspector tooling: inline nested editors, tabbed navigation, live instrumentation, disable-if/layer attributes
 - Editor automation: Animation Creator and Sprite Sheet Animation Creator enhancements, timeline-ready Event Editor upgrades, and new automation dashboards
@@ -1322,7 +1322,7 @@ Unity Helpers is built with performance as a top priority:
 - Changelog: [Changelog](https://github.com/wallstop/unity-helpers/blob/main/CHANGELOG.md)
 - License: [License](./project/license.md)
 - Third‑Party Notices: [Third‑Party Notices](./project/third-party-notices.md)
-- Contributing: [Contributing](https://github.com/wallstop/unity-helpers/blob/main/Tests/InternalDocs/contributing.md)
+- Contributing: [Contributing](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md)
 - llms.txt: [LLM-Friendly Documentation](./project/llms-txt.md) | [llms.txt](https://github.com/wallstop/unity-helpers/blob/main/llms.txt)
 
 ---
@@ -1342,7 +1342,7 @@ Contributions are welcome! Please feel free to submit a Pull Request.
   - Or run the Actions workflow manually: Actions → "Opt-in Formatting" → Run workflow → enter the PR number. Closed or merged PRs are skipped.
 - Not everything is auto-fixable: link checks and YAML linting may still require manual changes.
 
-See more details in [CONTRIBUTING](https://github.com/wallstop/unity-helpers/blob/main/Tests/InternalDocs/contributing.md).
+See more details in [CONTRIBUTING](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md).
 
 ---
 

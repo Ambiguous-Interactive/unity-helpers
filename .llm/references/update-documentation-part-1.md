@@ -52,8 +52,9 @@ rejection evidence — lives under `Tests/PerformanceEvidence/`, never in shippe
 internal development information — roadmaps and plans, architecture, decision and evaluation
 records, qualification records, contributor process for changing this repository itself, and
 agent, runner, and devcontainer infrastructure guides for working on this repository — lives
-under `Tests/InternalDocs/`, never in shipped `docs/`. From a shipped docs page, link to those
-locations with a blob URL; from a non-built file, use a relative path. The shipped `WUH###`
+under `Tests/InternalDocs/`, never in shipped `docs/`. From a built surface — a shipped docs
+page, the generated readme mirror, or the README and CHANGELOG files the wiki copies — link
+to those locations with a blob URL; from a non-built file, use a relative path. The shipped `WUH###`
 [analyzer guide](../../docs/features/analyzers.md) is user-facing documentation. User-facing
 feature guides, API contracts, legal/meta pages, and consumer how-tos (including the packaged
 test-support patterns) stay in `docs/`.

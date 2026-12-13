@@ -448,7 +448,7 @@
     },
     {
       "name": "update-documentation",
-      "sha256": "917480b4336d4edcd33de8401368857b6b59c69ad5ab050f777090f71e8f7939",
+      "sha256": "e2b32ac5b9734175781c179b7b6495ceb2e29e3ed71c9666eb8c21720c6bc195",
       "parts": [
         "update-documentation-part-1.md",
         "update-documentation-part-2.md",

@@ -19,7 +19,7 @@ from csharp_sources import source_tokens
 SCHEME = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.\-]*:")
 MARKDOWN_PATH = re.compile(r"[A-Za-z0-9._/\-]+\.md(?:#[A-Za-z0-9_\-]+)?(?![A-Za-z0-9_-])")
 CODE_PATH = re.compile(
-    r"(?<![A-Za-z0-9_-])(?:docs|Tests/InternalDocs)[\\/][A-Za-z0-9._/\\-]+\.md(?:#[A-Za-z0-9_\-]+)?(?![A-Za-z0-9_-])",
+    r"(?<![A-Za-z0-9_-])(?:docs|Tests[\\/]InternalDocs)[\\/][A-Za-z0-9._/\\-]+\.md(?:#[A-Za-z0-9_\-]+)?(?![A-Za-z0-9_-])",
     re.I,
 )
 CODE_SPAN = re.compile(r"(?:``(.+?)``|`([^`\n]+)`)")
