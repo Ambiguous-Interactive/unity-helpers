@@ -52,9 +52,15 @@ namespace WallstopStudios.UnityHelpers.Editor
 
         public DirectoryUsageData GetOrAddDirectory(string path)
         {
-            DirectoryUsageData dirData = directories.Find(directoryData =>
-                string.Equals(directoryData.path, path, StringComparison.Ordinal)
-            );
+            DirectoryUsageData dirData = null;
+            foreach (DirectoryUsageData candidateDirectoryData in directories)
+            {
+                if (string.Equals(candidateDirectoryData.path, path, StringComparison.Ordinal))
+                {
+                    dirData = candidateDirectoryData;
+                    break;
+                }
+            }
             if (dirData != null)
             {
                 return dirData;
@@ -81,9 +87,17 @@ namespace WallstopStudios.UnityHelpers.Editor
 
         public ContextHistory GetOrAddContext(string contextKey)
         {
-            ContextHistory context = contexts.Find(c =>
-                string.Equals(c.contextKey, contextKey, StringComparison.Ordinal)
-            );
+            ContextHistory context = null;
+            foreach (ContextHistory candidateContext in contexts)
+            {
+                if (
+                    string.Equals(candidateContext.contextKey, contextKey, StringComparison.Ordinal)
+                )
+                {
+                    context = candidateContext;
+                    break;
+                }
+            }
             if (context != null)
             {
                 return context;
@@ -336,9 +350,21 @@ namespace WallstopStudios.UnityHelpers.Editor
                     continue;
                 }
 
-                ToolHistory targetTool = target._allToolHistories.Find(t =>
-                    string.Equals(t.toolName, otherTool.toolName, StringComparison.Ordinal)
-                );
+                ToolHistory targetTool = null;
+                foreach (ToolHistory candidateToolHistory in target._allToolHistories)
+                {
+                    if (
+                        string.Equals(
+                            candidateToolHistory.toolName,
+                            otherTool.toolName,
+                            StringComparison.Ordinal
+                        )
+                    )
+                    {
+                        targetTool = candidateToolHistory;
+                        break;
+                    }
+                }
                 if (targetTool == null)
                 {
                     ToolHistory copyTool = new(otherTool.toolName)
@@ -384,13 +410,21 @@ namespace WallstopStudios.UnityHelpers.Editor
                         continue;
                     }
 
-                    ContextHistory targetContext = targetTool.contexts.Find(c =>
-                        string.Equals(
-                            c.contextKey,
-                            otherContext.contextKey,
-                            StringComparison.Ordinal
+                    ContextHistory targetContext = null;
+                    foreach (ContextHistory candidateContext in targetTool.contexts)
+                    {
+                        if (
+                            string.Equals(
+                                candidateContext.contextKey,
+                                otherContext.contextKey,
+                                StringComparison.Ordinal
+                            )
                         )
-                    );
+                        {
+                            targetContext = candidateContext;
+                            break;
+                        }
+                    }
                     if (targetContext == null)
                     {
                         ContextHistory cc = new(otherContext.contextKey)
@@ -421,10 +455,24 @@ namespace WallstopStudios.UnityHelpers.Editor
                         {
                             continue;
                         }
-                        DirectoryUsageData td = targetContext.directories.Find(d =>
-                            string.Equals(d.path, od.path, StringComparison.Ordinal)
-                        );
-                        if (td == null)
+                        DirectoryUsageData targetDirectoryData = null;
+                        foreach (
+                            DirectoryUsageData candidateDirectoryData in targetContext.directories
+                        )
+                        {
+                            if (
+                                string.Equals(
+                                    candidateDirectoryData.path,
+                                    od.path,
+                                    StringComparison.Ordinal
+                                )
+                            )
+                            {
+                                targetDirectoryData = candidateDirectoryData;
+                                break;
+                            }
+                        }
+                        if (targetDirectoryData == null)
                         {
                             targetContext.directories.Add(
                                 new DirectoryUsageData(od.path)
@@ -436,10 +484,14 @@ namespace WallstopStudios.UnityHelpers.Editor
                         }
                         else
                         {
-                            long maxTicks = Math.Max(td.lastUsedTicks, od.lastUsedTicks);
-                            long sumCount = (long)td.count + od.count;
-                            td.count = int.MaxValue < sumCount ? int.MaxValue : (int)sumCount;
-                            td.lastUsedTicks = maxTicks;
+                            long maxTicks = Math.Max(
+                                targetDirectoryData.lastUsedTicks,
+                                od.lastUsedTicks
+                            );
+                            long sumCount = (long)targetDirectoryData.count + od.count;
+                            targetDirectoryData.count =
+                                int.MaxValue < sumCount ? int.MaxValue : (int)sumCount;
+                            targetDirectoryData.lastUsedTicks = maxTicks;
                         }
                     }
                 }
@@ -707,17 +759,33 @@ namespace WallstopStudios.UnityHelpers.Editor
             int topN = 5
         )
         {
-            ToolHistory tool = _allToolHistories.Find(th =>
-                string.Equals(th.toolName, toolName, StringComparison.Ordinal)
-            );
+            ToolHistory tool = null;
+            foreach (ToolHistory candidateToolHistory in _allToolHistories)
+            {
+                if (
+                    string.Equals(candidateToolHistory.toolName, toolName, StringComparison.Ordinal)
+                )
+                {
+                    tool = candidateToolHistory;
+                    break;
+                }
+            }
             if (tool == null)
             {
                 return Array.Empty<DirectoryUsageData>();
             }
 
-            ContextHistory context = tool.contexts.Find(c =>
-                string.Equals(c.contextKey, contextKey, StringComparison.Ordinal)
-            );
+            ContextHistory context = null;
+            foreach (ContextHistory candidateContext in tool.contexts)
+            {
+                if (
+                    string.Equals(candidateContext.contextKey, contextKey, StringComparison.Ordinal)
+                )
+                {
+                    context = candidateContext;
+                    break;
+                }
+            }
             if (context == null)
             {
                 return Array.Empty<DirectoryUsageData>();
@@ -766,9 +834,17 @@ namespace WallstopStudios.UnityHelpers.Editor
 
         private ToolHistory GetOrAddToolHistory(string toolName)
         {
-            ToolHistory toolHistory = _allToolHistories.Find(toolHistory =>
-                string.Equals(toolHistory.toolName, toolName, StringComparison.Ordinal)
-            );
+            ToolHistory toolHistory = null;
+            foreach (ToolHistory candidateToolHistory in _allToolHistories)
+            {
+                if (
+                    string.Equals(candidateToolHistory.toolName, toolName, StringComparison.Ordinal)
+                )
+                {
+                    toolHistory = candidateToolHistory;
+                    break;
+                }
+            }
             if (toolHistory != null)
             {
                 return toolHistory;
