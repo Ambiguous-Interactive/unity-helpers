@@ -21,7 +21,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
     /// nothing else. The three project-settings images in the same folder are a
     /// <c>SettingsProvider</c> surface rather than an inspector, and the animated files are out of
     /// scope for a still-image harness; both remain manual and are listed in the manifest at
-    /// <c>docs/images/documentation-image-manifest.md</c>.
+    /// <c>Tests/InternalDocs/documentation-image-manifest.md</c>.
     /// </summary>
     internal static class WButtonDocumentationImageCatalog
     {

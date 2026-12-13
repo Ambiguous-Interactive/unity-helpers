@@ -135,7 +135,7 @@ jobs:
 
   # Preflight convention: every job whose runs-on declares `self-hosted`
   # must `needs:` a runner-access preflight (see
-  # docs/runbooks/unity-runners-after-transfer.md). This mirrors the
+  # Tests/InternalDocs/unity-runners-after-transfer.md). This mirrors the
   # unity-tests.yml runner-preflight pattern exactly.
   runner-preflight:
     name: Self-hosted runner access preflight

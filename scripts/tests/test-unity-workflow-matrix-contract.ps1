@@ -383,7 +383,7 @@ $benchmarksWorkflowPath = Join-Path $repoRoot '.github/workflows/unity-benchmark
 $releaseWorkflowPath = Join-Path $repoRoot '.github/workflows/release.yml'
 $runnerBootstrapPath = Join-Path $repoRoot '.github/workflows/runner-bootstrap.yml'
 $actionlintPath = Join-Path $repoRoot '.github/actionlint.yaml'
-$runnerRunbookPath = Join-Path $repoRoot 'docs/runbooks/unity-runners-after-transfer.md'
+$runnerRunbookPath = Join-Path $repoRoot 'Tests/InternalDocs/unity-runners-after-transfer.md'
 $runnerDiagnosticsActionPath = Join-Path $repoRoot '.github/actions/print-self-hosted-runner-diagnostics/action.yml'
 $unityVersionsPath = Join-Path $repoRoot '.github/unity-versions.json'
 $integrationPackagesPath = Join-Path $repoRoot '.github/integration-packages.json'
@@ -1283,7 +1283,7 @@ $runnerBootstrapDocsCurrent = (
     -not $runnerDiagnosticsActionContent.Contains('were NOT ported')
 )
 if (-not $runnerBootstrapDocsCurrent) {
-    Write-Host "::error file=docs/runbooks/unity-runners-after-transfer.md::.github/workflows/runner-bootstrap.yml and the self-hosted diagnostics action comments must describe the current Windows maintenance backend, not stale manual-only TODO text."
+    Write-Host "::error file=Tests/InternalDocs/unity-runners-after-transfer.md::.github/workflows/runner-bootstrap.yml and the self-hosted diagnostics action comments must describe the current Windows maintenance backend, not stale manual-only TODO text."
     $failed = $true
 } elseif ($VerboseOutput) {
     Write-Info "Checked runner bootstrap runbook and diagnostics comments describe the current maintenance backend."
@@ -5016,7 +5016,7 @@ $unityLockRunbookUsesAppCredentials = (
     -not $runnerRunbookContent.Contains($legacyOrganizationLockToken)
 )
 if (-not $unityLockRunbookUsesAppCredentials) {
-    Write-Host "::error file=docs/runbooks/unity-runners-after-transfer.md::Unity runner runbook must provision both build-lock GitHub App secrets and must not reference the legacy organization PAT."
+    Write-Host "::error file=Tests/InternalDocs/unity-runners-after-transfer.md::Unity runner runbook must provision both build-lock GitHub App secrets and must not reference the legacy organization PAT."
     $failed = $true
 } elseif ($VerboseOutput) {
     Write-Info "Checked Unity runner runbook provisions GitHub App credentials for the organization build lock."

@@ -25,7 +25,7 @@ TARGETS = (
     "docs/readme.md",
     "docs/index.md",
     "docs/overview/getting-started.md",
-    "docs/overview/roadmap.md",
+    "Tests/InternalDocs/roadmap.md",
     "docs/overview/index.md",
     "docs/features/utilities/random-generators.md",
     "docs/features/editor-tools/editor-tools-guide.md",

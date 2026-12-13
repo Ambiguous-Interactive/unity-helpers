@@ -3,17 +3,17 @@
 Thanks for helping make Unity Helpers better! This project uses a few automated checks and formatters to keep the codebase consistent and easy to review.
 
 This guide is for changing Unity Helpers itself. To add the package to your game, use
-[Getting Started](../overview/getting-started.md). The tools and runner access below are for
+[Getting Started](../../docs/overview/getting-started.md). The tools and runner access below are for
 repository development.
 
 ## Development and maintainer guides
 
 Choose the setup you need:
 
-- [Unity container licensing](../guides/unity-devcontainer-licensing.md) for local container tests.
-- [MCP local setup](../guides/mcp-local-setup.md) for repository coding-tool connections.
-- [AI model backends](../guides/ai-model-backends.md) for optional development launchers.
-- [MCP ecosystem notes](../guides/mcp-ecosystem.md) for the shared tool catalog's design.
+- [Unity container licensing](./unity-devcontainer-licensing.md) for local container tests.
+- [MCP local setup](./mcp-local-setup.md) for repository coding-tool connections.
+- [AI model backends](./ai-model-backends.md) for optional development launchers.
+- [MCP ecosystem notes](./mcp-ecosystem.md) for the shared tool catalog's design.
 
 ## Dev Container Setup (Recommended)
 
@@ -1093,7 +1093,7 @@ still need migration. The old
 `requirements-wiki.in` and `requirements-wiki.txt` remain compatibility inputs for existing
 standalone environments; current wiki CI uses the shared uv lock.
 
-`npm run sync:readme-mirror` generates [the documentation front page](../readme.md) from the root README with
+`npm run sync:readme-mirror` generates [the documentation front page](../../docs/readme.md) from the root README with
 `readme_mirror.py`. `npm run lint:readme-mirror` checks it without writing. Both use
 locked Python and the shared documentation parser; the historical Node commands
 remain compatibility launchers.
@@ -1279,7 +1279,7 @@ Before dispatch, automation atomically creates the internal `release-publish-cla
 ## Rebuild bundled serialization dependencies
 
 These are maintainer steps for changing the shipped assemblies, not package-installation steps.
-The [assembly conflict guide](../guides/bundled-assembly-conflicts.md) explains consumer diagnosis.
+The [assembly conflict guide](../../docs/guides/bundled-assembly-conflicts.md) explains consumer diagnosis.
 
 ```bash
 uv run --project scripts/python~ --locked --no-dev python scripts/build-protobuf-candidate.py --output /tmp/protobuf-candidate

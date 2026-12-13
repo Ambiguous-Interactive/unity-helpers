@@ -174,7 +174,7 @@ fi
 # =============================================================================
 # Test: Wiki link transformation (from deploy-wiki.yml)
 # Tests link transformation that converts relative doc links to wiki page
-# references (e.g., ./docs/overview/roadmap.md -> Overview-Roadmap).
+# references (e.g., ./docs/overview/glossary.md -> Overview-Glossary).
 # Note: Production uses Python (scripts/wiki/transform_wiki_links.py).
 # This Perl function is a reference implementation for bash-level testing.
 # =============================================================================
@@ -202,12 +202,12 @@ transform_wiki_link() {
 }
 
 run_test
-result=$(transform_wiki_link "(./docs/overview/roadmap.md)")
-expected="(Overview-Roadmap)"
+result=$(transform_wiki_link "(./docs/overview/glossary.md)")
+expected="(Overview-Glossary)"
 if [ "$result" = "$expected" ]; then
-    pass "Transform: ./docs/overview/roadmap.md -> Overview-Roadmap"
+    pass "Transform: ./docs/overview/glossary.md -> Overview-Glossary"
 else
-    fail "Transform: ./docs/overview/roadmap.md -> Overview-Roadmap" "$expected" "$result"
+    fail "Transform: ./docs/overview/glossary.md -> Overview-Glossary" "$expected" "$result"
 fi
 
 run_test
@@ -239,8 +239,8 @@ fi
 
 run_test
 # Test full markdown link syntax preservation
-result=$(transform_wiki_link "[Roadmap](./docs/overview/roadmap.md)")
-expected="[Roadmap](Overview-Roadmap)"
+result=$(transform_wiki_link "[Glossary](./docs/overview/glossary.md)")
+expected="[Glossary](Overview-Glossary)"
 if [ "$result" = "$expected" ]; then
     pass "Transform preserves markdown link display text"
 else
@@ -249,8 +249,8 @@ fi
 
 run_test
 # Test link in context
-result=$(transform_wiki_link "See the [Roadmap](./docs/overview/roadmap.md) for details")
-expected="See the [Roadmap](Overview-Roadmap) for details"
+result=$(transform_wiki_link "See the [Glossary](./docs/overview/glossary.md) for details")
+expected="See the [Glossary](Overview-Glossary) for details"
 if [ "$result" = "$expected" ]; then
     pass "Transform works in sentence context"
 else

@@ -35,7 +35,7 @@ JSON_CONFIGS = {
 }
 CODEX_CONFIG = ".codex/config.toml"
 BRIDGE = "scripts/mcp/unity-mcp.mjs"
-DOCS = ("scripts/mcp/README.md", "docs/guides/mcp-local-setup.md")
+DOCS = ("scripts/mcp/README.md", "Tests/InternalDocs/mcp-local-setup.md")
 SIBLING_PORTS = {
     "9003": "DxMessaging",
     "9004": "IshoBoy",
@@ -236,7 +236,7 @@ class Validation:
         self.check_bridge()
         if self.errors:
             print("MCP config validation FAILED:", *self.errors, "", sep="\n")
-            print("See docs/guides/mcp-local-setup.md and scripts/mcp/README.md.")
+            print("See Tests/InternalDocs/mcp-local-setup.md and scripts/mcp/README.md.")
             return 1
         print(f"{PREFIX} OK: MCP client configs are gitignored, valid, and doc references resolve.")
         return 0

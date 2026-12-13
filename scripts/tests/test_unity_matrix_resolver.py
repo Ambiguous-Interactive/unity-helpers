@@ -271,9 +271,9 @@ def pull_request_matrix(files: list[str], root: Path = ROOT) -> resolver.Matrix:
         pytest.param(["AGENTS.md", "CLAUDE.md"], "false", id="root-markdown-with-meta"),
         pytest.param([".llm/context.md", "AGENTS.md"], "false", id="guidance-and-root-markdown"),
         pytest.param(
-            ["docs/images/documentation-image-manifest.md"],
+            ["Tests/InternalDocs/documentation-image-manifest.md"],
             "true",
-            id="docs-manifest-read-by-tests",
+            id="internal-docs-manifest-read-by-tests",
         ),
         pytest.param(["docs/index.md"], "true", id="docs-markdown"),
         pytest.param([".llm/context.md", "docs/index.md"], "true", id="guidance-and-docs"),

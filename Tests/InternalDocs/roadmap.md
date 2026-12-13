@@ -1,6 +1,6 @@
 # Unity Helpers Roadmap
 
-This roadmap outlines planned enhancements to Unity Helpers. All "Currently shipping" features are production-ready and available now. See the main [README](../readme.md) for current capabilities.
+This roadmap outlines planned enhancements to Unity Helpers. All "Currently shipping" features are production-ready and available now. See the main [README](../../docs/readme.md) for current capabilities.
 
 ## 1. Comprehensive Inspector Tooling
 
@@ -16,7 +16,7 @@ This roadmap outlines planned enhancements to Unity Helpers. All "Currently ship
 
 ## 2. Expanded Editor Tooling
 
-**Currently shipping:** Animation Creator, Sprite Sheet Animation Creator, Animation Event Editor, plus 30+ sprite/texture/prefab utilities. See [Editor Tools Guide](../features/editor-tools/editor-tools-guide.md) for full list.
+**Currently shipping:** Animation Creator, Sprite Sheet Animation Creator, Animation Event Editor, plus 30+ sprite/texture/prefab utilities. See [Editor Tools Guide](../../docs/features/editor-tools/editor-tools-guide.md) for full list.
 
 **Next up:**
 
@@ -60,7 +60,7 @@ This roadmap outlines planned enhancements to Unity Helpers. All "Currently ship
 
 ## 6. Utility Expansion
 
-**Currently shipping:** Extensive utilities covering pooling (Buffers, array pools), singleton patterns, animation helpers, sprite utilities, compression, math extensions, and more. See [Helper Utilities](../features/utilities/helper-utilities.md).
+**Currently shipping:** Extensive utilities covering pooling (Buffers, array pools), singleton patterns, animation helpers, sprite utilities, compression, math extensions, and more. See [Helper Utilities](../../docs/features/utilities/helper-utilities.md).
 
 **Next up:**
 
@@ -81,7 +81,7 @@ This roadmap outlines planned enhancements to Unity Helpers. All "Currently ship
 
 ## 8. Attribute & Tag System Evolution
 
-**Currently shipping:** Data-driven effects system with attributes, tags, effect stacks, and metadata caches. ScriptableObject-driven effect authoring with cosmetics and duration management. See [Effects System](../features/effects/effects-system.md).
+**Currently shipping:** Data-driven effects system with attributes, tags, effect stacks, and metadata caches. ScriptableObject-driven effect authoring with cosmetics and duration management. See [Effects System](../../docs/features/effects/effects-system.md).
 
 **Next up:**
 
@@ -91,7 +91,7 @@ This roadmap outlines planned enhancements to Unity Helpers. All "Currently ship
 
 ## 9. Relational Component Enhancements
 
-**Currently shipping:** Component auto-wiring attributes (SiblingComponent, ParentComponent, ChildComponent) with DI integrations for VContainer, Zenject, and Reflex. See [Relational Components](../features/relational-components/relational-components.md).
+**Currently shipping:** Component auto-wiring attributes (SiblingComponent, ParentComponent, ChildComponent) with DI integrations for VContainer, Zenject, and Reflex. See [Relational Components](../../docs/features/relational-components/relational-components.md).
 
 **Next up:**
 

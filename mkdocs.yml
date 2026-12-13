@@ -5,7 +5,7 @@ site_dir: .artifacts/site
 validation:
   nav:
     # A page that exists but is in no nav entry is reachable only by search. That is right for a
-    # runbook and wrong for a feature guide: docs/features/analyzers.md documents the shipped
+    # generated front page and wrong for a feature guide: docs/features/analyzers.md documents the shipped
     # WUH### analyzers, has CHANGELOG entries pointing at it, and was unreachable from the site's
     # navigation. Anything deliberately off the nav belongs in not_in_nav below instead.
     omitted_files: warn
@@ -21,12 +21,8 @@ validation:
 not_in_nav: |
   404.md
   readme.md
-  images/documentation-image-manifest.md
   includes/abbreviations.md
 
-exclude_docs: |
-  runbooks/unity-runners-after-transfer.md
-  runbooks/unity-runners-after-transfer.md.meta
 site_url: https://ambiguous-interactive.github.io/unity-helpers/
 site_description: >-
   Production-ready Unity utilities: 10-15x faster PRNGs, O(log n) spatial queries,
@@ -190,7 +186,6 @@ nav:
       - Quick Start: overview/getting-started.md
       - Feature Index: overview/index.md
       - Glossary: overview/glossary.md
-      - Roadmap: overview/roadmap.md
   - Features:
       - Inspector:
           - Overview: features/inspector/inspector-overview.md
@@ -249,15 +244,7 @@ nav:
 
       - Bundled Assembly Conflicts: guides/bundled-assembly-conflicts.md
   - Contributing:
-      - Overview: project/contributing.md
       - Testing Patterns: contributing/testing-patterns.md
-      - CodeGraph Evaluation: contributing/codegraph-evaluation.md
-      - Development Environment:
-          - Devcontainer Persistence: guides/devcontainer-persistence.md
-          - Unity Devcontainer Licensing: guides/unity-devcontainer-licensing.md
-          - AI Model Backends: guides/ai-model-backends.md
-          - MCP Local Setup: guides/mcp-local-setup.md
-          - MCP Ecosystem Notes: guides/mcp-ecosystem.md
   - Project:
       - License: project/license.md
       - Third-Party Notices: project/third-party-notices.md

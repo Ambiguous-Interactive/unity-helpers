@@ -38,7 +38,7 @@ CODEX_UNITY = "[mcp_servers.unity_mcp_remote]\n"
 CODEX_GITHUB = '[mcp_servers.github]\ncommand = "bash"\n'
 URL = "http://example.test:9007/mcp"
 OK = "[validate-mcp-config] OK: MCP client configs are gitignored, valid, and doc references resolve.\n"
-FOOTER = "See docs/guides/mcp-local-setup.md and scripts/mcp/README.md.\n"
+FOOTER = "See Tests/InternalDocs/mcp-local-setup.md and scripts/mcp/README.md.\n"
 
 
 def write(root: Path, path: str, text: str) -> None:
@@ -236,13 +236,13 @@ def test_doc_refs_are_deduplicated_per_file_and_checked_in_order(
         "scripts/mcp/README.md",
         f"{valid} {missing} {missing} unrelated/{missing}",
     )
-    write(repository, "docs/guides/mcp-local-setup.md", f"Only {missing}")
+    write(repository, "Tests/InternalDocs/mcp-local-setup.md", f"Only {missing}")
     assert_result(
         run(repository),
         *(
             f"::error file={doc}::UNH-MCP-MISSINGREF: references '{missing}' which does not exist. "
             "Add the script or remove the reference."
-            for doc in ("scripts/mcp/README.md", "docs/guides/mcp-local-setup.md")
+            for doc in ("scripts/mcp/README.md", "Tests/InternalDocs/mcp-local-setup.md")
         ),
     )
 

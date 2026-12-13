@@ -48,9 +48,9 @@ Welcome to the Unity Helpers documentation. This package provides production-rea
 
 ## Project
 
-- [Contributing](./docs/project/contributing.md)
+- [Contributing](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md)
 - [License](./docs/project/license.md)
-- [Roadmap](./docs/overview/roadmap.md)
+- [Roadmap](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/roadmap.md)
 
 ---
 

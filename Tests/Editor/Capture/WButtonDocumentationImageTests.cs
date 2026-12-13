@@ -19,13 +19,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Capture
     ///
     /// Regeneration is <see cref="ExplicitAttribute"/>: a normal test run must not rewrite files
     /// under <c>docs/</c>. See the manifest at
-    /// <c>docs/images/documentation-image-manifest.md</c> for how to run it.
+    /// <c>Tests/InternalDocs/documentation-image-manifest.md</c> for how to run it.
     /// </summary>
     [TestFixture]
     [Category("Editor")]
     public sealed class WButtonDocumentationImageTests : CommonTestBase
     {
-        private const string ManifestRelativePath = "docs/images/documentation-image-manifest.md";
+        private const string ManifestRelativePath =
+            "Tests/InternalDocs/documentation-image-manifest.md";
         private const string DocumentationFolder = "docs";
 
         /// <summary>
