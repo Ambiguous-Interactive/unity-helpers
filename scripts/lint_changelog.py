@@ -48,7 +48,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     bullet_line: int | None = None
     wrapped_reported = False
     blank_pending = False
-    fence: tuple[str, int] | None = None
+    fence: tuple[str, int, int] | None = None
     for number, line in enumerate(lines, 1):
         stripped = line.lstrip(" \t")
         indent_prefix = line[: len(line) - len(stripped)]
@@ -67,7 +67,8 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             and not fence_tail.strip()
         )
         if opens_fence or closes_fence:
-            fence = (fence_run[0], len(fence_run)) if opens_fence else None
+            container_indent = 2 if bullet_line is not None and len(indent_prefix) >= 2 else 0
+            fence = (fence_run[0], len(fence_run), container_indent) if opens_fence else None
             bullet_line = None
             wrapped_reported = False
             blank_pending = False
@@ -75,7 +76,9 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             blank_since_bullet = False
             continue
         if fence is not None:
-            continue
+            if not (fence[2] > 0 and line.strip() and len(indent_prefix.expandtabs(4)) < fence[2]):
+                continue
+            fence = None
         if re.match(r"^#{2,3}\s", line):
             previous_indent = None
             blank_since_bullet = False

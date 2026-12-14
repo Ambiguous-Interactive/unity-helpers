@@ -26,6 +26,11 @@ VALID = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- Add an entry.\n\n## [1
         ("- Add an entry.", "-", "Empty bullet list item"),
         ("- Add an entry.", "- First.\n\n- Second.", "Blank line between two entries"),
         ("[1.1.0]", "[1.2.0]", "Duplicate version [1.2.0]"),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n  ```text\ncode\n## [1.2.0] - 2026-08-01\n",
+            "Duplicate version [1.2.0]",
+        ),
     ],
 )
 def test_error_rules(old: str, new: str, diagnostic: str) -> None:
@@ -93,6 +98,11 @@ def test_released_long_entries_and_loose_lists_remain_accepted() -> None:
         ("- Add an entry.", "- Add an entry.\n\n  wrapped onto a second line.", 7),
         ("- Add an entry.", "- Add an entry.\n    ```\nwrapped text", 7),
         ("- Add an entry.", "- Add an entry.\n\u00a0~~~\n- Wrapped entry.\ncontinued text", 7),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n  ```text\ncode\n- Wrapped entry.\n  continuation.",
+            10,
+        ),
     ],
 )
 def test_wrapped_entry_is_an_error_in_every_section(old: str, new: str, entry_line: int) -> None:
@@ -128,7 +138,15 @@ def test_wrapped_entry_is_an_error_in_every_section(old: str, new: str, entry_li
         ("- Add an entry.", "- Add an entry.\n\n Separate prose after the entry."),
         (
             "- Add an entry.",
+            "- Add an entry.\n```text\n## [9.9.9] - 2026-01-01\n```\nSeparate prose after the fence.",
+        ),
+        (
+            "- Add an entry.",
             "- Add an entry.\n   ```text\ncode\n   ```\nSeparate prose after the fence.",
+        ),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n\nSeparate prose.\n   ```text\n## [1.2.0] - 2026-01-01\n   ```\nSeparate prose after the fence.",
         ),
     ],
 )
