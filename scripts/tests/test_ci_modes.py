@@ -10,6 +10,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -960,7 +961,9 @@ def test_exit_description_adds_hex_for_windows_status_codes(
 
 class StubProcess:
     def __init__(self, returncode: int | None) -> None:
-        self.pid = 1
+        # Far above Linux's pid_max: no accidental stop() can signal a real process or
+        # process group (especially PID/PGID 1, which owns the container and dockerd).
+        self.pid = 2_147_483_647
         self.returncode = returncode
 
     def poll(self) -> int | None:
@@ -969,6 +972,50 @@ class StubProcess:
     def wait(self, timeout: float | None = None) -> int:
         del timeout
         return cast("int", self.returncode)
+
+
+def test_stop_never_signals_pid_one_or_an_unowned_process_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mode = Mode("standalone", {"ArtifactsPath": str(tmp_path)})
+    killed_groups: list[tuple[int, int]] = []
+
+    def record_killpg(group: int, sig: int) -> None:
+        killed_groups.append((group, sig))
+
+    def shifted_process_group(pid: int) -> int:
+        return pid + 1
+
+    def same_process_group(pid: int) -> int:
+        return pid
+
+    monkeypatch.setattr(os, "killpg", record_killpg, raising=False)
+    invalid = Worker(mode, StubProcess(None), 0.0)
+    invalid.process.pid = 1
+    with pytest.raises(RuntimeError, match="invalid process id"):
+        stop(invalid)
+    assert killed_groups == []
+    assert invalid.forced is False
+    exited_invalid = Worker(mode, StubProcess(0), 0.0)
+    exited_invalid.process.pid = 0
+    with pytest.raises(RuntimeError, match="invalid process id"):
+        stop(exited_invalid)
+    assert killed_groups == []
+    if sys.platform == "win32":
+        return
+    foreign = Worker(mode, StubProcess(None), 0.0)
+    foreign.process.pid = 424_242
+    monkeypatch.setattr(os, "getpgid", shifted_process_group)
+    with pytest.raises(RuntimeError, match="Refusing to signal process group"):
+        stop(foreign)
+    assert killed_groups == []
+    assert foreign.forced is False
+    owned = Worker(mode, StubProcess(None), 0.0)
+    owned.process.pid = 424_242
+    monkeypatch.setattr(os, "getpgid", same_process_group)
+    stop(owned)
+    assert killed_groups == [(424_242, signal.SIGKILL)]
+    assert owned.forced is True
 
 
 @pytest.mark.parametrize(
@@ -1332,8 +1379,52 @@ def test_worker_startup_runs_on_poll_before_raising_at_the_deadline(tmp_path: Pa
             sleep=clock.sleep,
             on_poll=on_poll,
         )
-    # The deadline iteration polls first, so exits are recorded before the raise.
-    assert calls == [0.0, 0.25, 0.5]
+    # The deadline iteration polls first and again immediately before raising, so
+    # exits are recorded before the raise even if one lands during that iteration.
+    assert calls == [0.0, 0.25, 0.5, 0.5]
+
+
+def test_worker_startup_deadline_beats_a_marker_present_at_the_deadline(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_text(f"{UDS_READY} done\n", encoding="utf-8")
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    calls: list[float] = []
+
+    def on_poll() -> None:
+        calls.append(clock.now)
+
+    with pytest.raises(TimeoutError, match="Unity mode deadline expired"):
+        await_worker_startup(
+            worker,
+            log,
+            budget_seconds=30,
+            deadline=0.0,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
+            on_poll=on_poll,
+        )
+    assert calls == [0.0, 0.0]
+    assert clock.sleeps == []
+
+
+def test_worker_startup_exited_beats_the_deadline(tmp_path: Path) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_bytes(b"starting\n")
+    worker = startup_worker(tmp_path, StubProcess(1))
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker,
+        log,
+        budget_seconds=30,
+        deadline=0.0,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert result is WorkerStartup.EXITED
+    assert clock.sleeps == []
 
 
 class StartupScriptedProcess(StubProcess):
@@ -1347,15 +1438,14 @@ class StartupScriptedProcess(StubProcess):
         marker_polls: int | None,
         exit_polls: int,
         exit_code: int = 0,
+        on_exit: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(None)
-        # Not a real process group, so run()'s cleanup killpg misses harmlessly
-        # when a deadline leaves a scripted worker still "running".
-        self.pid = 99_999_999
         self._write_marker = write_marker
         self._marker_polls = marker_polls
         self._exit_polls = exit_polls
         self._exit_code = exit_code
+        self._on_exit = on_exit
         self.polls = 0
         self.marker_written = False
 
@@ -1369,6 +1459,8 @@ class StartupScriptedProcess(StubProcess):
             self.marker_written = True
             self._write_marker()
         if self.polls >= self._exit_polls:
+            if self.returncode is None and self._on_exit is not None:
+                self._on_exit()
             self.returncode = self._exit_code
             return self._exit_code
         return None
@@ -1383,9 +1475,15 @@ class FakeLaunches:
     count so far.
     """
 
-    def __init__(self, tmp_path: Path, scripts: list[tuple[int | None, int, int]]) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        scripts: list[tuple[int | None, int, int]],
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         self._tmp_path = tmp_path
         self._scripts = scripts
+        self._clock = clock
         self.modes: list[str] = []
         self.launch_times: list[float] = []
         self.marker_seen_at_launch: list[bool] = []
@@ -1398,10 +1496,15 @@ class FakeLaunches:
         self.second_process: StartupScriptedProcess | None = None
         self.second_marker_written_with_first_ended: bool | None = None
         self._first_worker: Worker | None = None
+        self._second_worker: Worker | None = None
 
     @property
     def first_worker(self) -> Worker | None:
         return self._first_worker
+
+    @property
+    def second_worker(self) -> Worker | None:
+        return self._second_worker
 
     def _log_has_marker(self, folder: str) -> bool:
         log = self._tmp_path / folder / "mode-controller.log"
@@ -1422,7 +1525,7 @@ class FakeLaunches:
         _job: object,
     ) -> Worker:
         self.modes.append(mode.key)
-        self.launch_times.append(time.monotonic())
+        self.launch_times.append(self._clock())
         self.marker_seen_at_launch.append(self._log_has_marker("editmode"))
         self.second_marker_seen_at_launch.append(self._log_has_marker("standalone"))
         self.first_polls_at_launch.append(
@@ -1435,7 +1538,7 @@ class FakeLaunches:
             self._first_worker.ended is not None if self._first_worker is not None else False
         )
         if mode.name == "prepare" or mode.name.startswith("initialize-"):
-            return Worker(mode, StubProcess(0), time.monotonic())
+            return Worker(mode, StubProcess(0), self._clock())
         if len(self.processes) < len(self._scripts):
             marker_polls, exit_polls, exit_code = self._scripts[len(self.processes)]
             scripted: list[StartupScriptedProcess] = []
@@ -1457,11 +1560,13 @@ class FakeLaunches:
                 self.first_process = process
             if len(self.processes) == 2:
                 self.second_process = process
-            worker = Worker(mode, process, time.monotonic())
+            worker = Worker(mode, process, self._clock())
         else:
-            worker = Worker(mode, StubProcess(0), time.monotonic())
+            worker = Worker(mode, StubProcess(0), self._clock())
         if self._first_worker is None:
             self._first_worker = worker
+        elif self._second_worker is None:
+            self._second_worker = worker
         return worker
 
 
@@ -1635,9 +1740,15 @@ def test_run_notes_a_crashed_worker_before_the_startup_deadline_raises(
     # The overall deadline expires inside standalone's barrier (its marker never
     # comes) after editmode has crashed during that barrier; the TimeoutError
     # must surface with editmode's live exit note already printed exactly once.
+    # Time is a fake clock advanced only by the controller's own sleeps, so the
+    # poll-count script, not the scheduler, decides when things happen. Cleanup's
+    # stop() is stubbed: no real signal may be sent for a scripted process.
     modes, preparation, private = fake_run_inputs(tmp_path, ("editmode", "standalone", "playmode"))
-    launches = FakeLaunches(tmp_path, [(1, 5, 1), (None, 10_000, 0)])
+    clock = FakeStartupClock()
+    launches = FakeLaunches(tmp_path, [(1, 5, 1), (None, 10_000, 0)], clock=clock.monotonic)
+    stopped: list[Worker] = []
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "stop", stopped.append)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
     shell = "pwsh"
     with pytest.raises(TimeoutError, match="Unity mode deadline expired"):
@@ -1651,12 +1762,17 @@ def test_run_notes_a_crashed_worker_before_the_startup_deadline_raises(
             receipt=tmp_path / "receipt.json",
             output=None,
             max_workers=2,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
         )
     assert launches.modes[-1] == "standalone"
     assert launches.first_worker is not None
     assert launches.first_worker.ended is not None
     assert launches.second_process is not None
     assert launches.second_process.returncode is None
+    # Cleanup received the still-running standalone worker (and only real workers).
+    assert launches.second_worker is not None
+    assert launches.second_worker in stopped
     output = capsys.readouterr().out
     assert output.count("Unity mode worker editmode exited 1 at") == 1
     # The live note preceded the end-of-run failure report for the same worker.
@@ -1688,14 +1804,14 @@ def expected_wrapper_fingerprint(repository: Path) -> str:
 
 
 def make_uds_repair_inputs(
-    tmp_path: Path,
+    tmp_path: Path, names: tuple[str, ...] = ("editmode", "playmode")
 ) -> tuple[list[Mode], Mode, Path, dict[str, Path]]:
     """Modes whose projects live under a tmp persistent root, each with a DataStore directory."""
-    modes, preparation, private = fake_run_inputs(tmp_path)
+    modes, preparation, private = fake_run_inputs(tmp_path, names)
     repository = tmp_path / "repo"
     contents = {
         FRAMEWORK_FINGERPRINT_INPUTS[0]: b'{"framework": true}\r\n\r\n',
-        FRAMEWORK_FINGERPRINT_INPUTS[1]: b"evidence source\r\nline two\n\n",
+        FRAMEWORK_FINGERPRINT_INPUTS[1]: b"evidence source\r\nline\rtwo\n\n",
         FRAMEWORK_FINGERPRINT_INPUTS[2]: b"evidence asmdef\n",
     }
     for relative, data in contents.items():
@@ -1747,17 +1863,38 @@ class UdsRepairLaunches:
         signature: bool = True,
         results_first: bool = False,
         second_signature: bool = False,
+        peer_marker_polls: int | None = None,
+        peer_exit_polls: int | None = None,
+        watch_datastore: Path | None = None,
+        fail_repair_launch: bool = False,
     ) -> None:
         self._datastores = datastores
         self._target = target
         self._signature = signature
         self._results_first = results_first
         self._second_signature = second_signature
+        self._peer_marker_polls = peer_marker_polls
+        self._peer_exit_polls = peer_exit_polls
+        self._watch_datastore = watch_datastore
+        self._fail_repair_launch = fail_repair_launch
         self.launches: list[str] = []
         self.datastore_present_at_target_launch: list[bool] = []
+        self.peer_marker_seen_at_launch: list[bool] = []
+        self.peer_polls_at_launch: list[int] = []
+        self.peer_process: StartupScriptedProcess | None = None
+        self.datastore_present_when_peer_exited: bool | None = None
+        self._peer_log_path: Path | None = None
 
     def real_launches(self) -> list[str]:
         return [key for key in self.launches if key in self._datastores]
+
+    def _peer_marker_seen(self) -> bool:
+        if self._peer_log_path is None or not self._peer_log_path.is_file():
+            return False
+        try:
+            return UDS_READY in self._peer_log_path.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            return False
 
     def launch(
         self,
@@ -1769,9 +1906,35 @@ class UdsRepairLaunches:
         _job: object,
     ) -> Worker:
         self.launches.append(mode.key)
+        self.peer_marker_seen_at_launch.append(self._peer_marker_seen())
+        self.peer_polls_at_launch.append(
+            self.peer_process.polls if self.peer_process is not None else 0
+        )
         if mode.name == "prepare" or mode.name.startswith("initialize-"):
             return Worker(mode, StubProcess(0), time.monotonic())
         if mode.key != self._target:
+            self._peer_log_path = (
+                Path(str(mode.parameters["ArtifactsPath"])) / "mode-controller.log"
+            )
+            if self._peer_exit_polls is not None:
+
+                def write_peer_marker() -> None:
+                    stream.write(f"{UDS_READY} ok\n".encode())
+                    stream.flush()
+
+                def watch_peer_exit() -> None:
+                    if self._watch_datastore is not None:
+                        self.datastore_present_when_peer_exited = self._watch_datastore.is_dir()
+
+                process = StartupScriptedProcess(
+                    write_peer_marker,
+                    self._peer_marker_polls,
+                    self._peer_exit_polls,
+                    0,
+                    on_exit=watch_peer_exit,
+                )
+                self.peer_process = process
+                return Worker(mode, process, time.monotonic())
             stream.write(f"{UDS_READY} ok\n".encode())
             stream.flush()
             return Worker(mode, StubProcess(0), time.monotonic())
@@ -1791,6 +1954,8 @@ class UdsRepairLaunches:
             return Worker(mode, StubProcess(1), time.monotonic())
         if count > 2:
             return Worker(mode, StubProcess(0), time.monotonic())
+        if self._fail_repair_launch:
+            raise OSError("controlled repair launch fault")
         if self._second_signature:
             stream.write(UDS_CORRUPTION_LOG.encode())
             stream.flush()
@@ -1802,6 +1967,10 @@ class UdsRepairLaunches:
         return Worker(mode, StubProcess(0), time.monotonic())
 
 
+def preserved_uds_logs(folder: Path) -> list[Path]:
+    return sorted(folder.glob("mode-controller-attempt-1-*.log"))
+
+
 def run_uds_repair_scenario(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1809,9 +1978,21 @@ def run_uds_repair_scenario(
     modes: list[Mode],
     preparation: Mode,
     private: Path,
+    max_workers: int = 4,
 ) -> bool:
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+
+    def stop_scripted(worker: Worker) -> None:
+        # Never send a real signal for a scripted process object.
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _sig: int) -> None:
+        raise AssertionError("Scripted UDS repair scenario attempted a real process signal")
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
     shell = "pwsh"
     return run(
         modes,
@@ -1822,6 +2003,7 @@ def run_uds_repair_scenario(
         timeout=30,
         receipt=tmp_path / "receipt.json",
         output=None,
+        max_workers=max_workers,
     )
 
 
@@ -1838,15 +2020,17 @@ def test_uds_repair_relaunches_once_after_deleting_only_the_corrupted_datastore(
     assert not datastores["editmode"].exists()
     # The other mode's store was never touched.
     assert (datastores["playmode"] / "mdb.dat").read_text(encoding="utf-8") == "playmode store\n"
-    # The failed attempt's log is preserved; the replacement's log took its place.
-    preserved = (tmp_path / "editmode" / "mode-controller-attempt-1.log").read_text(
-        encoding="utf-8"
-    )
+    # The failed attempt's log is preserved under a unique name; the replacement
+    # appends to the in-place log, so the original signature survives there too.
+    preserved_logs = preserved_uds_logs(tmp_path / "editmode")
+    assert len(preserved_logs) == 1
+    preserved = preserved_logs[0].read_text(encoding="utf-8")
     assert "MDB_CORRUPTED" in preserved
     assert "Failed to initialise UDS client" in preserved
     replacement_log = (tmp_path / "editmode" / "mode-controller.log").read_text(encoding="utf-8")
     assert UDS_READY in replacement_log
-    assert "MDB_CORRUPTED" not in replacement_log
+    assert "MDB_CORRUPTED" in replacement_log
+    assert replacement_log.index("MDB_CORRUPTED") < replacement_log.index(UDS_READY)
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["Outcomes"] == {"editmode": "success", "playmode": "success"}
     assert sorted(worker["Mode"] for worker in receipt["Workers"]) == [
@@ -1873,7 +2057,7 @@ def test_uds_repair_never_relaunches_a_worker_that_produced_results(
     assert success is False
     assert launches.real_launches() == ["editmode", "playmode"]
     assert (datastores["editmode"] / "mdb.dat").is_file()
-    assert not (tmp_path / "editmode" / "mode-controller-attempt-1.log").exists()
+    assert preserved_uds_logs(tmp_path / "editmode") == []
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["Outcomes"] == {"editmode": "failure", "playmode": "success"}
     output = capsys.readouterr().out
@@ -1890,7 +2074,7 @@ def test_uds_repair_leaves_an_ordinary_startup_failure_untouched(
     assert success is False
     assert launches.real_launches() == ["editmode", "playmode"]
     assert (datastores["editmode"] / "mdb.dat").is_file()
-    assert not (tmp_path / "editmode" / "mode-controller-attempt-1.log").exists()
+    assert preserved_uds_logs(tmp_path / "editmode") == []
     output = capsys.readouterr().out
     assert "single repair relaunch" not in output
     assert "deleted corrupted DataStore" not in output
@@ -1910,9 +2094,9 @@ def test_uds_repair_is_final_when_the_relaunch_fails_the_same_way(
     assert (datastores["editmode"] / "recreated.dat").read_text(
         encoding="utf-8"
     ) == "second failure store\n"
-    preserved = (tmp_path / "editmode" / "mode-controller-attempt-1.log").read_text(
-        encoding="utf-8"
-    )
+    preserved_logs = preserved_uds_logs(tmp_path / "editmode")
+    assert len(preserved_logs) == 1
+    preserved = preserved_logs[0].read_text(encoding="utf-8")
     assert "MDB_CORRUPTED" in preserved
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["Outcomes"] == {"editmode": "failure", "playmode": "success"}
@@ -1945,9 +2129,9 @@ def test_uds_repair_deletion_failure_keeps_the_original_failure_without_relaunch
     assert launches.real_launches() == ["editmode", "playmode"]
     assert (datastores["editmode"] / "mdb.dat").is_file()
     # The log was preserved before the deletion attempt, and never truncated by a relaunch.
-    preserved = (tmp_path / "editmode" / "mode-controller-attempt-1.log").read_text(
-        encoding="utf-8"
-    )
+    preserved_logs = preserved_uds_logs(tmp_path / "editmode")
+    assert len(preserved_logs) == 1
+    preserved = preserved_logs[0].read_text(encoding="utf-8")
     assert "MDB_CORRUPTED" in preserved
     assert "MDB_CORRUPTED" in (tmp_path / "editmode" / "mode-controller.log").read_text(
         encoding="utf-8"
@@ -1959,6 +2143,148 @@ def test_uds_repair_deletion_failure_keeps_the_original_failure_without_relaunch
     warning = next(line for line in output.splitlines() if "controlled deletion fault" in line)
     assert str(datastores["editmode"]) in warning
     assert "original failure stands" in warning
+
+
+def with_explicit_projects(modes: list[Mode], projects: dict[str, Path]) -> list[Mode]:
+    return [
+        Mode(
+            mode.name,
+            {**mode.parameters, "ProjectPath": str(projects[mode.name])},
+            output_prefix=mode.output_prefix,
+        )
+        for mode in modes
+    ]
+
+
+def test_uds_repair_defers_deletion_while_a_peer_shares_the_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(
+        tmp_path, ("editmode", "standalone")
+    )
+    shared_project = tmp_path / "shared-project"
+    shared_datastore = shared_project / "Library" / "DataStore"
+    shared_datastore.mkdir(parents=True)
+    (shared_datastore / "mdb.dat").write_text("shared store\n", encoding="utf-8")
+    modes = with_explicit_projects(modes, {mode.name: shared_project for mode in modes})
+    launches = UdsRepairLaunches(
+        datastores,
+        peer_marker_polls=1,
+        peer_exit_polls=14,
+        watch_datastore=shared_datastore,
+    )
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert launches.real_launches() == ["editmode", "standalone", "editmode"]
+    # The shared store still existed when the active peer exited; deletion and the
+    # repair relaunch happened only afterwards.
+    assert launches.datastore_present_when_peer_exited is True
+    assert not shared_datastore.exists()
+    preserved_logs = preserved_uds_logs(tmp_path / "editmode")
+    assert len(preserved_logs) == 1
+    assert "MDB_CORRUPTED" in preserved_logs[0].read_text(encoding="utf-8")
+
+
+def test_uds_repair_proceeds_while_an_active_peer_uses_another_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(
+        tmp_path, ("editmode", "standalone")
+    )
+    candidate_project = tmp_path / "candidate-project"
+    candidate_datastore = candidate_project / "Library" / "DataStore"
+    candidate_datastore.mkdir(parents=True)
+    (candidate_datastore / "mdb.dat").write_text("candidate store\n", encoding="utf-8")
+    peer_project = tmp_path / "peer-project"
+    peer_datastore = peer_project / "Library" / "DataStore"
+    peer_datastore.mkdir(parents=True)
+    (peer_datastore / "mdb.dat").write_text("peer store\n", encoding="utf-8")
+    modes = with_explicit_projects(
+        modes, {"editmode": candidate_project, "standalone": peer_project}
+    )
+    launches = UdsRepairLaunches(
+        datastores,
+        peer_marker_polls=1,
+        peer_exit_polls=14,
+        watch_datastore=candidate_datastore,
+    )
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert launches.real_launches() == ["editmode", "standalone", "editmode"]
+    # A different-project peer does not block: the candidate store was already
+    # deleted while the peer was still running.
+    assert launches.datastore_present_when_peer_exited is False
+    assert not candidate_datastore.exists()
+    assert (peer_datastore / "mdb.dat").read_text(encoding="utf-8") == "peer store\n"
+
+
+def test_uds_repair_preserves_under_a_unique_name_when_attempt_1_exists(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    folder = tmp_path / "editmode"
+    folder.mkdir(parents=True, exist_ok=True)
+    sentinel = folder / "mode-controller-attempt-1.log"
+    sentinel.write_text("earlier run sentinel\n", encoding="utf-8")
+    launches = UdsRepairLaunches(datastores)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert launches.real_launches() == ["editmode", "playmode", "editmode"]
+    # The earlier run's preserved log is untouched; this repair used a unique name.
+    assert sentinel.read_text(encoding="utf-8") == "earlier run sentinel\n"
+    preserved_logs = preserved_uds_logs(folder)
+    assert len(preserved_logs) == 1
+    assert "MDB_CORRUPTED" in preserved_logs[0].read_text(encoding="utf-8")
+
+
+def test_uds_repair_launch_failure_keeps_the_original_log_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = UdsRepairLaunches(datastores, fail_repair_launch=True)
+    with pytest.raises(OSError, match="controlled repair launch fault"):
+        run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    # The replacement stream opened in append mode, so even though launch raised,
+    # the original crash log survives in place for the receipt and failure report.
+    log = (tmp_path / "editmode" / "mode-controller.log").read_text(encoding="utf-8")
+    assert "MDB_CORRUPTED" in log
+    assert "Failed to initialise UDS client" in log
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {"editmode": "failure", "playmode": "failure"}
+    assert sorted(worker["Mode"] for worker in receipt["Workers"]) == ["editmode", "playmode"]
+    assert "MDB_CORRUPTED" in capsys.readouterr().out
+
+
+def test_uds_repair_launch_waits_for_the_last_workers_startup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Standalone is the last scheduled worker (its barrier is skipped at launch
+    # because nothing follows it in pending); the repair queued behind it must
+    # still wait for standalone's delayed marker before launching.
+    modes, preparation, private, datastores = make_uds_repair_inputs(
+        tmp_path, ("editmode", "standalone")
+    )
+    launches = UdsRepairLaunches(datastores, peer_marker_polls=6, peer_exit_polls=20)
+    success = run_uds_repair_scenario(
+        tmp_path, monkeypatch, launches, modes, preparation, private, max_workers=2
+    )
+    assert success is True
+    assert launches.real_launches() == ["editmode", "standalone", "editmode"]
+    assert launches.peer_marker_seen_at_launch[-1] is True
+    assert launches.peer_polls_at_launch[-1] >= 6
+
+
+def test_uds_repair_relaunches_a_single_last_launched_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path, ("editmode",))
+    launches = UdsRepairLaunches(datastores)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert launches.real_launches() == ["editmode", "editmode"]
+    assert not datastores["editmode"].exists()
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {"editmode": "success"}
 
 
 @pytest.mark.parametrize(
