@@ -697,7 +697,7 @@ def _same_project_path(left: Path, right: Path) -> bool:
         left_text, right_text = str(left.resolve()), str(right.resolve())
     except OSError:
         left_text, right_text = str(left), str(right)
-    if sys.platform == "win32":
+    if os.name == "nt":
         return left_text.casefold() == right_text.casefold()
     return left_text == right_text
 

@@ -1001,21 +1001,20 @@ def test_stop_never_signals_pid_one_or_an_unowned_process_group(
     with pytest.raises(RuntimeError, match="invalid process id"):
         stop(exited_invalid)
     assert killed_groups == []
-    if sys.platform == "win32":
-        return
-    foreign = Worker(mode, StubProcess(None), 0.0)
-    foreign.process.pid = 424_242
-    monkeypatch.setattr(os, "getpgid", shifted_process_group)
-    with pytest.raises(RuntimeError, match="Refusing to signal process group"):
-        stop(foreign)
-    assert killed_groups == []
-    assert foreign.forced is False
-    owned = Worker(mode, StubProcess(None), 0.0)
-    owned.process.pid = 424_242
-    monkeypatch.setattr(os, "getpgid", same_process_group)
-    stop(owned)
-    assert killed_groups == [(424_242, signal.SIGKILL)]
-    assert owned.forced is True
+    if sys.platform != "win32":
+        foreign = Worker(mode, StubProcess(None), 0.0)
+        foreign.process.pid = 424_242
+        monkeypatch.setattr(os, "getpgid", shifted_process_group)
+        with pytest.raises(RuntimeError, match="Refusing to signal process group"):
+            stop(foreign)
+        assert killed_groups == []
+        assert foreign.forced is False
+        owned = Worker(mode, StubProcess(None), 0.0)
+        owned.process.pid = 424_242
+        monkeypatch.setattr(os, "getpgid", same_process_group)
+        stop(owned)
+        assert killed_groups == [(424_242, signal.SIGKILL)]
+        assert owned.forced is True
 
 
 @pytest.mark.parametrize(
