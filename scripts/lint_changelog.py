@@ -49,9 +49,14 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     wrapped_reported = False
     blank_pending = False
     fence: tuple[str, int, int] | None = None
+    list_containers: list[int] = []
     for number, line in enumerate(lines, 1):
         stripped = line.lstrip(" \t")
         indent_prefix = line[: len(line) - len(stripped)]
+        indent_width = len(indent_prefix.expandtabs(4))
+        if line.strip():
+            while list_containers and indent_width < list_containers[-1]:
+                list_containers.pop()
         fence_indent_ok = "\t" not in indent_prefix and len(indent_prefix) <= 3
         run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped) if fence_indent_ok else None
         fence_run = run_match[1] if run_match else ""
@@ -67,7 +72,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             and not fence_tail.strip()
         )
         if opens_fence or closes_fence:
-            container_indent = 2 if bullet_line is not None and len(indent_prefix) >= 2 else 0
+            container_indent = list_containers[-1] if opens_fence and list_containers else 0
             fence = (fence_run[0], len(fence_run), container_indent) if opens_fence else None
             bullet_line = None
             wrapped_reported = False
@@ -76,7 +81,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             blank_since_bullet = False
             continue
         if fence is not None:
-            if not (fence[2] > 0 and line.strip() and len(indent_prefix.expandtabs(4)) < fence[2]):
+            if not (fence[2] > 0 and line.strip() and indent_width < fence[2]):
                 continue
             fence = None
         if re.match(r"^#{2,3}\s", line):
@@ -132,6 +137,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
         bullet = None if thematic_break else re.match(r"^(\s*)[-*]\s+\S", line)
         if bullet:
             bullet_line = number
+            list_containers.append(indent_width + 2)
             wrapped_reported = False
             blank_pending = False
         elif not line.strip():

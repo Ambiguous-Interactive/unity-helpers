@@ -31,6 +31,11 @@ VALID = "# Changelog\n\n## [Unreleased]\n\n### Added\n\n- Add an entry.\n\n## [1
             "- Add an entry.\n  ```text\ncode\n## [1.2.0] - 2026-08-01\n",
             "Duplicate version [1.2.0]",
         ),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n  ```text\n  code\n  ```\n  ```text\n  more\n## [1.2.0] - 2026-08-01\n",
+            "Duplicate version [1.2.0]",
+        ),
     ],
 )
 def test_error_rules(old: str, new: str, diagnostic: str) -> None:
