@@ -153,6 +153,18 @@ def test_wrapped_entry_is_an_error_in_every_section(old: str, new: str, entry_li
             "- Add an entry.",
             "- Add an entry.\n\nSeparate prose.\n   ```text\n## [1.2.0] - 2026-01-01\n   ```\nSeparate prose after the fence.",
         ),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n```text\n- example bullet\ncontinued code\n```\u00a0\nmore code\n```\nSeparate prose after the fence.",
+        ),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n  ```text\n  code\n```text\n## [9.9.9] - 2026-01-01\n## [9.9.9] - 2026-01-02\n```\n",
+        ),
+        (
+            "- Add an entry.",
+            "-   Add an entry.\n  ```text\n## [1.2.0] - 2026-01-01\n  ```\nSeparate prose after the fence.",
+        ),
     ],
 )
 def test_lines_after_entry_that_are_not_wrapped_are_accepted(old: str, new: str) -> None:

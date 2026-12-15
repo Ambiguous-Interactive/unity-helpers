@@ -35,6 +35,19 @@ def utf16_length(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+def list_content_indent(line: str) -> int:
+    marker = re.match(r"^[ \t]*[-*]([ \t]*)", line)
+    indent = len(line[: len(line) - len(line.lstrip(" \t"))].expandtabs(4))
+    if marker is None:
+        return indent + 2
+    marker_column = len(line[: marker.start(1)].expandtabs(4))
+    spacing_end_column = len(line[: marker.end()].expandtabs(4))
+    spacing_columns = spacing_end_column - marker_column
+    if 1 <= spacing_columns <= 4:
+        return spacing_end_column
+    return marker_column + 1
+
+
 def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     lines = source.splitlines()
     report = Report(lines=len(lines))
@@ -54,9 +67,11 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
         stripped = line.lstrip(" \t")
         indent_prefix = line[: len(line) - len(stripped)]
         indent_width = len(indent_prefix.expandtabs(4))
-        if line.strip():
+        if line.strip(" \t"):
             while list_containers and indent_width < list_containers[-1]:
                 list_containers.pop()
+        if fence is not None and fence[2] > 0 and line.strip(" \t") and indent_width < fence[2]:
+            fence = None
         fence_indent_ok = "\t" not in indent_prefix and len(indent_prefix) <= 3
         run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped) if fence_indent_ok else None
         fence_run = run_match[1] if run_match else ""
@@ -69,7 +84,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             and fence is not None
             and fence_run[0] == fence[0]
             and len(fence_run) >= fence[1]
-            and not fence_tail.strip()
+            and not fence_tail.strip(" \t")
         )
         if opens_fence or closes_fence:
             container_indent = list_containers[-1] if opens_fence and list_containers else 0
@@ -81,9 +96,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             blank_since_bullet = False
             continue
         if fence is not None:
-            if not (fence[2] > 0 and line.strip() and indent_width < fence[2]):
-                continue
-            fence = None
+            continue
         if re.match(r"^#{2,3}\s", line):
             previous_indent = None
             blank_since_bullet = False
@@ -137,10 +150,10 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
         bullet = None if thematic_break else re.match(r"^(\s*)[-*]\s+\S", line)
         if bullet:
             bullet_line = number
-            list_containers.append(indent_width + 2)
+            list_containers.append(list_content_indent(line))
             wrapped_reported = False
             blank_pending = False
-        elif not line.strip():
+        elif not line.strip(" \t"):
             blank_pending = bullet_line is not None
         elif (
             thematic_break
@@ -174,7 +187,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
                     )
                 previous_indent = indent
                 blank_since_bullet = False
-            elif not line.strip():
+            elif not line.strip(" \t"):
                 if previous_indent is not None:
                     blank_since_bullet = True
             else:
