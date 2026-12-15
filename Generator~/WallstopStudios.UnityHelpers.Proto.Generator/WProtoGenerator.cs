@@ -4313,8 +4313,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
 
         private static void ReportRuntimeModelMigration(
             GeneratorExecutionContext context,
-            List<InvocationExpressionSyntax> registrations,
-            Dictionary<SyntaxTree, SemanticModel> models
+            List<InvocationExpressionSyntax> registrations
         )
         {
             INamedTypeSymbol runtimeModel = context.Compilation.GetTypeByMetadataName(
@@ -4328,9 +4327,32 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 return;
             }
 
+            HashSet<SyntaxTree> selectedTrees = RuntimeModelRegistrationPrescreen.SelectTrees(
+                context.Compilation,
+                registrations
+            );
+            if (selectedTrees.Count == 0)
+            {
+                return;
+            }
+
+            SyntaxTree currentTree = null;
+            SemanticModel currentModel = null;
             foreach (InvocationExpressionSyntax invocation in registrations)
             {
-                SemanticModel model = ModelFor(context.Compilation, models, invocation.SyntaxTree);
+                SyntaxTree tree = invocation.SyntaxTree;
+                if (!selectedTrees.Contains(tree))
+                {
+                    continue;
+                }
+
+                if (!ReferenceEquals(tree, currentTree))
+                {
+                    currentTree = tree;
+                    currentModel = context.Compilation.GetSemanticModel(tree);
+                }
+
+                SemanticModel model = currentModel;
                 if (!(model.GetSymbolInfo(invocation).Symbol is IMethodSymbol method))
                 {
                     continue;
@@ -4485,7 +4507,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             Dictionary<SyntaxTree, SemanticModel> models =
                 new Dictionary<SyntaxTree, SemanticModel>();
 
-            ReportRuntimeModelMigration(context, receiver.RuntimeModelRegistrations, models);
+            ReportRuntimeModelMigration(context, receiver.RuntimeModelRegistrations);
 
             foreach (TypeDeclarationSyntax declaration in receiver.Types)
             {
