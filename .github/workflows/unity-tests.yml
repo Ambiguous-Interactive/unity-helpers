@@ -289,7 +289,8 @@ jobs:
       combine-variants: >-
         ${{ contains(fromJSON(steps.resolve.outputs.unity-versions || '[]'), '6000.6.0f1') &&
           steps.resolve.outputs.test-modes != '' && steps.resolve.outputs.test-modes != '[]' &&
-          (github.event_name != 'workflow_dispatch' || inputs.latest-mode-scheduling == 'combined') }}
+          (github.event_name == 'pull_request' ||
+            (github.event_name == 'workflow_dispatch' && inputs.latest-mode-scheduling == 'combined')) }}
       editmode-integration-assemblies: ${{ steps.assemblies.outputs.editmode_integrations }}
       playmode-integration-assemblies: ${{ steps.assemblies.outputs.playmode_integrations }}
       standalone-integration-assemblies: ${{ steps.assemblies.outputs.standalone_integrations }}
@@ -1753,9 +1754,11 @@ jobs:
   # GLOBAL scripting symbols so EVERY asmdef test assembly compiles the
   # single-threaded path. Restricted to the latest Unity 6 (6000.6.0f1) across
   # EditMode, PlayMode, and Standalone. Core-only (no integrations): the
-  # single-threaded toggle is a core-runtime concern. PR and push qualification
-  # at the latest editor shares the normal job. Manual split controls and
-  # diagnostic dispatches use this separate job with the same lock and gates.
+  # single-threaded toggle is a core-runtime concern. Pull request qualification
+  # at the latest editor shares the normal job; push qualification uses this
+  # split job. Manual combined dispatches share the normal job; manual split
+  # controls and diagnostic dispatches use this separate job with the same lock
+  # and gates.
   #
   # Queue this required coverage alongside the default matrix. Waiting for all
   # four editors let newer runs enter the shared fleet first; the single-threaded
@@ -2612,8 +2615,9 @@ jobs:
           RUNNER_PREFLIGHT_RESULT: ${{ needs.runner-preflight.result }}
           UNITY_TESTS_RESULT: ${{ needs.unity-tests-single-threaded.result }}
           LANE_SELECTED: >-
-            ${{ github.event_name == 'workflow_dispatch' &&
-            !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') &&
+            ${{ (github.event_name == 'workflow_dispatch' &&
+            !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') ||
+            (github.event_name == 'push' && github.ref_protected)) &&
             needs.matrix-config.outputs.combine-variants != 'true' }}
           FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
           DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}

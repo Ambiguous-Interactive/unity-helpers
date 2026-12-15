@@ -614,6 +614,12 @@
     "inputs": ["@tooling"]
   },
   {
+    "id": "unity-editor-phases",
+    "name": "Unity editor phase protocol",
+    "run": "pwsh -NoProfile -File scripts/tests/test-unity-editor-phases.ps1",
+    "inputs": ["@tooling"]
+  },
+  {
     "id": "unity-compiler-warnings",
     "name": "Unity compiler warnings",
     "run": "pwsh -NoProfile -File scripts/tests/test-unity-compiler-warnings.ps1 -VerboseOutput",
