@@ -24,6 +24,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../unity/lib/credential-redaction.ps1')
+. (Join-Path $PSScriptRoot '../unity/lib/editor-phase.ps1')
 
 $scriptRoot = Split-Path -Parent $PSScriptRoot
 $target = Join-Path $scriptRoot 'unity/run-ci-tests.ps1'

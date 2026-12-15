@@ -304,6 +304,7 @@ $PackageName = 'com.wallstop-studios.unity-helpers'
 # assigned to $script:CatastrophicPatterns below.
 . (Join-Path $PSScriptRoot 'lib/catastrophic-patterns.ps1')
 . (Join-Path $PSScriptRoot 'lib/credential-redaction.ps1')
+. (Join-Path $PSScriptRoot 'lib/editor-phase.ps1')
 . (Join-Path $PSScriptRoot 'lib/native-evidence.ps1')
 . (Join-Path $PSScriptRoot 'lib/test-framework-evidence.ps1')
 
@@ -2619,8 +2620,10 @@ function Invoke-UnityLicenseActivate {
             # Unity.exe is a Windows GUI-subsystem binary: `&` does NOT wait for it or
             # set $LASTEXITCODE unless its stdout is consumed. `-logFile -` + Tee-Object
             # forces the wait, sets $LASTEXITCODE, and (over)writes the non-uploaded log.
-            & $EditorPath @activateArgs 2>&1 | Tee-Object -FilePath $LogPath | ForEach-Object { Write-Host (ConvertTo-UnitySafeLogText -Text ([string]$_)) }
-            $exitCode = $LASTEXITCODE
+            $exitCode = Invoke-UnityEditorPhase -Phase 'license-activate' -Action {
+                & $EditorPath @activateArgs 2>&1 | Tee-Object -FilePath $LogPath | ForEach-Object { Write-Host (ConvertTo-UnitySafeLogText -Text ([string]$_)) }
+                return $LASTEXITCODE
+            }
             Write-Host "::endgroup::"
         }
 
@@ -2703,8 +2706,10 @@ function Invoke-UnityLicenseReturn {
         # and records LASTEXITCODE, but write directly to the private log. Unity
         # return output can contain account or serial fragments and must not reach
         # the workflow log.
-        & $EditorPath @returnArgs 2>&1 | Out-File -FilePath $LogPath -Encoding utf8
-        $exitCode = $LASTEXITCODE
+        $exitCode = Invoke-UnityEditorPhase -Phase 'license-return' -Action {
+            & $EditorPath @returnArgs 2>&1 | Out-File -FilePath $LogPath -Encoding utf8
+            return $LASTEXITCODE
+        }
         Add-Content -LiteralPath $LogPath -Value "exit_return_rc=$exitCode" -Encoding utf8
         Write-Host "::endgroup::"
 
@@ -4100,13 +4105,17 @@ function Invoke-UnityStandaloneBuildDiagnostic {
     if ($AttachAfterStartup -and -not $AttachToDirect) { throw 'Startup-delayed attachment requires Direct attachment.' }
     if ($AttachAfterShutdown -and (-not $AttachToDirect -or $AttachAfterStartup)) { throw 'Shutdown-delayed attachment requires Direct attachment without startup selection.' }
     if ($Mode -eq 'Debugger') {
-        & (Join-Path $PSScriptRoot 'capture-native-fault.ps1') -EditorPath $EditorPath -ProjectPath $ProjectPath `
-            -BuildArguments $Arguments -BuildLogPath $LogPath -ArtifactsPath (Join-Path $ArtifactsPath 'native-build-diagnostics') `
-            -TimeoutSeconds $TimeoutSeconds -UseStandardHeap:$UseStandardHeap -AttachToDirect:$AttachToDirect -AttachAfterStartup:$AttachAfterStartup -AttachAfterShutdown:$AttachAfterShutdown
+        Invoke-UnityEditorPhase -Phase 'build-diagnostic' -RequiresUdsStartup -Action {
+            & (Join-Path $PSScriptRoot 'capture-native-fault.ps1') -EditorPath $EditorPath -ProjectPath $ProjectPath `
+                -BuildArguments $Arguments -BuildLogPath $LogPath -ArtifactsPath (Join-Path $ArtifactsPath 'native-build-diagnostics') `
+                -TimeoutSeconds $TimeoutSeconds -UseStandardHeap:$UseStandardHeap -AttachToDirect:$AttachToDirect -AttachAfterStartup:$AttachAfterStartup -AttachAfterShutdown:$AttachAfterShutdown
+        }
     } else {
         $observation = @{}
-        $null = Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
-            -TimeoutSeconds $TimeoutSeconds -LogPath $LogPath -Label 'Evidence-only Standalone build' -ProcessObservation $observation
+        $null = Invoke-UnityEditorPhase -Phase 'build-diagnostic' -RequiresUdsStartup -Action {
+            Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
+                -TimeoutSeconds $TimeoutSeconds -LogPath $LogPath -Label 'Evidence-only Standalone build' -ProcessObservation $observation
+        }
     }
 }
 
@@ -4198,9 +4207,11 @@ function Invoke-StandaloneBuildWithAssetDatabaseRecovery {
     }
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
-        $watch = Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
-            -TimeoutSeconds $TimeoutSeconds -LogPath $LogPath -Label $Label `
-            -ProcessObservation $ProcessObservation -StopOnAssetDatabaseStartupFailure:$AllowCacheRecovery
+        $watch = Invoke-UnityEditorPhase -Phase 'build' -RequiresUdsStartup -Action {
+            Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
+                -TimeoutSeconds $TimeoutSeconds -LogPath $LogPath -Label $Label `
+                -ProcessObservation $ProcessObservation -StopOnAssetDatabaseStartupFailure:$AllowCacheRecovery
+        }
     } catch {
         # The startup failure prevents Test Framework evidence collection.
         if (-not $AllowCacheRecovery -or $ProcessObservation['ExitOrigin'] -cne 'asset-database-startup') { throw }
@@ -4230,9 +4241,11 @@ function Invoke-StandaloneBuildWithAssetDatabaseRecovery {
     }
     Remove-Item -LiteralPath $LogPath -Force -ErrorAction Stop
     Write-CiNotice 'Rebuilding Standalone from the retained startup failure with a fresh Library.'
-    return Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
-        -TimeoutSeconds $remaining -LogPath $LogPath -Label "$Label (Asset Database recovery)" `
-        -ProcessObservation $ProcessObservation -StopOnAssetDatabaseStartupFailure
+    return Invoke-UnityEditorPhase -Phase 'build' -RequiresUdsStartup -Action {
+        Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
+            -TimeoutSeconds $remaining -LogPath $LogPath -Label "$Label (Asset Database recovery)" `
+            -ProcessObservation $ProcessObservation -StopOnAssetDatabaseStartupFailure
+    }
 }
 
 function Invoke-UnityEditor {
@@ -4256,6 +4269,8 @@ function Invoke-UnityEditor {
         [hashtable]$ProcessObservation
     )
 
+    $phase = Get-UnityEditorPhaseName -Arguments $Arguments
+    return Invoke-UnityEditorPhase -Phase $phase -RequiresUdsStartup -Action {
     # Unity.exe is a Windows GUI-subsystem binary. PowerShell's `&` launches such
     # executables ASYNCHRONOUSLY: it does NOT wait for them and does NOT set
     # $LASTEXITCODE. Callers therefore pass `-logFile -` (Unity logs to stdout) so
@@ -4325,6 +4340,7 @@ function Invoke-UnityEditor {
     # the exit code) makes those benign shutdown-race crashes non-fatal while a
     # missing/invalid artifact still fails loudly.
     return $exitCode
+    }
 }
 
 # The Windows NTSTATUS codes a Unity batch process most commonly exits WITH when
@@ -4558,8 +4574,10 @@ function Invoke-UnityNativeStartupProbe {
     )
 
     Write-Host "`"$EditorPath`" $($probeArgs -join ' ')"
-    & $EditorPath @probeArgs 2>&1 | Tee-Object -FilePath $LogPath | ForEach-Object { Write-Host (ConvertTo-UnitySafeLogText -Text ([string]$_)) }
-    $exitCode = $LASTEXITCODE
+    $exitCode = Invoke-UnityEditorPhase -Phase 'native-startup-probe' -Action {
+        & $EditorPath @probeArgs 2>&1 | Tee-Object -FilePath $LogPath | ForEach-Object { Write-Host (ConvertTo-UnitySafeLogText -Text ([string]$_)) }
+        return $LASTEXITCODE
+    }
     $description = Get-NativeExitCodeDescription -ExitCode $exitCode
     Write-Host "Unity native startup probe exit code: $exitCode ($description)"
     Write-Host "::endgroup::"
