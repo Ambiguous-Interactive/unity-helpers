@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     [WEnumHelpers]
     internal enum GeneratedDisplayFlags
     {
+        [Obsolete("Reserved zero value.")]
         None = 0,
 
         [EnumDisplayName("Alpha")]

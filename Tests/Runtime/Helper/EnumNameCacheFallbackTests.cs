@@ -296,6 +296,50 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Is.True
             );
             Assert.That(numeric, Is.EqualTo(CaseValues.First));
+            Assert.That(
+                EnumNameCache<CaseValues>.TryParseWithFallback(
+                    " First ".AsSpan(),
+                    out CaseValues padded,
+                    ignoreCase: true
+                ),
+                Is.False
+            );
+            Assert.That(padded, Is.EqualTo(default(CaseValues)));
+            Assert.That(
+                EnumNameCache<AmbiguousFlagValues>.TryParseWithFallback(
+                    " FIRST, Second ".AsSpan(),
+                    out AmbiguousFlagValues commaSeparated,
+                    ignoreCase: true
+                ),
+                Is.False
+            );
+            Assert.That(commaSeparated, Is.EqualTo(default(AmbiguousFlagValues)));
+            Assert.That(
+                EnumNameCache<FlagsValues>.TryParseWithFallback(
+                    " first ".AsSpan(),
+                    out FlagsValues unambiguousPadded,
+                    ignoreCase: true
+                ),
+                Is.True
+            );
+            Assert.That(unambiguousPadded, Is.EqualTo(FlagsValues.First));
+            Assert.That(
+                EnumNameCache<FlagsValues>.TryParseWithFallback(
+                    " first , second ".AsSpan(),
+                    out FlagsValues unambiguousComma,
+                    ignoreCase: true
+                ),
+                Is.True
+            );
+            Assert.That(unambiguousComma, Is.EqualTo(FlagsValues.All));
+            Assert.That(
+                EnumNameCache<AmbiguousFlagValues>.TryParseWithFallback(
+                    " 2 ".AsSpan(),
+                    out AmbiguousFlagValues numericFallback
+                ),
+                Is.True
+            );
+            Assert.That(numericFallback, Is.EqualTo((AmbiguousFlagValues)2));
         }
 
         [TestCase(null)]
@@ -418,6 +462,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         [Flags]
         private enum FlagsValues
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             First = 1,
             Second = 2,
@@ -427,6 +472,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         [Flags]
         private enum FlagBits
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             First = 1,
             Second = 2,
@@ -435,6 +481,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
         private enum AliasValues
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             First = 1,
             Alias = 1,
@@ -449,6 +496,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
         private enum UnsignedValues : byte
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             First = 1,
             Last = 255,
@@ -462,6 +510,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
         private enum ULongValues : ulong
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             High = 1UL << 63,
         }
@@ -470,6 +519,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         {
             First = 1,
             first = 2,
+        }
+
+        [Flags]
+        private enum AmbiguousFlagValues
+        {
+            First = 1,
+            FIRST = 2,
+            Second = 4,
         }
     }
 }

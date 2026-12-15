@@ -195,6 +195,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SubsetFlags
         {
+            // None means no flags are set, so it is a valid value and is not obsolete.
             None = 0,
             First = 1,
             Second = 1 << 1,
@@ -206,6 +207,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum AliasFlags
         {
+            // None means no flags are set, so it is a valid value and is not obsolete.
             None = 0,
             First = 1,
             AliasFirst = First,
@@ -215,6 +217,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SignedByteFlags : sbyte
         {
+            // None means no flags are set, so it is a valid value and is not obsolete.
             None = 0,
             First = 1,
             Second = 2,
@@ -225,6 +228,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum ULongFlags : ulong
         {
+            // None means no flags are set, so it is a valid value and is not obsolete.
             None = 0,
             Low = 1UL,
             High = 1UL << 63,
@@ -234,6 +238,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SignedLongFlags : long
         {
+            // None means no flags are set, so it is a valid value and is not obsolete.
             None = 0,
             First = 1,
             High = long.MinValue,
@@ -243,6 +248,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum OrFlags : ulong
         {
+            // None means no flags are set, so it is a valid value and is not obsolete.
             None = 0,
             Low = 1UL,
             High = 1UL << 63,

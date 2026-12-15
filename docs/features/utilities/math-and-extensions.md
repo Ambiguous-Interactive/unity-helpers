@@ -1676,8 +1676,9 @@ they fall back to the runtime's `Enum.TryParse` rules for numeric text (includin
 values), surrounding whitespace, and comma-separated flag names; failure returns false and resets
 the output to `default`. Undefined comparisons fail closed. Culture comparisons parse declared
 names only; fallback applies only to `Ordinal` and `OrdinalIgnoreCase`. Ambiguous
-case-insensitive declared names still fail instead of delegating to the runtime. `TryParse`
-remains declared-name-only.
+case-insensitive declared names still fail instead of delegating to the runtime, including names
+surrounded by whitespace or inside comma-separated flag lists. `TryParse` remains
+declared-name-only.
 
 <!-- doc-sample: compiles -->
 
@@ -1803,12 +1804,11 @@ Use for:
 - User-facing text that doesn't match code names
 
 For `[Flags]` enums, an exact declared member always wins, including a declared composite or
-`None`. Other combinations select the fewest declared non-zero flags that cover every bit, choosing
-earlier declared flags on a tie and emitting their display names in `EnumValues<T>.Values` order
-joined with `", "`. If no declared flags cover every bit, or zero has no declared member, the result
-falls back to `value.ToString("G")`. Small flag enums whose declared bitwise OR fits the 256-slot
-cache window cache composed strings; wide or sparse enums compose per call without growing a
-cache.
+`None`. Other combinations select the fewest declared non-zero flags that cover every bit, breaking
+ties by the earliest declared flags, and emit their display names in declaration order joined with
+`", "`. If no declared flags cover every bit, or zero has no declared member, the result falls back
+to `value.ToString("G")`. Small flag enums whose declared bitwise OR fits the 256-slot cache window
+cache composed strings; wide or sparse enums compose per call without growing a cache.
 
 <a id="random-generators"></a>
 

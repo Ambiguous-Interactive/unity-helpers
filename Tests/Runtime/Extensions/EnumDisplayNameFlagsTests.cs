@@ -16,7 +16,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Test]
         public void SingleDeclaredValuesUseAttributeOrFieldName()
         {
-            Assert.That(UiFlags.None.ToDisplayName(), Is.EqualTo(nameof(UiFlags.None)));
+            Assert.That(default(UiFlags).ToDisplayName(), Is.EqualTo("None"));
             Assert.That(UiFlags.Read.ToDisplayName(), Is.EqualTo("Read Access"));
             Assert.That(UiFlags.Write.ToDisplayName(), Is.EqualTo("Write Access"));
             Assert.That(UiFlags.Execute.ToDisplayName(), Is.EqualTo(nameof(UiFlags.Execute)));
@@ -40,7 +40,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Test]
         public void DeclaredZeroWinsAndUndeclaredZeroFallsBackToRuntimeFormat()
         {
-            Assert.That(UiFlags.None.ToDisplayName(), Is.EqualTo(nameof(UiFlags.None)));
+            Assert.That(default(UiFlags).ToDisplayName(), Is.EqualTo("None"));
 
             NoZeroFlags zero = default(NoZeroFlags);
             Assert.That(zero.ToDisplayName(), Is.EqualTo(zero.ToString("G")));
@@ -61,6 +61,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
             Assert.That(value.ToDisplayName(), Is.EqualTo(value.ToString("G")));
             Assert.That(value.ToDisplayName(), Is.Not.EqualTo(nameof(CompositeOnlyFlags.Pair)));
+        }
+
+        [Test]
+        public void CompositionUsesDeclarationOrderForOutOfOrderEnums()
+        {
+            DeclaredOrderFlags combined = DeclaredOrderFlags.One | DeclaredOrderFlags.Two;
+
+            Assert.That(combined.ToDisplayName(), Is.EqualTo("Two, One"));
+        }
+
+        [Test]
+        public void EqualSizeCoversChooseEarliestDeclaredSequence()
+        {
+            TieCoverFlags combined = (TieCoverFlags)7;
+
+            Assert.That(combined.ToDisplayName(), Is.EqualTo("Two, Five"));
         }
 
         [Test]
@@ -186,6 +202,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum UiFlags : byte
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("Read Access")]
@@ -235,8 +252,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Flags]
+        private enum DeclaredOrderFlags : byte
+        {
+            Two = 2,
+            One = 1,
+        }
+
+        [Flags]
+        private enum TieCoverFlags : byte
+        {
+            Two = 2,
+            Three = 3,
+            Five = 5,
+            Six = 6,
+        }
+
+        [Flags]
         private enum AliasedSmallFlags : byte
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("Alias One")]
@@ -255,6 +289,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum AliasedSparseFlags : long
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("Sparse Alias")]
@@ -270,6 +305,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SignedByteFlags : sbyte
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("Pos One")]
@@ -287,6 +323,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum ULongComposeFlags : ulong
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("Low Bit")]
@@ -299,6 +336,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SignedLongComposeFlags : long
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("One")]
@@ -311,6 +349,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SmallCachedFlags : byte
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("First")]
@@ -329,6 +368,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SparseFlags : long
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("First")]
@@ -340,6 +380,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
         private enum NonFlagsDisplay
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             First = 1,
             Second = 2,
