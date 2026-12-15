@@ -228,6 +228,7 @@ runTest(
     const script = `
 $ErrorActionPreference = 'Stop'
 . (Join-Path $env:GITHUB_WORKSPACE 'scripts/unity/lib/credential-redaction.ps1')
+. (Join-Path $env:GITHUB_WORKSPACE 'scripts/unity/lib/editor-phase.ps1')
 $tokens = $null; $errors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $env:GITHUB_WORKSPACE 'scripts/unity/run-ci-tests.ps1'), [ref]$tokens, [ref]$errors)
 if ($errors.Count) { throw 'runner parse failure' }
