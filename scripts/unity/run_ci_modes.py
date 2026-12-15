@@ -401,7 +401,14 @@ def remove_malformed_meta_files(project: Path) -> list[Path]:
         return []
     removed: list[Path] = []
     for root, directories, files in os.walk(assets):
-        directories[:] = [name for name in directories if not linked_path(Path(root) / name)]
+        kept_directories: list[str] = []
+        for name in directories:
+            try:
+                if not linked_path(Path(root) / name):
+                    kept_directories.append(name)
+            except OSError:
+                continue
+        directories[:] = kept_directories
         for name in files:
             if not name.endswith(".meta"):
                 continue
@@ -1362,10 +1369,12 @@ def run(
             phase_queue: list[tuple[Worker, str]] = []
             queued_phase_ids: set[str] = set()
             active_phase_gate: tuple[Worker, str] | None = None
+            active_phase_gate_started: float | None = None
+            awaiting_startup_worker: Worker | None = None
 
             def service_editor_phase_gate() -> None:
                 """Grant one project editor's UDS startup at a time through phase permits."""
-                nonlocal active_phase_gate
+                nonlocal active_phase_gate, active_phase_gate_started
                 for worker in workers:
                     if worker.ended is not None:
                         continue
@@ -1412,8 +1421,26 @@ def run(
                         or phase.ended
                     ):
                         active_phase_gate = None
+                        active_phase_gate_started = None
                         with contextlib.suppress(OSError):
                             (phase_gate_dir / f"{granted_id}.go").unlink(missing_ok=True)
+                    elif (
+                        active_phase_gate_started is not None
+                        and clock() - active_phase_gate_started >= WORKER_STARTUP_BUDGET_SECONDS
+                    ):
+                        active_phase_gate = None
+                        active_phase_gate_started = None
+                        with contextlib.suppress(OSError):
+                            (phase_gate_dir / f"{granted_id}.go").unlink(missing_ok=True)
+                        queued_phase_ids.add(granted_id)
+                        if granted_worker is not awaiting_startup_worker:
+                            print(
+                                f"::warning::Unity mode worker {granted_worker.mode.key} phase "
+                                f"{phase.name} did not report UDS startup within "
+                                f"{WORKER_STARTUP_BUDGET_SECONDS:.0f} s; releasing its startup "
+                                "permit.",
+                                flush=True,
+                            )
                 while active_phase_gate is None and phase_queue:
                     candidate, invocation = phase_queue.pop(0)
                     if candidate.ended is not None:
@@ -1441,10 +1468,10 @@ def run(
                     try:
                         (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
                     except OSError:
-                        queued_phase_ids.discard(invocation)
                         phase_queue.insert(0, (candidate, invocation))
                         break
                     active_phase_gate = (candidate, invocation)
+                    active_phase_gate_started = clock()
 
             pending = sorted(modes, key=lambda mode: WORKER_PRIORITY.index(mode.name))
             # Each mode key enters this set the first time an ended worker is judged for a
@@ -1612,7 +1639,7 @@ def run(
 
             def release_timed_out_phase_gate(worker: Worker, log_path: Path) -> None:
                 """Fail open a timed-out invocation while preserving other active gates."""
-                nonlocal active_phase_gate
+                nonlocal active_phase_gate, active_phase_gate_started
                 monitor = phase_monitors.get(id(worker))
                 if monitor is None:
                     monitor = EditorPhaseLogScanner(log_path)
@@ -1631,6 +1658,7 @@ def run(
                     and active_phase_gate[1] == invocation
                 ):
                     active_phase_gate = None
+                    active_phase_gate_started = None
                 if not current.uds_required or current.has_ready or current.ended:
                     return
                 queued_phase_ids.add(invocation)
@@ -1646,23 +1674,27 @@ def run(
 
             def await_unresolved_startup() -> None:
                 """Await the tracked worker's startup, warning once if its budget runs out."""
-                nonlocal unresolved_startup
+                nonlocal unresolved_startup, awaiting_startup_worker
                 tracked = unresolved_startup
                 if tracked is None:
                     return
                 unresolved_startup = None
                 launched, log_path, stream = tracked
-                startup = await_worker_startup(
-                    launched,
-                    log_path,
-                    stream=stream,
-                    budget_seconds=WORKER_STARTUP_BUDGET_SECONDS,
-                    deadline=started + timeout,
-                    poll_seconds=WORKER_STARTUP_POLL_SECONDS,
-                    clock=clock,
-                    sleep=sleep,
-                    on_poll=poll_startup_state,
-                )
+                awaiting_startup_worker = launched
+                try:
+                    startup = await_worker_startup(
+                        launched,
+                        log_path,
+                        stream=stream,
+                        budget_seconds=WORKER_STARTUP_BUDGET_SECONDS,
+                        deadline=started + timeout,
+                        poll_seconds=WORKER_STARTUP_POLL_SECONDS,
+                        clock=clock,
+                        sleep=sleep,
+                        on_poll=poll_startup_state,
+                    )
+                finally:
+                    awaiting_startup_worker = None
                 if startup is WorkerStartup.TIMED_OUT:
                     release_timed_out_phase_gate(launched, log_path)
                     print(

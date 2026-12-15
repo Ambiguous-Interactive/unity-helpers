@@ -2483,21 +2483,23 @@ def test_startup_timeout_fail_open_releases_the_phase_permit_for_the_next_worker
     monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
     monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
     shell = "pwsh"
-    started = time.monotonic()
+    clock = FakeStartupClock()
+    timeout = 3
     success = run(
         modes,
         preparation,
         private=private,
         shell=shell,
         environment={},
-        timeout=3,
+        timeout=timeout,
         receipt=tmp_path / "receipt.json",
         output=None,
         max_workers=2,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
     )
-    elapsed = time.monotonic() - started
     assert success is True
-    assert elapsed < 3
+    assert clock.now < timeout
     events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
     assert "launch standalone configure 1" in events
     assert "wait playmode test 1" in events
@@ -2539,21 +2541,23 @@ def test_startup_timeout_fail_open_grants_a_queued_worker_while_another_gate_rem
     monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
     monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
     shell = "pwsh"
-    started = time.monotonic()
+    clock = FakeStartupClock()
+    timeout = 3
     success = run(
         modes,
         preparation,
         private=private,
         shell=shell,
         environment={},
-        timeout=3,
+        timeout=timeout,
         receipt=tmp_path / "receipt.json",
         output=None,
         max_workers=3,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
     )
-    elapsed = time.monotonic() - started
     assert success is True
-    assert elapsed < 3
+    assert clock.now < timeout
     events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
     assert "launch standalone build 2" in events
     assert "wait playmode test 1" in events
@@ -2566,8 +2570,137 @@ def test_startup_timeout_fail_open_grants_a_queued_worker_while_another_gate_rem
     assert "playmode test overlapped active-standalone-2" in violations
     assert list((private / "editor-phase-gate").glob("*.go")) == []
     output = capsys.readouterr().out
+    assert output.count("did not report UDS startup") == 2
+    assert output.count("::warning::Unity mode worker playmode did not report UDS startup") == 1
+    assert (
+        output.count(
+            "::warning::Unity mode worker standalone phase build did not report UDS startup"
+        )
+        == 1
+    )
+
+
+def test_later_editor_phase_timeout_releases_gate_for_queued_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("standalone", "playmode"))
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            "standalone": [("configure", "required", 0), ("build", "required", None)],
+            "playmode": [("test", "required", 1)],
+        },
+        exit_after_events={"standalone": "ready playmode test 1"},
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.5)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
+    shell = "pwsh"
+    clock = FakeStartupClock()
+    timeout = 5
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=timeout,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=2,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert success is True
+    assert clock.now < timeout
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    assert "ready standalone configure 1" in events
+    assert "launch standalone build 2" in events
+    assert "launch playmode test 1" in events
+    assert "ready playmode test 1" in events
+    assert events.index("launch standalone build 2") < events.index("launch playmode test 1")
+    assert events.index("ready playmode test 1") < events.index("end standalone build 2")
+    assert events.count("launch standalone build 2") == 1
+    assert events.count("launch playmode test 1") == 1
+    assert list((private / "editor-phase-gate").glob("*.go")) == []
+    output = capsys.readouterr().out
     assert output.count("did not report UDS startup") == 1
-    assert "::warning::Unity mode worker playmode did not report UDS startup" in output
+    assert (
+        "::warning::Unity mode worker standalone phase build did not report UDS startup" in output
+    )
+
+
+def test_permit_write_failure_queues_once_and_does_not_regrant_after_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("standalone",))
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={"standalone": [("configure", "required", None)]},
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.5)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    original_write_text = Path.write_text
+    permit_writes: list[str] = []
+    fail_once = [True]
+
+    def controlled_write_text(
+        path: Path,
+        data: str,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> int:
+        if path.suffix == ".go":
+            permit_writes.append(path.stem)
+            if fail_once[0]:
+                fail_once[0] = False
+                raise OSError("controlled permit write failure")
+        return original_write_text(path, data, encoding=encoding, errors=errors, newline=newline)
+
+    monkeypatch.setattr(Path, "write_text", controlled_write_text)
+    shell = "pwsh"
+    clock = FakeStartupClock()
+    timeout = 2
+    with pytest.raises(TimeoutError, match="Unity mode deadline expired"):
+        run(
+            modes,
+            preparation,
+            private=private,
+            shell=shell,
+            environment={},
+            timeout=timeout,
+            receipt=tmp_path / "receipt.json",
+            output=None,
+            max_workers=1,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
+        )
+    assert clock.now >= timeout
+    assert len(permit_writes) == 2
+    output = capsys.readouterr().out
+    assert output.count("did not report UDS startup") == 1
 
 
 def test_preparation_and_initialization_launches_exclude_the_editor_phase_gate_environment(
