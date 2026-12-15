@@ -1427,37 +1427,37 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             DeclarationRecord best = null;
             bool bestLocal = false;
             int bestSpan = int.MaxValue;
-            foreach (DeclarationRecord record in records)
+            foreach (DeclarationRecord candidate in records)
             {
-                if (membersOnly && !record.IsMember)
+                if (membersOnly && !candidate.IsMember)
                 {
                     continue;
                 }
 
-                if (record.Scope == null)
+                if (candidate.Scope == null)
                 {
                     continue;
                 }
 
                 if (
-                    record.Scope.Span.Start > invocation.SpanStart
-                    || record.Scope.Span.End < invocation.Span.End
+                    candidate.Scope.Span.Start > invocation.SpanStart
+                    || candidate.Scope.Span.End < invocation.Span.End
                 )
                 {
                     continue;
                 }
 
-                bool local = record.IsLocal || record.IsParameter;
-                if (local && invocation.SpanStart < record.DeclarationEnd)
+                bool local = candidate.IsLocal || candidate.IsParameter;
+                if (local && invocation.SpanStart < candidate.DeclarationEnd)
                 {
                     continue;
                 }
 
                 if (best == null)
                 {
-                    best = record;
+                    best = candidate;
                     bestLocal = local;
-                    bestSpan = record.Scope.Span.Length;
+                    bestSpan = candidate.Scope.Span.Length;
                     continue;
                 }
 
@@ -1465,21 +1465,21 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 {
                     if (local)
                     {
-                        best = record;
+                        best = candidate;
                         bestLocal = true;
-                        bestSpan = record.Scope.Span.Length;
+                        bestSpan = candidate.Scope.Span.Length;
                     }
 
                     continue;
                 }
 
-                int span = record.Scope.Span.Length;
+                int span = candidate.Scope.Span.Length;
                 if (
                     span < bestSpan
-                    || (span == bestSpan && record.DeclarationEnd > best.DeclarationEnd)
+                    || (span == bestSpan && candidate.DeclarationEnd > best.DeclarationEnd)
                 )
                 {
-                    best = record;
+                    best = candidate;
                     bestSpan = span;
                 }
             }
