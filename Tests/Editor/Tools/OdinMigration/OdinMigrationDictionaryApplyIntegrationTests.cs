@@ -921,6 +921,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                         }
                     }
 
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
                     SessionState.SetBool(RetirementKey, true);
                     yield return new RecompileScripts(false);
                 }
