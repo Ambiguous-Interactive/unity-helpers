@@ -3,8 +3,10 @@
   "isRoot": true,
   "tools": {
     "CSharpier": {
-      "version": "1.4.2",
-      "commands": ["csharpier"],
+      "version": "1.4.3",
+      "commands": [
+        "csharpier"
+      ],
       "rollForward": false
     }
   }
