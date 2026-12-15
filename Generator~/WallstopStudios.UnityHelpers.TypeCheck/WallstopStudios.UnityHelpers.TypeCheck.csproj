@@ -158,9 +158,6 @@
     <Reference Include="System.Collections.Immutable">
       <HintPath>$(RepoRoot)/Runtime/Protobuf-Net/System.Collections.Immutable.dll</HintPath>
     </Reference>
-    <Reference Include="System.Runtime.CompilerServices.Unsafe">
-      <HintPath>$(RepoRoot)/Runtime/Protobuf-Net/System.Runtime.CompilerServices.Unsafe.dll</HintPath>
-    </Reference>
     <Reference Include="System.Text.Json">
       <HintPath>$(RepoRoot)/Runtime/Binaries/System.Text.Json.dll</HintPath>
     </Reference>
