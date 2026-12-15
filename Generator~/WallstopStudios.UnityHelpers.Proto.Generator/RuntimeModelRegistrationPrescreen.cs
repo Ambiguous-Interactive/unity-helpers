@@ -1278,6 +1278,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             {
                 if (
                     current is BlockSyntax
+                    || current is WhileStatementSyntax
                     || current is SwitchSectionSyntax
                     || current is SwitchExpressionArmSyntax
                     || current is SimpleLambdaExpressionSyntax
