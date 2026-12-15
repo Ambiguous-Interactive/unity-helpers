@@ -388,6 +388,37 @@ def file_stamp(path: Path) -> tuple[int, int] | None:
     return stat.st_mtime_ns, stat.st_size
 
 
+META_GUID = re.compile(r"^guid:\s*[0-9a-fA-F]{32}\s*$", re.MULTILINE)
+
+
+def remove_malformed_meta_files(project: Path) -> list[Path]:
+    """Delete .meta files without a GUID from a project's Assets tree before a repair relaunch."""
+    assets = project / "Assets"
+    try:
+        if not assets.is_dir() or linked_path(assets):
+            return []
+    except OSError:
+        return []
+    removed: list[Path] = []
+    for root, directories, files in os.walk(assets):
+        directories[:] = [name for name in directories if not linked_path(Path(root) / name)]
+        for name in files:
+            if not name.endswith(".meta"):
+                continue
+            path = Path(root) / name
+            try:
+                if linked_path(path):
+                    continue
+                text = path.read_bytes().decode("utf-8-sig", errors="replace")
+                if META_GUID.search(text) is not None:
+                    continue
+                path.unlink()
+            except OSError:
+                continue
+            removed.append(path)
+    return removed
+
+
 def publish_isolated_evidence(worker: Worker) -> None:
     """Move isolated evidence beside the main results so the verifier reads its real verdict.
 
@@ -1265,6 +1296,13 @@ def run(
                             flush=True,
                         )
                         continue
+                    removed_meta = remove_malformed_meta_files(datastore.parent.parent)
+                    if removed_meta:
+                        print(
+                            f"::warning::Removed {len(removed_meta)} malformed .meta file(s) "
+                            f"from {datastore.parent.parent} before repairing {key}.",
+                            flush=True,
+                        )
                     print(
                         f"::warning::Unity mode worker {key} failed at UDS startup ({signature}); "
                         f"deleted corrupted DataStore {datastore}; performing the single "

@@ -2253,6 +2253,27 @@ def test_uds_repair_ignores_results_left_by_an_earlier_run(
     assert receipt["Outcomes"] == {"editmode": "success", "playmode": "success"}
 
 
+def test_uds_repair_removes_malformed_meta_files_from_the_repaired_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    project = datastores["editmode"].parent.parent
+    assets = project / "Assets"
+    assets.mkdir(parents=True)
+    malformed = assets / "Resources 1.meta"
+    malformed.write_text("fileFormatVersion: 2\n", encoding="utf-8")
+    valid = assets / "Keep.meta"
+    valid.write_text(
+        "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n", encoding="utf-8"
+    )
+    launches = UdsRepairLaunches(datastores)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert not malformed.exists()
+    assert valid.is_file()
+    assert "malformed .meta file(s)" in capsys.readouterr().out
+
+
 def test_uds_repair_leaves_store_when_failed_worker_group_has_live_processes(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
