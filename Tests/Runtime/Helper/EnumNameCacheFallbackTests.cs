@@ -342,6 +342,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(numericFallback, Is.EqualTo((AmbiguousFlagValues)2));
         }
 
+        [Test]
+        public void UndefinedComparisonValuesFailClosedWithoutThrowing()
+        {
+            Assert.That(
+                EnumNameCache<FlagsValues>.TryParseWithFallback(
+                    "First".AsSpan(),
+                    out FlagsValues value,
+                    (StringComparison)(-1)
+                ),
+                Is.False
+            );
+            Assert.That(value, Is.EqualTo(default(FlagsValues)));
+            Assert.That(
+                EnumNameCache<FlagsValues>.TryParseWithFallback(
+                    "First".AsSpan(),
+                    out value,
+                    (StringComparison)int.MaxValue
+                ),
+                Is.False
+            );
+            Assert.That(value, Is.EqualTo(default(FlagsValues)));
+        }
+
         [TestCase(null)]
         [TestCase("")]
         [TestCase(" ")]

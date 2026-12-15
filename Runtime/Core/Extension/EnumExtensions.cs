@@ -5,6 +5,7 @@
 namespace WallstopStudios.UnityHelpers.Core.Extension
 {
     using System;
+    using System.Buffers;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Globalization;
@@ -715,103 +716,112 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return false;
             }
 
-            int[] candidates = new int[flagCount];
-            int candidateCount = 0;
-            ulong union = 0;
-            for (int i = 0; i < flagCount; ++i)
+            int[] candidates = ArrayPool<int>.Shared.Rent(flagCount);
+            char[] output = null;
+            try
             {
-                ulong flagBits = cache.flagKeys[i];
-                if (flagBits == 0 || (remaining & flagBits) != flagBits)
+                int candidateCount = 0;
+                ulong union = 0;
+                int outputCapacity = 0;
+                for (int i = 0; i < flagCount; ++i)
                 {
-                    continue;
-                }
-                candidates[candidateCount] = i;
-                ++candidateCount;
-                union |= flagBits;
-            }
-            if (union != remaining)
-            {
-                composed = null;
-                return false;
-            }
-
-            Dictionary<(ulong Mask, int Start), int> memo =
-                new Dictionary<(ulong Mask, int Start), int>();
-            int nodes = MaxCompositionSearchNodes;
-            bool exhausted = false;
-            int remainingSlots = MinFlagCount(
-                remaining,
-                0,
-                candidates,
-                candidateCount,
-                cache,
-                memo,
-                ref nodes,
-                ref exhausted
-            );
-            if (remainingSlots == int.MaxValue || exhausted)
-            {
-                composed = null;
-                return false;
-            }
-
-            int[] chosen = new int[64];
-            int chosenCount = 0;
-            int nextStart = 0;
-            ulong mask = remaining;
-            while (remainingSlots > 0)
-            {
-                bool selected = false;
-                for (int i = nextStart; i < candidateCount; ++i)
-                {
-                    int index = candidates[i];
-                    ulong nextMask = mask & ~cache.flagKeys[index];
-                    int needed = MinFlagCount(
-                        nextMask,
-                        i + 1,
-                        candidates,
-                        candidateCount,
-                        cache,
-                        memo,
-                        ref nodes,
-                        ref exhausted
-                    );
-                    if (exhausted)
-                    {
-                        composed = null;
-                        return false;
-                    }
-                    if (needed != remainingSlots - 1)
+                    ulong flagBits = cache.flagKeys[i];
+                    if (flagBits == 0 || (remaining & flagBits) != flagBits)
                     {
                         continue;
                     }
-                    chosen[chosenCount] = index;
-                    ++chosenCount;
-                    mask = nextMask;
-                    nextStart = i + 1;
-                    --remainingSlots;
-                    selected = true;
-                    break;
+                    candidates[candidateCount] = i;
+                    ++candidateCount;
+                    union |= flagBits;
+                    string candidateName = cache.flagNames[i];
+                    outputCapacity += candidateName.Length + FlagSeparator.Length;
                 }
-                if (!selected)
+                if (union != remaining)
                 {
                     composed = null;
                     return false;
                 }
-            }
 
-            StringBuilder builder = new StringBuilder();
-            for (int i = 0; i < chosenCount; ++i)
-            {
-                if (0 < i)
+                int nodes = MaxCompositionSearchNodes;
+                bool exhausted = false;
+                int remainingSlots = MinFlagCount(
+                    remaining,
+                    0,
+                    candidates,
+                    candidateCount,
+                    cache,
+                    ref nodes,
+                    ref exhausted
+                );
+                if (remainingSlots == int.MaxValue || exhausted)
                 {
-                    builder.Append(FlagSeparator);
+                    composed = null;
+                    return false;
                 }
-                builder.Append(cache.flagNames[chosen[i]]);
-            }
 
-            composed = builder.ToString();
-            return true;
+                output = ArrayPool<char>.Shared.Rent(outputCapacity);
+                int outputLength = 0;
+                int chosenCount = 0;
+                int nextStart = 0;
+                ulong mask = remaining;
+                while (0 < remainingSlots)
+                {
+                    bool selected = false;
+                    for (int i = nextStart; i < candidateCount; ++i)
+                    {
+                        int index = candidates[i];
+                        ulong nextMask = mask & ~cache.flagKeys[index];
+                        int needed = MinFlagCount(
+                            nextMask,
+                            i + 1,
+                            candidates,
+                            candidateCount,
+                            cache,
+                            ref nodes,
+                            ref exhausted
+                        );
+                        if (exhausted)
+                        {
+                            composed = null;
+                            return false;
+                        }
+                        if (needed != remainingSlots - 1)
+                        {
+                            continue;
+                        }
+                        if (0 < chosenCount)
+                        {
+                            FlagSeparator.AsSpan().CopyTo(output.AsSpan(outputLength));
+                            outputLength += FlagSeparator.Length;
+                        }
+                        string flagName = cache.flagNames[index];
+                        flagName.AsSpan().CopyTo(output.AsSpan(outputLength));
+                        outputLength += flagName.Length;
+                        ++chosenCount;
+                        mask = nextMask;
+                        nextStart = i + 1;
+                        --remainingSlots;
+                        selected = true;
+                        break;
+                    }
+                    if (!selected)
+                    {
+                        composed = null;
+                        return false;
+                    }
+                }
+
+                composed = new string(output, 0, outputLength);
+                return true;
+            }
+            finally
+            {
+                ArrayPool<int>.Shared.Return(candidates);
+                if (output != null)
+                {
+                    ArrayPool<char>.Shared.Return(output);
+                }
+            }
         }
 
         private static int MinFlagCount(
@@ -820,7 +830,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             int[] candidates,
             int candidateCount,
             EnumDisplayNameCacheData cache,
-            Dictionary<(ulong Mask, int Start), int> memo,
             ref int nodes,
             ref bool exhausted
         )
@@ -828,11 +837,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             if (mask == 0)
             {
                 return 0;
-            }
-            (ulong Mask, int Start) key = (mask, start);
-            if (memo.TryGetValue(key, out int cached))
-            {
-                return cached;
             }
             if (exhausted || nodes <= 0)
             {
@@ -856,7 +860,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     candidates,
                     candidateCount,
                     cache,
-                    memo,
                     ref nodes,
                     ref exhausted
                 );
@@ -869,7 +872,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     best = next + 1;
                 }
             }
-            memo[key] = best;
             return best;
         }
 
