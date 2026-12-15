@@ -1513,7 +1513,13 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     string name = identifier.Identifier.ValueText;
                     if (ContainsName(state, tree, name))
                     {
-                        return !IsShadowedByNonProtobufDeclaration(invocation, name, state, false);
+                        return !IsShadowedByNonProtobufDeclaration(
+                            invocation,
+                            name,
+                            state,
+                            false,
+                            FindContainingType(invocation)
+                        );
                     }
 
                     return !IsConfidentlyNonProtobufReceiver(invocation, receiver, state);
@@ -1633,7 +1639,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     invocation,
                     identifier.Identifier.ValueText,
                     state,
-                    false
+                    false,
+                    FindContainingType(invocation)
                 );
                 return best != null && best.DefinitelyNonProtobuf;
             }
@@ -1723,7 +1730,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 }
 
                 if (
-                    membersOnly
+                    candidate.IsMember
                     && memberOwner != null
                     && !ReferenceEquals(candidate.Scope, memberOwner)
                 )

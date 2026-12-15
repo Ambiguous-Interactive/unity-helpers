@@ -1184,6 +1184,31 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 "RuntimeTypeModel.Add"
             ).SetName("RuntimeModelMigrationPrescreen.ThisNestedMemberIgnoresEnclosingField");
             yield return new TestCaseData(
+                "NestedBareMemberIgnoresEnclosingField",
+                PlainTypes
+                    + @"public class BareEnclosingConfiguration
+                       {
+                           private global::System.Collections.Generic.List<int> model =
+                               new global::System.Collections.Generic.List<int>();
+
+                           public class NestedConfiguration : BareBaseConfiguration
+                           {
+                               public void Configure()
+                               {
+                                   model.Add(typeof(Plain), false);
+                               }
+                           }
+                       }
+
+                       public class BareBaseConfiguration
+                       {
+                           protected global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.NestedBareMemberIgnoresEnclosingField");
+            yield return new TestCaseData(
                 "InferredForeachArrayVariable",
                 PlainTypes
                     + @"public class InferredForeachArrayConfiguration
