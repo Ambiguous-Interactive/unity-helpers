@@ -60,18 +60,12 @@ let semanticPolicyFailure = null;
     SkipInit, the offset arithmetic, and the Read/Write/Copy/InitBlock family -- refused by omission
     from the allowlist below rather than by name.
 
-    The allowlist in the syntax policy is exhaustive and contains exactly two members, each
-    justified at its site: SizeOf, a compile-time size query with no shipped site, and AreSame.
-    Every other member -- ByteOffset and IsNullRef included, which an earlier denylist permitted
-    by omission and which have no shipped site either -- is refused, so a member Unsafe gains
-    later fails closed instead of quietly escaping. WProtoReader uses AreSame to ask whether
-    two spans start at the same element, which is a question about identity, not an access: it
-    yields only a bool and cannot read, write or reinterpret either buffer. No Unsafe-free span
-    comparison preserves that answer for empty spans of different origin (a first-element
-    overlap test matches every non-empty case but collapses distinct empty origins), and
-    MemoryMarshal.TryGetArray has no ReadOnlySpan overload to recover array-plus-offset
-    identity from the operands this call site holds. #637's allowance is therefore these two
-    named members and no others.
+    The allowlist in the syntax policy is exhaustive and contains exactly one member: SizeOf, a
+    compile-time size query with no shipped site. Every other member -- AreSame, ByteOffset,
+    IsNullRef and the memory-access family included -- is refused, so a member Unsafe gains later
+    fails closed instead of quietly escaping. WProtoReader.ReadCompleted asks whether two buffer
+    snapshots have the same origin and length using ReadOnlySpan<byte> equality, which compares
+    origin and length without reading either buffer, so no Unsafe member is needed there.
 */
 /*
     IL2CPP emits a null check on every reference dereference, a bounds check on every array index

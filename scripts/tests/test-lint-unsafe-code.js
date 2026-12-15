@@ -881,15 +881,6 @@ runTest("Unsafe.SizeOf is a size query, not memory access", () => {
   );
 });
 
-runTest("Unsafe.AreSame is an identity query, not memory access", () => {
-  assert.deepStrictEqual(
-    unsafeAccess(
-      "class Sample { static bool Same(ref byte left, ref byte right) => Unsafe.AreSame(ref left, ref right); }\n"
-    ),
-    []
-  );
-});
-
 runTest("an Unsafe member outside the permitted allowlist is refused fail-closed", () => {
   assert.strictEqual(unsafeAccess("Unsafe.SomeNewMember(ref value);").length, 1);
 });
@@ -909,6 +900,7 @@ for (const filePath of [
 
 for (const member of [
   "As",
+  "AreSame",
   "AsRef",
   "AsPointer",
   "Add",

@@ -15,17 +15,13 @@ namespace WallstopStudios.UnityHelpers.SyntaxPolicy
     {
         /*
             The exhaustive allowlist of Unsafe members that cannot read, write or reinterpret
-            memory, so every other member -- As, AsRef, the offset arithmetic, Read/Write and any
-            member added to Unsafe later -- is refused by omission from this set, never by a
-            denylist that a new member would quietly escape. SizeOf answers a compile-time type
-            size. AreSame compares the identity of two references and yields only a bool; the one
-            site, in WProtoReader.ReadCompleted, asks whether two buffer snapshots start at the
-            same element, which no Unsafe-free span comparison preserves for empty buffers of
-            different origin. See issue #637.
+            memory, so every other member -- As, AsRef, AreSame, the offset arithmetic, Read/Write
+            and any member added to Unsafe later -- is refused by omission from this set, never
+            by a denylist that a new member would quietly escape. SizeOf answers a compile-time
+            type size and is the only permitted member. See issue #637.
         */
         private static readonly HashSet<string> PermittedMembers = new(StringComparer.Ordinal)
         {
-            "AreSame",
             "SizeOf",
         };
 
@@ -98,7 +94,7 @@ namespace WallstopStudios.UnityHelpers.SyntaxPolicy
                             + firstLine
                             + ": "
                             + accesses.Count
-                            + " Unsafe member(s) outside the permitted SizeOf/AreSame allowlist. Any other Unsafe member can reinterpret memory, which is undefined behaviour on IL2CPP if the type, layout or index assumption is wrong; use a checked cast, see issue #637."
+                            + " Unsafe member(s) outside the permitted SizeOf allowlist. Any other Unsafe member can reinterpret memory, which is undefined behaviour on IL2CPP if the type, layout or index assumption is wrong; use a checked cast, see issue #637."
                     );
                 }
             }

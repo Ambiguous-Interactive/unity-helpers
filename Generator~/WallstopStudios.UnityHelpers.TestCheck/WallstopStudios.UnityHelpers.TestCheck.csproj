@@ -108,19 +108,11 @@
       <HintPath>$(RepoRoot)/Runtime/Binaries/System.Text.Json.dll</HintPath>
     </Reference>
     <!--
-      RUNTIME-ONLY, and switchable for that reason. No test asmdef declares these three, so nothing
-      in `Tests/**` may bind them; `Runtime/**` needs all three and its asmdef auto-references them.
-      Measured by dropping all three: 330 errors, every one of them in `Runtime/`. Unsafe.As and
-      Unsafe.SizeOf in WProtoScalarFormatters, EnumExtensions, the R-trees and RuntimeSingleton;
+      RUNTIME-ONLY, and switchable for that reason. No test asmdef declares these two, so nothing
+      in `Tests/**` may bind them; `Runtime/**` needs both and its asmdef auto-references them.
       JavaScriptEncoder through JsonEncodedText.Encode's optional parameter in the JsonConverters;
       IAsyncDisposable in Serializer.cs.
     -->
-    <Reference
-      Include="System.Runtime.CompilerServices.Unsafe"
-      Condition="'$(WallstopRuntimeOnlyReferences)' == 'true'"
-    >
-      <HintPath>$(RepoRoot)/Runtime/Protobuf-Net/System.Runtime.CompilerServices.Unsafe.dll</HintPath>
-    </Reference>
     <Reference
       Include="System.Text.Encodings.Web"
       Condition="'$(WallstopRuntimeOnlyReferences)' == 'true'"

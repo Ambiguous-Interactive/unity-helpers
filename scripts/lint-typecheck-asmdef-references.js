@@ -83,10 +83,6 @@ const UNDECLARED_BY_DESIGN = new Map([
     "Runtime/**: Serializer.cs binds IAsyncDisposable"
   ],
   [
-    "WallstopStudios.UnityHelpers.TestCheck::System.Runtime.CompilerServices.Unsafe",
-    "Runtime/**: WProtoReader uses Unsafe.AreSame only for reference identity, without memory access"
-  ],
-  [
     "WallstopStudios.UnityHelpers.TestCheck::protobuf-net",
     "Runtime/** and the three runtime test asmdefs declare it; Tests/Core and the ordinary ConsumerMigration contracts name no ProtoBuf types"
   ],
@@ -113,10 +109,6 @@ const UNDECLARED_BY_DESIGN = new Map([
   [
     "WallstopStudios.UnityHelpers.EditorTestCheck::System.Collections.Immutable",
     "Runtime/**, and Tests.Runtime declares it; no editmode fixture names ImmutableArray"
-  ],
-  [
-    "WallstopStudios.UnityHelpers.EditorTestCheck::System.Runtime.CompilerServices.Unsafe",
-    "Runtime/**: WProtoReader uses Unsafe.AreSame only for reference identity, without memory access"
   ],
   [
     "WallstopStudios.UnityHelpers.EditorTestCheck::System.Text.Encodings.Web",
