@@ -1002,6 +1002,229 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                   }",
                 "RuntimeTypeModel.Add"
             ).SetName("RuntimeModelMigrationPrescreen.ConstructedGenericAliasOnExtensionReceiver");
+            yield return new TestCaseData(
+                "DelegateParameterDoesNotShadowField",
+                PlainTypes
+                    + @"public class DelegateParameterConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public delegate void Callback(
+                               global::System.Collections.Generic.List<int> model
+                           );
+
+                           public void Configure()
+                           {
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.DelegateParameterDoesNotShadowField");
+            yield return new TestCaseData(
+                "ConversionOperatorParameterDoesNotShadowField",
+                PlainTypes
+                    + @"public class ConversionParameterConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public static explicit operator ConversionParameterConfiguration(
+                               global::System.Collections.Generic.List<int> model
+                           )
+                           {
+                               return null;
+                           }
+
+                           public void Configure()
+                           {
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName(
+                "RuntimeModelMigrationPrescreen.ConversionOperatorParameterDoesNotShadowField"
+            );
+            yield return new TestCaseData(
+                "SwitchArmPatternDoesNotShadowFallbackArm",
+                PlainTypes
+                    + @"public class SwitchArmConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public int Configure(object input)
+                           {
+                               return input switch
+                               {
+                                   global::System.Collections.Generic.List<int> model =>
+                                       model.Count,
+                                   _ => model.Add(typeof(Plain), false) != null ? 1 : 0,
+                               };
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.SwitchArmPatternDoesNotShadowFallbackArm");
+            yield return new TestCaseData(
+                "DeconstructingForEachScope",
+                PlainTypes
+                    + @"public class ForeachDeconstructionScopeConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public void Configure(
+                               (global::System.Collections.Generic.List<int> model, int count)[] pairs
+                           )
+                           {
+                               foreach (
+                                   (
+                                       global::System.Collections.Generic.List<int> model,
+                                       int count
+                                   ) in pairs
+                               )
+                               {
+                               }
+
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.DeconstructingForEachScope");
+            yield return new TestCaseData(
+                "ImplicitSetterValueShadowsField",
+                PlainTypes
+                    + @"public class SetterValueConfiguration
+                       {
+                           private global::System.Collections.Generic.List<int> value =
+                               new global::System.Collections.Generic.List<int>();
+
+                           public global::ProtoBuf.Meta.RuntimeTypeModel Model
+                           {
+                               set
+                               {
+                                   value.Add(typeof(Plain), false);
+                               }
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.ImplicitSetterValueShadowsField");
+            yield return new TestCaseData(
+                "QueryVariableShadowsField",
+                @"using System.Linq;"
+                    + PlainTypes
+                    + @"public class QueryVariableConfiguration
+                       {
+                           private global::System.Collections.Generic.List<int> model =
+                               new global::System.Collections.Generic.List<int>();
+
+                           private global::ProtoBuf.Meta.RuntimeTypeModel[] models =
+                               new[] { global::ProtoBuf.Meta.RuntimeTypeModel.Create() };
+
+                           public void Configure()
+                           {
+                               var registered =
+                                   from model in models
+                                   select model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.QueryVariableShadowsField");
+            yield return new TestCaseData(
+                "BaseGenericMemberBypassesDerivedField",
+                PlainTypes
+                    + @"public class GenericBaseConfiguration<T>
+                       {
+                           protected T model = default(T);
+                       }
+
+                       public class GenericDerivedConfiguration :
+                           GenericBaseConfiguration<global::ProtoBuf.Meta.RuntimeTypeModel>
+                       {
+                           private global::System.Collections.Generic.List<int> model =
+                               new global::System.Collections.Generic.List<int>();
+
+                           public void Configure()
+                           {
+                               base.model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.BaseGenericMemberBypassesDerivedField");
+            yield return new TestCaseData(
+                "ThisNestedMemberIgnoresEnclosingField",
+                PlainTypes
+                    + @"public class EnclosingConfiguration
+                       {
+                           private global::System.Collections.Generic.List<int> model =
+                               new global::System.Collections.Generic.List<int>();
+
+                           public class NestedConfiguration : BaseRuntimeModelConfiguration
+                           {
+                               public void Configure()
+                               {
+                                   this.model.Add(typeof(Plain), false);
+                               }
+                           }
+                       }
+
+                       public class BaseRuntimeModelConfiguration
+                       {
+                           protected global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.ThisNestedMemberIgnoresEnclosingField");
+            yield return new TestCaseData(
+                "InferredForeachArrayVariable",
+                PlainTypes
+                    + @"public class InferredForeachArrayConfiguration
+                       {
+                           public void Configure()
+                           {
+                               foreach (
+                                   var model in new[]
+                                   {
+                                       global::ProtoBuf.Meta.RuntimeTypeModel.Create(),
+                                   }
+                               )
+                               {
+                                   model.Add(typeof(Plain), false);
+                               }
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.InferredForeachArrayVariable");
+            yield return new TestCaseData(
+                "InferredDeconstructedForeachArrayVariable",
+                PlainTypes
+                    + @"public class InferredDeconstructedForeachArrayConfiguration
+                       {
+                           public void Configure()
+                           {
+                               foreach (
+                                   var (model, index) in new[]
+                                   {
+                                       (global::ProtoBuf.Meta.RuntimeTypeModel.Create(), 0),
+                                   }
+                               )
+                               {
+                                   model.Add(typeof(Plain), false);
+                               }
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.InferredDeconstructedForeachArrayVariable");
         }
 
         private static List<InvocationExpressionSyntax> FindRegistrations(Compilation compilation)
@@ -1154,17 +1377,32 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 .ToArray();
             string[] expected = expectedApis.Split('|');
             Assert.AreEqual(expected.Length, matches.Length, label);
-            foreach (string api in expected)
+            string[] actualApis = new string[matches.Length];
+            for (int index = 0; index < matches.Length; ++index)
             {
+                string message = matches[index].GetMessage();
+                int closingQuote = message.IndexOf('\'', 1);
                 Assert.IsTrue(
-                    matches.Any(match => match.GetMessage().Contains(api)),
-                    label
-                        + ": "
-                        + api
-                        + " missing from "
-                        + string.Join("; ", matches.Select(m => m.GetMessage()))
+                    message.StartsWith("'", StringComparison.Ordinal) && 1 < closingQuote,
+                    label + ": unexpected diagnostic message " + message
                 );
+                actualApis[index] = message.Substring(1, closingQuote - 1);
             }
+
+            string[] expectedNames = expected
+                .Select(api => "ProtoBuf.Meta." + api)
+                .OrderBy(api => api, StringComparer.Ordinal)
+                .ToArray();
+            Array.Sort(actualApis, StringComparer.Ordinal);
+            CollectionAssert.AreEqual(
+                expectedNames,
+                actualApis,
+                label
+                    + ": expected "
+                    + string.Join("|", expectedNames)
+                    + " but got "
+                    + string.Join("|", actualApis)
+            );
         }
 
         [Test]

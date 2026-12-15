@@ -16,6 +16,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         private const string MetaTypeIdentifier = "MetaType";
         private const string VarIdentifier = "var";
         private const string DeconstructMethodName = "Deconstruct";
+        private const string AccessorValueIdentifier = "value";
 
         private static readonly HashSet<string> NonProtobufTypeNames = new HashSet<string>(
             StringComparer.Ordinal
@@ -118,9 +119,78 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     {
                         CollectParameter(parameter, tree, state.Declarations);
                     }
+                    else if (node is AccessorDeclarationSyntax accessor)
+                    {
+                        CollectAccessorParameter(accessor, tree, state.Declarations);
+                    }
                     else if (node is PropertyDeclarationSyntax property)
                     {
                         CollectProperty(property, tree, state.Declarations);
+                    }
+                    else if (node is FromClauseSyntax fromClause)
+                    {
+                        CollectQueryVariable(
+                            fromClause.Identifier.ValueText,
+                            fromClause.Type,
+                            fromClause.Expression,
+                            false,
+                            FindQueryScope(fromClause),
+                            fromClause.Span.End,
+                            tree,
+                            state.Declarations
+                        );
+                    }
+                    else if (node is LetClauseSyntax letClause)
+                    {
+                        CollectQueryVariable(
+                            letClause.Identifier.ValueText,
+                            null,
+                            letClause.Expression,
+                            true,
+                            FindQueryScope(letClause),
+                            letClause.Span.End,
+                            tree,
+                            state.Declarations
+                        );
+                    }
+                    else if (node is JoinClauseSyntax joinClause)
+                    {
+                        CollectQueryVariable(
+                            joinClause.Identifier.ValueText,
+                            joinClause.Type,
+                            joinClause.InExpression,
+                            false,
+                            FindQueryScope(joinClause),
+                            joinClause.Span.End,
+                            tree,
+                            state.Declarations
+                        );
+                        if (joinClause.Into != null)
+                        {
+                            CollectQueryVariable(
+                                joinClause.Into.Identifier.ValueText,
+                                null,
+                                null,
+                                false,
+                                FindQueryScope(joinClause),
+                                joinClause.Into.Identifier.Span.End,
+                                tree,
+                                state.Declarations
+                            );
+                        }
+                    }
+                    else if (node is QueryContinuationSyntax continuation)
+                    {
+                        CollectQueryVariable(
+                            continuation.Identifier.ValueText,
+                            null,
+                            null,
+                            false,
+                            continuation,
+                            continuation.Identifier.Span.End,
+                            tree,
+                            state.Declarations
+                        );
                     }
                     else if (node is MethodDeclarationSyntax method)
                     {
@@ -258,6 +328,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 declaration.DefinitelyNonProtobuf = IsDefinitelyNonProtobuf(
                     declaration.TypeNode,
                     declaration.Initializer,
+                    declaration.InitializerIsDirect,
                     state,
                     declaration.Tree
                 );
@@ -549,6 +620,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     Name = variable.Identifier.ValueText,
                     TypeNode = variableDeclaration.Type,
                     Initializer = variable.Initializer == null ? null : variable.Initializer.Value,
+                    InitializerIsDirect = true,
                     Scope = scope,
                     DeclarationEnd = declarationEnd,
                     IsMember = isMember,
@@ -583,6 +655,14 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             List<DeclarationRecord> declarations
         )
         {
+            if (
+                parameter.Parent is ParameterListSyntax parameterList
+                && parameterList.Parent is DelegateDeclarationSyntax
+            )
+            {
+                return;
+            }
+
             declarations.Add(
                 new DeclarationRecord
                 {
@@ -596,6 +676,98 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     IsParameter = true,
                 }
             );
+        }
+
+        private static void CollectAccessorParameter(
+            AccessorDeclarationSyntax accessor,
+            SyntaxTree tree,
+            List<DeclarationRecord> declarations
+        )
+        {
+            if (
+                !accessor.IsKind(SyntaxKind.SetAccessorDeclaration)
+                && !accessor.IsKind(SyntaxKind.InitAccessorDeclaration)
+            )
+            {
+                return;
+            }
+
+            SyntaxNode declaration = accessor.Parent == null ? null : accessor.Parent.Parent;
+            SyntaxNode valueType = null;
+            if (declaration is PropertyDeclarationSyntax property)
+            {
+                valueType = property.Type;
+            }
+            else if (declaration is IndexerDeclarationSyntax indexer)
+            {
+                valueType = indexer.Type;
+            }
+
+            if (valueType == null)
+            {
+                return;
+            }
+
+            declarations.Add(
+                new DeclarationRecord
+                {
+                    Tree = tree,
+                    Name = AccessorValueIdentifier,
+                    TypeNode = valueType,
+                    Scope = accessor,
+                    DeclarationEnd = 0,
+                    IsParameter = true,
+                }
+            );
+        }
+
+        private static void CollectQueryVariable(
+            string name,
+            SyntaxNode typeNode,
+            SyntaxNode initializer,
+            bool initializerIsDirect,
+            SyntaxNode scope,
+            int declarationEnd,
+            SyntaxTree tree,
+            List<DeclarationRecord> declarations
+        )
+        {
+            if (name.Length == 0)
+            {
+                return;
+            }
+
+            declarations.Add(
+                new DeclarationRecord
+                {
+                    Tree = tree,
+                    Name = name,
+                    TypeNode = typeNode,
+                    Initializer = initializer,
+                    InitializerIsDirect = initializerIsDirect,
+                    Scope = scope,
+                    DeclarationEnd = declarationEnd,
+                    IsLocal = true,
+                }
+            );
+        }
+
+        private static SyntaxNode FindQueryScope(SyntaxNode node)
+        {
+            for (SyntaxNode current = node.Parent; current != null; current = current.Parent)
+            {
+                if (current is QueryExpressionSyntax queryExpression)
+                {
+                    return queryExpression;
+                }
+
+                if (current is QueryContinuationSyntax continuation)
+                {
+                    return continuation;
+                }
+            }
+
+            return node;
         }
 
         private static SyntaxNode FindImplicitParameterContext(ParameterSyntax parameter)
@@ -643,6 +815,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     Name = property.Identifier.ValueText,
                     TypeNode = property.Type,
                     Initializer = property.Initializer == null ? null : property.Initializer.Value,
+                    InitializerIsDirect = true,
                     Scope = FindTypeScope(property),
                     DeclarationEnd = 0,
                     IsMember = true,
@@ -711,8 +884,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             SyntaxNode initializer = inferredType
                 ? FindDeclarationExpressionContext(declarationExpression)
                 : null;
-            SyntaxNode scope = FindPatternScope(declarationExpression);
+            SyntaxNode scope = FindDeclarationExpressionScope(declarationExpression);
             int declarationEnd = declarationExpression.Span.End;
+            bool initializerIsDirect = !IsForEachVariableDeclaration(declarationExpression);
             foreach (string name in names)
             {
                 declarations.Add(
@@ -722,12 +896,51 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                         Name = name,
                         TypeNode = declarationExpression.Type,
                         Initializer = initializer,
+                        InitializerIsDirect = initializerIsDirect,
                         Scope = scope,
                         DeclarationEnd = declarationEnd,
                         IsLocal = true,
                     }
                 );
             }
+        }
+
+        private static bool IsForEachVariableDeclaration(DeclarationExpressionSyntax declaration)
+        {
+            for (SyntaxNode current = declaration.Parent; current != null; current = current.Parent)
+            {
+                if (current is ForEachVariableStatementSyntax)
+                {
+                    return true;
+                }
+
+                if (current is StatementSyntax || current is MemberDeclarationSyntax)
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private static SyntaxNode FindDeclarationExpressionScope(
+            DeclarationExpressionSyntax declaration
+        )
+        {
+            for (SyntaxNode current = declaration.Parent; current != null; current = current.Parent)
+            {
+                if (current is ForEachVariableStatementSyntax forEachVariable)
+                {
+                    return forEachVariable.Statement;
+                }
+
+                if (current is StatementSyntax || current is MemberDeclarationSyntax)
+                {
+                    break;
+                }
+            }
+
+            return FindPatternScope(declaration);
         }
 
         private static void CollectDeclarationPattern(
@@ -803,6 +1016,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                         Name = name,
                         TypeNode = typeNode,
                         Initializer = initializer,
+                        InitializerIsDirect = true,
                         Scope = scope,
                         DeclarationEnd = declarationEnd,
                         IsLocal = true,
@@ -991,6 +1205,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     || current is AccessorDeclarationSyntax
                     || current is IndexerDeclarationSyntax
                     || current is OperatorDeclarationSyntax
+                    || current is ConversionOperatorDeclarationSyntax
                     || current is SimpleLambdaExpressionSyntax
                     || current is ParenthesizedLambdaExpressionSyntax
                     || current is AnonymousMethodExpressionSyntax
@@ -1011,6 +1226,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 if (
                     current is BlockSyntax
                     || current is SwitchSectionSyntax
+                    || current is SwitchExpressionArmSyntax
                     || current is TypeDeclarationSyntax
                     || current is MemberDeclarationSyntax
                 )
@@ -1256,17 +1472,19 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     string name = memberName.Identifier.ValueText;
                     if (IsBaseExpression(memberAccess.Expression))
                     {
-                        if (ContainsName(state, tree, name))
-                        {
-                            return true;
-                        }
-
-                        return !IsConfidentlyNonProtobufReceiver(invocation, receiver, state);
+                        return true;
                     }
 
+                    TypeDeclarationSyntax declaringType = FindContainingType(invocation);
                     if (ContainsName(state, tree, name))
                     {
-                        return !IsShadowedByNonProtobufDeclaration(invocation, name, state, true);
+                        return !IsShadowedByNonProtobufDeclaration(
+                            invocation,
+                            name,
+                            state,
+                            true,
+                            declaringType
+                        );
                     }
 
                     return !IsConfidentlyNonProtobufReceiver(invocation, receiver, state);
@@ -1370,11 +1588,17 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 && memberAccess.Name is IdentifierNameSyntax memberName
             )
             {
+                if (IsBaseExpression(memberAccess.Expression))
+                {
+                    return false;
+                }
+
                 DeclarationRecord best = FindBestDeclaration(
                     invocation,
                     memberName.Identifier.ValueText,
                     state,
-                    true
+                    true,
+                    FindContainingType(invocation)
                 );
                 return best != null && best.DefinitelyNonProtobuf;
             }
@@ -1400,10 +1624,17 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             InvocationExpressionSyntax invocation,
             string name,
             PrescreenState state,
-            bool membersOnly
+            bool membersOnly,
+            TypeDeclarationSyntax memberOwner = null
         )
         {
-            DeclarationRecord best = FindBestDeclaration(invocation, name, state, membersOnly);
+            DeclarationRecord best = FindBestDeclaration(
+                invocation,
+                name,
+                state,
+                membersOnly,
+                memberOwner
+            );
             return best != null && best.DefinitelyNonProtobuf;
         }
 
@@ -1411,7 +1642,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             InvocationExpressionSyntax invocation,
             string name,
             PrescreenState state,
-            bool membersOnly
+            bool membersOnly,
+            TypeDeclarationSyntax memberOwner = null
         )
         {
             if (
@@ -1430,6 +1662,15 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             foreach (DeclarationRecord candidate in records)
             {
                 if (membersOnly && !candidate.IsMember)
+                {
+                    continue;
+                }
+
+                if (
+                    membersOnly
+                    && memberOwner != null
+                    && !ReferenceEquals(candidate.Scope, memberOwner)
+                )
                 {
                     continue;
                 }
@@ -1490,6 +1731,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         private static bool IsDefinitelyNonProtobuf(
             SyntaxNode typeNode,
             SyntaxNode initializer,
+            bool initializerIsDirect,
             PrescreenState state,
             SyntaxTree tree
         )
@@ -1501,6 +1743,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
 
             if (IsVarType(typeNode))
             {
+                if (!initializerIsDirect)
+                {
+                    return false;
+                }
+
                 if (initializer is ObjectCreationExpressionSyntax creation)
                 {
                     return !ContainsSeed(creation.Type, state, tree)
@@ -1639,6 +1886,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             internal SyntaxNode TypeNode { get; set; }
 
             internal SyntaxNode Initializer { get; set; }
+
+            internal bool InitializerIsDirect { get; set; }
 
             internal SyntaxNode Scope { get; set; }
 
