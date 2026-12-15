@@ -408,7 +408,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     /// Uses reflection to extract EnumDisplayNameAttribute values at startup, then caches for fast access.
     /// Falls back to field name if attribute is not present.
     /// Uses array-based lookup for enums with small ranges (≤256 values) and dictionary-based lookup for larger enums.
-    /// Undeclared flags combinations compose declared display names in <see cref="EnumValues{T}.Values"/> order joined with ", "; undeclared bits fall back to the runtime format.
+    /// Undeclared flags combinations compose the fewest declared display names covering every bit in <see cref="EnumValues{T}.Values"/> order joined with ", "; undeclared bits fall back to the runtime format.
     /// Thread-safe with concurrent dictionary operations.
     /// Performance: O(1) lookups for both array and dictionary strategies.
     /// </remarks>
@@ -416,6 +416,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         where T : unmanaged, Enum
     {
         private const string FlagSeparator = ", ";
+        private const int MaxCompositionSearchNodes = 16384;
         private static readonly EnumDisplayNameCacheData Cache;
 
         static EnumDisplayNameCache()
@@ -651,39 +652,160 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return false;
             }
 
-            StringBuilder builder = new StringBuilder();
-            bool appended = false;
-            ulong mask = remaining;
+            int[] candidates = new int[flagCount];
+            int candidateCount = 0;
+            ulong union = 0;
             for (int i = 0; i < flagCount; ++i)
             {
                 ulong flagBits = cache.flagKeys[i];
-                if ((mask & flagBits) != flagBits)
+                if (flagBits == 0 || (remaining & flagBits) != flagBits)
                 {
                     continue;
                 }
-
-                if (appended)
-                {
-                    builder.Append(FlagSeparator);
-                }
-
-                builder.Append(cache.flagNames[i]);
-                mask &= ~flagBits;
-                appended = true;
-                if (mask == 0)
-                {
-                    break;
-                }
+                candidates[candidateCount] = i;
+                ++candidateCount;
+                union |= flagBits;
             }
-
-            if (mask != 0 || !appended)
+            if (union != remaining)
             {
                 composed = null;
                 return false;
             }
 
+            Dictionary<ulong, int> memo = new Dictionary<ulong, int>();
+            int nodes = MaxCompositionSearchNodes;
+            bool exhausted = false;
+            if (
+                MinFlagCount(
+                    remaining,
+                    candidates,
+                    candidateCount,
+                    cache,
+                    memo,
+                    ref nodes,
+                    ref exhausted
+                ) == int.MaxValue
+            )
+            {
+                composed = null;
+                return false;
+            }
+
+            int[] chosen = new int[64];
+            int chosenCount = 0;
+            ulong mask = remaining;
+            while (mask != 0)
+            {
+                ulong bit = mask & (0UL - mask);
+                int chosenIndex = -1;
+                int best = int.MaxValue;
+                for (int i = 0; i < candidateCount; ++i)
+                {
+                    int index = candidates[i];
+                    ulong flagBits = cache.flagKeys[index];
+                    if ((flagBits & bit) == 0)
+                    {
+                        continue;
+                    }
+                    int next = MinFlagCount(
+                        mask & ~flagBits,
+                        candidates,
+                        candidateCount,
+                        cache,
+                        memo,
+                        ref nodes,
+                        ref exhausted
+                    );
+                    if (exhausted)
+                    {
+                        composed = null;
+                        return false;
+                    }
+                    if (next != int.MaxValue && next + 1 < best)
+                    {
+                        best = next + 1;
+                        chosenIndex = index;
+                    }
+                }
+                if (chosenIndex < 0 || exhausted)
+                {
+                    composed = null;
+                    return false;
+                }
+                chosen[chosenCount] = chosenIndex;
+                ++chosenCount;
+                mask &= ~cache.flagKeys[chosenIndex];
+            }
+
+            Array.Sort(chosen, 0, chosenCount);
+            StringBuilder builder = new StringBuilder();
+            for (int i = 0; i < chosenCount; ++i)
+            {
+                if (0 < i)
+                {
+                    builder.Append(FlagSeparator);
+                }
+                builder.Append(cache.flagNames[chosen[i]]);
+            }
+
             composed = builder.ToString();
             return true;
+        }
+
+        private static int MinFlagCount(
+            ulong mask,
+            int[] candidates,
+            int candidateCount,
+            EnumDisplayNameCacheData cache,
+            Dictionary<ulong, int> memo,
+            ref int nodes,
+            ref bool exhausted
+        )
+        {
+            if (mask == 0)
+            {
+                return 0;
+            }
+            if (memo.TryGetValue(mask, out int cached))
+            {
+                return cached;
+            }
+            if (exhausted || nodes <= 0)
+            {
+                exhausted = true;
+                return int.MaxValue;
+            }
+            --nodes;
+            ulong bit = mask & (0UL - mask);
+            int best = int.MaxValue;
+            for (int i = 0; i < candidateCount; ++i)
+            {
+                int index = candidates[i];
+                ulong flagBits = cache.flagKeys[index];
+                if ((flagBits & bit) == 0)
+                {
+                    continue;
+                }
+                int next = MinFlagCount(
+                    mask & ~flagBits,
+                    candidates,
+                    candidateCount,
+                    cache,
+                    memo,
+                    ref nodes,
+                    ref exhausted
+                );
+                if (exhausted)
+                {
+                    return int.MaxValue;
+                }
+                if (next != int.MaxValue && next + 1 < best)
+                {
+                    best = next + 1;
+                }
+            }
+            memo[mask] = best;
+            return best;
         }
 
         private static int GetSmallFlagWindowLength(ReadOnlySpan<T> values)
@@ -771,7 +893,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Thread-safe: Yes.
         /// Performance: O(1) - uses cached lookups via EnumDisplayNameCache.
         /// Allocations: Zero for cached values, one string allocation for uncached values on first access.
-        /// Edge cases: Returns ToString("G") for values not in the cache. Undeclared [Flags] combinations compose declared display names joined with ", " when every bit is declared.
+        /// Edge cases: Returns ToString("G") for values not in the cache. Undeclared [Flags] combinations compose the fewest declared display names covering every bit, joined with ", ".
         /// </remarks>
         public static string ToDisplayName<T>(this T value)
             where T : unmanaged, Enum

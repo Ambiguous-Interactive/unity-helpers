@@ -1803,9 +1803,9 @@ Use for:
 - User-facing text that doesn't match code names
 
 For `[Flags]` enums, an exact declared member always wins, including a declared composite or
-`None`. Other combinations decompose set bits into declared non-zero flags in
-`EnumValues<T>.Values` order, join each flag's display name with `", "`, and emit each declared
-flag once. If any bit has no declared flag covering it, or zero has no declared member, the result
+`None`. Other combinations select the fewest declared non-zero flags that cover every bit, choosing
+earlier declared flags on a tie and emitting their display names in `EnumValues<T>.Values` order
+joined with `", "`. If no declared flags cover every bit, or zero has no declared member, the result
 falls back to `value.ToString("G")`. Small flag enums whose declared bitwise OR fits the 256-slot
 cache window cache composed strings; wide or sparse enums compose per call without growing a
 cache.

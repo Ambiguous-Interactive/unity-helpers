@@ -64,11 +64,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
-        public void GreedyDecompositionSkipsCompositeAfterBitsAreCleared()
+        public void MinimalCompositeCoverIsChosenOverIncompleteGreedySelection()
         {
             GreedyFlags combined = GreedyFlags.First | GreedyFlags.Second | GreedyFlags.Third;
 
-            Assert.That(combined.ToDisplayName(), Is.EqualTo("First, Second, Third"));
+            Assert.That(combined.ToDisplayName(), Is.EqualTo("Pair, Third"));
+        }
+
+        [Test]
+        public void OverlappingCompositeCoverFindsAValidDecomposition()
+        {
+            OverlappingCoverFlags combined = (OverlappingCoverFlags)7;
+            OverlappingCoverFlags oneAndFour =
+                OverlappingCoverFlags.One | OverlappingCoverFlags.Four;
+
+            Assert.That(combined.ToDisplayName(), Is.EqualTo("Pair, Four"));
+            Assert.That(oneAndFour.ToDisplayName(), Is.EqualTo("One, Four"));
         }
 
         [Test]
@@ -213,6 +224,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Second = 2,
             Pair = First | Second,
             Third = 4,
+        }
+
+        [Flags]
+        private enum OverlappingCoverFlags : byte
+        {
+            One = 1,
+            Pair = 3,
+            Four = 4,
         }
 
         [Flags]
