@@ -1465,10 +1465,20 @@ def run(
                         active_phase_gate_started is not None
                         and clock() - active_phase_gate_started >= WORKER_STARTUP_BUDGET_SECONDS
                     ):
+                        try:
+                            (phase_gate_dir / f"{granted_id}.go").write_text("", encoding="utf-8")
+                        except OSError as error:
+                            pending_fail_open_grants[granted_id] = granted_worker
+                            print(
+                                f"::warning::Could not grant fail-open UDS startup permit for "
+                                f"{granted_worker.mode.key} phase {phase.name}: {error}; "
+                                "will retry.",
+                                flush=True,
+                            )
+                        else:
+                            pending_fail_open_grants.pop(granted_id, None)
                         active_phase_gate = None
                         active_phase_gate_started = None
-                        with contextlib.suppress(OSError):
-                            (phase_gate_dir / f"{granted_id}.go").unlink(missing_ok=True)
                         queued_phase_ids.add(granted_id)
                         if granted_worker is not awaiting_startup_worker:
                             print(

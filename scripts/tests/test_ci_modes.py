@@ -2283,6 +2283,7 @@ class GatePhaseProcess(StubProcess):
         gate_dir: Path | None,
         activity_dir: Path,
         exit_after_event: str | None = None,
+        gate_observe_delays: dict[str, int] | None = None,
     ) -> None:
         super().__init__(None)
         self._worker_key = worker_key
@@ -2292,6 +2293,8 @@ class GatePhaseProcess(StubProcess):
         self._gate_dir = gate_dir
         self._activity_dir = activity_dir
         self._exit_after_event = exit_after_event
+        self._gate_observe_delays = gate_observe_delays or {}
+        self._gate_observe_remaining = 0
         self._phase_index = 0
         self._phase_started = False
         self._waiting_for_gate = False
@@ -2339,6 +2342,7 @@ class GatePhaseProcess(StubProcess):
         self._phase_started = True
         if uds == "required" and self._gate_dir is not None:
             self._waiting_for_gate = True
+            self._gate_observe_remaining = self._gate_observe_delays.get(self._phase_name, 0)
             self._record(f"wait {self._worker_key} {self._phase_name} {self._ordinal}")
         else:
             self._begin_editor_launch()
@@ -2360,6 +2364,9 @@ class GatePhaseProcess(StubProcess):
             return None
         if self._waiting_for_gate:
             assert self._gate_dir is not None
+            if self._gate_observe_remaining > 0:
+                self._gate_observe_remaining -= 1
+                return None
             permit = self._gate_dir / f"{self._invocation}.go"
             if not permit.is_file():
                 return None
@@ -2397,6 +2404,7 @@ class PhaseGateLaunches:
         activity_dir: Path,
         phase_map: dict[str, list[tuple[str, str, int | None]]] | None = None,
         exit_after_events: dict[str, str] | None = None,
+        gate_observe_delays: dict[str, int] | None = None,
     ) -> None:
         self._activity_dir = activity_dir
         self._phase_map = phase_map or {
@@ -2404,6 +2412,7 @@ class PhaseGateLaunches:
             "playmode": [("test", "required", 1)],
         }
         self._exit_after_events = exit_after_events or {}
+        self._gate_observe_delays = gate_observe_delays or {}
         self.launches: list[str] = []
 
     def real_launches(self) -> list[str]:
@@ -2437,6 +2446,7 @@ class PhaseGateLaunches:
             gate_dir,
             self._activity_dir,
             exit_after_event=self._exit_after_events.get(mode.name),
+            gate_observe_delays=self._gate_observe_delays,
         )
         return Worker(mode, process, time.monotonic())
 
@@ -2743,6 +2753,62 @@ def test_later_editor_phase_timeout_releases_gate_for_queued_worker(
     )
 
 
+def test_later_editor_phase_timeout_grants_permit_before_releasing_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("standalone",))
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            "standalone": [("configure", "required", 0), ("build", "required", 0)],
+        },
+        gate_observe_delays={"build": 25},
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.5)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
+    shell = "pwsh"
+    clock = FakeStartupClock()
+    timeout = 5
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=timeout,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=1,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert success is True
+    assert clock.now < timeout
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    assert "ready standalone configure 1" in events
+    assert "launch standalone build 2" in events
+    assert "ready standalone build 2" in events
+    assert list((private / "editor-phase-gate").glob("*.go")) == []
+    output = capsys.readouterr().out
+    assert (
+        "::warning::Unity mode worker standalone phase build did not report UDS startup" in output
+    )
+    assert "releasing its startup permit." in output
+
+
 def test_permit_write_failure_queues_once_and_does_not_regrant_after_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2799,7 +2865,7 @@ def test_permit_write_failure_queues_once_and_does_not_regrant_after_timeout(
             sleep=clock.sleep,
         )
     assert clock.now >= timeout
-    assert len(permit_writes) == 2
+    assert len(permit_writes) == 3
     output = capsys.readouterr().out
     assert output.count("did not report UDS startup") == 1
 
