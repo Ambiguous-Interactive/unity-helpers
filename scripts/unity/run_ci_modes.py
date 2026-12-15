@@ -1492,6 +1492,8 @@ def run(
                     ):
                         del pending_fail_open_grants[invocation]
                         continue
+                    if active_phase_gate is not None:
+                        continue
                     try:
                         (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
                     except OSError:
