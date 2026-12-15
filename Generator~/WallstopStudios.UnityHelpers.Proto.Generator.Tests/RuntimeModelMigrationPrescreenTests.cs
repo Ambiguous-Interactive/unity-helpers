@@ -1675,6 +1675,23 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         }
 
         [Test]
+        public void GlobalStaticImportDoesNotSelectOrdinaryAddTree()
+        {
+            CSharpCompilation compilation = Compile(
+                @"global using static global::ProtoBuf.Meta.RuntimeTypeModel;" + OrdinaryTree
+            );
+            List<InvocationExpressionSyntax> registrations = FindRegistrations(compilation);
+            Assert.IsNotEmpty(registrations);
+
+            HashSet<SyntaxTree> selected = RuntimeModelRegistrationPrescreen.SelectTrees(
+                compilation,
+                registrations
+            );
+
+            Assert.IsEmpty(selected);
+        }
+
+        [Test]
         public void OrdinaryLocalNameCollisionIsNotSelected()
         {
             CSharpCompilation compilation = Compile(

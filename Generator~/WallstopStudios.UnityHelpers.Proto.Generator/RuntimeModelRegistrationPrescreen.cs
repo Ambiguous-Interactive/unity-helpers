@@ -59,16 +59,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             }
 
             PrescreenState state = BuildState(compilation);
-            if (state.GlobalStaticImport)
-            {
-                foreach (InvocationExpressionSyntax registration in registrations)
-                {
-                    selected.Add(registration.SyntaxTree);
-                }
-
-                return selected;
-            }
-
             foreach (InvocationExpressionSyntax registration in registrations)
             {
                 SyntaxTree tree = registration.SyntaxTree;
@@ -77,10 +67,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     continue;
                 }
 
-                if (
-                    state.StaticImportTrees.Contains(tree)
-                    || IsPotentialRegistration(registration, state)
-                )
+                if (IsPotentialRegistration(registration, state))
                 {
                     selected.Add(tree);
                 }
@@ -93,7 +80,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         {
             PrescreenState state = new PrescreenState();
             List<AliasInfo> aliases = new List<AliasInfo>();
-            List<StaticImportInfo> staticImports = new List<StaticImportInfo>();
             List<SeedDeclaration> seedDeclarations = new List<SeedDeclaration>();
             List<TypeDeclarationSyntax> typeDeclarations = new List<TypeDeclarationSyntax>();
 
@@ -109,7 +95,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 {
                     if (node is UsingDirectiveSyntax usingDirective)
                     {
-                        CollectUsingDirective(usingDirective, tree, aliases, staticImports);
+                        CollectUsingDirective(usingDirective, aliases);
                     }
                     else if (node is VariableDeclarationSyntax variableDeclaration)
                     {
@@ -307,11 +293,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     propagationChanged = true;
                 }
 
-                if (ApplyStaticImports(staticImports, state))
-                {
-                    propagationChanged = true;
-                }
-
                 if (ResolveTypeBaseSeeds(typeDeclarations, state))
                 {
                     propagationChanged = true;
@@ -398,36 +379,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                             changed = true;
                         }
                     }
-                }
-            }
-
-            return changed;
-        }
-
-        private static bool ApplyStaticImports(
-            List<StaticImportInfo> staticImports,
-            PrescreenState state
-        )
-        {
-            bool changed = false;
-            foreach (StaticImportInfo staticImport in staticImports)
-            {
-                if (!ContainsAny(staticImport.Targets, state.Seeds))
-                {
-                    continue;
-                }
-
-                if (staticImport.IsGlobal)
-                {
-                    if (!state.GlobalStaticImport)
-                    {
-                        state.GlobalStaticImport = true;
-                        changed = true;
-                    }
-                }
-                else if (state.StaticImportTrees.Add(staticImport.Tree))
-                {
-                    changed = true;
                 }
             }
 
@@ -568,17 +519,14 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
 
         private static void CollectUsingDirective(
             UsingDirectiveSyntax usingDirective,
-            SyntaxTree tree,
-            List<AliasInfo> aliases,
-            List<StaticImportInfo> staticImports
+            List<AliasInfo> aliases
         )
         {
-            if (usingDirective.Name == null)
-            {
-                return;
-            }
-
-            if (usingDirective.Alias != null && usingDirective.Alias.Name is NameSyntax aliasName)
+            if (
+                usingDirective.Name != null
+                && usingDirective.Alias != null
+                && usingDirective.Alias.Name is NameSyntax aliasName
+            )
             {
                 string aliasIdentifier = GetRightmostIdentifier(aliasName);
                 if (aliasIdentifier != null)
@@ -587,20 +535,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                         new AliasInfo(aliasIdentifier, CollectIdentifierTokens(usingDirective.Name))
                     );
                 }
-
-                return;
-            }
-
-            if (usingDirective.StaticKeyword.IsKind(SyntaxKind.StaticKeyword))
-            {
-                bool isGlobal = usingDirective.GetFirstToken().IsKind(SyntaxKind.GlobalKeyword);
-                staticImports.Add(
-                    new StaticImportInfo(
-                        tree,
-                        isGlobal,
-                        CollectIdentifierTokens(usingDirective.Name)
-                    )
-                );
             }
         }
 
@@ -1905,22 +1839,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             }
         }
 
-        private sealed class StaticImportInfo
-        {
-            internal SyntaxTree Tree { get; }
-
-            internal bool IsGlobal { get; }
-
-            internal List<string> Targets { get; }
-
-            internal StaticImportInfo(SyntaxTree tree, bool isGlobal, List<string> targets)
-            {
-                Tree = tree;
-                IsGlobal = isGlobal;
-                Targets = targets;
-            }
-        }
-
         private sealed class SeedDeclaration
         {
             internal SyntaxTree Tree { get; }
@@ -1980,10 +1898,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
 
             internal Dictionary<SyntaxTree, HashSet<string>> TreeSeeds { get; } =
                 new Dictionary<SyntaxTree, HashSet<string>>();
-
-            internal HashSet<SyntaxTree> StaticImportTrees { get; } = new HashSet<SyntaxTree>();
-
-            internal bool GlobalStaticImport { get; set; }
 
             internal List<DeclarationRecord> Declarations { get; } = new List<DeclarationRecord>();
 
