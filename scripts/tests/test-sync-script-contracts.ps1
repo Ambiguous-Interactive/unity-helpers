@@ -2775,9 +2775,8 @@ function Run-CSharpierFormatGateContractTests {
       -Message 'agent-preflight.ps1 never invokes the CSharpier gate with -Fix'
   }
 
-  # A fork PR is formatted by a globally installed CSharpier rather than the manifest-restored one.
-  # Restating the version there is how the bot and the "Verify formatting" gate drift apart, so the
-  # workflow must read it from the manifest instead.
+  # The autofix workflow must restore CSharpier from the tool manifest rather than restating or
+  # installing a version, or the bot and the "Verify formatting" gate can run different releases.
   if (-not (Test-Path $autofixWorkflowPath)) {
     Write-TestResult `
       -TestName 'csharpier-autofix.yml exists' `
@@ -2798,33 +2797,29 @@ function Run-CSharpierFormatGateContractTests {
       -Passed ($autofixCommandText -notmatch '--version\s+\d+\.\d+') `
       -Message 'A literal --version <x.y.z> is present; derive it from .config/dotnet-tools.json'
 
-    # A step that merely *names* the manifest in an echo satisfies a substring match while
-    # installing a hard-coded version next to it, so both halves are asserted: the manifest is
-    # parsed, and the installed version is the parsed value rather than a literal.
-    $manifestReads = @(
+    $manifestRestores = @(
       $autofixCommands |
-        Where-Object { $_ -match 'dotnet-tools\.json' -and $_ -match '\bjq\b|ConvertFrom-Json' }
+        Where-Object { $_ -match 'dotnet tool restore' }
     )
 
     Write-TestResult `
-      -TestName 'csharpier-autofix.yml parses the CSharpier version out of the tool manifest' `
-      -Passed ($manifestReads.Count -gt 0) `
-      -Message 'No step parses .config/dotnet-tools.json; naming it in an echo is not reading it'
+      -TestName 'csharpier-autofix.yml restores tools from the tool manifest' `
+      -Passed ($manifestRestores.Count -gt 0) `
+      -Message 'No step runs dotnet tool restore; CSharpier must come from .config/dotnet-tools.json'
 
-    $literalVersionInstalls = @(
+    $globalInstalls = @(
       $autofixCommands |
-        Where-Object { $_ -match 'dotnet tool install' -and $_ -match 'csharpier' } |
-        Where-Object { $_ -notmatch '--version\s+"?\$' }
+        Where-Object { $_ -match 'dotnet tool install' }
     )
 
     Write-TestResult `
-      -TestName 'csharpier-autofix.yml installs the manifest-derived version' `
-      -Passed ($literalVersionInstalls.Count -eq 0) `
-      -Message "Installs not using a derived version: $($literalVersionInstalls -join ' | ')"
+      -TestName 'csharpier-autofix.yml never installs CSharpier outside the tool manifest' `
+      -Passed ($globalInstalls.Count -eq 0) `
+      -Message "Unexpected tool installs: $($globalInstalls -join ' | ')"
 
     # CSharpier 1.x requires a `format`/`check` verb; a bare path prints usage and exits 1, which
-    # is how the fork job broke when the pin moved from 0.x to 1.x. Every invocation is checked --
-    # asserting only that *some* line names a verb passes while another line still runs bare.
+    # is how the autofix workflow broke when the pin moved from 0.x to 1.x. Every invocation is
+    # checked -- asserting only that *some* line names a verb passes while another line runs bare.
     $verblessInvocations = @(
       $autofixCommands |
         Where-Object { $_ -match 'csharpier' -and ($_ -match 'dotnet tool run' -or $_ -match 'dotnet/tools/csharpier') } |

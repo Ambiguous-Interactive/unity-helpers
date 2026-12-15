@@ -1155,7 +1155,7 @@ uv cannot install itself into an otherwise empty runner or container.
 
 ### Dependabot PRs
 
-Dependabot PRs are auto-formatted by CI. The bot pushes commits (same‑repo PRs) or opens a formatting PR (forked PRs) so they pass formatting gates.
+Dependabot PRs in this repository are auto-formatted by CI. The bot pushes commits to same-repo PR branches so they pass formatting gates.
 
 ### Opt‑In Formatting for Contributor PRs
 

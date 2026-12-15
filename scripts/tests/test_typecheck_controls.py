@@ -515,43 +515,18 @@ def test_both_typecheck_phases_bootstrap_python_before_commands() -> None:
     assert all(bootstrap_index < index for index in commands)
 
 
-def test_fork_formatter_bootstraps_pinned_uv_before_node_launcher() -> None:
-    phase_steps = steps(as_mapping(workflow("format-autofix.yml")["jobs"])["autofix_fork"])
-    python_setup = [
-        index
-        for index, step in enumerate(phase_steps)
-        if str(step.get("uses", "")).startswith("actions/setup-python@")
-    ]
-    assert len(python_setup) == 1
-    bootstrap = [
-        (index, step)
-        for index, step in enumerate(phase_steps)
-        if "python -m pip install" in str(step.get("run", ""))
-    ]
-    assert len(bootstrap) == 1
-    bootstrap_index, bootstrap_step = bootstrap[0]
-    assert bootstrap_step["shell"] == "pwsh"
-    setup_action = as_mapping(
-        yaml.safe_load((ROOT / ".github/actions/setup-python-tools/action.yml").read_text())
-    )
-    expected = str(next(step["run"] for step in steps(setup_action["runs"]) if "run" in step))
-    bootstrap_run = str(bootstrap_step["run"])
-    assert "scripts/ci/install_uv.py" in expected
-    # The fork job checks out the fork head, which can predate the installer, so it prefers the
-    # same trusted script and falls back to the pinned install only when the script is absent.
-    assert "scripts/ci/install_uv.py" in bootstrap_run
-    assert "Test-Path scripts/ci/install_uv.py" in bootstrap_run
-    assert "python -m pip install --disable-pip-version-check uv==0.13.8" in bootstrap_run
-    format_commands = [
-        index
-        for index, step in enumerate(phase_steps)
-        if "npm run format:" in str(step.get("run", ""))
-    ]
-    assert format_commands
-    assert python_setup[0] < bootstrap_index < min(format_commands)
-    assert all(not str(step.get("uses", "")).startswith("./") for step in phase_steps), (
-        "Fork-head formatting must bootstrap from pinned actions and trusted workflow text."
-    )
+@pytest.mark.parametrize(
+    ("filename", "job_name"),
+    [("csharpier-autofix.yml", "format"), ("format-autofix.yml", "autofix")],
+)
+def test_autofix_workflows_use_only_trusted_pull_request_jobs(filename: str, job_name: str) -> None:
+    definition = cast("dict[object, object]", workflow(filename))
+    triggers = as_mapping(definition.get("on", definition.get(True)))
+    assert "pull_request" in triggers
+    assert "pull_request_target" not in triggers
+    assert set(as_mapping(definition["jobs"])) == {job_name}
+    source = (ROOT / ".github/workflows" / filename).read_text(encoding="utf-8")
+    assert "pull_request_target" not in source
 
 
 @pytest.mark.parametrize(

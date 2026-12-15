@@ -276,7 +276,6 @@ def workflow_files() -> list[Path]:
 def test_no_workflow_pins_uv_outside_the_installer() -> None:
     pin = f"uv=={install_uv.UV_VERSION}"
     allowed = {
-        ROOT / ".github/workflows/format-autofix.yml": "the Dependabot fork fallback",
         ROOT / ".devcontainer/Dockerfile": "the devcontainer image build",
     }
     offenders = [
@@ -304,17 +303,16 @@ def test_every_uv_bootstrap_uses_the_bounded_installer() -> None:
         for path in [*workflow_files(), ROOT / ".github/actions/setup-python-tools/action.yml"]
         if "python -m pip install" in path.read_text(encoding="utf-8")
     ]
-    allowed = {ROOT / ".github/workflows/format-autofix.yml"}
-    assert set(sites) <= allowed, (
-        "Only the Dependabot fork job may keep a pinned pip fallback, because it checks out a "
-        f"fork head that can predate the script. Unexpected sites: {sorted(map(str, sites))}"
+    assert sites == [], (
+        "Workflow and composite action uv bootstraps must call scripts/ci/install_uv.py; "
+        f"unexpected pinned pip installs: {sorted(map(str, sites))}"
     )
     installer_users = [
         path
         for path in [*workflow_files(), ROOT / ".github/actions/setup-python-tools/action.yml"]
         if "install_uv.py" in path.read_text(encoding="utf-8")
     ]
-    assert len(installer_users) >= 6, (
+    assert len(installer_users) >= 5, (
         "Every trusted uv bootstrap must call scripts/ci/install_uv.py"
     )
 
