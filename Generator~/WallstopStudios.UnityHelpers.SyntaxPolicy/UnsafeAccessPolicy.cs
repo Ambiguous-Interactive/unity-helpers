@@ -13,27 +13,16 @@ namespace WallstopStudios.UnityHelpers.SyntaxPolicy
 
     internal static class UnsafeAccessPolicy
     {
-        private static readonly HashSet<string> AccessMembers = new(StringComparer.Ordinal)
+        /*
+            The exhaustive allowlist of Unsafe members that cannot read, write or reinterpret
+            memory, so every other member -- As, AsRef, AreSame, the offset arithmetic, Read/Write
+            and any member added to Unsafe later -- is refused by omission from this set, never
+            by a denylist that a new member would quietly escape. SizeOf answers a compile-time
+            type size and is the only permitted member. See issue #637.
+        */
+        private static readonly HashSet<string> PermittedMembers = new(StringComparer.Ordinal)
         {
-            "As",
-            "AsRef",
-            "AsPointer",
-            "Unbox",
-            "NullRef",
-            "SkipInit",
-            "Add",
-            "Subtract",
-            "AddByteOffset",
-            "SubtractByteOffset",
-            "Read",
-            "ReadUnaligned",
-            "Write",
-            "WriteUnaligned",
-            "Copy",
-            "CopyBlock",
-            "CopyBlockUnaligned",
-            "InitBlock",
-            "InitBlockUnaligned",
+            "SizeOf",
         };
 
         internal static int Run()
@@ -74,7 +63,7 @@ namespace WallstopStudios.UnityHelpers.SyntaxPolicy
                                 "Unsafe",
                                 StringComparison.Ordinal
                             )
-                            && AccessMembers.Contains(member.Name.Identifier.ValueText)
+                            && !PermittedMembers.Contains(member.Name.Identifier.ValueText)
                         )
                         {
                             accesses[member.SpanStart] =
@@ -105,7 +94,7 @@ namespace WallstopStudios.UnityHelpers.SyntaxPolicy
                             + firstLine
                             + ": "
                             + accesses.Count
-                            + " memory-access Unsafe member(s). Reinterpreting memory is undefined behaviour on IL2CPP if the type, layout or index assumption is wrong; use a checked cast, see issue #637."
+                            + " Unsafe member(s) outside the permitted SizeOf allowlist. Any other Unsafe member can reinterpret memory, which is undefined behaviour on IL2CPP if the type, layout or index assumption is wrong; use a checked cast, see issue #637."
                     );
                 }
             }
