@@ -2695,6 +2695,79 @@ def test_fail_open_permit_write_failure_retries_without_clearing_active_gate(
     assert "will retry." in output
 
 
+def test_pending_fail_open_retry_waits_for_active_phase_gate_release(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("standalone", "playmode"))
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            "standalone": [("configure", "required", 0), ("build", "required", None)],
+            "playmode": [("test", "required", 1), ("followup", "none", 1)],
+        },
+        exit_after_events={"standalone": "ready playmode followup 2"},
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.02)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.3)
+    original_write_text = Path.write_text
+    standalone_build_permit = f"{phase_id(1002)}.go"
+    playmode_permit = f"{phase_id(2001)}.go"
+    build_attempts: list[bool] = []
+    playmode_written = False
+
+    def recording_write_text(
+        self: Path,
+        data: str,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> int:
+        nonlocal playmode_written
+        if self.name == standalone_build_permit:
+            events_path = activity / "events.txt"
+            events_text = events_path.read_text(encoding="utf-8") if events_path.is_file() else ""
+            build_attempts.append("ready playmode test 1" in events_text)
+            if len(build_attempts) == 2:
+                raise OSError("transient fail-open permit write failure")
+        if self.name == playmode_permit:
+            playmode_written = True
+        return original_write_text(self, data, encoding=encoding, errors=errors, newline=newline)
+
+    monkeypatch.setattr(Path, "write_text", recording_write_text)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
+    shell = "pwsh"
+    clock = FakeStartupClock()
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=3,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=2,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert success is True
+    assert playmode_written is True
+    assert build_attempts == [False, False, True]
+    assert "will retry." in capsys.readouterr().out
+
+
 def test_later_editor_phase_timeout_releases_gate_for_queued_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
