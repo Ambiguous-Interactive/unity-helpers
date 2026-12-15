@@ -324,6 +324,7 @@ def test_missing_anchors_unknown_groups_and_empty_registries_cannot_pass(
 def test_host_phases_preserve_full_commands_isolation_and_serial_ci_controls() -> None:
     jobs = as_mapping(workflow("local-gates.yml")["jobs"])
     phase = as_mapping(jobs["typecheck-phases"])
+    assert as_mapping(phase["env"])["DOTNET_ROLL_FORWARD"] == "Major"
     strategy = as_mapping(phase["strategy"])
     assert strategy["fail-fast"] is False
     assert as_mapping(strategy["matrix"])["phase"] == ["sources", "controls"]

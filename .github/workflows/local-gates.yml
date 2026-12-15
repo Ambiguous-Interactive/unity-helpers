@@ -286,6 +286,10 @@ jobs:
     name: Type-check (${{ matrix.phase }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # The check projects build and run net9.0 audit/test helpers while the analyzer requires
+      # SDK 10.0.403; roll those net9.0 apps forward onto the installed .NET 10 runtime.
+      DOTNET_ROLL_FORWARD: Major
     strategy:
       fail-fast: false
       matrix:
