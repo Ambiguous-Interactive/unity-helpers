@@ -93,6 +93,11 @@
          executes, the reference assembly is what binds a call, and it is the one Unity binds
          against. -->
     <PackageReference Include="NUnit" Version="3.5.0" NoWarn="NU1701" />
+    <!-- Host-only analyzer: curated in ../MeziantouCheckProjects.ruleset and never shipped. -->
+    <PackageReference Include="Meziantou.Analyzer" Version="3.0.344">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>analyzers</IncludeAssets>
+    </PackageReference>
   </ItemGroup>
   <ItemGroup>
     <Reference Include="protobuf-net">

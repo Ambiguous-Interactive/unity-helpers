@@ -1418,7 +1418,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         public void GetRandomElementEmptyList()
         {
             int[] arr = Array.Empty<int>();
-            Assert.Throws<InvalidOperationException>(() => arr.GetRandomElement());
+            Assert.Throws<InvalidOperationException>(() =>
+            {
+                _ = arr.GetRandomElement();
+            });
         }
 
         [Test]

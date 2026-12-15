@@ -253,6 +253,11 @@
     <!-- THE VERSION UNITY SHIPS, exactly, for TestCheck's reason (#495): a gate compiled against a
          newer NUnit binds members no Unity leg has. -->
     <PackageReference Include="NUnit" Version="3.5.0" NoWarn="NU1701" />
+    <!-- Host-only analyzer: curated in ../MeziantouCheckProjects.ruleset and never shipped. -->
+    <PackageReference Include="Meziantou.Analyzer" Version="3.0.344">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>analyzers</IncludeAssets>
+    </PackageReference>
     <!-- ExcludeAssets="all" because only lib/UnityEditor.dll is wanted; the package's own
          UnityEngine.dll must NOT be referenced alongside the UnityEngine.Modules facade.
          GeneratePathProperty is what makes $(PkgUnity3D_SDK) resolvable below. -->

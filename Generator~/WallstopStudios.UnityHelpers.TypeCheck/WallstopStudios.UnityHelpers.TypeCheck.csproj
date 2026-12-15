@@ -145,6 +145,11 @@
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>analyzers</IncludeAssets>
     </PackageReference>
+    <!-- Host-only analyzer: curated in ../MeziantouCheckProjects.ruleset and never shipped. -->
+    <PackageReference Include="Meziantou.Analyzer" Version="3.0.344">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>analyzers</IncludeAssets>
+    </PackageReference>
     <CompilerVisibleProperty Include="WProtoDisableModuleInitializer" />
   </ItemGroup>
   <ItemGroup>

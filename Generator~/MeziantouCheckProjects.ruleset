@@ -1,0 +1,306 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Host-only Meziantou.Analyzer 3.0.344 policy for the five source-check gates:
+  TypeCheck, EditorCheck, TestCheck, EditorTestCheck and IntegrationCheck. The package is
+  referenced PrivateAssets="all" / IncludeAssets="analyzers" only by those projects and
+  never ships in Runtime/Analyzers or any Unity assembly; the shipped analyzers keep the
+  Unity 2021.3 Roslyn 3.8 floor. This ruleset is included by CheckProjects.ruleset (and
+  therefore by ProductionCheckProjects.ruleset, which imports it), and exists as a ruleset
+  for the same reason as CheckProjects.ruleset: editorconfig severity is matched against
+  SOURCE FILE paths, while these check projects compile Runtime/, Editor/ and Tests/ from
+  outside Generator~.
+
+  CURATION BASELINE. Measured on 2026-12-15 with .NET SDK 10.0.403 (Roslyn 5.9, which
+  selects analyzers/dotnet/roslyn5.9/cs) and Meziantou.Analyzer 3.0.344:
+    * With all 242 MA rules forced to Warning, the five gates produced 62,747 project
+      findings (with duplicates from shared Runtime/Editor sources) across 100 firing rules:
+      TypeCheck 11,273; EditorCheck 18,224; TestCheck 16,691; EditorTestCheck 16,416;
+      IntegrationCheck 143. Style/noise rules dominate: MA0181 7,113; MA0148 6,024;
+      MA0142 5,990; MA0177 5,708; MA0003 5,275; MA0076 3,113; MA0051 2,141; MA0016 1,438;
+      MA0048 1,439. The package's default configuration (no ruleset override) still reported
+      20,905 MA findings across 74 rules on the four gates that compiled, plus default-error
+      MA0037 preventing compilation. Neither is buildable.
+    * This allowlist starts with 68 correctness rules (all other MA rules are explicitly
+      None below). On the five gates at default configurations it initially produced 30
+      project findings / 14 unique findings across 6 rules; the SINGLE_THREADED
+      configurations additionally found MA0147 and MA0155 in
+      Runtime/Core/Threading/SingleThreadedThreadPool.cs:124 and :483. All were fixed or
+      narrowly suppressed in the same change:
+        MA0022 1 project / 1 unique  (Tests/Runtime/Helper/UnityMainThreadDispatcherTests.cs:624)
+        MA0050 4 project / 1 unique  (Runtime/Core/Extension/IEnumerableExtensions.cs:292)
+        MA0060 1 project / 1 unique  (Tests/Runtime/Extensions/IListExtensionTests.cs:1421)
+        MA0072 1 project / 1 unique  (Tests/Runtime/Extensions/IEnumerableExtensionsTests.cs:43)
+        MA0134 19 project / 9 unique (runtime/editor/test async calls; fixed with explicit
+                                      discard/observation or awaited helper)
+        MA0147 4 project / 1 unique default (Runtime/Core/Helper/SceneHelper.cs:173) plus
+              the single-threaded ProcessNextOnContext location
+        MA0155 1 single-threaded project finding (SingleThreadedThreadPool.cs:483)
+      The remaining 61 enabled rules measured 0 findings across the default and
+      single-threaded gates: MA0025,
+      MA0027, MA0033, MA0035, MA0039, MA0049, MA0055, MA0056, MA0068, MA0074, MA0081,
+      MA0082, MA0083, MA0085, MA0086, MA0087, MA0088, MA0091, MA0092, MA0093, MA0100,
+      MA0101, MA0103, MA0129, MA0130, MA0131, MA0132, MA0136, MA0140, MA0145, MA0150,
+      MA0151, MA0153, MA0161, MA0163, MA0169, MA0170, MA0172, MA0183, MA0195, MA0200,
+      MA0201, MA0207, MA0208, MA0220, MA0228-MA0238, MA0240, MA0241, MA0243, MA0244,
+      MA0245.
+    * Deliberately NOT enabled initially (measured counts across the five gates):
+      MA0009 227 (200 unique; regex timeouts, mostly tests/editor - security follow-up),
+      MA0015 401 (110 unique; ArgumentException parameter-name usage),
+      MA0012 29 / MA0013 8 / MA0014 1 (reserved exception / ApplicationException design),
+      MA0016 1,438 / MA0048 1,439 / MA0051 2,141 (style/length/abstraction noise),
+      MA0021 6 (3 unique; explicit StringComparer, test locks raw string hash contract),
+      MA0037 21 (6 unique; 5 in vendored SevenZip, which stays upstream verbatim, +1 test),
+      MA0042 34 (13 unique; async blocking-call style), MA0054 2 (1 unique; exception chaining),
+      MA0061 2 / MA0062 10 (all deliberate invalid flags-enum test fixtures) / MA0064 2 /
+      MA0065 3 / MA0066 1 (design/performance/test infrastructure),
+      MA0096 15 / MA0097 94 / MA0099 79 / MA0202 20 (design/enum style/redundant branches).
+      Host compatibility note: 3.0.344 ships only roslyn5.0/5.6/5.9 analyzers; .NET SDK
+      9.0.320 (Roslyn 4.14) silently selects no MA analyzer, so the typecheck CI jobs must
+      use the .NET 10 SDK that the repository's host gates build with locally.
+-->
+<RuleSet Name="Unity Helpers host Meziantou correctness policies" Description="Curated Meziantou.Analyzer correctness rules for the five Generator~ source-check gates." ToolsVersion="15.0">
+  <Rules AnalyzerId="Meziantou.Analyzer" RuleNamespace="Meziantou.Analyzer">
+    <Rule Id="MA0001" Action="None" />
+    <Rule Id="MA0002" Action="None" />
+    <Rule Id="MA0003" Action="None" />
+    <Rule Id="MA0004" Action="None" />
+    <Rule Id="MA0005" Action="None" />
+    <Rule Id="MA0006" Action="None" />
+    <Rule Id="MA0007" Action="None" />
+    <Rule Id="MA0008" Action="None" />
+    <Rule Id="MA0009" Action="None" />
+    <Rule Id="MA0010" Action="None" />
+    <Rule Id="MA0011" Action="None" />
+    <Rule Id="MA0012" Action="None" />
+    <Rule Id="MA0013" Action="None" />
+    <Rule Id="MA0014" Action="None" />
+    <Rule Id="MA0015" Action="None" />
+    <Rule Id="MA0016" Action="None" />
+    <Rule Id="MA0017" Action="None" />
+    <Rule Id="MA0018" Action="None" />
+    <Rule Id="MA0019" Action="None" />
+    <Rule Id="MA0020" Action="None" />
+    <Rule Id="MA0021" Action="None" />
+    <Rule Id="MA0022" Action="Warning" />
+    <Rule Id="MA0023" Action="None" />
+    <Rule Id="MA0024" Action="None" />
+    <Rule Id="MA0025" Action="Warning" />
+    <Rule Id="MA0026" Action="None" />
+    <Rule Id="MA0027" Action="Warning" />
+    <Rule Id="MA0028" Action="None" />
+    <Rule Id="MA0029" Action="None" />
+    <Rule Id="MA0030" Action="None" />
+    <Rule Id="MA0031" Action="None" />
+    <Rule Id="MA0032" Action="None" />
+    <Rule Id="MA0033" Action="Warning" />
+    <Rule Id="MA0035" Action="Warning" />
+    <Rule Id="MA0036" Action="None" />
+    <Rule Id="MA0037" Action="None" />
+    <Rule Id="MA0038" Action="None" />
+    <Rule Id="MA0039" Action="Warning" />
+    <Rule Id="MA0040" Action="None" />
+    <Rule Id="MA0041" Action="None" />
+    <Rule Id="MA0042" Action="None" />
+    <Rule Id="MA0043" Action="None" />
+    <Rule Id="MA0044" Action="None" />
+    <Rule Id="MA0045" Action="None" />
+    <Rule Id="MA0046" Action="None" />
+    <Rule Id="MA0047" Action="None" />
+    <Rule Id="MA0048" Action="None" />
+    <Rule Id="MA0049" Action="Warning" />
+    <Rule Id="MA0050" Action="Warning" />
+    <Rule Id="MA0051" Action="None" />
+    <Rule Id="MA0052" Action="None" />
+    <Rule Id="MA0053" Action="None" />
+    <Rule Id="MA0054" Action="None" />
+    <Rule Id="MA0055" Action="Warning" />
+    <Rule Id="MA0056" Action="Warning" />
+    <Rule Id="MA0057" Action="None" />
+    <Rule Id="MA0058" Action="None" />
+    <Rule Id="MA0059" Action="None" />
+    <Rule Id="MA0060" Action="Warning" />
+    <Rule Id="MA0061" Action="None" />
+    <Rule Id="MA0062" Action="None" />
+    <Rule Id="MA0063" Action="None" />
+    <Rule Id="MA0064" Action="None" />
+    <Rule Id="MA0065" Action="None" />
+    <Rule Id="MA0066" Action="None" />
+    <Rule Id="MA0067" Action="None" />
+    <Rule Id="MA0068" Action="Warning" />
+    <Rule Id="MA0069" Action="None" />
+    <Rule Id="MA0070" Action="None" />
+    <Rule Id="MA0071" Action="None" />
+    <Rule Id="MA0072" Action="Warning" />
+    <Rule Id="MA0073" Action="None" />
+    <Rule Id="MA0074" Action="Warning" />
+    <Rule Id="MA0075" Action="None" />
+    <Rule Id="MA0076" Action="None" />
+    <Rule Id="MA0077" Action="None" />
+    <Rule Id="MA0078" Action="None" />
+    <Rule Id="MA0079" Action="None" />
+    <Rule Id="MA0080" Action="None" />
+    <Rule Id="MA0081" Action="Warning" />
+    <Rule Id="MA0082" Action="Warning" />
+    <Rule Id="MA0083" Action="Warning" />
+    <Rule Id="MA0084" Action="None" />
+    <Rule Id="MA0085" Action="Warning" />
+    <Rule Id="MA0086" Action="Warning" />
+    <Rule Id="MA0087" Action="Warning" />
+    <Rule Id="MA0088" Action="Warning" />
+    <Rule Id="MA0089" Action="None" />
+    <Rule Id="MA0090" Action="None" />
+    <Rule Id="MA0091" Action="Warning" />
+    <Rule Id="MA0092" Action="Warning" />
+    <Rule Id="MA0093" Action="Warning" />
+    <Rule Id="MA0094" Action="None" />
+    <Rule Id="MA0095" Action="None" />
+    <Rule Id="MA0096" Action="None" />
+    <Rule Id="MA0097" Action="None" />
+    <Rule Id="MA0098" Action="None" />
+    <Rule Id="MA0099" Action="None" />
+    <Rule Id="MA0100" Action="Warning" />
+    <Rule Id="MA0101" Action="Warning" />
+    <Rule Id="MA0102" Action="None" />
+    <Rule Id="MA0103" Action="Warning" />
+    <Rule Id="MA0104" Action="None" />
+    <Rule Id="MA0105" Action="None" />
+    <Rule Id="MA0106" Action="None" />
+    <Rule Id="MA0107" Action="None" />
+    <Rule Id="MA0108" Action="None" />
+    <Rule Id="MA0109" Action="None" />
+    <Rule Id="MA0110" Action="None" />
+    <Rule Id="MA0111" Action="None" />
+    <Rule Id="MA0112" Action="None" />
+    <Rule Id="MA0113" Action="None" />
+    <Rule Id="MA0114" Action="None" />
+    <Rule Id="MA0115" Action="None" />
+    <Rule Id="MA0116" Action="None" />
+    <Rule Id="MA0117" Action="None" />
+    <Rule Id="MA0118" Action="None" />
+    <Rule Id="MA0119" Action="None" />
+    <Rule Id="MA0120" Action="None" />
+    <Rule Id="MA0121" Action="None" />
+    <Rule Id="MA0122" Action="None" />
+    <Rule Id="MA0123" Action="None" />
+    <Rule Id="MA0124" Action="None" />
+    <Rule Id="MA0125" Action="None" />
+    <Rule Id="MA0126" Action="None" />
+    <Rule Id="MA0127" Action="None" />
+    <Rule Id="MA0128" Action="None" />
+    <Rule Id="MA0129" Action="Warning" />
+    <Rule Id="MA0130" Action="Warning" />
+    <Rule Id="MA0131" Action="Warning" />
+    <Rule Id="MA0132" Action="Warning" />
+    <Rule Id="MA0133" Action="None" />
+    <Rule Id="MA0134" Action="Warning" />
+    <Rule Id="MA0135" Action="None" />
+    <Rule Id="MA0136" Action="Warning" />
+    <Rule Id="MA0137" Action="None" />
+    <Rule Id="MA0138" Action="None" />
+    <Rule Id="MA0139" Action="None" />
+    <Rule Id="MA0140" Action="Warning" />
+    <Rule Id="MA0141" Action="None" />
+    <Rule Id="MA0142" Action="None" />
+    <Rule Id="MA0143" Action="None" />
+    <Rule Id="MA0144" Action="None" />
+    <Rule Id="MA0145" Action="Warning" />
+    <Rule Id="MA0146" Action="None" />
+    <Rule Id="MA0147" Action="Warning" />
+    <Rule Id="MA0148" Action="None" />
+    <Rule Id="MA0149" Action="None" />
+    <Rule Id="MA0150" Action="Warning" />
+    <Rule Id="MA0151" Action="Warning" />
+    <Rule Id="MA0152" Action="None" />
+    <Rule Id="MA0153" Action="Warning" />
+    <Rule Id="MA0154" Action="None" />
+    <Rule Id="MA0155" Action="Warning" />
+    <Rule Id="MA0156" Action="None" />
+    <Rule Id="MA0157" Action="None" />
+    <Rule Id="MA0158" Action="None" />
+    <Rule Id="MA0159" Action="None" />
+    <Rule Id="MA0160" Action="None" />
+    <Rule Id="MA0161" Action="Warning" />
+    <Rule Id="MA0162" Action="None" />
+    <Rule Id="MA0163" Action="Warning" />
+    <Rule Id="MA0164" Action="None" />
+    <Rule Id="MA0166" Action="None" />
+    <Rule Id="MA0167" Action="None" />
+    <Rule Id="MA0168" Action="None" />
+    <Rule Id="MA0169" Action="Warning" />
+    <Rule Id="MA0170" Action="Warning" />
+    <Rule Id="MA0171" Action="None" />
+    <Rule Id="MA0172" Action="Warning" />
+    <Rule Id="MA0173" Action="None" />
+    <Rule Id="MA0174" Action="None" />
+    <Rule Id="MA0175" Action="None" />
+    <Rule Id="MA0176" Action="None" />
+    <Rule Id="MA0177" Action="None" />
+    <Rule Id="MA0178" Action="None" />
+    <Rule Id="MA0179" Action="None" />
+    <Rule Id="MA0180" Action="None" />
+    <Rule Id="MA0181" Action="None" />
+    <Rule Id="MA0182" Action="None" />
+    <Rule Id="MA0183" Action="Warning" />
+    <Rule Id="MA0184" Action="None" />
+    <Rule Id="MA0185" Action="None" />
+    <Rule Id="MA0186" Action="None" />
+    <Rule Id="MA0187" Action="None" />
+    <Rule Id="MA0188" Action="None" />
+    <Rule Id="MA0189" Action="None" />
+    <Rule Id="MA0190" Action="None" />
+    <Rule Id="MA0191" Action="None" />
+    <Rule Id="MA0192" Action="None" />
+    <Rule Id="MA0193" Action="None" />
+    <Rule Id="MA0194" Action="None" />
+    <Rule Id="MA0195" Action="Warning" />
+    <Rule Id="MA0196" Action="None" />
+    <Rule Id="MA0197" Action="None" />
+    <Rule Id="MA0198" Action="None" />
+    <Rule Id="MA0199" Action="None" />
+    <Rule Id="MA0200" Action="Warning" />
+    <Rule Id="MA0201" Action="Warning" />
+    <Rule Id="MA0202" Action="None" />
+    <Rule Id="MA0203" Action="None" />
+    <Rule Id="MA0204" Action="None" />
+    <Rule Id="MA0205" Action="None" />
+    <Rule Id="MA0206" Action="None" />
+    <Rule Id="MA0207" Action="Warning" />
+    <Rule Id="MA0208" Action="Warning" />
+    <Rule Id="MA0209" Action="None" />
+    <Rule Id="MA0210" Action="None" />
+    <Rule Id="MA0211" Action="None" />
+    <Rule Id="MA0213" Action="None" />
+    <Rule Id="MA0214" Action="None" />
+    <Rule Id="MA0215" Action="None" />
+    <Rule Id="MA0216" Action="None" />
+    <Rule Id="MA0217" Action="None" />
+    <Rule Id="MA0218" Action="None" />
+    <Rule Id="MA0219" Action="None" />
+    <Rule Id="MA0220" Action="Warning" />
+    <Rule Id="MA0221" Action="None" />
+    <Rule Id="MA0222" Action="None" />
+    <Rule Id="MA0223" Action="None" />
+    <Rule Id="MA0224" Action="None" />
+    <Rule Id="MA0225" Action="None" />
+    <Rule Id="MA0226" Action="None" />
+    <Rule Id="MA0227" Action="None" />
+    <Rule Id="MA0228" Action="Warning" />
+    <Rule Id="MA0229" Action="Warning" />
+    <Rule Id="MA0230" Action="Warning" />
+    <Rule Id="MA0231" Action="Warning" />
+    <Rule Id="MA0232" Action="Warning" />
+    <Rule Id="MA0233" Action="Warning" />
+    <Rule Id="MA0234" Action="Warning" />
+    <Rule Id="MA0235" Action="Warning" />
+    <Rule Id="MA0236" Action="Warning" />
+    <Rule Id="MA0237" Action="Warning" />
+    <Rule Id="MA0238" Action="Warning" />
+    <Rule Id="MA0239" Action="None" />
+    <Rule Id="MA0240" Action="Warning" />
+    <Rule Id="MA0241" Action="Warning" />
+    <Rule Id="MA0242" Action="None" />
+    <Rule Id="MA0243" Action="Warning" />
+    <Rule Id="MA0244" Action="Warning" />
+    <Rule Id="MA0245" Action="Warning" />
+  </Rules>
+</RuleSet>

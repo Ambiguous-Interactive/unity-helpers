@@ -1421,7 +1421,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
                 {
                     try
                     {
-                        producer?.Invoke();
+                        _ = producer?.Invoke();
                     }
                     catch { }
                 }

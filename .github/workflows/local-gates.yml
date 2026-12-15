@@ -302,7 +302,9 @@ jobs:
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/unity-helpers-dotnet
         with:
-          dotnet-version: "9.0.320"
+          # Meziantou.Analyzer 3.0.344 ships Roslyn 5.0+ analyzers only; Roslyn 4.14
+          # (SDK 9.0.320) silently omits them from the check projects.
+          dotnet-version: "10.0.403"
 
       - name: Require the installed .NET SDK
         shell: bash

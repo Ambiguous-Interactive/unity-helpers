@@ -497,7 +497,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         return;
                     }
 
-                    runTask.ContinueWith(
+                    _ = runTask.ContinueWith(
                         completedTask =>
                         {
                             registration.Dispose();

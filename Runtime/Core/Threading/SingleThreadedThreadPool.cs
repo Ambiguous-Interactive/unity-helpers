@@ -480,7 +480,12 @@ namespace WallstopStudios.UnityHelpers.Core.Threading
             return disposal;
         }
 
-        private async void ProcessNextOnContext(object state)
+        private void ProcessNextOnContext(object state)
+        {
+            _ = ProcessNextOnContextAsync(state);
+        }
+
+        private async Task ProcessNextOnContextAsync(object state)
         {
             WorkItem workItem;
             lock (_workGate)

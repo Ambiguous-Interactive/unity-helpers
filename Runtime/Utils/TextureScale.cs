@@ -122,7 +122,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                     {
                         int start = slice * i;
                         int end = slice * (i + 1);
-                        Task.Run(() =>
+                        _ = Task.Run(() =>
                         {
                             try
                             {

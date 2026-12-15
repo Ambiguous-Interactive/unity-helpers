@@ -28,6 +28,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             throw new InvalidOperationException("the source stopped part way through a partition");
         }
 
+#pragma warning disable MA0072 // Test helper deliberately throws from finally to simulate a failing source cleanup.
         private static IEnumerable<int> ThrowsOnDisposal(Action onDispose)
         {
             try
@@ -43,6 +44,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 throw new InvalidOperationException("Source cleanup failed.");
             }
         }
+#pragma warning restore MA0072
 
         private static void EnumerateWithoutDisposing(List<int> values)
         {

@@ -250,7 +250,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             );
             state.ActiveInvocation = handle;
 
-            task.ContinueWith(
+            _ = task.ContinueWith(
                 t =>
                 {
                     EnqueueOnMainThread(() =>
@@ -335,7 +335,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils.WButton
             );
             state.ActiveInvocation = handle;
 
-            task.ContinueWith(
+            _ = task.ContinueWith(
                 t =>
                 {
                     EnqueueOnMainThread(() =>

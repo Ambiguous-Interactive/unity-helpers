@@ -287,7 +287,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <para>Thread safety: Not thread-safe. No Unity main thread requirement.</para>
         /// <para>Performance: O(n) where n is the total number of elements. Lazy evaluation - partitions are created as enumerated.</para>
         /// <para>Allocations: Uses a pooled List buffer for each partition, reducing allocations. The buffer is reused across partitions.</para>
-        /// <para>Edge cases: Last partition may have fewer than 'size' elements. Size less than 1 will cause infinite loop or no partitions. Empty items yields no partitions.</para>
+        /// <para>Edge cases: Last partition may have fewer than 'size' elements. Throws ArgumentOutOfRangeException immediately when size is less than 1. Empty items yields no partitions.</para>
         /// </remarks>
         public static IEnumerable<IEnumerable<T>> Partition<T>(this IEnumerable<T> items, int size)
         {
@@ -295,21 +295,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             {
                 throw new ArgumentOutOfRangeException(nameof(size), size, "Size must be positive.");
             }
-            using ValueEnumerator<T> enumerator = items.AsValueEnumerableRequired().GetEnumerator();
 
-            while (enumerator.MoveNext())
-            {
-                // Each yielded partition must remain stable after enumeration advances.
-                List<T> partition = new(size);
-
-                int count = 0;
-                do
-                {
-                    partition.Add(enumerator.Current);
-                } while (++count < size && enumerator.MoveNext());
-
-                yield return partition;
-            }
+            return PartitionIterator(items, size);
         }
 
         /// <summary>
@@ -339,6 +326,28 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             return new PartitionPooledEnumerable<T>(items, size);
+        }
+
+        private static IEnumerable<IEnumerable<T>> PartitionIterator<T>(
+            IEnumerable<T> items,
+            int size
+        )
+        {
+            using ValueEnumerator<T> enumerator = items.AsValueEnumerableRequired().GetEnumerator();
+
+            while (enumerator.MoveNext())
+            {
+                // Each yielded partition must remain stable after enumeration advances.
+                List<T> partition = new(size);
+
+                int count = 0;
+                do
+                {
+                    partition.Add(enumerator.Current);
+                } while (++count < size && enumerator.MoveNext());
+
+                yield return partition;
+            }
         }
 
         private static List<T> CopyToOwnedList<T>(IEnumerable<T> source)
