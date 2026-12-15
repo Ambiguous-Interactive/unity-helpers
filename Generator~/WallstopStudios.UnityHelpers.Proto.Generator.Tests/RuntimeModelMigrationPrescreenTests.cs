@@ -866,6 +866,142 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             ).SetName(
                 "RuntimeModelMigrationPrescreen.GlobalUsingAliasExtensionDeconstructSplitTree"
             );
+            yield return new TestCaseData(
+                "GlobalUsingAliasOnExtensionReceiverExact",
+                @"using ProtoBuf.Meta;
+                  public class Plain { public int Value; }
+                  public static class AliasReceiverDeconstructionConfiguration
+                  {
+                      public static void Configure()
+                      {
+                          var (model, value) = ModelHelper.MakePair();
+                          model.Add(typeof(Plain), false);
+                      }
+                  }",
+                @"global using ModelPairAlias = ModelPair;
+                  using ProtoBuf.Meta;
+                  public sealed class ModelPair
+                  {
+                      public RuntimeTypeModel Model;
+                      public int Value;
+                  }
+
+                  public static class PairExtensions
+                  {
+                      public static void Deconstruct(
+                          this ModelPairAlias pair,
+                          out RuntimeTypeModel model,
+                          out int value
+                      )
+                      {
+                          model = pair.Model ?? RuntimeTypeModel.Create();
+                          value = pair.Value;
+                      }
+                  }
+
+                  public static class ModelHelper
+                  {
+                      public static ModelPair MakePair()
+                      {
+                          return new ModelPair
+                          {
+                              Model = RuntimeTypeModel.Create(),
+                              Value = 0,
+                          };
+                      }
+                  }",
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.GlobalUsingAliasOnExtensionReceiverExact");
+            yield return new TestCaseData(
+                "FileUsingAliasOnExtensionReceiver",
+                PlainTypes
+                    + @"public static class FileAliasReceiverDeconstructionConfiguration
+                       {
+                           public static void Configure()
+                           {
+                               var (model, value) = ModelHelper.MakePair();
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                @"using ModelPairAlias = ModelPair;
+                  using ProtoBuf.Meta;
+                  public sealed class ModelPair
+                  {
+                      public RuntimeTypeModel Model;
+                      public int Value;
+                  }
+
+                  public static class PairExtensions
+                  {
+                      public static void Deconstruct(
+                          this ModelPairAlias pair,
+                          out RuntimeTypeModel model,
+                          out int value
+                      )
+                      {
+                          model = pair.Model ?? RuntimeTypeModel.Create();
+                          value = pair.Value;
+                      }
+                  }
+
+                  public static class ModelHelper
+                  {
+                      public static ModelPair MakePair()
+                      {
+                          return new ModelPair
+                          {
+                              Model = RuntimeTypeModel.Create(),
+                              Value = 0,
+                          };
+                      }
+                  }",
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.FileUsingAliasOnExtensionReceiver");
+            yield return new TestCaseData(
+                "ConstructedGenericAliasOnExtensionReceiver",
+                PlainTypes
+                    + @"public static class ConstructedAliasReceiverDeconstructionConfiguration
+                       {
+                           public static void Configure()
+                           {
+                               var (model, value) = ModelHelper.MakePair();
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                @"using ModelPairAlias = ModelPair<int>;
+                  using ProtoBuf.Meta;
+                  public sealed class ModelPair<T>
+                  {
+                      public RuntimeTypeModel Model;
+                      public T Value;
+                  }
+
+                  public static class PairExtensions
+                  {
+                      public static void Deconstruct(
+                          this ModelPairAlias pair,
+                          out RuntimeTypeModel model,
+                          out int value
+                      )
+                      {
+                          model = pair.Model ?? RuntimeTypeModel.Create();
+                          value = pair.Value;
+                      }
+                  }
+
+                  public static class ModelHelper
+                  {
+                      public static ModelPair<int> MakePair()
+                      {
+                          return new ModelPair<int>
+                          {
+                              Model = RuntimeTypeModel.Create(),
+                              Value = 0,
+                          };
+                      }
+                  }",
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.ConstructedGenericAliasOnExtensionReceiver");
         }
 
         private static List<InvocationExpressionSyntax> FindRegistrations(Compilation compilation)
@@ -1147,6 +1283,79 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                     string.Equals(diagnostic.Id, DiagnosticId, StringComparison.Ordinal)
                 )
             );
+        }
+
+        [Test]
+        public void UnknownTypedReceiversSelectTreeConservativelyWithoutDiagnostics()
+        {
+            string[] sources =
+            {
+                @"public sealed class UnknownCollection
+                  {
+                      public void Add(int value)
+                      {
+                      }
+
+                      public void AddSubType(int tag, global::System.Type type)
+                      {
+                      }
+
+                      public void SetSurrogate(global::System.Type type)
+                      {
+                      }
+                  }
+
+                  public static class Configuration
+                  {
+                      public static void Configure(UnknownCollection collection)
+                      {
+                          collection.Add(1);
+                          collection.AddSubType(2, typeof(int));
+                          collection.SetSurrogate(typeof(int));
+                      }
+                  }",
+                @"public sealed class UnknownCollection
+                  {
+                      public void Add(int value)
+                      {
+                      }
+                  }
+
+                  public static class UnknownFactory
+                  {
+                      public static UnknownCollection Create()
+                      {
+                          return new UnknownCollection();
+                      }
+                  }
+
+                  public static class Configuration
+                  {
+                      public static void Configure()
+                      {
+                          var unknown = UnknownFactory.Create();
+                          unknown.Add(1);
+                      }
+                  }",
+            };
+            foreach (string source in sources)
+            {
+                CSharpCompilation compilation = Compile(source);
+                List<InvocationExpressionSyntax> registrations = FindRegistrations(compilation);
+                Assert.IsNotEmpty(registrations);
+                HashSet<SyntaxTree> selected = RuntimeModelRegistrationPrescreen.SelectTrees(
+                    compilation,
+                    registrations
+                );
+                Assert.AreEqual(1, selected.Count);
+                Assert.IsTrue(selected.Contains(compilation.SyntaxTrees.First()));
+                ImmutableArray<Diagnostic> diagnostics = RunGenerator(source);
+                Assert.IsEmpty(
+                    diagnostics.Where(diagnostic =>
+                        string.Equals(diagnostic.Id, DiagnosticId, StringComparison.Ordinal)
+                    )
+                );
+            }
         }
 
         [TestCaseSource(nameof(RegistrationShapes))]

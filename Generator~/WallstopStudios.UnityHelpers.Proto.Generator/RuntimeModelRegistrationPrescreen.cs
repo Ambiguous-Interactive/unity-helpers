@@ -266,20 +266,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     continue;
                 }
 
-                bool relevant = state.Seeds.Contains(declaration.Name);
-                if (
-                    !relevant
-                    && state.TreeSeeds.TryGetValue(declaration.Tree, out HashSet<string> treeSeeds)
-                )
-                {
-                    relevant = treeSeeds.Contains(declaration.Name);
-                }
-
-                if (!relevant)
-                {
-                    continue;
-                }
-
                 if (
                     !state.DeclarationsByTree.TryGetValue(
                         declaration.Tree,
@@ -314,16 +300,27 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 progress = false;
                 foreach (AliasInfo alias in aliases)
                 {
-                    if (state.Seeds.Contains(alias.Name))
+                    bool aliasIsSeed = state.Seeds.Contains(alias.Name);
+                    if (!aliasIsSeed && ContainsAny(alias.Targets, state.Seeds))
+                    {
+                        state.Seeds.Add(alias.Name);
+                        aliasIsSeed = true;
+                        progress = true;
+                        changed = true;
+                    }
+
+                    if (!aliasIsSeed)
                     {
                         continue;
                     }
 
-                    if (ContainsAny(alias.Targets, state.Seeds))
+                    foreach (string target in alias.Targets)
                     {
-                        state.Seeds.Add(alias.Name);
-                        progress = true;
-                        changed = true;
+                        if (state.Seeds.Add(target))
+                        {
+                            progress = true;
+                            changed = true;
+                        }
                     }
                 }
             }
@@ -505,17 +502,16 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 return;
             }
 
-            if (
-                usingDirective.Alias != null
-                && usingDirective.Alias.Name is IdentifierNameSyntax aliasName
-            )
+            if (usingDirective.Alias != null && usingDirective.Alias.Name is NameSyntax aliasName)
             {
-                aliases.Add(
-                    new AliasInfo(
-                        aliasName.Identifier.ValueText,
-                        CollectIdentifierTokens(usingDirective.Name)
-                    )
-                );
+                string aliasIdentifier = GetRightmostIdentifier(aliasName);
+                if (aliasIdentifier != null)
+                {
+                    aliases.Add(
+                        new AliasInfo(aliasIdentifier, CollectIdentifierTokens(usingDirective.Name))
+                    );
+                }
+
                 return;
             }
 
@@ -1237,18 +1233,18 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 ExpressionSyntax receiver = access.Expression;
                 if (receiver is ThisExpressionSyntax || receiver is BaseExpressionSyntax)
                 {
-                    return ContainingTypeHasProtobufBase(invocation, state);
+                    return true;
                 }
 
                 if (receiver is IdentifierNameSyntax identifier)
                 {
                     string name = identifier.Identifier.ValueText;
-                    if (!ContainsName(state, tree, name))
+                    if (ContainsName(state, tree, name))
                     {
-                        return false;
+                        return !IsShadowedByNonProtobufDeclaration(invocation, name, state, false);
                     }
 
-                    return !IsShadowedByNonProtobufDeclaration(invocation, name, state, false);
+                    return !IsConfidentlyNonProtobufReceiver(invocation, receiver, state);
                 }
 
                 if (
@@ -1258,34 +1254,49 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 )
                 {
                     string name = memberName.Identifier.ValueText;
-                    if (!ContainsName(state, tree, name))
-                    {
-                        return false;
-                    }
-
                     if (IsBaseExpression(memberAccess.Expression))
                     {
-                        return true;
+                        if (ContainsName(state, tree, name))
+                        {
+                            return true;
+                        }
+
+                        return !IsConfidentlyNonProtobufReceiver(invocation, receiver, state);
                     }
 
-                    return !IsShadowedByNonProtobufDeclaration(invocation, name, state, true);
+                    if (ContainsName(state, tree, name))
+                    {
+                        return !IsShadowedByNonProtobufDeclaration(invocation, name, state, true);
+                    }
+
+                    return !IsConfidentlyNonProtobufReceiver(invocation, receiver, state);
                 }
 
-                return ContainsSeed(receiver, state, tree);
+                if (ContainsSeed(receiver, state, tree))
+                {
+                    return true;
+                }
+
+                return !IsConfidentlyNonProtobufReceiver(invocation, receiver, state);
             }
 
             if (invocation.Expression is MemberBindingExpressionSyntax)
             {
                 ConditionalAccessExpressionSyntax conditional = FindConditionalAccess(invocation);
-                return conditional != null && ContainsSeed(conditional, state, tree);
+                if (conditional == null)
+                {
+                    return true;
+                }
+
+                if (ContainsSeed(conditional, state, tree))
+                {
+                    return true;
+                }
+
+                return !IsConfidentlyNonProtobufReceiver(invocation, conditional.Expression, state);
             }
 
-            if (invocation.Expression is SimpleNameSyntax)
-            {
-                return ContainingTypeHasProtobufBase(invocation, state);
-            }
-
-            return false;
+            return true;
         }
 
         private static bool ContainsName(PrescreenState state, SyntaxTree tree, string name)
@@ -1298,23 +1309,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             return tree != null
                 && state.TreeSeeds.TryGetValue(tree, out HashSet<string> seeds)
                 && seeds.Contains(name);
-        }
-
-        private static bool ContainingTypeHasProtobufBase(SyntaxNode node, PrescreenState state)
-        {
-            for (SyntaxNode current = node.Parent; current != null; current = current.Parent)
-            {
-                if (
-                    current is TypeDeclarationSyntax typeDeclaration
-                    && typeDeclaration.BaseList != null
-                    && ContainsSeed(typeDeclaration.BaseList, state, typeDeclaration.SyntaxTree)
-                )
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         private static ConditionalAccessExpressionSyntax FindConditionalAccess(SyntaxNode node)
@@ -1352,7 +1346,68 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             return current;
         }
 
+        private static bool IsConfidentlyNonProtobufReceiver(
+            InvocationExpressionSyntax invocation,
+            ExpressionSyntax receiver,
+            PrescreenState state
+        )
+        {
+            ExpressionSyntax current = UnwrapParentheses(receiver);
+            if (current is IdentifierNameSyntax identifier)
+            {
+                DeclarationRecord best = FindBestDeclaration(
+                    invocation,
+                    identifier.Identifier.ValueText,
+                    state,
+                    false
+                );
+                return best != null && best.DefinitelyNonProtobuf;
+            }
+
+            if (
+                current is MemberAccessExpressionSyntax memberAccess
+                && IsThisOrBaseExpression(memberAccess.Expression)
+                && memberAccess.Name is IdentifierNameSyntax memberName
+            )
+            {
+                DeclarationRecord best = FindBestDeclaration(
+                    invocation,
+                    memberName.Identifier.ValueText,
+                    state,
+                    true
+                );
+                return best != null && best.DefinitelyNonProtobuf;
+            }
+
+            if (current is ObjectCreationExpressionSyntax creation)
+            {
+                return !ContainsSeed(creation.Type, state, invocation.SyntaxTree)
+                    && IsWhitelistedType(creation.Type);
+            }
+
+            if (
+                current is ArrayCreationExpressionSyntax
+                || current is ImplicitArrayCreationExpressionSyntax
+            )
+            {
+                return true;
+            }
+
+            return false;
+        }
+
         private static bool IsShadowedByNonProtobufDeclaration(
+            InvocationExpressionSyntax invocation,
+            string name,
+            PrescreenState state,
+            bool membersOnly
+        )
+        {
+            DeclarationRecord best = FindBestDeclaration(invocation, name, state, membersOnly);
+            return best != null && best.DefinitelyNonProtobuf;
+        }
+
+        private static DeclarationRecord FindBestDeclaration(
             InvocationExpressionSyntax invocation,
             string name,
             PrescreenState state,
@@ -1366,7 +1421,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 ) || !byName.TryGetValue(name, out List<DeclarationRecord> records)
             )
             {
-                return false;
+                return null;
             }
 
             DeclarationRecord best = null;
@@ -1429,7 +1484,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 }
             }
 
-            return best != null && best.DefinitelyNonProtobuf;
+            return best;
         }
 
         private static bool IsDefinitelyNonProtobuf(
