@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         private const string RuntimeTypeModelIdentifier = "RuntimeTypeModel";
         private const string MetaTypeIdentifier = "MetaType";
         private const string VarIdentifier = "var";
+        private const string DeconstructMethodName = "Deconstruct";
 
         private static readonly HashSet<string> NonProtobufTypeNames = new HashSet<string>(
             StringComparer.Ordinal
@@ -131,6 +132,21 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                             method.ParameterList,
                             true
                         );
+                        if (
+                            string.Equals(
+                                method.Identifier.ValueText,
+                                DeconstructMethodName,
+                                StringComparison.Ordinal
+                            )
+                        )
+                        {
+                            AddDeclaringTypeSeeds(
+                                seedDeclarations,
+                                tree,
+                                method,
+                                method.ParameterList
+                            );
+                        }
                     }
                     else if (node is LocalFunctionStatementSyntax localFunction)
                     {
@@ -153,6 +169,20 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                             delegateDeclaration.ParameterList,
                             true
                         );
+                    }
+                    else if (node is ConstructorDeclarationSyntax constructor)
+                    {
+                        if (constructor.Parent is TypeDeclarationSyntax declaringType)
+                        {
+                            AddMethodSeeds(
+                                seedDeclarations,
+                                tree,
+                                declaringType.Identifier.ValueText,
+                                null,
+                                constructor.ParameterList,
+                                true
+                            );
+                        }
                     }
                     else if (node is TypeDeclarationSyntax typeDeclaration)
                     {
@@ -177,6 +207,14 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     else if (node is DeclarationPatternSyntax declarationPattern)
                     {
                         CollectDeclarationPattern(declarationPattern, tree, state.Declarations);
+                    }
+                    else if (node is VarPatternSyntax varPattern)
+                    {
+                        CollectVarPattern(varPattern, tree, state.Declarations);
+                    }
+                    else if (node is RecursivePatternSyntax recursivePattern)
+                    {
+                        CollectRecursivePattern(recursivePattern, tree, state.Declarations);
                     }
                 }
             }
@@ -587,23 +625,34 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             List<DeclarationRecord> declarations
         )
         {
-            string name = GetDesignationName(declarationExpression.Designation);
-            if (name == null)
+            List<string> names = new List<string>();
+            CollectDesignationNames(declarationExpression.Designation, names);
+            if (names.Count == 0)
             {
                 return;
             }
 
-            declarations.Add(
-                new DeclarationRecord
-                {
-                    Tree = tree,
-                    Name = name,
-                    TypeNode = declarationExpression.Type,
-                    Scope = FindPatternScope(declarationExpression),
-                    DeclarationEnd = declarationExpression.Span.End,
-                    IsLocal = true,
-                }
-            );
+            bool inferredType = IsVarType(declarationExpression.Type);
+            SyntaxNode initializer = inferredType
+                ? FindDeclarationExpressionContext(declarationExpression)
+                : null;
+            SyntaxNode scope = FindPatternScope(declarationExpression);
+            int declarationEnd = declarationExpression.Span.End;
+            foreach (string name in names)
+            {
+                declarations.Add(
+                    new DeclarationRecord
+                    {
+                        Tree = tree,
+                        Name = name,
+                        TypeNode = declarationExpression.Type,
+                        Initializer = initializer,
+                        Scope = scope,
+                        DeclarationEnd = declarationEnd,
+                        IsLocal = true,
+                    }
+                );
+            }
         }
 
         private static void CollectDeclarationPattern(
@@ -612,33 +661,141 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             List<DeclarationRecord> declarations
         )
         {
-            string name = GetDesignationName(declarationPattern.Designation);
-            if (name == null)
+            CollectPatternDeclarations(
+                declarationPattern.Designation,
+                declarationPattern.Type,
+                declarationPattern,
+                tree,
+                declarations
+            );
+        }
+
+        private static void CollectVarPattern(
+            VarPatternSyntax varPattern,
+            SyntaxTree tree,
+            List<DeclarationRecord> declarations
+        )
+        {
+            CollectPatternDeclarations(
+                varPattern.Designation,
+                null,
+                varPattern,
+                tree,
+                declarations
+            );
+        }
+
+        private static void CollectRecursivePattern(
+            RecursivePatternSyntax recursivePattern,
+            SyntaxTree tree,
+            List<DeclarationRecord> declarations
+        )
+        {
+            CollectPatternDeclarations(
+                recursivePattern.Designation,
+                recursivePattern.Type,
+                recursivePattern,
+                tree,
+                declarations
+            );
+        }
+
+        private static void CollectPatternDeclarations(
+            VariableDesignationSyntax designation,
+            SyntaxNode typeNode,
+            SyntaxNode pattern,
+            SyntaxTree tree,
+            List<DeclarationRecord> declarations
+        )
+        {
+            List<string> names = new List<string>();
+            CollectDesignationNames(designation, names);
+            if (names.Count == 0)
             {
                 return;
             }
 
-            declarations.Add(
-                new DeclarationRecord
-                {
-                    Tree = tree,
-                    Name = name,
-                    TypeNode = declarationPattern.Type,
-                    Scope = FindPatternScope(declarationPattern),
-                    DeclarationEnd = declarationPattern.Span.End,
-                    IsLocal = true,
-                }
-            );
+            bool inferredType = typeNode == null || IsVarType(typeNode);
+            SyntaxNode initializer = inferredType ? FindPatternContext(pattern) : null;
+            SyntaxNode scope = FindPatternScope(pattern);
+            int declarationEnd = pattern.Span.End;
+            foreach (string name in names)
+            {
+                declarations.Add(
+                    new DeclarationRecord
+                    {
+                        Tree = tree,
+                        Name = name,
+                        TypeNode = typeNode,
+                        Initializer = initializer,
+                        Scope = scope,
+                        DeclarationEnd = declarationEnd,
+                        IsLocal = true,
+                    }
+                );
+            }
         }
 
-        private static string GetDesignationName(VariableDesignationSyntax designation)
+        private static void CollectDesignationNames(
+            VariableDesignationSyntax designation,
+            List<string> names
+        )
         {
-            if (
-                designation is SingleVariableDesignationSyntax single
-                && single.Identifier.ValueText.Length > 0
-            )
+            if (designation == null)
             {
-                return single.Identifier.ValueText;
+                return;
+            }
+
+            if (designation is SingleVariableDesignationSyntax single)
+            {
+                if (single.Identifier.ValueText.Length > 0)
+                {
+                    names.Add(single.Identifier.ValueText);
+                }
+
+                return;
+            }
+
+            if (designation is ParenthesizedVariableDesignationSyntax parenthesized)
+            {
+                foreach (VariableDesignationSyntax nested in parenthesized.Variables)
+                {
+                    CollectDesignationNames(nested, names);
+                }
+            }
+        }
+
+        private static void AddDeclaringTypeSeeds(
+            List<SeedDeclaration> seedDeclarations,
+            SyntaxTree tree,
+            SyntaxNode member,
+            ParameterListSyntax parameters
+        )
+        {
+            TypeDeclarationSyntax declaringType = FindContainingType(member);
+            if (declaringType == null)
+            {
+                return;
+            }
+
+            string typeName = declaringType.Identifier.ValueText;
+            foreach (ParameterSyntax parameter in parameters.Parameters)
+            {
+                if (parameter.Type != null)
+                {
+                    seedDeclarations.Add(new SeedDeclaration(tree, typeName, parameter.Type, true));
+                }
+            }
+        }
+
+        private static TypeDeclarationSyntax FindContainingType(SyntaxNode node)
+        {
+            for (SyntaxNode current = node.Parent; current != null; current = current.Parent)
+            {
+                if (current is TypeDeclarationSyntax typeDeclaration)
+                {
+                    return typeDeclaration;
+                }
             }
 
             return null;
@@ -739,6 +896,130 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             return node.SyntaxTree == null ? null : node.SyntaxTree.GetRoot();
         }
 
+        private static SyntaxNode FindDeclarationExpressionContext(
+            DeclarationExpressionSyntax declarationExpression
+        )
+        {
+            for (
+                SyntaxNode current = declarationExpression.Parent;
+                current != null;
+                current = current.Parent
+            )
+            {
+                if (current is InvocationExpressionSyntax invocation)
+                {
+                    return invocation;
+                }
+
+                if (current is ObjectCreationExpressionSyntax creation)
+                {
+                    return creation;
+                }
+
+                if (current is ForEachVariableStatementSyntax forEachVariable)
+                {
+                    return forEachVariable.Expression;
+                }
+
+                if (current is ForEachStatementSyntax forEachStatement)
+                {
+                    return forEachStatement.Expression;
+                }
+
+                if (current is AssignmentExpressionSyntax assignment)
+                {
+                    return assignment.Left.Span.Contains(declarationExpression.Span)
+                        ? assignment.Right
+                        : assignment;
+                }
+
+                if (current is EqualsValueClauseSyntax equalsValue)
+                {
+                    return equalsValue.Value;
+                }
+
+                if (current is IsPatternExpressionSyntax isPattern)
+                {
+                    return isPattern.Expression;
+                }
+
+                if (current is SwitchStatementSyntax switchStatement)
+                {
+                    return switchStatement.Expression;
+                }
+
+                if (current is SwitchExpressionSyntax switchExpression)
+                {
+                    return switchExpression.GoverningExpression;
+                }
+
+                if (
+                    current is UsingStatementSyntax usingStatement
+                    && usingStatement.Expression != null
+                )
+                {
+                    return usingStatement.Expression;
+                }
+
+                if (current is StatementSyntax || current is MemberDeclarationSyntax)
+                {
+                    break;
+                }
+            }
+
+            return null;
+        }
+
+        private static SyntaxNode FindPatternContext(SyntaxNode pattern)
+        {
+            for (SyntaxNode current = pattern.Parent; current != null; current = current.Parent)
+            {
+                if (current is IsPatternExpressionSyntax isPattern)
+                {
+                    return isPattern.Expression;
+                }
+
+                if (current is SwitchExpressionArmSyntax arm)
+                {
+                    for (
+                        SyntaxNode ancestor = arm.Parent;
+                        ancestor != null;
+                        ancestor = ancestor.Parent
+                    )
+                    {
+                        if (ancestor is SwitchExpressionSyntax switchExpression)
+                        {
+                            return switchExpression.GoverningExpression;
+                        }
+                    }
+
+                    return arm;
+                }
+
+                if (current is SwitchStatementSyntax switchStatement)
+                {
+                    return switchStatement.Expression;
+                }
+
+                if (current is StatementSyntax || current is MemberDeclarationSyntax)
+                {
+                    break;
+                }
+            }
+
+            return null;
+        }
+
+        private static bool IsVarType(SyntaxNode typeNode)
+        {
+            return typeNode is IdentifierNameSyntax identifier
+                && string.Equals(
+                    identifier.Identifier.ValueText,
+                    VarIdentifier,
+                    StringComparison.Ordinal
+                );
+        }
+
         private static List<string> CollectIdentifierTokens(SyntaxNode node)
         {
             List<string> tokens = new List<string>();
@@ -837,15 +1118,12 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                         return false;
                     }
 
-                    return !IsShadowedByNonProtobufDeclaration(invocation, name, state);
+                    return !IsShadowedByNonProtobufDeclaration(invocation, name, state, false);
                 }
 
                 if (
                     receiver is MemberAccessExpressionSyntax memberAccess
-                    && (
-                        memberAccess.Expression is ThisExpressionSyntax
-                        || memberAccess.Expression is BaseExpressionSyntax
-                    )
+                    && IsThisOrBaseExpression(memberAccess.Expression)
                     && memberAccess.Name is IdentifierNameSyntax memberName
                 )
                 {
@@ -855,7 +1133,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                         return false;
                     }
 
-                    return !IsShadowedByNonProtobufDeclaration(invocation, name, state);
+                    return !IsShadowedByNonProtobufDeclaration(invocation, name, state, true);
                 }
 
                 return ContainsSeed(receiver, state, tree);
@@ -917,10 +1195,22 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             return null;
         }
 
+        private static bool IsThisOrBaseExpression(ExpressionSyntax expression)
+        {
+            ExpressionSyntax current = expression;
+            while (current is ParenthesizedExpressionSyntax parenthesized)
+            {
+                current = parenthesized.Expression;
+            }
+
+            return current is ThisExpressionSyntax || current is BaseExpressionSyntax;
+        }
+
         private static bool IsShadowedByNonProtobufDeclaration(
             InvocationExpressionSyntax invocation,
             string name,
-            PrescreenState state
+            PrescreenState state,
+            bool membersOnly
         )
         {
             if (
@@ -938,6 +1228,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             int bestSpan = int.MaxValue;
             foreach (DeclarationRecord record in records)
             {
+                if (membersOnly && !record.IsMember)
+                {
+                    continue;
+                }
+
                 if (record.Scope == null)
                 {
                     continue;
@@ -1003,32 +1298,23 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 return false;
             }
 
-            if (typeNode is IdentifierNameSyntax identifier)
+            if (IsVarType(typeNode))
             {
+                if (initializer is ObjectCreationExpressionSyntax creation)
+                {
+                    return !ContainsSeed(creation.Type, state, tree)
+                        && IsWhitelistedType(creation.Type);
+                }
+
                 if (
-                    string.Equals(
-                        identifier.Identifier.ValueText,
-                        VarIdentifier,
-                        StringComparison.Ordinal
-                    )
+                    initializer is ArrayCreationExpressionSyntax
+                    || initializer is ImplicitArrayCreationExpressionSyntax
                 )
                 {
-                    if (initializer is ObjectCreationExpressionSyntax creation)
-                    {
-                        return !ContainsSeed(creation.Type, state, tree)
-                            && IsWhitelistedType(creation.Type);
-                    }
-
-                    if (
-                        initializer is ArrayCreationExpressionSyntax
-                        || initializer is ImplicitArrayCreationExpressionSyntax
-                    )
-                    {
-                        return true;
-                    }
-
-                    return false;
+                    return true;
                 }
+
+                return false;
             }
 
             if (ContainsSeed(typeNode, state, tree))
