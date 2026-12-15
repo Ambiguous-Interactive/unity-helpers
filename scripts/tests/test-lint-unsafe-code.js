@@ -881,6 +881,10 @@ runTest("Unsafe.SizeOf is a size query, not memory access", () => {
   );
 });
 
+runTest("an Unsafe member outside the permitted allowlist is refused fail-closed", () => {
+  assert.strictEqual(unsafeAccess("Unsafe.SomeNewMember(ref value);").length, 1);
+});
+
 runTest("the word appears in a comment without being a violation", () => {
   assert.deepStrictEqual(unsafeAccess("class Sample { /* Unsafe.As was here once. */ }\n"), []);
 });
@@ -896,6 +900,7 @@ for (const filePath of [
 
 for (const member of [
   "As",
+  "AreSame",
   "AsRef",
   "AsPointer",
   "Add",
@@ -911,7 +916,9 @@ for (const member of [
   "CopyBlockUnaligned",
   "InitBlock",
   "InitBlockUnaligned",
-  "SkipInit"
+  "SkipInit",
+  "ByteOffset",
+  "IsNullRef"
 ]) {
   runTest(`Unsafe.${member} is rejected`, () => {
     assert.strictEqual(unsafeAccess(`Unsafe.${member}(ref value);`).length, 1);
