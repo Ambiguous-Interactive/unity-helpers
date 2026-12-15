@@ -996,7 +996,7 @@ for (const event of ["pull_request", "push", "workflow_dispatch"]) {
           versions === '["6000.6.0f1"]' &&
             modes !== "" &&
             modes !== "[]" &&
-            (event !== "workflow_dispatch" || lane === "combined")
+            (event === "pull_request" || (event === "workflow_dispatch" && lane === "combined"))
         );
       }
     }
@@ -1225,24 +1225,30 @@ for (const name of [
   const splitAggregate = name === "unity-tests-single-threaded-aggregate";
   const laneCases = splitAggregate
     ? [
-        ["workflow_dispatch", "", "false", true],
-        ["workflow_dispatch", "", "true", false],
-        ["workflow_dispatch", "123", "false", false],
-        ["push", "", "false", false],
-        ["pull_request", "", "false", false]
+        ["workflow_dispatch", "", "false", true, true],
+        ["workflow_dispatch", "", "true", true, false],
+        ["workflow_dispatch", "123", "false", true, false],
+        ["push", "", "false", true, true],
+        ["push", "", "true", true, false],
+        ["push", "", "false", false, false],
+        ["pull_request", "", "false", true, false]
       ]
-    : [["", "", "", true]];
+    : [["", "", "", true, true]];
   const laneSource = block.match(/^          LANE_SELECTED: >-\n((?: {12}[^\n]+\n)+)/m)?.[1];
   if (splitAggregate) assert.ok(laneSource, "Split aggregate must select its lane");
   const evaluateLane = laneSource ? expression(laneSource) : undefined;
-  for (const [event, request, combined, expectedSelection] of laneCases) {
+  for (const [event, request, combined, refProtected, expectedSelection] of laneCases) {
     const laneSelected =
       evaluateLane?.({
-        github: { event_name: event },
+        github: { event_name: event, ref_protected: refProtected },
         inputs: { "native-readback-run-id": request },
         needs: { "matrix-config": { outputs: { "combine-variants": combined } } }
       }) ?? true;
-    assert.equal(laneSelected, expectedSelection, `${name} lane selection for ${event}`);
+    assert.equal(
+      laneSelected,
+      expectedSelection,
+      `${name} lane selection for ${event} protected=${refProtected} combined=${combined}`
+    );
     for (const [fork, dependabot] of [
       [false, false],
       [true, false],
