@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
@@ -501,6 +501,16 @@ LICENSE_REVOKED = "License revoked:"
 UDS_READY = "Initialising UDS system complete:"
 WORKER_STARTUP_BUDGET_SECONDS = 300.0
 WORKER_STARTUP_POLL_SECONDS = 0.25
+EDITOR_PHASE_PREFIX = "[uh-editor-phase-v1]"
+EDITOR_PHASE_BEGIN_PATTERN = re.compile(
+    r"^\[uh-editor-phase-v1\] begin ordinal=(\d+) id=([0-9a-fA-F]{32}) "
+    r"phase=([A-Za-z0-9_.-]+) uds=(required|none)\s*$"
+)
+EDITOR_PHASE_END_PATTERN = re.compile(
+    r"^\[uh-editor-phase-v1\] end ordinal=(\d+) id=([0-9a-fA-F]{32}) "
+    r"phase=([A-Za-z0-9_.-]+)\s*$"
+)
+EDITOR_PHASE_GATE_ENVIRONMENT = "UH_EDITOR_PHASE_GATE_DIR"
 
 
 class WorkerStartup(StrEnum):
@@ -555,6 +565,7 @@ def await_worker_startup(
     if poll_seconds <= 0:
         raise ValueError("Startup poll interval must be positive")
     budget_deadline = clock() + budget_seconds
+    scanner = EditorPhaseLogScanner(log_path)
     while True:
         if on_poll is not None:
             on_poll()
@@ -562,7 +573,8 @@ def await_worker_startup(
             with contextlib.suppress(OSError):
                 stream.flush()
         try:
-            ready = log_contains(log_path, UDS_READY)
+            scanner.update()
+            ready = scanner.has_ready()
         except OSError:
             ready = False
         if worker.process.poll() is not None:
@@ -586,6 +598,11 @@ def await_worker_startup(
 # A corrupted persistent Library/DataStore aborts the editor during UDS initialisation,
 # before any test runs (#1452, #1144); every warm reuse of that project then dies the same way.
 UDS_FAILURE_SIGNATURES = ("MDB_CORRUPTED", "Failed to initialise UDS client")
+UDS_READY_BYTES = UDS_READY.encode("utf-8")
+UDS_FAILURE_SIGNATURE_BYTES = tuple(
+    signature.encode("utf-8") for signature in UDS_FAILURE_SIGNATURES
+)
+EDITOR_PHASE_PREFIX_BYTES = EDITOR_PHASE_PREFIX.encode("utf-8")
 # The wrapper's generation-fingerprint inputs, mirroring Get-UnityTestFrameworkProjectFingerprint.
 FRAMEWORK_FINGERPRINT_FILES = (
     ".github/unity-test-framework.json",
@@ -594,23 +611,143 @@ FRAMEWORK_FINGERPRINT_FILES = (
 )
 
 
-def uds_failure_signature(log_path: Path) -> str | None:
-    """Name a log's UDS startup-corruption signature, unless the healthy UDS marker also appears.
+@dataclass
+class EditorPhase:
+    ordinal: int
+    invocation_id: str
+    name: str
+    uds_required: bool
+    has_ready: bool = False
+    ended: bool = False
+    signatures: set[str] = field(default_factory=set[str])
 
-    A worker that reached UDS_READY started its editor successfully, so a later failure is a
-    test failure rather than this startup corruption and must never be repaired by relaunching.
-    An unreadable log cannot prove the signature, so it yields no repair.
-    """
-    try:
-        signature = next(
-            (marker for marker in UDS_FAILURE_SIGNATURES if log_contains(log_path, marker)),
-            None,
-        )
-        if signature is None or log_contains(log_path, UDS_READY):
+
+class EditorPhaseLogScanner:
+    """Incrementally scan a worker log for editor phase boundaries and UDS markers."""
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._offset = 0
+        self._carry = b""
+        self.saw_phases = False
+        self.segments: list[EditorPhase] = []
+        self.current: EditorPhase | None = None
+        self.legacy_has_ready = False
+        self.legacy_signatures: set[str] = set()
+
+    def _reset(self) -> None:
+        self._offset = 0
+        self._carry = b""
+        self.saw_phases = False
+        self.segments = []
+        self.current = None
+        self.legacy_has_ready = False
+        self.legacy_signatures = set()
+
+    def _process_markers(self, raw_line: bytes) -> None:
+        segment = self.current
+        if segment is not None:
+            if UDS_READY_BYTES in raw_line:
+                segment.has_ready = True
+            for signature, signature_bytes in zip(
+                UDS_FAILURE_SIGNATURES, UDS_FAILURE_SIGNATURE_BYTES, strict=True
+            ):
+                if signature_bytes in raw_line:
+                    segment.signatures.add(signature)
+            return
+        if UDS_READY_BYTES in raw_line:
+            self.legacy_has_ready = True
+        for signature, signature_bytes in zip(
+            UDS_FAILURE_SIGNATURES, UDS_FAILURE_SIGNATURE_BYTES, strict=True
+        ):
+            if signature_bytes in raw_line:
+                self.legacy_signatures.add(signature)
+
+    def _process_line(self, raw_line: bytes) -> None:
+        if raw_line.startswith(EDITOR_PHASE_PREFIX_BYTES):
+            text = raw_line.decode("utf-8", errors="replace")
+            begin = EDITOR_PHASE_BEGIN_PATTERN.match(text)
+            if begin is not None:
+                self.saw_phases = True
+                segment = EditorPhase(
+                    ordinal=int(begin.group(1)),
+                    invocation_id=begin.group(2).lower(),
+                    name=begin.group(3),
+                    uds_required=begin.group(4) == "required",
+                )
+                self.segments.append(segment)
+                self.current = segment
+                return
+            end = EDITOR_PHASE_END_PATTERN.match(text)
+            if end is not None:
+                invocation = end.group(2).lower()
+                for segment in reversed(self.segments):
+                    if segment.invocation_id == invocation:
+                        segment.ended = True
+                        break
+                return
+        self._process_markers(raw_line)
+
+    def update(self) -> None:
+        size = self.path.stat().st_size
+        if size < self._offset:
+            self._reset()
+        if size == self._offset:
+            return
+        with self.path.open("rb") as stream:
+            stream.seek(self._offset)
+            while chunk := stream.read(1 << 20):
+                self._offset += len(chunk)
+                lines = (self._carry + chunk).split(b"\n")
+                self._carry = lines.pop()
+                for raw_line in lines:
+                    self._process_line(raw_line.rstrip(b"\r"))
+        if self._carry:
+            self._process_markers(self._carry)
+
+    def has_ready(self) -> bool:
+        if self.saw_phases:
+            return self.current is not None and self.current.has_ready
+        return self.legacy_has_ready
+
+    def failure_signature(self) -> str | None:
+        if not self.saw_phases:
+            if self.legacy_has_ready:
+                return None
+            for signature in UDS_FAILURE_SIGNATURES:
+                if signature in self.legacy_signatures:
+                    return signature
             return None
+        segment = self.failing_segment()
+        if segment is None or segment.has_ready:
+            return None
+        for signature in UDS_FAILURE_SIGNATURES:
+            if signature in segment.signatures:
+                return signature
+        return None
+
+    def failing_segment(self) -> EditorPhase | None:
+        if not self.saw_phases or not self.segments:
+            return None
+        for segment in reversed(self.segments):
+            if segment.uds_required:
+                return segment
+        return self.segments[-1]
+
+
+def uds_failure_signature(log_path: Path) -> str | None:
+    """Name a log's failing-editor UDS startup signature, or None when it started healthy.
+
+    A failing phase segment that contains its own UDS_READY marker is a post-startup failure,
+    never this corruption. Legacy logs with no phase markers keep the whole-log rule: any
+    signature without any ready marker is eligible. An unreadable log proves no repair.
+    """
+    scanner = EditorPhaseLogScanner(log_path)
+    try:
+        scanner.update()
     except OSError:
         return None
-    return signature
+    return scanner.failure_signature()
 
 
 def logged_project_paths(log_path: Path) -> list[Path]:
@@ -759,17 +896,12 @@ def _same_project_path(left: Path, right: Path) -> bool:
     return left_text == right_text
 
 
-def active_peer_may_share_project(
-    candidate: Worker, candidate_project: Path, workers: list[Worker]
+def active_peer_may_share_project_path(
+    candidate_project: Path, workers: list[Worker], *, excluded: Worker | None = None
 ) -> bool:
-    """Report whether an active peer might use the candidate's project, so deletion must defer.
-
-    A peer whose project cannot be resolved (no artifacts folder, ambiguous or not-yet-logged
-    paths, no fingerprint evidence) counts as potentially sharing: deleting a shared project's
-    DataStore under a running editor would corrupt that editor's startup.
-    """
+    """Report whether an active peer might use the candidate project, so deletion must defer."""
     for peer in workers:
-        if peer is candidate or peer.ended is not None:
+        if peer is excluded or peer.ended is not None:
             continue
         artifacts = peer.mode.parameters.get("ArtifactsPath")
         if not isinstance(artifacts, str) or not artifacts.strip():
@@ -780,6 +912,53 @@ def active_peer_may_share_project(
         if _same_project_path(peer_project, candidate_project):
             return True
     return False
+
+
+def active_peer_may_share_project(
+    candidate: Worker, candidate_project: Path, workers: list[Worker]
+) -> bool:
+    """Report whether an active peer might use the candidate's project, so deletion must defer.
+
+    A peer whose project cannot be resolved (no artifacts folder, ambiguous or not-yet-logged
+    paths, no fingerprint evidence) counts as potentially sharing: deleting a shared project's
+    DataStore under a running editor would corrupt that editor's startup.
+    """
+    return active_peer_may_share_project_path(candidate_project, workers, excluded=candidate)
+
+
+def prelaunch_project_path(mode: Mode) -> Path | None:
+    """Resolve a mode's project before launch without trusting a possibly stale log."""
+    explicit = mode.parameters.get("ProjectPath")
+    if isinstance(explicit, str) and explicit.strip():
+        return Path(explicit.strip())
+    return computed_project_path(mode)
+
+
+def sweep_prelaunch_malformed_meta(mode: Mode, workers: list[Worker]) -> list[Path]:
+    """Remove malformed .meta files before an editor launches into a safely resolved project.
+
+    A malformed .meta can poison a healthy startup into a 300 s asset-refresh stall even when UDS
+    initialises normally and no repair path runs. Skip unresolved, linked, or actively shared
+    projects so a wrong guess never deletes another project's files.
+    """
+    project = prelaunch_project_path(mode)
+    if project is None or not project.name:
+        return []
+    try:
+        if linked_path(project):
+            return []
+    except OSError:
+        return []
+    if active_peer_may_share_project_path(project, workers):
+        return []
+    removed = remove_malformed_meta_files(project)
+    if removed:
+        print(
+            f"::warning::Removed {len(removed)} malformed .meta file(s) from {project} "
+            f"before launching {mode.key}.",
+            flush=True,
+        )
+    return removed
 
 
 def describe_exit(code: int | None) -> str:
@@ -895,7 +1074,10 @@ def capture_exit_evidence(
                 folder.mkdir(parents=True, exist_ok=True)
                 (folder / file_name).write_text(redact_credentials(text)[0], encoding="utf-8")
             except OSError as error:
-                print(f"Could not save {file_name} for {worker.mode.key}: {error}", flush=True)
+                print(
+                    f"Could not save {file_name} for {worker.mode.key}: {error}",
+                    flush=True,
+                )
 
 
 class ExitEvidence:
@@ -1102,12 +1284,27 @@ def run(
         # Editors can connect to a licensing client started by a different
         # mode. Keep the shared process tree until all modes have finished.
         windows_job = create_worker_job()
+        phase_gate_dir = private / "editor-phase-gate"
+        phase_gate_dir.mkdir(parents=True, exist_ok=True)
+        worker_environment = dict(
+            environment, **{EDITOR_PHASE_GATE_ENVIRONMENT: str(phase_gate_dir)}
+        )
         with contextlib.ExitStack() as streams:
             preparation_log = streams.enter_context((private / "activation.log").open("wb"))
             preparation_worker = launch(
-                preparation, private, shell, environment, preparation_log, windows_job
+                preparation,
+                private,
+                shell,
+                worker_environment,
+                preparation_log,
+                windows_job,
             )
-            wait([preparation_worker], started + min(timeout, 600), clock=clock, sleep=sleep)
+            wait(
+                [preparation_worker],
+                started + min(timeout, 600),
+                clock=clock,
+                sleep=sleep,
+            )
             if preparation_worker.process.returncode != 0:
                 raise RuntimeError(
                     "Unity license preparation failed; inspect the private activation log"
@@ -1130,7 +1327,7 @@ def run(
                     initialization,
                     private,
                     shell,
-                    environment,
+                    worker_environment,
                     initialization_log,
                     windows_job,
                 )
@@ -1160,6 +1357,92 @@ def run(
                     if worker.ended is None and worker.process.poll() is not None:
                         worker.ended = clock()
                         note_worker_exit(worker, evidence)
+
+            phase_monitors: dict[int, EditorPhaseLogScanner] = {}
+            phase_queue: list[tuple[Worker, str]] = []
+            queued_phase_ids: set[str] = set()
+            active_phase_gate: tuple[Worker, str] | None = None
+
+            def service_editor_phase_gate() -> None:
+                """Grant one project editor's UDS startup at a time through phase permits."""
+                nonlocal active_phase_gate
+                for worker in workers:
+                    if worker.ended is not None:
+                        continue
+                    monitor = phase_monitors.get(id(worker))
+                    if monitor is None:
+                        monitor = EditorPhaseLogScanner(
+                            Path(str(worker.mode.parameters["ArtifactsPath"]))
+                            / "mode-controller.log"
+                        )
+                        phase_monitors[id(worker)] = monitor
+                    try:
+                        monitor.update()
+                    except OSError:
+                        continue
+                    current = monitor.current
+                    if (
+                        current is not None
+                        and current.uds_required
+                        and not current.has_ready
+                        and not current.ended
+                        and current.invocation_id not in queued_phase_ids
+                    ):
+                        queued_phase_ids.add(current.invocation_id)
+                        phase_queue.append((worker, current.invocation_id))
+                if active_phase_gate is not None:
+                    granted_worker, granted_id = active_phase_gate
+                    monitor = phase_monitors.get(id(granted_worker))
+                    phase = (
+                        next(
+                            (
+                                segment
+                                for segment in reversed(monitor.segments)
+                                if segment.invocation_id == granted_id
+                            ),
+                            None,
+                        )
+                        if monitor is not None
+                        else None
+                    )
+                    if (
+                        granted_worker.ended is not None
+                        or phase is None
+                        or phase.has_ready
+                        or phase.ended
+                    ):
+                        active_phase_gate = None
+                while active_phase_gate is None and phase_queue:
+                    candidate, invocation = phase_queue.pop(0)
+                    if candidate.ended is not None:
+                        continue
+                    monitor = phase_monitors.get(id(candidate))
+                    if monitor is None:
+                        continue
+                    phase = next(
+                        (
+                            segment
+                            for segment in reversed(monitor.segments)
+                            if segment.invocation_id == invocation
+                        ),
+                        None,
+                    )
+                    if (
+                        phase is None
+                        or not phase.uds_required
+                        or phase.has_ready
+                        or phase.ended
+                        or monitor.current is None
+                        or monitor.current.invocation_id != invocation
+                    ):
+                        continue
+                    try:
+                        (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
+                    except OSError:
+                        queued_phase_ids.discard(invocation)
+                        phase_queue.insert(0, (candidate, invocation))
+                        break
+                    active_phase_gate = (candidate, invocation)
 
             pending = sorted(modes, key=lambda mode: WORKER_PRIORITY.index(mode.name))
             # Each mode key enters this set the first time an ended worker is judged for a
@@ -1321,6 +1604,10 @@ def run(
             # queued behind it still awaits its startup first instead of launching unchecked.
             unresolved_startup: tuple[Worker, Path, BinaryIO] | None = None
 
+            def poll_startup_state() -> None:
+                stamp_worker_exits()
+                service_editor_phase_gate()
+
             def await_unresolved_startup() -> None:
                 """Await the tracked worker's startup, warning once if its budget runs out."""
                 nonlocal unresolved_startup
@@ -1338,7 +1625,7 @@ def run(
                     poll_seconds=WORKER_STARTUP_POLL_SECONDS,
                     clock=clock,
                     sleep=sleep,
-                    on_poll=stamp_worker_exits,
+                    on_poll=poll_startup_state,
                 )
                 if startup is WorkerStartup.TIMED_OUT:
                     print(
@@ -1352,6 +1639,7 @@ def run(
             def fill_available_slots() -> bool:
                 """Launch into free slots; report whether any mode still waits for one."""
                 nonlocal unresolved_startup
+                service_editor_phase_gate()
                 queue_uds_datastore_repairs()
                 while pending:
                     # Count exits wait() has recorded, so a slot frees only after the
@@ -1370,6 +1658,7 @@ def run(
                             stamp_worker_exits()
                             raise TimeoutError("Unity mode deadline expired before worker launch")
                     mode = pending.pop(0)
+                    sweep_prelaunch_malformed_meta(mode, workers)
                     folder = Path(str(mode.parameters["ArtifactsPath"]))
                     folder.mkdir(parents=True, exist_ok=True)
                     results_before_launch[mode.key] = file_stamp(folder / "results.xml")
@@ -1379,9 +1668,13 @@ def run(
                         (folder / "mode-controller.log").open("ab" if is_repair else "wb")
                     )
                     worker_logs[mode.key] = stream
-                    launched = launch(mode, private, shell, environment, stream, windows_job)
+                    launched = launch(mode, private, shell, worker_environment, stream, windows_job)
                     workers.append(launched)
-                    unresolved_startup = (launched, folder / "mode-controller.log", stream)
+                    unresolved_startup = (
+                        launched,
+                        folder / "mode-controller.log",
+                        stream,
+                    )
                     # Serialise only startup; test execution stays parallel (#1452, #1144). Barrier every
                     # launch another can follow, slot-filling included, or a refill launches unchecked beside it.
                     if pending and max_workers > 1:

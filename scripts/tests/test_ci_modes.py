@@ -1159,7 +1159,10 @@ def test_worker_exit_is_reported_when_it_happens(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     worker = Worker(
-        Mode("standalone", {"ArtifactsPath": str(tmp_path)}), StubProcess(returncode), 5.0, 19.0
+        Mode("standalone", {"ArtifactsPath": str(tmp_path)}),
+        StubProcess(returncode),
+        5.0,
+        19.0,
     )
     seen: list[Worker] = []
     note_worker_exit(worker, seen.append)
@@ -1189,7 +1192,9 @@ def test_a_failing_evidence_capture_never_escapes_the_exit_note(
     )
 
 
-def test_wait_launches_every_pending_mode_when_workers_exit_at_once(tmp_path: Path) -> None:
+def test_wait_launches_every_pending_mode_when_workers_exit_at_once(
+    tmp_path: Path,
+) -> None:
     pending = ["editmode", "editmode_isolated", "playmode", "standalone"]
     workers: list[Worker] = []
 
@@ -1237,7 +1242,9 @@ def startup_worker(tmp_path: Path, process: StubProcess) -> Worker:
     return Worker(Mode("editmode", {"ArtifactsPath": str(tmp_path)}), process, 0.0)
 
 
-def test_worker_startup_is_ready_at_once_when_marker_already_present(tmp_path: Path) -> None:
+def test_worker_startup_is_ready_at_once_when_marker_already_present(
+    tmp_path: Path,
+) -> None:
     log = tmp_path / "mode-controller.log"
     log.write_text(f"Library Redirect Path: Library/\n{UDS_READY} done\n", encoding="utf-8")
     worker = startup_worker(tmp_path, StubProcess(None))
@@ -1278,7 +1285,9 @@ def test_worker_startup_waits_for_the_marker_before_returning(tmp_path: Path) ->
     assert worker.ended is None
 
 
-def test_worker_startup_returns_exited_without_burning_its_budget(tmp_path: Path) -> None:
+def test_worker_startup_returns_exited_without_burning_its_budget(
+    tmp_path: Path,
+) -> None:
     log = tmp_path / "mode-controller.log"
     log.write_bytes(b"starting\n")
     worker = startup_worker(tmp_path, ScriptedProcess(1, 2))
@@ -1292,7 +1301,105 @@ def test_worker_startup_returns_exited_without_burning_its_budget(tmp_path: Path
     assert worker.ended is None
 
 
-def test_worker_startup_times_out_after_its_budget_without_the_marker(tmp_path: Path) -> None:
+def phase_id(value: int) -> str:
+    return f"{value:032x}"
+
+
+def phase_begin(ordinal: int, phase: str, invocation: str, uds: str = "required") -> str:
+    return f"[uh-editor-phase-v1] begin ordinal={ordinal} id={invocation} phase={phase} uds={uds}\n"
+
+
+def phase_end(ordinal: int, phase: str, invocation: str) -> str:
+    return f"[uh-editor-phase-v1] end ordinal={ordinal} id={invocation} phase={phase}\n"
+
+
+def test_worker_startup_does_not_reuse_an_earlier_editor_phases_ready_marker(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    first = phase_id(1)
+    second = phase_id(2)
+    log.write_text(
+        phase_begin(1, "configure", first)
+        + f"{UDS_READY} configure ready\n"
+        + phase_end(1, "configure", first)
+        + phase_begin(2, "build", second),
+        encoding="utf-8",
+    )
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        if len(clock.sleeps) == 3:
+            with log.open("ab") as stream:
+                stream.write(f"{UDS_READY} build ready\n".encode())
+
+    result = await_worker_startup(
+        worker, log, budget_seconds=30, clock=clock.monotonic, sleep=sleep
+    )
+    assert result is WorkerStartup.READY
+    assert clock.sleeps == [0.25, 0.25, 0.25]
+
+
+def test_worker_startup_times_out_when_only_an_earlier_phase_was_ready(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    first = phase_id(1)
+    second = phase_id(2)
+    log.write_text(
+        phase_begin(1, "configure", first)
+        + f"{UDS_READY} configure ready\n"
+        + phase_end(1, "configure", first)
+        + phase_begin(2, "build", second),
+        encoding="utf-8",
+    )
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker,
+        log,
+        budget_seconds=1.0,
+        poll_seconds=0.25,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert result is WorkerStartup.TIMED_OUT
+    assert clock.sleeps == [0.25] * 4
+
+
+def test_worker_startup_waits_for_a_project_phase_after_auxiliary_editor_phases(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    probe = phase_id(1)
+    configure = phase_id(2)
+    log.write_text(
+        phase_begin(1, "native-startup-probe", probe, "none")
+        + phase_end(1, "native-startup-probe", probe)
+        + phase_begin(2, "configure", configure),
+        encoding="utf-8",
+    )
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+
+    def sleep(seconds: float) -> None:
+        clock.sleep(seconds)
+        if len(clock.sleeps) == 2:
+            with log.open("ab") as stream:
+                stream.write(f"{UDS_READY} configure ready\n".encode())
+
+    result = await_worker_startup(
+        worker, log, budget_seconds=30, clock=clock.monotonic, sleep=sleep
+    )
+    assert result is WorkerStartup.READY
+    assert clock.sleeps == [0.25, 0.25]
+
+
+def test_worker_startup_times_out_after_its_budget_without_the_marker(
+    tmp_path: Path,
+) -> None:
     log = tmp_path / "mode-controller.log"
     log.write_bytes(b"starting\n")
     worker = startup_worker(tmp_path, StubProcess(None))
@@ -1311,7 +1418,9 @@ def test_worker_startup_times_out_after_its_budget_without_the_marker(tmp_path: 
     assert worker.process.poll() is None
 
 
-def test_worker_startup_raises_when_the_overall_deadline_expires_first(tmp_path: Path) -> None:
+def test_worker_startup_raises_when_the_overall_deadline_expires_first(
+    tmp_path: Path,
+) -> None:
     log = tmp_path / "mode-controller.log"
     log.write_bytes(b"starting\n")
     worker = startup_worker(tmp_path, StubProcess(None))
@@ -1357,7 +1466,9 @@ def test_worker_startup_rejects_a_nonpositive_poll_interval(
         await_worker_startup(worker, log, poll_seconds=poll_seconds)
 
 
-def test_worker_startup_runs_on_poll_before_raising_at_the_deadline(tmp_path: Path) -> None:
+def test_worker_startup_runs_on_poll_before_raising_at_the_deadline(
+    tmp_path: Path,
+) -> None:
     log = tmp_path / "mode-controller.log"
     log.write_bytes(b"starting\n")
     worker = startup_worker(tmp_path, StubProcess(None))
@@ -1576,7 +1687,8 @@ def fake_run_inputs(
     private.mkdir()
     session = private / "session.json"
     session.write_text(
-        json.dumps({"State": "activated", "OwnerProcessId": os.getpid()}), encoding="utf-8"
+        json.dumps({"State": "activated", "OwnerProcessId": os.getpid()}),
+        encoding="utf-8",
     )
     modes = [
         Mode(
@@ -1591,7 +1703,10 @@ def fake_run_inputs(
     ]
     preparation = Mode(
         "prepare",
-        {"LicenseSessionPath": str(session), "ArtifactsPath": str(tmp_path / "editmode")},
+        {
+            "LicenseSessionPath": str(session),
+            "ArtifactsPath": str(tmp_path / "editmode"),
+        },
     )
     return modes, preparation, private
 
@@ -2008,6 +2123,286 @@ def run_uds_repair_scenario(
     )
 
 
+class PhaseUdsRepairLaunches(UdsRepairLaunches):
+    """Stand-in launch() that emits phased editor invocations for a repaired worker."""
+
+    def __init__(
+        self,
+        datastores: dict[str, Path],
+        *,
+        first_log: str,
+        second_log: str,
+        peer_log: str,
+    ) -> None:
+        super().__init__(datastores)
+        self._first_log = first_log
+        self._second_log = second_log
+        self._peer_log = peer_log
+
+    def launch(
+        self,
+        mode: Mode,
+        _directory: Path,
+        _shell: str,
+        _environment: dict[str, str],
+        stream: BinaryIO,
+        _job: object,
+    ) -> Worker:
+        self.launches.append(mode.key)
+        if mode.name == "prepare" or mode.name.startswith("initialize-"):
+            return Worker(mode, StubProcess(0), time.monotonic())
+        if mode.key != self._target:
+            stream.write(self._peer_log.encode())
+            stream.flush()
+            return Worker(mode, StubProcess(0), time.monotonic())
+        datastore = self._datastores[mode.key]
+        self.datastore_present_at_target_launch.append(datastore.is_dir())
+        count = len(self.datastore_present_at_target_launch)
+        if count == 1:
+            stream.write(self._first_log.encode())
+            stream.flush()
+            return Worker(mode, StubProcess(1), time.monotonic())
+        stream.write(self._second_log.encode())
+        stream.flush()
+        return Worker(mode, StubProcess(0), time.monotonic())
+
+
+def test_uds_repair_relaunches_after_a_later_phase_corrupts_after_a_healthy_configure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = PhaseUdsRepairLaunches(
+        datastores,
+        first_log=healthy_phase_lines(1, "configure", 1) + corrupted_phase_lines(2, "build", 2),
+        second_log=healthy_phase_lines(1, "configure", 3),
+        peer_log=healthy_phase_lines(1, "test", 4),
+    )
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert launches.real_launches() == ["editmode", "playmode", "editmode"]
+    assert launches.datastore_present_at_target_launch == [True, False]
+    assert "single repair relaunch" in capsys.readouterr().out
+
+
+def test_uds_repair_relaunches_when_configure_corrupts_before_its_phase_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = PhaseUdsRepairLaunches(
+        datastores,
+        first_log=corrupted_phase_lines(1, "configure", 1),
+        second_log=healthy_phase_lines(1, "configure", 3),
+        peer_log=healthy_phase_lines(1, "test", 4),
+    )
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert launches.real_launches() == ["editmode", "playmode", "editmode"]
+    assert launches.datastore_present_at_target_launch == [True, False]
+
+
+def test_uds_repair_never_relaunches_a_later_phase_post_startup_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    launches = PhaseUdsRepairLaunches(
+        datastores,
+        first_log=healthy_phase_lines(1, "configure", 1)
+        + corrupted_phase_lines(2, "build", 2, ready_after=True),
+        second_log=healthy_phase_lines(1, "configure", 3),
+        peer_log=healthy_phase_lines(1, "test", 4),
+    )
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is False
+    assert launches.real_launches() == ["editmode", "playmode"]
+    assert preserved_uds_logs(tmp_path / "editmode") == []
+    assert "single repair relaunch" not in capsys.readouterr().out
+
+
+class GatePhaseProcess(StubProcess):
+    """Simulated wrapper editor phase that requests a controller UDS startup permit."""
+
+    returncode: int | None
+
+    def __init__(
+        self,
+        worker_key: str,
+        worker_index: int,
+        phases: list[tuple[str, str, int]],
+        stream: BinaryIO,
+        gate_dir: Path | None,
+        activity_dir: Path,
+    ) -> None:
+        super().__init__(None)
+        self._worker_key = worker_key
+        self._worker_index = worker_index
+        self._phases = phases
+        self._stream = stream
+        self._gate_dir = gate_dir
+        self._activity_dir = activity_dir
+        self._phase_index = 0
+        self._phase_started = False
+        self._waiting_for_gate = False
+        self._active = False
+        self._polls_until_ready = 0
+        self._ordinal = 0
+        self._phase_name = ""
+        self._invocation = ""
+        self._finished = False
+
+    @property
+    def active_phase_file(self) -> Path:
+        return self._activity_dir / f"active-{self._worker_key}-{self._ordinal}"
+
+    def _record(self, line: str) -> None:
+        with (self._activity_dir / "events.txt").open("a", encoding="utf-8") as output:
+            output.write(line + "\n")
+
+    def _begin_editor_launch(self) -> None:
+        self._record(f"launch {self._worker_key} {self._phase_name} {self._ordinal}")
+        active = sorted(self._activity_dir.glob("active-*"))
+        if active:
+            with (self._activity_dir / "violations.txt").open("a", encoding="utf-8") as output:
+                output.write(
+                    f"{self._worker_key} {self._phase_name} overlapped "
+                    f"{', '.join(path.name for path in active)}\n"
+                )
+        self.active_phase_file.write_text(self._phase_name, encoding="utf-8")
+        self._active = True
+
+    def _finish_phase(self) -> None:
+        self._write(phase_end(self._ordinal, self._phase_name, self._invocation))
+        self._record(f"end {self._worker_key} {self._phase_name} {self._ordinal}")
+        self._phase_index += 1
+        self._phase_started = False
+        self._waiting_for_gate = False
+        self._active = False
+
+    def _start_phase(self) -> None:
+        self._ordinal += 1
+        self._phase_name, uds, delays = self._phases[self._phase_index]
+        self._invocation = phase_id(self._worker_index * 1000 + self._ordinal)
+        self._polls_until_ready = delays
+        self._write(phase_begin(self._ordinal, self._phase_name, self._invocation, uds))
+        self._phase_started = True
+        if uds == "required" and self._gate_dir is not None:
+            self._waiting_for_gate = True
+            self._record(f"wait {self._worker_key} {self._phase_name} {self._ordinal}")
+        else:
+            self._begin_editor_launch()
+
+    def _write(self, text: str) -> None:
+        self._stream.write(text.encode())
+        self._stream.flush()
+
+    def poll(self) -> int | None:
+        if self._finished:
+            self.returncode = 0
+            return 0
+        if self._phase_index >= len(self._phases):
+            self._finished = True
+            self.returncode = 0
+            return 0
+        if not self._phase_started:
+            self._start_phase()
+            return None
+        if self._waiting_for_gate:
+            assert self._gate_dir is not None
+            permit = self._gate_dir / f"{self._invocation}.go"
+            if not permit.is_file():
+                return None
+            permit.unlink()
+            self._waiting_for_gate = False
+            self._begin_editor_launch()
+            return None
+        if self._active:
+            if self._polls_until_ready > 0:
+                self._polls_until_ready -= 1
+                return None
+            self._write(f"{UDS_READY} {self._phase_name} ready\n")
+            self._record(f"ready {self._worker_key} {self._phase_name} {self._ordinal}")
+            self.active_phase_file.unlink()
+            self._finish_phase()
+        return None
+
+
+class PhaseGateLaunches:
+    """Multi-editor worker launches that require controller UDS startup permits."""
+
+    def __init__(self, activity_dir: Path) -> None:
+        self._activity_dir = activity_dir
+        self.launches: list[str] = []
+
+    def real_launches(self) -> list[str]:
+        return [
+            key for key in self.launches if key not in ("prepare",) and "initialize-" not in key
+        ]
+
+    def launch(
+        self,
+        mode: Mode,
+        _directory: Path,
+        _shell: str,
+        environment: dict[str, str],
+        stream: BinaryIO,
+        _job: object,
+    ) -> Worker:
+        self.launches.append(mode.key)
+        if mode.name == "prepare" or mode.name.startswith("initialize-"):
+            return Worker(mode, StubProcess(0), time.monotonic())
+        phases = {
+            "standalone": [("configure", "required", 1), ("build", "required", 1)],
+            "playmode": [("test", "required", 1)],
+        }[mode.name]
+        gate_value = environment.get("UH_EDITOR_PHASE_GATE_DIR")
+        gate_dir = Path(gate_value) if gate_value else None
+        worker_index = 1 if mode.name == "standalone" else 2
+        process = GatePhaseProcess(
+            mode.name, worker_index, phases, stream, gate_dir, self._activity_dir
+        )
+        return Worker(mode, process, time.monotonic())
+
+
+def test_concurrent_workers_serialise_every_editor_phase_uds_initialisation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("standalone", "playmode"))
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(activity)
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.02)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
+    shell = "pwsh"
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=30,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=2,
+    )
+    assert success is True
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    assert "launch standalone configure 1" in events
+    assert "launch standalone build 2" in events
+    assert "launch playmode test 1" in events
+    violations = activity / "violations.txt"
+    assert not violations.exists(), violations.read_text(encoding="utf-8")
+    assert any(line.startswith("wait ") for line in events)
+
+
 def test_uds_repair_relaunches_once_after_deleting_only_the_corrupted_datastore(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2264,7 +2659,8 @@ def test_uds_repair_removes_malformed_meta_files_from_the_repaired_project(
     malformed.write_text("fileFormatVersion: 2\n", encoding="utf-8")
     valid = assets / "Keep.meta"
     valid.write_text(
-        "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n", encoding="utf-8"
+        "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n",
+        encoding="utf-8",
     )
     launches = UdsRepairLaunches(datastores)
     success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
@@ -2272,6 +2668,94 @@ def test_uds_repair_removes_malformed_meta_files_from_the_repaired_project(
     assert not malformed.exists()
     assert valid.is_file()
     assert "malformed .meta file(s)" in capsys.readouterr().out
+
+
+class PrelaunchMetaLaunches(UdsRepairLaunches):
+    """Stand-in launch() that records whether a malformed .meta survived to launch."""
+
+    def __init__(self, malformed: Path) -> None:
+        super().__init__({})
+        self._malformed = malformed
+        self.malformed_present_at_launch: list[bool] = []
+
+    def real_launches(self) -> list[str]:
+        return [
+            key for key in self.launches if key != "prepare" and not key.startswith("initialize-")
+        ]
+
+    def launch(
+        self,
+        mode: Mode,
+        _directory: Path,
+        _shell: str,
+        _environment: dict[str, str],
+        stream: BinaryIO,
+        _job: object,
+    ) -> Worker:
+        self.launches.append(mode.key)
+        if mode.name == "prepare" or mode.name.startswith("initialize-"):
+            return Worker(mode, StubProcess(0), time.monotonic())
+        self.malformed_present_at_launch.append(self._malformed.exists())
+        stream.write(healthy_phase_lines(1, "configure", 1).encode())
+        stream.flush()
+        return Worker(mode, StubProcess(0), time.monotonic())
+
+
+@pytest.mark.parametrize("with_malformed", [True, False], ids=["malformed", "clean"])
+def test_prelaunch_sweep_removes_malformed_meta_without_a_uds_repair(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    with_malformed: bool,
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path, ("editmode",))
+    project = datastores["editmode"].parent.parent
+    assets = project / "Assets"
+    assets.mkdir(parents=True)
+    malformed = assets / "Resources.meta"
+    if with_malformed:
+        malformed.write_text("fileFormatVersion: 2\n", encoding="utf-8")
+    valid = assets / "Keep.meta"
+    valid.write_text(
+        "fileFormatVersion: 2\nguid: 0123456789abcdef0123456789abcdef\n",
+        encoding="utf-8",
+    )
+    launches = PrelaunchMetaLaunches(malformed)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert launches.real_launches() == ["editmode"]
+    assert launches.malformed_present_at_launch == [False]
+    assert not malformed.exists()
+    assert valid.is_file()
+    assert preserved_uds_logs(tmp_path / "editmode") == []
+    output = capsys.readouterr().out
+    assert "single repair relaunch" not in output
+    if with_malformed:
+        assert "malformed .meta file(s)" in output
+    else:
+        assert "malformed .meta" not in output
+
+
+def test_prelaunch_sweep_defers_while_an_active_peer_shares_the_project(tmp_path: Path) -> None:
+    modes, _preparation, _private, datastores = make_uds_repair_inputs(
+        tmp_path, ("editmode", "standalone")
+    )
+    project = datastores["editmode"].parent.parent
+    assets = project / "Assets"
+    assets.mkdir(parents=True)
+    malformed = assets / "Resources.meta"
+    malformed.write_text("fileFormatVersion: 2\n", encoding="utf-8")
+    peer = Worker(
+        Mode(
+            "standalone",
+            {**modes[1].parameters, "ProjectPath": str(project)},
+        ),
+        StubProcess(None),
+        0.0,
+    )
+    removed = run_ci_modes.sweep_prelaunch_malformed_meta(modes[0], [peer])
+    assert removed == []
+    assert malformed.is_file()
 
 
 def test_uds_repair_leaves_store_when_failed_worker_group_has_live_processes(
@@ -2309,7 +2793,10 @@ def test_uds_repair_launch_failure_keeps_the_original_log_in_place(
     assert "Failed to initialise UDS client" in log
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["Outcomes"] == {"editmode": "failure", "playmode": "failure"}
-    assert sorted(worker["Mode"] for worker in receipt["Workers"]) == ["editmode", "playmode"]
+    assert sorted(worker["Mode"] for worker in receipt["Workers"]) == [
+        "editmode",
+        "playmode",
+    ]
     assert "MDB_CORRUPTED" in capsys.readouterr().out
 
 
@@ -2403,6 +2890,71 @@ def test_uds_failure_signature_needs_a_signature_and_no_ready_marker(
     assert uds_failure_signature(tmp_path / "absent.log") is None
 
 
+def healthy_phase_lines(ordinal: int, phase: str, value: int, *, uds: str = "required") -> str:
+    invocation = phase_id(value)
+    return (
+        phase_begin(ordinal, phase, invocation, uds)
+        + f"{UDS_READY} {phase} ready\n"
+        + phase_end(ordinal, phase, invocation)
+    )
+
+
+def corrupted_phase_lines(
+    ordinal: int, phase: str, value: int, *, ready_after: bool = False
+) -> str:
+    invocation = phase_id(value)
+    lines = phase_begin(ordinal, phase, invocation) + UDS_CORRUPTION_LOG
+    if ready_after:
+        lines += f"{UDS_READY} {phase} ready\n"
+    return lines + phase_end(ordinal, phase, invocation)
+
+
+@pytest.mark.parametrize(
+    ("log_text", "expected"),
+    [
+        (
+            healthy_phase_lines(1, "configure", 1) + corrupted_phase_lines(2, "build", 2),
+            "MDB_CORRUPTED",
+        ),
+        (
+            healthy_phase_lines(1, "configure", 1)
+            + corrupted_phase_lines(2, "build", 2, ready_after=True),
+            None,
+        ),
+        (
+            corrupted_phase_lines(1, "configure", 1)
+            + healthy_phase_lines(2, "license-return", 2, uds="none"),
+            "MDB_CORRUPTED",
+        ),
+        (
+            healthy_phase_lines(1, "configure", 1)
+            + healthy_phase_lines(2, "build", 2)
+            + corrupted_phase_lines(3, "test", 3),
+            "MDB_CORRUPTED",
+        ),
+        (
+            healthy_phase_lines(1, "configure", 1)
+            + healthy_phase_lines(2, "build", 2)
+            + corrupted_phase_lines(3, "test", 3, ready_after=True),
+            None,
+        ),
+    ],
+    ids=[
+        "later-phase-corruption-after-healthy-configure",
+        "later-phase-post-startup-failure",
+        "configure-corruption-before-cleanup-return",
+        "third-phase-corruption",
+        "third-phase-post-startup-failure",
+    ],
+)
+def test_uds_failure_signature_judges_the_failing_editor_phase_segment(
+    tmp_path: Path, log_text: str, expected: str | None
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    log.write_text(log_text, encoding="utf-8")
+    assert uds_failure_signature(log) == expected
+
+
 def test_project_generation_fingerprint_matches_the_wrapper_inputs(
     tmp_path: Path,
 ) -> None:
@@ -2493,16 +3045,24 @@ def test_exit_evidence_join_without_a_capture_returns() -> None:
     ExitEvidence({"snapshot.json": ["snapshot"]}).join()
 
 
-def test_exit_evidence_capture_records_failures_apart_and_redacts(tmp_path: Path) -> None:
+def test_exit_evidence_capture_records_failures_apart_and_redacts(
+    tmp_path: Path,
+) -> None:
     worker = Worker(
-        Mode("playmode", {"ArtifactsPath": str(tmp_path / "playmode")}), StubProcess(-1), 0.0, 1.0
+        Mode("playmode", {"ArtifactsPath": str(tmp_path / "playmode")}),
+        StubProcess(-1),
+        0.0,
+        1.0,
     )
     secret = "ghp_" + "a" * 36
 
     def runner(command: list[str]) -> tuple[str, str]:
         if command == ["broken"]:
             raise subprocess.TimeoutExpired("broken", 20)
-        return f'{{"Name": "tool", "Token": "{secret}"}}\n', "warning\n[command exited 2]\n"
+        return (
+            f'{{"Name": "tool", "Token": "{secret}"}}\n',
+            "warning\n[command exited 2]\n",
+        )
 
     capture_exit_evidence(worker, {"a.txt": ["broken"], "b.json": ["fine"]}, runner)
     folder = tmp_path / "playmode"

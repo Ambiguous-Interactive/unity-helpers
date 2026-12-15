@@ -17,6 +17,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $UnityVersion = '6000.6.0f1'
 . (Join-Path $PSScriptRoot '../unity/lib/credential-redaction.ps1')
+. (Join-Path $PSScriptRoot '../unity/lib/editor-phase.ps1')
 . (Join-Path $PSScriptRoot '../unity/lib/native-evidence.ps1')
 
 $scriptRoot = Split-Path -Parent $PSScriptRoot
