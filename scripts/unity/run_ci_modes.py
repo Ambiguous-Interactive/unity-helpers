@@ -714,7 +714,10 @@ class EditorPhaseLogScanner:
 
     def has_ready(self) -> bool:
         if self.saw_phases:
-            return self.current is not None and self.current.uds_required and self.current.has_ready
+            for segment in reversed(self.segments):
+                if segment.uds_required:
+                    return segment.has_ready
+            return False
         return self.legacy_has_ready
 
     def failure_signature(self) -> str | None:

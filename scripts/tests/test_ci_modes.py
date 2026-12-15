@@ -1393,6 +1393,33 @@ def test_worker_startup_auxiliary_ready_marker_does_not_satisfy_required_barrier
     assert result is WorkerStartup.TIMED_OUT
 
 
+def test_worker_startup_keeps_required_phase_ready_after_auxiliary_phase_begins(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    configure = phase_id(1)
+    cleanup = phase_id(2)
+    log.write_text(
+        phase_begin(1, "configure", configure)
+        + f"{UDS_READY} configure ready\n"
+        + phase_end(1, "configure", configure)
+        + phase_begin(2, "license-return", cleanup, "none"),
+        encoding="utf-8",
+    )
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker,
+        log,
+        budget_seconds=30,
+        poll_seconds=0.25,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert result is WorkerStartup.READY
+    assert clock.sleeps == []
+
+
 def test_worker_startup_waits_for_a_project_phase_after_auxiliary_editor_phases(
     tmp_path: Path,
 ) -> None:
