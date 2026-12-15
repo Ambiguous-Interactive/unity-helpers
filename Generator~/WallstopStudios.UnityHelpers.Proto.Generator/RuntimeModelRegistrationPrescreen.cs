@@ -823,7 +823,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
 
             if (designation is SingleVariableDesignationSyntax single)
             {
-                if (single.Identifier.ValueText.Length > 0)
+                if (0 < single.Identifier.ValueText.Length)
                 {
                     names.Add(single.Identifier.ValueText);
                 }
@@ -1440,7 +1440,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 }
 
                 if (
-                    candidate.Scope.Span.Start > invocation.SpanStart
+                    invocation.SpanStart < candidate.Scope.Span.Start
                     || candidate.Scope.Span.End < invocation.Span.End
                 )
                 {
@@ -1476,7 +1476,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 int span = candidate.Scope.Span.Length;
                 if (
                     span < bestSpan
-                    || (span == bestSpan && candidate.DeclarationEnd > best.DeclarationEnd)
+                    || (span == bestSpan && best.DeclarationEnd < candidate.DeclarationEnd)
                 )
                 {
                     best = candidate;
