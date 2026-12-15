@@ -1399,6 +1399,9 @@ def run(
                     return
                 queued_phase_ids.add(invocation)
                 phase_queue[:] = [entry for entry in phase_queue if entry[1] != invocation]
+                if active_phase_gate is not None:
+                    phase_queue.append((worker, invocation))
+                    return
                 try:
                     (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
                 except OSError as error:
