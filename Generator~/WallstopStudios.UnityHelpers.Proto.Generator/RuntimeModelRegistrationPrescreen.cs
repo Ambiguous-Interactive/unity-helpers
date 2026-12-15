@@ -17,6 +17,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         private const string VarIdentifier = "var";
         private const string DeconstructMethodName = "Deconstruct";
         private const string AccessorValueIdentifier = "value";
+        private const string DiscardParameterIdentifier = "_";
 
         private static readonly HashSet<string> NonProtobufTypeNames = new HashSet<string>(
             StringComparer.Ordinal
@@ -550,7 +551,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             SyntaxNode scope = isMember
                 ? FindTypeScope(variableDeclaration)
                 : FindVariableScope(variableDeclaration);
-            int declarationEnd = isMember ? 0 : FindDeclarationEnd(variableDeclaration);
             foreach (VariableDeclaratorSyntax variable in variableDeclaration.Variables)
             {
                 DeclarationRecord record = new DeclarationRecord
@@ -561,7 +561,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     Initializer = variable.Initializer == null ? null : variable.Initializer.Value,
                     InitializerIsDirect = true,
                     Scope = scope,
-                    DeclarationEnd = declarationEnd,
+                    DeclarationEnd = isMember
+                        ? 0
+                        : FindDeclarationEnd(variableDeclaration, variable),
                     IsMember = isMember,
                     IsLocal = !isMember,
                 };
@@ -602,6 +604,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 return;
             }
 
+            if (IsLambdaDiscardParameter(parameter))
+            {
+                return;
+            }
+
             declarations.Add(
                 new DeclarationRecord
                 {
@@ -615,6 +622,48 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     IsParameter = true,
                 }
             );
+        }
+
+        private static bool IsLambdaDiscardParameter(ParameterSyntax parameter)
+        {
+            if (
+                !string.Equals(
+                    parameter.Identifier.ValueText,
+                    DiscardParameterIdentifier,
+                    StringComparison.Ordinal
+                )
+            )
+            {
+                return false;
+            }
+
+            if (
+                !(parameter.Parent is ParameterListSyntax parameterList)
+                || !(
+                    parameterList.Parent is ParenthesizedLambdaExpressionSyntax
+                    || parameterList.Parent is AnonymousMethodExpressionSyntax
+                )
+            )
+            {
+                return false;
+            }
+
+            int discardCount = 0;
+            foreach (ParameterSyntax candidate in parameterList.Parameters)
+            {
+                if (
+                    string.Equals(
+                        candidate.Identifier.ValueText,
+                        DiscardParameterIdentifier,
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    discardCount++;
+                }
+            }
+
+            return 2 <= discardCount;
         }
 
         private static void CollectAccessorParameter(
@@ -1148,24 +1197,23 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             return parent;
         }
 
-        private static int FindDeclarationEnd(VariableDeclarationSyntax declaration)
+        private static int FindDeclarationEnd(
+            VariableDeclarationSyntax declaration,
+            VariableDeclaratorSyntax variable
+        )
         {
             SyntaxNode parent = declaration.Parent;
-            if (parent is LocalDeclarationStatementSyntax localDeclaration)
-            {
-                return localDeclaration.Span.End;
-            }
-
             if (
-                parent is ForStatementSyntax
+                parent is LocalDeclarationStatementSyntax
+                || parent is ForStatementSyntax
                 || parent is UsingStatementSyntax
                 || parent is FixedStatementSyntax
             )
             {
-                return declaration.Span.End;
+                return variable.Span.End;
             }
 
-            return parent == null ? declaration.Span.End : parent.Span.End;
+            return parent == null ? variable.Span.End : parent.Span.End;
         }
 
         private static SyntaxNode FindTypeScope(SyntaxNode node)
@@ -1213,6 +1261,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 if (
                     current is BlockSyntax
                     || current is WhileStatementSyntax
+                    || current is DoStatementSyntax
+                    || current is ForStatementSyntax
+                    || current is ForEachStatementSyntax
+                    || current is ForEachVariableStatementSyntax
+                    || current is CatchClauseSyntax
                     || current is SwitchSectionSyntax
                     || current is SwitchExpressionArmSyntax
                     || current is SimpleLambdaExpressionSyntax

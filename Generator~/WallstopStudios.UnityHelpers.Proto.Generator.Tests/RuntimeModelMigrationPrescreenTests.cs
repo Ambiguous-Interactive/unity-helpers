@@ -1234,6 +1234,121 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 "RuntimeTypeModel.Add"
             ).SetName("RuntimeModelMigrationPrescreen.WhilePatternDoesNotLeakPastLoop");
             yield return new TestCaseData(
+                "ForPatternDoesNotLeakPastLoop",
+                PlainTypes
+                    + @"public class ForPatternConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public void Configure(object input)
+                           {
+                               for (
+                                   ;
+                                   input is global::System.Collections.Generic.List<int> model;
+                               )
+                               {
+                                   break;
+                               }
+
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.ForPatternDoesNotLeakPastLoop");
+            yield return new TestCaseData(
+                "DoPatternDoesNotLeakPastLoop",
+                PlainTypes
+                    + @"public class DoPatternConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public void Configure(object input)
+                           {
+                               do
+                               {
+                                   input = null;
+                               } while (
+                                   input is global::System.Collections.Generic.List<int> model
+                               );
+
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.DoPatternDoesNotLeakPastLoop");
+            yield return new TestCaseData(
+                "CatchFilterPatternDoesNotLeakPastCatch",
+                PlainTypes
+                    + @"public class CatchFilterPatternConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public void Configure(object input)
+                           {
+                               try
+                               {
+                               }
+                               catch (global::System.Exception) when (
+                                   input is global::System.Collections.Generic.List<int> model
+                               )
+                               {
+                               }
+
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.CatchFilterPatternDoesNotLeakPastCatch");
+            yield return new TestCaseData(
+                "DiscardLambdaParametersDoNotShadowField",
+                PlainTypes
+                    + @"public class DiscardLambdaConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel _ =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public void Configure()
+                           {
+                               global::System.Action<
+                                   global::System.Collections.Generic.List<int>,
+                                   global::System.Collections.Generic.List<int>
+                               > register = (
+                                   global::System.Collections.Generic.List<int> _,
+                                   global::System.Collections.Generic.List<int> _
+                               ) => _.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.DiscardLambdaParametersDoNotShadowField");
+            yield return new TestCaseData(
+                "MultiDeclaratorLocalEligibleInLaterInitializer",
+                PlainTypes
+                    + @"public class MultiDeclaratorConfiguration
+                       {
+                           private global::System.Collections.Generic.List<int> model =
+                               new global::System.Collections.Generic.List<int>();
+
+                           public void Configure()
+                           {
+                               global::ProtoBuf.Meta.RuntimeTypeModel model =
+                                       global::ProtoBuf.Meta.RuntimeTypeModel.Create(),
+                                   ignored =
+                                       model.Add(typeof(Plain), false) == null ? null : model;
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName(
+                "RuntimeModelMigrationPrescreen.MultiDeclaratorLocalEligibleInLaterInitializer"
+            );
+            yield return new TestCaseData(
                 "InferredForeachArrayVariable",
                 PlainTypes
                     + @"public class InferredForeachArrayConfiguration
