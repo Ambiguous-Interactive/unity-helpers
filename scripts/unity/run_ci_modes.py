@@ -911,7 +911,9 @@ def active_peer_may_share_project_path(
 ) -> bool:
     """Report whether an active peer might use the candidate project, so deletion must defer."""
     for peer in workers:
-        if peer is excluded or peer.ended is not None:
+        if peer is excluded:
+            continue
+        if peer.ended is not None and worker_process_group_empty(peer):
             continue
         artifacts = peer.mode.parameters.get("ArtifactsPath")
         if not isinstance(artifacts, str) or not artifacts.strip():
@@ -1372,9 +1374,42 @@ def run(
             phase_queue: list[tuple[Worker, str]] = []
             queued_phase_ids: set[str] = set()
             pending_fail_open_grants: dict[str, Worker] = {}
+            pending_timeout_fail_opens: dict[int, tuple[Worker, str | None, int]] = {}
             active_phase_gate: tuple[Worker, str] | None = None
             active_phase_gate_started: float | None = None
             awaiting_startup_worker: Worker | None = None
+
+            def fail_open_phase_permit(worker: Worker, current: EditorPhase) -> None:
+                """Fail open an expired invocation while preserving other active gates."""
+                nonlocal active_phase_gate, active_phase_gate_started
+                invocation = current.invocation_id
+                if (
+                    active_phase_gate is not None
+                    and active_phase_gate[0] is worker
+                    and active_phase_gate[1] == invocation
+                ):
+                    if (
+                        active_phase_gate_started is not None
+                        and clock() - active_phase_gate_started < WORKER_STARTUP_BUDGET_SECONDS
+                    ):
+                        return
+                    active_phase_gate = None
+                    active_phase_gate_started = None
+                if not current.uds_required or current.has_ready or current.ended:
+                    return
+                queued_phase_ids.add(invocation)
+                phase_queue[:] = [entry for entry in phase_queue if entry[1] != invocation]
+                try:
+                    (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
+                except OSError as error:
+                    pending_fail_open_grants[invocation] = worker
+                    print(
+                        f"::warning::Could not grant fail-open UDS startup permit for "
+                        f"{worker.mode.key}: {error}; will retry.",
+                        flush=True,
+                    )
+                else:
+                    pending_fail_open_grants.pop(invocation, None)
 
             def service_editor_phase_gate() -> None:
                 """Grant one project editor's UDS startup at a time through phase permits."""
@@ -1403,6 +1438,29 @@ def run(
                     ):
                         queued_phase_ids.add(current.invocation_id)
                         phase_queue.append((worker, current.invocation_id))
+                for worker_id, (
+                    timed_worker,
+                    expected_invocation,
+                    seen_segments,
+                ) in list(pending_timeout_fail_opens.items()):
+                    if timed_worker.ended is not None:
+                        del pending_timeout_fail_opens[worker_id]
+                        continue
+                    monitor = phase_monitors.get(worker_id)
+                    if monitor is None:
+                        continue
+                    current = monitor.current
+                    if current is None:
+                        continue
+                    if expected_invocation is not None:
+                        if current.invocation_id != expected_invocation:
+                            del pending_timeout_fail_opens[worker_id]
+                            continue
+                    elif len(monitor.segments) > seen_segments:
+                        del pending_timeout_fail_opens[worker_id]
+                        continue
+                    del pending_timeout_fail_opens[worker_id]
+                    fail_open_phase_permit(timed_worker, current)
                 for invocation, candidate in list(pending_fail_open_grants.items()):
                     if candidate.ended is not None:
                         del pending_fail_open_grants[invocation]
@@ -1686,41 +1744,31 @@ def run(
 
             def release_timed_out_phase_gate(worker: Worker, log_path: Path) -> None:
                 """Fail open a timed-out invocation while preserving other active gates."""
-                nonlocal active_phase_gate, active_phase_gate_started
                 monitor = phase_monitors.get(id(worker))
+                expected_invocation = (
+                    monitor.current.invocation_id
+                    if monitor is not None and monitor.current is not None
+                    else None
+                )
+                seen_segments = len(monitor.segments) if monitor is not None else 0
                 if monitor is None:
                     monitor = EditorPhaseLogScanner(log_path)
                     phase_monitors[id(worker)] = monitor
                 try:
                     monitor.update()
                 except OSError:
+                    pending_timeout_fail_opens[id(worker)] = (
+                        worker,
+                        expected_invocation,
+                        seen_segments,
+                    )
                     return
                 current = monitor.current
                 if current is None:
                     return
-                invocation = current.invocation_id
-                if (
-                    active_phase_gate is not None
-                    and active_phase_gate[0] is worker
-                    and active_phase_gate[1] == invocation
-                ):
-                    active_phase_gate = None
-                    active_phase_gate_started = None
-                if not current.uds_required or current.has_ready or current.ended:
+                if expected_invocation is not None and current.invocation_id != expected_invocation:
                     return
-                queued_phase_ids.add(invocation)
-                phase_queue[:] = [entry for entry in phase_queue if entry[1] != invocation]
-                try:
-                    (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
-                except OSError as error:
-                    pending_fail_open_grants[invocation] = worker
-                    print(
-                        f"::warning::Could not grant fail-open UDS startup permit for "
-                        f"{worker.mode.key}: {error}; will retry.",
-                        flush=True,
-                    )
-                else:
-                    pending_fail_open_grants.pop(invocation, None)
+                fail_open_phase_permit(worker, current)
 
             def await_unresolved_startup() -> None:
                 """Await the tracked worker's startup, warning once if its budget runs out."""
@@ -1778,6 +1826,9 @@ def run(
                             raise TimeoutError("Unity mode deadline expired before worker launch")
                     mode = pending.pop(0)
                     sweep_prelaunch_malformed_meta(mode, workers)
+                    if started + timeout <= clock():
+                        stamp_worker_exits()
+                        raise TimeoutError("Unity mode deadline expired before worker launch")
                     folder = Path(str(mode.parameters["ArtifactsPath"]))
                     folder.mkdir(parents=True, exist_ok=True)
                     results_before_launch[mode.key] = file_stamp(folder / "results.xml")

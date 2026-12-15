@@ -2375,6 +2375,10 @@ class GatePhaseProcess(StubProcess):
             self._begin_editor_launch()
             return None
         if self._active:
+            if self._polls_until_ready == -1:
+                self.active_phase_file.unlink()
+                self._finish_phase()
+                return None
             if self._polls_until_ready is None:
                 events_path = self._activity_dir / "events.txt"
                 if (
@@ -2807,6 +2811,65 @@ def test_later_editor_phase_timeout_grants_permit_before_releasing_gate(
         "::warning::Unity mode worker standalone phase build did not report UDS startup" in output
     )
     assert "releasing its startup permit." in output
+
+
+def test_startup_timeout_preserves_recent_phase_grant_until_its_own_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("standalone", "playmode"))
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            "standalone": [("configure", "required", -1), ("build", "required", None)],
+            "playmode": [("test", "required", 0)],
+        },
+        exit_after_events={"standalone": "launch playmode test 1"},
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.02)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.3)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
+    shell = "pwsh"
+    clock = FakeStartupClock()
+    timeout = 5
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=timeout,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=2,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert success is True
+    assert clock.now < timeout
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    assert "launch standalone build 2" in events
+    assert "launch playmode test 1" in events
+    assert events.index("launch standalone build 2") < events.index("launch playmode test 1")
+    output = capsys.readouterr().out
+    assert output.count("did not report UDS startup") == 2
+    assert (
+        output.count(
+            "::warning::Unity mode worker standalone phase build did not report UDS startup"
+        )
+        == 1
+    )
 
 
 def test_permit_write_failure_queues_once_and_does_not_regrant_after_timeout(
@@ -3266,6 +3329,36 @@ def test_prelaunch_sweep_defers_while_an_active_peer_shares_the_project(
         StubProcess(None),
         0.0,
     )
+    removed = run_ci_modes.sweep_prelaunch_malformed_meta(modes[0], [peer])
+    assert removed == []
+    assert malformed.is_file()
+
+
+def test_prelaunch_sweep_defers_while_ended_peer_group_has_live_processes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, _preparation, _private, datastores = make_uds_repair_inputs(
+        tmp_path, ("editmode", "standalone")
+    )
+    project = datastores["editmode"].parent.parent
+    assets = project / "Assets"
+    assets.mkdir(parents=True)
+    malformed = assets / "Resources.meta"
+    malformed.write_text("fileFormatVersion: 2\n", encoding="utf-8")
+    peer = Worker(
+        Mode(
+            "standalone",
+            {**modes[1].parameters, "ProjectPath": str(project)},
+        ),
+        StubProcess(None),
+        0.0,
+    )
+    peer.ended = 0.0
+
+    def live_process_group(_worker: Worker) -> bool:
+        return False
+
+    monkeypatch.setattr(run_ci_modes, "worker_process_group_empty", live_process_group)
     removed = run_ci_modes.sweep_prelaunch_malformed_meta(modes[0], [peer])
     assert removed == []
     assert malformed.is_file()
