@@ -99,6 +99,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void NullDisplayNameAttributeFallsBackToFieldName()
+        {
+            Assert.That(
+                NullDisplayNameFlags.ReadWrite.ToDisplayName(),
+                Is.EqualTo(nameof(NullDisplayNameFlags.ReadWrite))
+            );
+        }
+
+        [Test]
         public void AliasesAreEmittedOnceByComposition()
         {
             string aliasName = AliasedSmallFlags.First.ToDisplayName();
@@ -249,6 +258,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             One = 1,
             Pair = 3,
             Four = 4,
+        }
+
+        [Flags]
+        private enum NullDisplayNameFlags : byte
+        {
+            Read = 1,
+            Write = 2,
+
+            [EnumDisplayName(null)]
+            ReadWrite = Read | Write,
         }
 
         [Flags]

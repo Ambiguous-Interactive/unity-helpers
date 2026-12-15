@@ -528,7 +528,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         out EnumDisplayNameAttribute displayName,
                         inherit: false
                     )
-                        ? displayName.DisplayName
+                        ? displayName.DisplayName ?? field.Name
                         : field.Name;
 
                     if (EnumNumericHelper<T>.TryConvertToUInt64(fieldValues[i], out ulong key))
@@ -557,7 +557,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         out EnumDisplayNameAttribute displayName,
                         inherit: false
                     )
-                        ? displayName.DisplayName
+                        ? displayName.DisplayName ?? field.Name
                         : field.Name;
 
                     if (!EnumNumericHelper<T>.TryConvertToUInt64(fieldValues[i], out ulong key))
@@ -723,7 +723,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             {
                 int candidateCount = 0;
                 ulong union = 0;
-                int outputCapacity = 0;
                 for (int i = 0; i < flagCount; ++i)
                 {
                     ulong flagBits = cache.flagKeys[i];
@@ -734,8 +733,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     candidates[candidateCount] = i;
                     ++candidateCount;
                     union |= flagBits;
-                    string candidateName = cache.flagNames[i];
-                    outputCapacity += candidateName.Length + FlagSeparator.Length;
                 }
                 if (union != remaining)
                 {
@@ -743,6 +740,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     return false;
                 }
 
+                Dictionary<(ulong Mask, int Start), int> memo =
+                    8 < candidateCount ? new Dictionary<(ulong Mask, int Start), int>() : null;
                 int nodes = MaxCompositionSearchNodes;
                 bool exhausted = false;
                 int remainingSlots = MinFlagCount(
@@ -751,6 +750,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     candidates,
                     candidateCount,
                     cache,
+                    memo,
                     ref nodes,
                     ref exhausted
                 );
@@ -760,8 +760,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     return false;
                 }
 
-                output = ArrayPool<char>.Shared.Rent(outputCapacity);
-                int outputLength = 0;
+                Span<int> chosen = stackalloc int[64];
                 int chosenCount = 0;
                 int nextStart = 0;
                 ulong mask = remaining;
@@ -778,6 +777,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                             candidates,
                             candidateCount,
                             cache,
+                            memo,
                             ref nodes,
                             ref exhausted
                         );
@@ -790,14 +790,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         {
                             continue;
                         }
-                        if (0 < chosenCount)
-                        {
-                            FlagSeparator.AsSpan().CopyTo(output.AsSpan(outputLength));
-                            outputLength += FlagSeparator.Length;
-                        }
-                        string flagName = cache.flagNames[index];
-                        flagName.AsSpan().CopyTo(output.AsSpan(outputLength));
-                        outputLength += flagName.Length;
+                        chosen[chosenCount] = index;
                         ++chosenCount;
                         mask = nextMask;
                         nextStart = i + 1;
@@ -810,6 +803,25 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         composed = null;
                         return false;
                     }
+                }
+
+                int outputCapacity = (chosenCount - 1) * FlagSeparator.Length;
+                for (int i = 0; i < chosenCount; ++i)
+                {
+                    outputCapacity += cache.flagNames[chosen[i]].Length;
+                }
+                output = ArrayPool<char>.Shared.Rent(outputCapacity);
+                int outputLength = 0;
+                for (int i = 0; i < chosenCount; ++i)
+                {
+                    if (0 < i)
+                    {
+                        FlagSeparator.AsSpan().CopyTo(output.AsSpan(outputLength));
+                        outputLength += FlagSeparator.Length;
+                    }
+                    string flagName = cache.flagNames[chosen[i]];
+                    flagName.AsSpan().CopyTo(output.AsSpan(outputLength));
+                    outputLength += flagName.Length;
                 }
 
                 composed = new string(output, 0, outputLength);
@@ -831,6 +843,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             int[] candidates,
             int candidateCount,
             EnumDisplayNameCacheData cache,
+            Dictionary<(ulong Mask, int Start), int> memo,
             ref int nodes,
             ref bool exhausted
         )
@@ -838,6 +851,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             if (mask == 0)
             {
                 return 0;
+            }
+            (ulong Mask, int Start) key = (mask, start);
+            if (memo != null && memo.TryGetValue(key, out int cached))
+            {
+                return cached;
             }
             if (exhausted || nodes <= 0)
             {
@@ -861,6 +879,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     candidates,
                     candidateCount,
                     cache,
+                    memo,
                     ref nodes,
                     ref exhausted
                 );
@@ -872,6 +891,10 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 {
                     best = next + 1;
                 }
+            }
+            if (memo != null)
+            {
+                memo[key] = best;
             }
             return best;
         }
