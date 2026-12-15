@@ -1592,6 +1592,39 @@ Use `HasFlagNoAlloc` in:
 - Frequently-called methods
 - Performance-critical code paths
 
+### Enumerating Declared Flags
+
+`flags.GetUniqueFlags()` returns a `UniqueFlagsEnumerator<T>` struct that walks every non-zero
+declared value whose bits are all set in `flags`, in `EnumValues<T>.Values` order. Aliases and
+declared composite values are yielded exactly as declared, zero is skipped, and input bits that no
+member declares are ignored. After cache initialization, `foreach` allocates nothing; the
+enumerator exposes `Current`, `MoveNext`, `GetEnumerator()`, and value equality.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Extension;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+[Flags]
+public enum AccessFlags
+{
+    None = 0,
+    Read = 1,
+    Write = 2,
+    Execute = 4
+}
+
+AccessFlags mask = AccessFlags.Read | AccessFlags.Execute;
+foreach (AccessFlags flag in mask.GetUniqueFlags())
+{
+    Console.WriteLine(flag.ToDisplayName());
+}
+
+AccessFlags all = EnumValues<AccessFlags>.AllFlags;
+```
+
 ### Cached Enum Values and Name Ordering
 
 `EnumValues<T>.Values` in `WallstopStudios.UnityHelpers.Core.Helper` exposes a
@@ -1626,12 +1659,26 @@ retrieve the view where you use it.
 reflection. It uses a bounded array window for dense enums and binary search for sparse enums.
 Aliases are declared values; undeclared flags combinations are not. Cache initialization may allocate.
 
+`EnumValues<T>.AllFlags` returns the bitwise OR of every declared value bit pattern, or `default`
+for an empty enum. Aliases do not change the mask, and signed members contribute their
+sign-extended bits.
+
 `EnumNameCache<T>.TryParse(ReadOnlySpan<char>, out T, StringComparison comparison = StringComparison.Ordinal)`
 accepts declared
 names only. It does not trim whitespace, parse numbers, or combine comma-separated flags names.
 A declared composite flags name is accepted. Parsing scans cached names without allocating.
 With `ignoreCase: true`, comparisons use ordinal case folding; names that differ only by case
 and identify different values are ambiguous and fail. Failure sets the output to `default`.
+
+`EnumNameCache<T>.TryParseWithFallback(ReadOnlySpan<char>, out T, bool ignoreCase = false)` and its
+`StringComparison` overload try that declared-name fast path without allocating first. On a miss
+they fall back to the runtime's `Enum.TryParse` rules for numeric text (including undefined
+values), surrounding whitespace, and comma-separated flag names; failure returns false and resets
+the output to `default`. Undefined comparisons fail closed. Culture comparisons parse declared
+names only; fallback applies only to `Ordinal` and `OrdinalIgnoreCase`. Ambiguous
+case-insensitive declared names still fail instead of delegating to the runtime, including names
+surrounded by whitespace or inside comma-separated flag lists. `TryParse` remains
+declared-name-only.
 
 <!-- doc-sample: compiles -->
 
@@ -1645,6 +1692,10 @@ bool parsed = EnumNameCache<DayOfWeek>.TryParse("Monday".AsSpan(), out DayOfWeek
 bool numeric = EnumNameCache<DayOfWeek>.TryParse("1".AsSpan(), out _); // false
 bool folded = EnumNameCache<DayOfWeek>.TryParse(
     "monday".AsSpan(), out _, StringComparison.OrdinalIgnoreCase);
+bool numericFallback = EnumNameCache<DayOfWeek>.TryParseWithFallback(
+    "1".AsSpan(), out DayOfWeek monday);
+bool foldedFallback = EnumNameCache<DayOfWeek>.TryParseWithFallback(
+    " monday ".AsSpan(), out _, ignoreCase: true);
 ```
 
 When the enum is known only as a `Type`, use `EnumValues.Of(type)` or
@@ -1751,6 +1802,14 @@ Use for:
 - Dropdown labels in UI
 - Localization keys
 - User-facing text that doesn't match code names
+
+For `[Flags]` enums, an exact declared member always wins, including a declared composite or
+`None`. Other combinations select the fewest declared non-zero flags that cover every bit, breaking
+ties by the earliest declared flags, and emit their display names in declaration order joined with
+`", "`. A bounded search limits pathological overlap; if its budget is exhausted, composition still
+emits a deterministic covering set of declared flags. If no declared flags cover every bit, or zero
+has no declared member, the result falls back to `value.ToString("G")`. Small flag enums whose declared bitwise OR fits the 256-slot cache window
+cache composed strings; wide or sparse enums compose per call without growing a cache.
 
 <a id="random-generators"></a>
 

@@ -33,6 +33,10 @@
       Link="Runtime/EnumNameComparer.cs"
     />
     <Compile
+      Include="$(RepoRoot)/Runtime/Core/Helper/UniqueFlagsEnumerator.cs"
+      Link="Runtime/UniqueFlagsEnumerator.cs"
+    />
+    <Compile
       Include="$(RepoRoot)/Runtime/Core/Attributes/EnumDisplayNameAttribute.cs"
       Link="Runtime/EnumDisplayNameAttribute.cs"
     />
@@ -41,8 +45,28 @@
       Link="Runtime/WEnumHelpersAttribute.cs"
     />
     <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumDisplayNameFlagsTests.cs"
+      Link="Runtime/EnumDisplayNameFlagsTests.cs"
+    />
+    <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumFormattingTests.cs"
       Link="Runtime/EnumFormattingTests.cs"
+    />
+    <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumGeneratedFastPathTests.cs"
+      Link="Runtime/EnumGeneratedFastPathTests.cs"
+    />
+    <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedDisplayFlags.cs"
+      Link="Runtime/GeneratedDisplayFlags.cs"
+    />
+    <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumUniqueFlagsTests.cs"
+      Link="Runtime/EnumUniqueFlagsTests.cs"
+    />
+    <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Helper/EnumNameCacheFallbackTests.cs"
+      Link="Runtime/EnumNameCacheFallbackTests.cs"
     />
     <Compile
       Include="$(RepoRoot)/Tests/Runtime/Helper/EnumStrictLookupTests.cs"

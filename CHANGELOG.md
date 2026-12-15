@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add opt-in `WUH032` to report a `System.Linq` import after resolving aliases in their lexical scope ([#1499](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1499)).
 - Add opt-in `WUH033` to report a manual copy loop over exact arrays or lists and name its bulk copy ([#904](https://github.com/Ambiguous-Interactive/unity-helpers/issues/904)).
 - Add `FrameBenchmark` to sample wall-clock, main-thread, render-thread and GPU frame times over a window and summarize them ([#1455](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1455)).
+- Add `EnumDisplayName` composition for undeclared `[Flags]` combinations: exact members win, combinations use the fewest declared flags in declaration order joined with `", "`, and undeclared bits keep the runtime name ([#1546](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1546)).
+- Add `EnumExtensions.GetUniqueFlags<T>` with an allocation-free struct enumerator and `EnumValues<T>.AllFlags` for declared flag masks ([#1547](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1547)).
+- Add `EnumNameCache<T>.TryParseWithFallback` for declared-name fast parsing with BCL numeric, whitespace and comma-separated flag fallback ([#1548](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1548)).
 
 ### Fixed
 

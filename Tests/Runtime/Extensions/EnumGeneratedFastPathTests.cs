@@ -32,6 +32,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void GeneratedDisplayNameComposesFlagsThroughGeneralizedPath()
+        {
+            GeneratedDisplayFlags combined =
+                GeneratedDisplayFlags.First | GeneratedDisplayFlags.Second;
+            string generalized = EnumDisplayNameCache<GeneratedDisplayFlags>.ToDisplayName(
+                combined
+            );
+            Assert.That(generalized, Is.EqualTo("Alpha, Beta"));
+            Assert.That(combined.ToDisplayName(), Is.EqualTo(generalized));
+            Assert.That(
+                GeneratedDisplayFlagsWEnumHelpers.ToDisplayName(combined),
+                Is.EqualTo(generalized)
+            );
+        }
+
+        [Test]
         public void GeneratedFlagCheckMatchesTheRuntime()
         {
             GeneratedFlags value = GeneratedFlags.First | GeneratedFlags.Third;

@@ -5,6 +5,7 @@
 namespace WallstopStudios.UnityHelpers.Core.Extension
 {
     using System;
+    using System.Buffers;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Globalization;
@@ -12,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using System.Reflection;
     using System.Runtime.CompilerServices;
     using System.Runtime.InteropServices;
+    using System.Text;
     using System.Threading;
     using Attributes;
     using Helper;
@@ -142,26 +144,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 value = default;
                 return false;
             }
-            ReadOnlySpan<T> values = EnumValues<T>.Values;
-            bool found = false;
-            T candidate = default;
-            int nameCount = DeclaredNames.Length;
-            for (int i = 0; i < nameCount; ++i)
-            {
-                if (!name.Equals(DeclaredNames[i].AsSpan(), comparison))
-                {
-                    continue;
-                }
-                if (found && !EqualityComparer<T>.Default.Equals(candidate, values[i]))
-                {
-                    value = default;
-                    return false;
-                }
-                candidate = values[i];
-                found = true;
-            }
-            value = candidate;
-            return found;
+            return TryParseDeclaredName(name, comparison, out value, out _);
         }
 
         /// <summary>Parses a declared name using ordinal comparison and optional case folding.</summary>
@@ -171,6 +154,74 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 name,
                 out value,
                 ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+            );
+        }
+
+        /// <summary>Parses a declared name first, then falls back to the runtime's enum parsing rules.</summary>
+        /// <remarks>The declared-name fast path allocates nothing. Fallback accepts numeric text, surrounding whitespace and comma-separated names, and may allocate a string. Undefined comparisons fail closed.</remarks>
+        public static bool TryParseWithFallback(
+            ReadOnlySpan<char> text,
+            out T value,
+            bool ignoreCase = false
+        )
+        {
+            return TryParseWithFallback(
+                text,
+                out value,
+                ignoreCase ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal
+            );
+        }
+
+        /// <summary>Parses a declared name with the requested comparison, then falls back to runtime enum parsing for ordinal comparisons.</summary>
+        /// <remarks>Fallback accepts numeric text, surrounding whitespace and comma-separated flag names; ambiguous case-insensitive tokens in padded or comma-separated input fail. Culture comparisons parse declared names only; undefined comparisons fail closed. Failure resets the output to default.</remarks>
+        public static bool TryParseWithFallback(
+            ReadOnlySpan<char> text,
+            out T value,
+            StringComparison comparison
+        )
+        {
+            if ((uint)StringComparison.OrdinalIgnoreCase < (uint)comparison)
+            {
+                value = default;
+                return false;
+            }
+
+            if (TryParseDeclaredName(text, comparison, out value, out bool ambiguous))
+            {
+                return true;
+            }
+
+            if (
+                ambiguous
+                || (
+                    comparison != StringComparison.Ordinal
+                    && comparison != StringComparison.OrdinalIgnoreCase
+                )
+            )
+            {
+                value = default;
+                return false;
+            }
+
+            if (IsEmptyOrWhitespace(text))
+            {
+                value = default;
+                return false;
+            }
+
+            if (
+                comparison == StringComparison.OrdinalIgnoreCase
+                && HasAmbiguousCaseInsensitiveName(text)
+            )
+            {
+                value = default;
+                return false;
+            }
+
+            return TryParseFallback(
+                text,
+                comparison == StringComparison.OrdinalIgnoreCase,
+                out value
             );
         }
 
@@ -256,6 +307,121 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
             return false;
         }
+
+        private static bool TryParseDeclaredName(
+            ReadOnlySpan<char> name,
+            StringComparison comparison,
+            out T value,
+            out bool ambiguous
+        )
+        {
+            ReadOnlySpan<T> values = EnumValues<T>.Values;
+            bool found = false;
+            T candidate = default;
+            int nameCount = DeclaredNames.Length;
+            for (int i = 0; i < nameCount; ++i)
+            {
+                if (!name.Equals(DeclaredNames[i].AsSpan(), comparison))
+                {
+                    continue;
+                }
+                if (found && !EqualityComparer<T>.Default.Equals(candidate, values[i]))
+                {
+                    value = default;
+                    ambiguous = true;
+                    return false;
+                }
+                candidate = values[i];
+                found = true;
+            }
+            value = candidate;
+            ambiguous = false;
+            return found;
+        }
+
+        private static bool IsEmptyOrWhitespace(ReadOnlySpan<char> text)
+        {
+            if (text.IsEmpty)
+            {
+                return true;
+            }
+
+            foreach (char character in text)
+            {
+                if (!char.IsWhiteSpace(character))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool HasAmbiguousCaseInsensitiveName(ReadOnlySpan<char> text)
+        {
+            int start = 0;
+            for (int index = 0; index <= text.Length; ++index)
+            {
+                if (index != text.Length && text[index] != ',')
+                {
+                    continue;
+                }
+                ReadOnlySpan<char> token = TrimWhitespace(text.Slice(start, index - start));
+                start = index + 1;
+                if (token.IsEmpty)
+                {
+                    continue;
+                }
+                bool found = false;
+                T candidate = default;
+                ReadOnlySpan<T> values = EnumValues<T>.Values;
+                int nameCount = DeclaredNames.Length;
+                for (int i = 0; i < nameCount; ++i)
+                {
+                    if (
+                        !token.Equals(DeclaredNames[i].AsSpan(), StringComparison.OrdinalIgnoreCase)
+                    )
+                    {
+                        continue;
+                    }
+                    if (found && !EqualityComparer<T>.Default.Equals(candidate, values[i]))
+                    {
+                        return true;
+                    }
+                    candidate = values[i];
+                    found = true;
+                }
+            }
+            return false;
+        }
+
+        private static ReadOnlySpan<char> TrimWhitespace(ReadOnlySpan<char> text)
+        {
+            int start = 0;
+            while (start < text.Length && char.IsWhiteSpace(text[start]))
+            {
+                ++start;
+            }
+            int end = text.Length;
+            while (start < end && char.IsWhiteSpace(text[end - 1]))
+            {
+                --end;
+            }
+            return text.Slice(start, end - start);
+        }
+
+        private static bool TryParseFallback(ReadOnlySpan<char> text, bool ignoreCase, out T value)
+        {
+            string textString = text.ToString();
+            if (Enum.TryParse(textString, ignoreCase, out T parsed))
+            {
+                value = parsed;
+                return true;
+            }
+
+            value = default;
+            return false;
+        }
     }
 
     /// <summary>
@@ -268,13 +434,21 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         public readonly bool useArray;
         public readonly ulong minValue;
         public readonly int arrayLength;
+        public readonly bool isFlags;
+        public readonly ulong[] flagKeys;
+        public readonly string[] flagNames;
+        public readonly int flagCount;
 
         public EnumDisplayNameCacheData(
             string[] namesArray,
             ConcurrentDictionary<ulong, string> namesDict,
             bool useArray,
             ulong minValue,
-            int arrayLength
+            int arrayLength,
+            bool isFlags,
+            ulong[] flagKeys,
+            string[] flagNames,
+            int flagCount
         )
         {
             this.namesArray = namesArray;
@@ -282,6 +456,10 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             this.useArray = useArray;
             this.minValue = minValue;
             this.arrayLength = arrayLength;
+            this.isFlags = isFlags;
+            this.flagKeys = flagKeys;
+            this.flagNames = flagNames;
+            this.flagCount = flagCount;
         }
     }
 
@@ -293,18 +471,23 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     /// Uses reflection to extract EnumDisplayNameAttribute values at startup, then caches for fast access.
     /// Falls back to field name if attribute is not present.
     /// Uses array-based lookup for enums with small ranges (≤256 values) and dictionary-based lookup for larger enums.
+    /// Undeclared flags combinations compose the fewest declared display names covering every bit in declaration order joined with ", "; undeclared bits fall back to the runtime format.
     /// Thread-safe with concurrent dictionary operations.
     /// Performance: O(1) lookups for both array and dictionary strategies.
     /// </remarks>
     public static class EnumDisplayNameCache<T>
         where T : unmanaged, Enum
     {
+        private const string FlagSeparator = ", ";
+        private const int MaxCompositionSearchNodes = 16384;
         private static readonly EnumDisplayNameCacheData Cache;
 
         static EnumDisplayNameCache()
         {
             Type type = typeof(T);
+            bool isFlags = type.IsDefined(typeof(FlagsAttribute), inherit: false);
             FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static);
+            SortFieldsByDeclaration(fields);
             int fieldCount = fields.Length;
             T[] fieldValues = new T[fieldCount];
             for (int i = 0; i < fieldCount; ++i)
@@ -317,6 +500,15 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 out ulong windowMinValue,
                 out int windowLength
             );
+            if (useArray && isFlags)
+            {
+                int flagWindowLength = GetSmallFlagWindowLength(EnumValues<T>.Values);
+                if (flagWindowLength != 0)
+                {
+                    windowMinValue = 0;
+                    windowLength = flagWindowLength;
+                }
+            }
 
             string[] namesArray;
             ConcurrentDictionary<ulong, string> namesDict;
@@ -336,7 +528,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         out EnumDisplayNameAttribute displayName,
                         inherit: false
                     )
-                        ? displayName.DisplayName
+                        ? displayName.DisplayName ?? field.Name
                         : field.Name;
 
                     if (EnumNumericHelper<T>.TryConvertToUInt64(fieldValues[i], out ulong key))
@@ -365,7 +557,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         out EnumDisplayNameAttribute displayName,
                         inherit: false
                     )
-                        ? displayName.DisplayName
+                        ? displayName.DisplayName ?? field.Name
                         : field.Name;
 
                     if (!EnumNumericHelper<T>.TryConvertToUInt64(fieldValues[i], out ulong key))
@@ -380,12 +572,77 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 arrayLength = 0;
             }
 
+            ulong[] flagKeys = Array.Empty<ulong>();
+            string[] flagNames = Array.Empty<string>();
+            int flagCount = 0;
+            if (isFlags && fieldCount != 0)
+            {
+                ulong[] candidateKeys = new ulong[fieldCount];
+                string[] candidateNames = new string[fieldCount];
+                for (int i = 0; i < fieldCount; ++i)
+                {
+                    T value = fieldValues[i];
+                    if (!EnumNumericHelper<T>.TryConvertToUInt64(value, out ulong key) || key == 0)
+                    {
+                        continue;
+                    }
+
+                    bool duplicate = false;
+                    for (int j = 0; j < flagCount; ++j)
+                    {
+                        if (candidateKeys[j] == key)
+                        {
+                            duplicate = true;
+                            break;
+                        }
+                    }
+                    if (duplicate)
+                    {
+                        continue;
+                    }
+
+                    string displayName;
+                    if (useArray)
+                    {
+                        ulong index = unchecked(key - minValue);
+                        if (index < (ulong)arrayLength)
+                        {
+                            displayName = namesArray[index];
+                        }
+                        else
+                        {
+                            continue;
+                        }
+                    }
+                    else if (!namesDict.TryGetValue(key, out displayName))
+                    {
+                        continue;
+                    }
+
+                    if (displayName == null)
+                    {
+                        continue;
+                    }
+
+                    candidateKeys[flagCount] = key;
+                    candidateNames[flagCount] = displayName;
+                    ++flagCount;
+                }
+
+                flagKeys = candidateKeys;
+                flagNames = candidateNames;
+            }
+
             Cache = new EnumDisplayNameCacheData(
                 namesArray,
                 namesDict,
                 useArray,
                 minValue,
-                arrayLength
+                arrayLength,
+                isFlags,
+                flagKeys,
+                flagNames,
+                flagCount
             );
         }
 
@@ -409,7 +666,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         return existing;
                     }
 
-                    string generated = value.ToString("G");
+                    string generated = GenerateDisplayName(value, key, cache);
                     string prior = Interlocked.CompareExchange(
                         ref cache.namesArray[index],
                         generated,
@@ -430,7 +687,317 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
             // Cache only declared members; arbitrary values and flag combinations would grow the cache without bound.
 
+            return GenerateDisplayName(value, key, cache);
+        }
+
+        private static string GenerateDisplayName(
+            T value,
+            ulong key,
+            EnumDisplayNameCacheData cache
+        )
+        {
+            if (cache.isFlags && key != 0 && TryComposeDisplayName(key, cache, out string composed))
+            {
+                return composed;
+            }
+
             return value.ToString("G");
+        }
+
+        private static bool TryComposeDisplayName(
+            ulong remaining,
+            EnumDisplayNameCacheData cache,
+            out string composed
+        )
+        {
+            int flagCount = cache.flagCount;
+            if (remaining == 0 || flagCount == 0)
+            {
+                composed = null;
+                return false;
+            }
+
+            int[] candidates = ArrayPool<int>.Shared.Rent(flagCount);
+            char[] output = null;
+            try
+            {
+                int candidateCount = 0;
+                ulong union = 0;
+                for (int i = 0; i < flagCount; ++i)
+                {
+                    ulong flagBits = cache.flagKeys[i];
+                    if (flagBits == 0 || (remaining & flagBits) != flagBits)
+                    {
+                        continue;
+                    }
+                    candidates[candidateCount] = i;
+                    ++candidateCount;
+                    union |= flagBits;
+                }
+                if (union != remaining)
+                {
+                    composed = null;
+                    return false;
+                }
+
+                Dictionary<(ulong Mask, int Start), int> memo =
+                    8 < candidateCount ? new Dictionary<(ulong Mask, int Start), int>() : null;
+                int nodes = MaxCompositionSearchNodes;
+                bool exhausted = false;
+                int remainingSlots = MinFlagCount(
+                    remaining,
+                    0,
+                    candidates,
+                    candidateCount,
+                    cache,
+                    memo,
+                    ref nodes,
+                    ref exhausted
+                );
+                if (remainingSlots == int.MaxValue || exhausted)
+                {
+                    return TryBuildFallbackCover(
+                        candidates,
+                        candidateCount,
+                        cache,
+                        remaining,
+                        out composed
+                    );
+                }
+
+                Span<int> chosen = stackalloc int[64];
+                int chosenCount = 0;
+                int nextStart = 0;
+                ulong mask = remaining;
+                while (0 < remainingSlots)
+                {
+                    bool selected = false;
+                    for (int i = nextStart; i < candidateCount; ++i)
+                    {
+                        int index = candidates[i];
+                        ulong nextMask = mask & ~cache.flagKeys[index];
+                        int needed = MinFlagCount(
+                            nextMask,
+                            i + 1,
+                            candidates,
+                            candidateCount,
+                            cache,
+                            memo,
+                            ref nodes,
+                            ref exhausted
+                        );
+                        if (exhausted)
+                        {
+                            return TryBuildFallbackCover(
+                                candidates,
+                                candidateCount,
+                                cache,
+                                remaining,
+                                out composed
+                            );
+                        }
+                        if (needed != remainingSlots - 1)
+                        {
+                            continue;
+                        }
+                        chosen[chosenCount] = index;
+                        ++chosenCount;
+                        mask = nextMask;
+                        nextStart = i + 1;
+                        --remainingSlots;
+                        selected = true;
+                        break;
+                    }
+                    if (!selected)
+                    {
+                        return TryBuildFallbackCover(
+                            candidates,
+                            candidateCount,
+                            cache,
+                            remaining,
+                            out composed
+                        );
+                    }
+                }
+
+                int outputCapacity = (chosenCount - 1) * FlagSeparator.Length;
+                for (int i = 0; i < chosenCount; ++i)
+                {
+                    outputCapacity += cache.flagNames[chosen[i]].Length;
+                }
+                output = ArrayPool<char>.Shared.Rent(outputCapacity);
+                int outputLength = 0;
+                for (int i = 0; i < chosenCount; ++i)
+                {
+                    if (0 < i)
+                    {
+                        FlagSeparator.AsSpan().CopyTo(output.AsSpan(outputLength));
+                        outputLength += FlagSeparator.Length;
+                    }
+                    string flagName = cache.flagNames[chosen[i]];
+                    flagName.AsSpan().CopyTo(output.AsSpan(outputLength));
+                    outputLength += flagName.Length;
+                }
+
+                composed = new string(output, 0, outputLength);
+                return true;
+            }
+            finally
+            {
+                ArrayPool<int>.Shared.Return(candidates);
+                if (output != null)
+                {
+                    ArrayPool<char>.Shared.Return(output);
+                }
+            }
+        }
+
+        private static bool TryBuildFallbackCover(
+            int[] candidates,
+            int candidateCount,
+            EnumDisplayNameCacheData cache,
+            ulong remaining,
+            out string composed
+        )
+        {
+            int capacity = 0;
+            for (int i = 0; i < candidateCount; ++i)
+            {
+                capacity += cache.flagNames[candidates[i]].Length + FlagSeparator.Length;
+            }
+            char[] output = ArrayPool<char>.Shared.Rent(capacity);
+            try
+            {
+                int outputLength = 0;
+                int appended = 0;
+                ulong covered = 0;
+                for (int i = 0; i < candidateCount; ++i)
+                {
+                    int index = candidates[i];
+                    ulong flagBits = cache.flagKeys[index];
+                    if ((flagBits & ~covered) == 0)
+                    {
+                        continue;
+                    }
+                    if (0 < appended)
+                    {
+                        FlagSeparator.AsSpan().CopyTo(output.AsSpan(outputLength));
+                        outputLength += FlagSeparator.Length;
+                    }
+                    string flagName = cache.flagNames[index];
+                    flagName.AsSpan().CopyTo(output.AsSpan(outputLength));
+                    outputLength += flagName.Length;
+                    covered |= flagBits;
+                    ++appended;
+                }
+                if (covered != remaining)
+                {
+                    composed = null;
+                    return false;
+                }
+                composed = new string(output, 0, outputLength);
+                return true;
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(output);
+            }
+        }
+
+        private static int MinFlagCount(
+            ulong mask,
+            int start,
+            int[] candidates,
+            int candidateCount,
+            EnumDisplayNameCacheData cache,
+            Dictionary<(ulong Mask, int Start), int> memo,
+            ref int nodes,
+            ref bool exhausted
+        )
+        {
+            if (mask == 0)
+            {
+                return 0;
+            }
+            (ulong Mask, int Start) key = (mask, start);
+            if (memo != null && memo.TryGetValue(key, out int cached))
+            {
+                return cached;
+            }
+            if (exhausted || nodes <= 0)
+            {
+                exhausted = true;
+                return int.MaxValue;
+            }
+            --nodes;
+            ulong bit = mask & (0UL - mask);
+            int best = int.MaxValue;
+            for (int i = start; i < candidateCount; ++i)
+            {
+                int index = candidates[i];
+                ulong flagBits = cache.flagKeys[index];
+                if ((flagBits & bit) == 0)
+                {
+                    continue;
+                }
+                int next = MinFlagCount(
+                    mask & ~flagBits,
+                    start,
+                    candidates,
+                    candidateCount,
+                    cache,
+                    memo,
+                    ref nodes,
+                    ref exhausted
+                );
+                if (exhausted)
+                {
+                    return int.MaxValue;
+                }
+                if (next != int.MaxValue && next + 1 < best)
+                {
+                    best = next + 1;
+                }
+            }
+            if (memo != null)
+            {
+                memo[key] = best;
+            }
+            return best;
+        }
+
+        private static int GetSmallFlagWindowLength(ReadOnlySpan<T> values)
+        {
+            ulong mask = 0;
+            foreach (T value in values)
+            {
+                if (
+                    !EnumNumericHelper<T>.TryConvertToUInt64(value, out ulong key)
+                    || EnumLookupStrategy<T>.MaximumArrayLength <= key
+                )
+                {
+                    return 0;
+                }
+                mask |= key;
+            }
+
+            return (int)mask + 1;
+        }
+
+        private static void SortFieldsByDeclaration(FieldInfo[] fields)
+        {
+            try
+            {
+                Array.Sort(fields, CompareFieldDeclaration);
+            }
+            catch (Exception exception)
+                when (exception is NotSupportedException || exception is InvalidOperationException)
+            { }
+        }
+
+        private static int CompareFieldDeclaration(FieldInfo left, FieldInfo right)
+        {
+            return left.MetadataToken.CompareTo(right.MetadataToken);
         }
     }
 
@@ -473,6 +1040,23 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         }
 
         /// <summary>
+        /// Enumerates every declared non-zero flag value whose bits are set in <paramref name="flags"/>.
+        /// </summary>
+        /// <typeparam name="T">The unmanaged enum type.</typeparam>
+        /// <param name="flags">The flag mask to inspect.</param>
+        /// <returns>A struct enumerator over matching declared values in <see cref="EnumValues{T}.Values"/> order.</returns>
+        /// <remarks>
+        /// Aliases and declared composite values are yielded as declared. Zero values and bits not declared by any member are ignored.
+        /// Iterating after cache initialization allocates nothing.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static UniqueFlagsEnumerator<T> GetUniqueFlags<T>(this T flags)
+            where T : unmanaged, Enum
+        {
+            return new UniqueFlagsEnumerator<T>(flags);
+        }
+
+        /// <summary>
         /// Converts an enum value to its display name using the EnumDisplayNameAttribute if present, otherwise the field name.
         /// </summary>
         /// <typeparam name="T">The unmanaged enum type.</typeparam>
@@ -483,7 +1067,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Thread-safe: Yes.
         /// Performance: O(1) - uses cached lookups via EnumDisplayNameCache.
         /// Allocations: Zero for cached values, one string allocation for uncached values on first access.
-        /// Edge cases: Returns ToString("G") for values not in the cache.
+        /// Edge cases: Returns ToString("G") for values not in the cache. Undeclared [Flags] combinations compose the fewest declared display names covering every bit in declaration order, joined with ", ".
         /// </remarks>
         public static string ToDisplayName<T>(this T value)
             where T : unmanaged, Enum
@@ -797,6 +1381,48 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 case TypeCode.Int64:
                 case TypeCode.UInt64:
                     result = MemoryMarshal.Cast<T, ulong>(buffer)[0];
+                    return true;
+                default:
+                    result = default;
+                    return false;
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static bool TryConvertFromUInt64(ulong bits, out T result)
+        {
+            T value = default;
+            Span<T> buffer = MemoryMarshal.CreateSpan(ref value, 1);
+            switch (UnderlyingType)
+            {
+                case TypeCode.SByte:
+                    MemoryMarshal.Cast<T, sbyte>(buffer)[0] = unchecked((sbyte)bits);
+                    result = value;
+                    return true;
+                case TypeCode.Byte:
+                    MemoryMarshal.Cast<T, byte>(buffer)[0] = unchecked((byte)bits);
+                    result = value;
+                    return true;
+                case TypeCode.Int16:
+                    MemoryMarshal.Cast<T, short>(buffer)[0] = unchecked((short)bits);
+                    result = value;
+                    return true;
+                case TypeCode.UInt16:
+                    MemoryMarshal.Cast<T, ushort>(buffer)[0] = unchecked((ushort)bits);
+                    result = value;
+                    return true;
+                case TypeCode.Int32:
+                    MemoryMarshal.Cast<T, int>(buffer)[0] = unchecked((int)bits);
+                    result = value;
+                    return true;
+                case TypeCode.UInt32:
+                    MemoryMarshal.Cast<T, uint>(buffer)[0] = unchecked((uint)bits);
+                    result = value;
+                    return true;
+                case TypeCode.Int64:
+                case TypeCode.UInt64:
+                    MemoryMarshal.Cast<T, ulong>(buffer)[0] = bits;
+                    result = value;
                     return true;
                 default:
                     result = default;
