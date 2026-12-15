@@ -711,6 +711,161 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                   }",
                 "RuntimeTypeModel.Add"
             ).SetName("RuntimeModelMigrationPrescreen.ForeachSimpleCrossTree");
+            yield return new TestCaseData(
+                "BaseMemberBypassesDerivedMemberShadow",
+                PlainTypes
+                    + @"public class BaseConfiguration
+                       {
+                           protected global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+                       }
+
+                       public class DerivedMemberShadowConfiguration : BaseConfiguration
+                       {
+                           private global::System.Collections.Generic.List<int> model =
+                               new global::System.Collections.Generic.List<int>();
+
+                           public void Configure()
+                           {
+                               model.Add(1);
+                               base.model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.BaseMemberBypassesDerivedMemberShadow");
+            yield return new TestCaseData(
+                "BasePropertyBypassesDerivedMemberShadow",
+                PlainTypes
+                    + @"public class BaseConfiguration
+                       {
+                           protected global::ProtoBuf.Meta.RuntimeTypeModel Model { get; } =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+                       }
+
+                       public class DerivedPropertyShadowConfiguration : BaseConfiguration
+                       {
+                           private global::System.Collections.Generic.List<int> Model =
+                               new global::System.Collections.Generic.List<int>();
+
+                           public void Configure()
+                           {
+                               Model.Add(1);
+                               base.Model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.BasePropertyBypassesDerivedMemberShadow");
+            yield return new TestCaseData(
+                "ExtensionDeconstructSplitTree",
+                PlainTypes
+                    + @"public sealed class ModelPair { }
+
+                       public static class ExtensionDeconstructionConfiguration
+                       {
+                           public static void Configure()
+                           {
+                               var (model, value) = ModelHelper.MakePair();
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                @"public static class PairExtensions
+                  {
+                      public static void Deconstruct(
+                          this ModelPair pair,
+                          out ProtoBuf.Meta.RuntimeTypeModel model,
+                          out int value
+                      )
+                      {
+                          model = ProtoBuf.Meta.RuntimeTypeModel.Create();
+                          value = 0;
+                      }
+                  }
+
+                  public static class ModelHelper
+                  {
+                      public static ModelPair MakePair()
+                      {
+                          return new ModelPair();
+                      }
+                  }",
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.ExtensionDeconstructSplitTree");
+            yield return new TestCaseData(
+                "GenericExtensionDeconstructSplitTree",
+                PlainTypes
+                    + @"public sealed class ModelPair<T> { }
+
+                       public static class GenericExtensionDeconstructionConfiguration
+                       {
+                           public static void Configure()
+                           {
+                               var (model, value) = ModelHelper.MakePair();
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                @"public static class PairExtensions
+                  {
+                      public static void Deconstruct<T>(
+                          this ModelPair<T> pair,
+                          out ProtoBuf.Meta.RuntimeTypeModel model,
+                          out T value
+                      )
+                      {
+                          model = ProtoBuf.Meta.RuntimeTypeModel.Create();
+                          value = default(T);
+                      }
+                  }
+
+                  public static class ModelHelper
+                  {
+                      public static ModelPair<int> MakePair()
+                      {
+                          return new ModelPair<int>();
+                      }
+                  }",
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.GenericExtensionDeconstructSplitTree");
+            yield return new TestCaseData(
+                "GlobalUsingAliasExtensionDeconstructSplitTree",
+                PlainTypes
+                    + @"public static class GlobalUsingExtensionDeconstructionConfiguration
+                       {
+                           public static void Configure()
+                           {
+                               var (model, value) = ModelHelper.MakePair();
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                @"global using ModelPairAlias = ModelPair;
+
+                  public sealed class ModelPair { }
+
+                  public static class PairExtensions
+                  {
+                      public static void Deconstruct(
+                          this ModelPair pair,
+                          out ProtoBuf.Meta.RuntimeTypeModel model,
+                          out int value
+                      )
+                      {
+                          model = ProtoBuf.Meta.RuntimeTypeModel.Create();
+                          value = 0;
+                      }
+                  }
+
+                  public static class ModelHelper
+                  {
+                      public static ModelPairAlias MakePair()
+                      {
+                          return new ModelPairAlias();
+                      }
+                  }",
+                "RuntimeTypeModel.Add"
+            ).SetName(
+                "RuntimeModelMigrationPrescreen.GlobalUsingAliasExtensionDeconstructSplitTree"
+            );
         }
 
         private static List<InvocationExpressionSyntax> FindRegistrations(Compilation compilation)
@@ -956,6 +1111,42 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             Assert.AreEqual(1, selected.Count);
             Assert.IsTrue(selected.Contains(compilation.SyntaxTrees.First()));
             Assert.IsFalse(selected.Contains(compilation.SyntaxTrees.Last()));
+        }
+
+        [Test]
+        public void ThisMemberHidingProtobufBaseDoesNotSelectTree()
+        {
+            const string source =
+                @"public class BaseConfiguration
+                  {
+                      protected ProtoBuf.Meta.RuntimeTypeModel model =
+                          ProtoBuf.Meta.RuntimeTypeModel.Create();
+                  }
+
+                  public class DerivedHidingConfiguration : BaseConfiguration
+                  {
+                      private global::System.Collections.Generic.List<int> model =
+                          new global::System.Collections.Generic.List<int>();
+
+                      public void Configure()
+                      {
+                          this.model.Add(1);
+                      }
+                  }";
+            CSharpCompilation compilation = Compile(source);
+            List<InvocationExpressionSyntax> registrations = FindRegistrations(compilation);
+            Assert.IsNotEmpty(registrations);
+            HashSet<SyntaxTree> selected = RuntimeModelRegistrationPrescreen.SelectTrees(
+                compilation,
+                registrations
+            );
+            Assert.IsEmpty(selected);
+            ImmutableArray<Diagnostic> diagnostics = RunGenerator(source);
+            Assert.IsEmpty(
+                diagnostics.Where(diagnostic =>
+                    string.Equals(diagnostic.Id, DiagnosticId, StringComparison.Ordinal)
+                )
+            );
         }
 
         [TestCaseSource(nameof(RegistrationShapes))]

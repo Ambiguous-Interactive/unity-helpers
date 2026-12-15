@@ -223,142 +223,33 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             state.Seeds.Add(RuntimeTypeModelIdentifier);
             state.Seeds.Add(MetaTypeIdentifier);
 
-            bool aliasChanged = true;
-            while (aliasChanged)
+            bool propagationChanged = true;
+            while (propagationChanged)
             {
-                aliasChanged = false;
-                foreach (AliasInfo alias in aliases)
+                propagationChanged = false;
+                if (ResolveAliasSeeds(aliases, state))
                 {
-                    if (state.Seeds.Contains(alias.Name))
-                    {
-                        continue;
-                    }
-
-                    if (ContainsAny(alias.Targets, state.Seeds))
-                    {
-                        state.Seeds.Add(alias.Name);
-                        aliasChanged = true;
-                    }
-                }
-            }
-
-            foreach (StaticImportInfo staticImport in staticImports)
-            {
-                if (!ContainsAny(staticImport.Targets, state.Seeds))
-                {
-                    continue;
+                    propagationChanged = true;
                 }
 
-                if (staticImport.IsGlobal)
+                if (ApplyStaticImports(staticImports, state))
                 {
-                    state.GlobalStaticImport = true;
+                    propagationChanged = true;
                 }
-                else
+
+                if (ResolveTypeBaseSeeds(typeDeclarations, state))
                 {
-                    state.StaticImportTrees.Add(staticImport.Tree);
+                    propagationChanged = true;
                 }
-            }
 
-            bool typeChanged = true;
-            while (typeChanged)
-            {
-                typeChanged = false;
-                foreach (TypeDeclarationSyntax typeDeclaration in typeDeclarations)
+                if (ResolveSeedDeclarations(seedDeclarations, state))
                 {
-                    if (
-                        typeDeclaration.BaseList == null
-                        || state.Seeds.Contains(typeDeclaration.Identifier.ValueText)
-                        || !ContainsSeed(
-                            typeDeclaration.BaseList,
-                            state,
-                            typeDeclaration.SyntaxTree
-                        )
-                    )
-                    {
-                        continue;
-                    }
-
-                    state.Seeds.Add(typeDeclaration.Identifier.ValueText);
-                    typeChanged = true;
+                    propagationChanged = true;
                 }
-            }
 
-            bool seedChanged = true;
-            while (seedChanged)
-            {
-                seedChanged = false;
-                foreach (SeedDeclaration seedDeclaration in seedDeclarations)
+                if (ResolveDeclarationSeeds(state))
                 {
-                    if (seedDeclaration.TypeNode == null)
-                    {
-                        continue;
-                    }
-
-                    if (seedDeclaration.IsGlobal)
-                    {
-                        if (
-                            ContainsSeed(seedDeclaration.TypeNode, state, seedDeclaration.Tree)
-                            && state.Seeds.Add(seedDeclaration.Name)
-                        )
-                        {
-                            seedChanged = true;
-                        }
-                    }
-                    else if (
-                        ContainsSeed(seedDeclaration.TypeNode, state, seedDeclaration.Tree)
-                        && AddTreeSeed(state, seedDeclaration.Tree, seedDeclaration.Name)
-                    )
-                    {
-                        seedChanged = true;
-                    }
-                }
-            }
-
-            bool declarationChanged = true;
-            while (declarationChanged)
-            {
-                declarationChanged = false;
-                foreach (DeclarationRecord declaration in state.Declarations)
-                {
-                    if (declaration.Name.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    bool isSeed = false;
-                    if (declaration.TypeNode != null)
-                    {
-                        isSeed = ContainsSeed(declaration.TypeNode, state, declaration.Tree);
-                    }
-
-                    if (
-                        !isSeed
-                        && declaration.Initializer != null
-                        && (declaration.IsLocal || declaration.IsParameter)
-                    )
-                    {
-                        isSeed = ContainsSeed(declaration.Initializer, state, declaration.Tree);
-                    }
-
-                    if (!isSeed)
-                    {
-                        continue;
-                    }
-
-                    if (declaration.IsMember)
-                    {
-                        if (state.Seeds.Add(declaration.Name))
-                        {
-                            declarationChanged = true;
-                        }
-                    }
-                    else if (
-                        (declaration.IsLocal || declaration.IsParameter)
-                        && AddTreeSeed(state, declaration.Tree, declaration.Name)
-                    )
-                    {
-                        declarationChanged = true;
-                    }
+                    propagationChanged = true;
                 }
             }
 
@@ -412,6 +303,194 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             }
 
             return state;
+        }
+
+        private static bool ResolveAliasSeeds(List<AliasInfo> aliases, PrescreenState state)
+        {
+            bool changed = false;
+            bool progress = true;
+            while (progress)
+            {
+                progress = false;
+                foreach (AliasInfo alias in aliases)
+                {
+                    if (state.Seeds.Contains(alias.Name))
+                    {
+                        continue;
+                    }
+
+                    if (ContainsAny(alias.Targets, state.Seeds))
+                    {
+                        state.Seeds.Add(alias.Name);
+                        progress = true;
+                        changed = true;
+                    }
+                }
+            }
+
+            return changed;
+        }
+
+        private static bool ApplyStaticImports(
+            List<StaticImportInfo> staticImports,
+            PrescreenState state
+        )
+        {
+            bool changed = false;
+            foreach (StaticImportInfo staticImport in staticImports)
+            {
+                if (!ContainsAny(staticImport.Targets, state.Seeds))
+                {
+                    continue;
+                }
+
+                if (staticImport.IsGlobal)
+                {
+                    if (!state.GlobalStaticImport)
+                    {
+                        state.GlobalStaticImport = true;
+                        changed = true;
+                    }
+                }
+                else if (state.StaticImportTrees.Add(staticImport.Tree))
+                {
+                    changed = true;
+                }
+            }
+
+            return changed;
+        }
+
+        private static bool ResolveTypeBaseSeeds(
+            List<TypeDeclarationSyntax> typeDeclarations,
+            PrescreenState state
+        )
+        {
+            bool changed = false;
+            bool progress = true;
+            while (progress)
+            {
+                progress = false;
+                foreach (TypeDeclarationSyntax typeDeclaration in typeDeclarations)
+                {
+                    if (
+                        typeDeclaration.BaseList == null
+                        || state.Seeds.Contains(typeDeclaration.Identifier.ValueText)
+                        || !ContainsSeed(
+                            typeDeclaration.BaseList,
+                            state,
+                            typeDeclaration.SyntaxTree
+                        )
+                    )
+                    {
+                        continue;
+                    }
+
+                    state.Seeds.Add(typeDeclaration.Identifier.ValueText);
+                    progress = true;
+                    changed = true;
+                }
+            }
+
+            return changed;
+        }
+
+        private static bool ResolveSeedDeclarations(
+            List<SeedDeclaration> seedDeclarations,
+            PrescreenState state
+        )
+        {
+            bool changed = false;
+            bool progress = true;
+            while (progress)
+            {
+                progress = false;
+                foreach (SeedDeclaration seedDeclaration in seedDeclarations)
+                {
+                    if (seedDeclaration.TypeNode == null)
+                    {
+                        continue;
+                    }
+
+                    if (seedDeclaration.IsGlobal)
+                    {
+                        if (
+                            ContainsSeed(seedDeclaration.TypeNode, state, seedDeclaration.Tree)
+                            && state.Seeds.Add(seedDeclaration.Name)
+                        )
+                        {
+                            progress = true;
+                            changed = true;
+                        }
+                    }
+                    else if (
+                        ContainsSeed(seedDeclaration.TypeNode, state, seedDeclaration.Tree)
+                        && AddTreeSeed(state, seedDeclaration.Tree, seedDeclaration.Name)
+                    )
+                    {
+                        progress = true;
+                        changed = true;
+                    }
+                }
+            }
+
+            return changed;
+        }
+
+        private static bool ResolveDeclarationSeeds(PrescreenState state)
+        {
+            bool changed = false;
+            bool progress = true;
+            while (progress)
+            {
+                progress = false;
+                foreach (DeclarationRecord declaration in state.Declarations)
+                {
+                    if (declaration.Name.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    bool isSeed = false;
+                    if (declaration.TypeNode != null)
+                    {
+                        isSeed = ContainsSeed(declaration.TypeNode, state, declaration.Tree);
+                    }
+
+                    if (
+                        !isSeed
+                        && declaration.Initializer != null
+                        && (declaration.IsLocal || declaration.IsParameter)
+                    )
+                    {
+                        isSeed = ContainsSeed(declaration.Initializer, state, declaration.Tree);
+                    }
+
+                    if (!isSeed)
+                    {
+                        continue;
+                    }
+
+                    if (declaration.IsMember)
+                    {
+                        if (state.Seeds.Add(declaration.Name))
+                        {
+                            progress = true;
+                            changed = true;
+                        }
+                    }
+                    else if (
+                        (declaration.IsLocal || declaration.IsParameter)
+                        && AddTreeSeed(state, declaration.Tree, declaration.Name)
+                    )
+                    {
+                        progress = true;
+                        changed = true;
+                    }
+                }
+            }
+
+            return changed;
         }
 
         private static void CollectUsingDirective(
@@ -779,13 +858,64 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             }
 
             string typeName = declaringType.Identifier.ValueText;
+            string extendedTypeName = null;
             foreach (ParameterSyntax parameter in parameters.Parameters)
             {
-                if (parameter.Type != null)
+                if (IsExtensionReceiver(parameter) && parameter.Type != null)
                 {
-                    seedDeclarations.Add(new SeedDeclaration(tree, typeName, parameter.Type, true));
+                    extendedTypeName = GetTypeSimpleName(parameter.Type);
+                    break;
                 }
             }
+
+            foreach (ParameterSyntax parameter in parameters.Parameters)
+            {
+                if (parameter.Type == null)
+                {
+                    continue;
+                }
+
+                seedDeclarations.Add(new SeedDeclaration(tree, typeName, parameter.Type, true));
+                if (extendedTypeName != null)
+                {
+                    seedDeclarations.Add(
+                        new SeedDeclaration(tree, extendedTypeName, parameter.Type, true)
+                    );
+                }
+            }
+        }
+
+        private static bool IsExtensionReceiver(ParameterSyntax parameter)
+        {
+            foreach (SyntaxToken modifier in parameter.Modifiers)
+            {
+                if (modifier.IsKind(SyntaxKind.ThisKeyword))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static string GetTypeSimpleName(TypeSyntax type)
+        {
+            if (type is NullableTypeSyntax nullable)
+            {
+                return GetTypeSimpleName(nullable.ElementType);
+            }
+
+            if (type is ArrayTypeSyntax array)
+            {
+                return GetTypeSimpleName(array.ElementType);
+            }
+
+            if (type is NameSyntax name)
+            {
+                return GetRightmostIdentifier(name);
+            }
+
+            return null;
         }
 
         private static TypeDeclarationSyntax FindContainingType(SyntaxNode node)
@@ -1133,6 +1263,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                         return false;
                     }
 
+                    if (IsBaseExpression(memberAccess.Expression))
+                    {
+                        return true;
+                    }
+
                     return !IsShadowedByNonProtobufDeclaration(invocation, name, state, true);
                 }
 
@@ -1197,13 +1332,24 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
 
         private static bool IsThisOrBaseExpression(ExpressionSyntax expression)
         {
+            ExpressionSyntax current = UnwrapParentheses(expression);
+            return current is ThisExpressionSyntax || current is BaseExpressionSyntax;
+        }
+
+        private static bool IsBaseExpression(ExpressionSyntax expression)
+        {
+            return UnwrapParentheses(expression) is BaseExpressionSyntax;
+        }
+
+        private static ExpressionSyntax UnwrapParentheses(ExpressionSyntax expression)
+        {
             ExpressionSyntax current = expression;
             while (current is ParenthesizedExpressionSyntax parenthesized)
             {
                 current = parenthesized.Expression;
             }
 
-            return current is ThisExpressionSyntax || current is BaseExpressionSyntax;
+            return current;
         }
 
         private static bool IsShadowedByNonProtobufDeclaration(
