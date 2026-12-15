@@ -2396,10 +2396,12 @@ class PhaseGateLaunches:
         self.launches.append(mode.key)
         if mode.name == "prepare" or mode.name.startswith("initialize-"):
             return Worker(mode, StubProcess(0), time.monotonic())
-        phases = self._phase_map[mode.name]
+        phases = self._phase_map.get(mode.name)
+        if phases is None:
+            return Worker(mode, StubProcess(0), time.monotonic())
         gate_value = environment.get("UH_EDITOR_PHASE_GATE_DIR")
         gate_dir = Path(gate_value) if gate_value else None
-        worker_index = 1 if mode.name == "standalone" else 2
+        worker_index = {"standalone": 1, "playmode": 2, "editmode_shard": 3}.get(mode.name, 4)
         process = GatePhaseProcess(
             mode.name,
             worker_index,
@@ -2501,9 +2503,115 @@ def test_startup_timeout_fail_open_releases_the_phase_permit_for_the_next_worker
     assert "wait playmode test 1" in events
     assert "launch playmode test 1" in events
     assert "ready playmode test 1" in events
+    assert list((private / "editor-phase-gate").glob("*.go")) == []
     output = capsys.readouterr().out
     assert output.count("did not report UDS startup") == 1
     assert "::warning::Unity mode worker standalone did not report UDS startup" in output
+
+
+def test_startup_timeout_fail_open_grants_a_queued_worker_while_another_gate_remains(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(
+        tmp_path, ("standalone", "playmode", "proto_only")
+    )
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            "standalone": [("configure", "required", 0), ("build", "required", None)],
+            "playmode": [("test", "required", 1)],
+        },
+        exit_after_events={"standalone": "ready playmode test 1"},
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.02)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.3)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
+    shell = "pwsh"
+    started = time.monotonic()
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=3,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=3,
+    )
+    elapsed = time.monotonic() - started
+    assert success is True
+    assert elapsed < 3
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    assert "launch standalone build 2" in events
+    assert "wait playmode test 1" in events
+    assert "launch playmode test 1" in events
+    assert "ready playmode test 1" in events
+    assert events.index("launch standalone build 2") < events.index("launch playmode test 1")
+    assert events.index("launch playmode test 1") < events.index("ready playmode test 1")
+    assert events.index("ready playmode test 1") < events.index("end standalone build 2")
+    violations = (activity / "violations.txt").read_text(encoding="utf-8")
+    assert "playmode test overlapped active-standalone-2" in violations
+    assert list((private / "editor-phase-gate").glob("*.go")) == []
+    output = capsys.readouterr().out
+    assert output.count("did not report UDS startup") == 1
+    assert "::warning::Unity mode worker playmode did not report UDS startup" in output
+
+
+def test_preparation_and_initialization_launches_exclude_the_editor_phase_gate_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("editmode",))
+    environments: dict[str, dict[str, str]] = {}
+
+    def launch(
+        mode: Mode,
+        _directory: Path,
+        _shell: str,
+        environment: dict[str, str],
+        _stream: BinaryIO,
+        _job: object,
+    ) -> Worker:
+        environments[mode.key] = dict(environment)
+        return Worker(mode, StubProcess(0), time.monotonic())
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    monkeypatch.setattr(run_ci_modes, "launch", launch)
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    shell = "pwsh"
+    environment = {"CUSTOM_CONTROL_VALUE": "preserved"}
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment=environment,
+        timeout=5,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+    )
+    assert success is True
+    assert set(environments) == {"prepare", "initialize-editmode", "editmode"}
+    gate_key = run_ci_modes.EDITOR_PHASE_GATE_ENVIRONMENT
+    assert gate_key not in environments["prepare"]
+    assert gate_key not in environments["initialize-editmode"]
+    assert environments["editmode"][gate_key] == str(private / "editor-phase-gate")
+    assert all(env.get("CUSTOM_CONTROL_VALUE") == "preserved" for env in environments.values())
 
 
 def test_uds_repair_relaunches_once_after_deleting_only_the_corrupted_datastore(

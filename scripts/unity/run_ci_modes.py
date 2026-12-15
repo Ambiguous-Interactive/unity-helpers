@@ -1279,12 +1279,12 @@ def run(
     completed = False
     cleanup_failed = False
     windows_job = None
+    phase_gate_dir = private / "editor-phase-gate"
     evidence: ExitEvidence | None = None
     try:
         # Editors can connect to a licensing client started by a different
         # mode. Keep the shared process tree until all modes have finished.
         windows_job = create_worker_job()
-        phase_gate_dir = private / "editor-phase-gate"
         phase_gate_dir.mkdir(parents=True, exist_ok=True)
         worker_environment = dict(
             environment, **{EDITOR_PHASE_GATE_ENVIRONMENT: str(phase_gate_dir)}
@@ -1295,7 +1295,7 @@ def run(
                 preparation,
                 private,
                 shell,
-                worker_environment,
+                environment,
                 preparation_log,
                 windows_job,
             )
@@ -1327,7 +1327,7 @@ def run(
                     initialization,
                     private,
                     shell,
-                    worker_environment,
+                    environment,
                     initialization_log,
                     windows_job,
                 )
@@ -1412,6 +1412,8 @@ def run(
                         or phase.ended
                     ):
                         active_phase_gate = None
+                        with contextlib.suppress(OSError):
+                            (phase_gate_dir / f"{granted_id}.go").unlink(missing_ok=True)
                 while active_phase_gate is None and phase_queue:
                     candidate, invocation = phase_queue.pop(0)
                     if candidate.ended is not None:
@@ -1609,10 +1611,8 @@ def run(
                 service_editor_phase_gate()
 
             def release_timed_out_phase_gate(worker: Worker, log_path: Path) -> None:
-                """Release the permit held by the invocation whose startup barrier timed out."""
+                """Fail open a timed-out invocation while preserving other active gates."""
                 nonlocal active_phase_gate
-                if active_phase_gate is None or active_phase_gate[0] is not worker:
-                    return
                 monitor = phase_monitors.get(id(worker))
                 if monitor is None:
                     monitor = EditorPhaseLogScanner(log_path)
@@ -1622,8 +1622,27 @@ def run(
                 except OSError:
                     return
                 current = monitor.current
-                if current is not None and current.invocation_id == active_phase_gate[1]:
+                if current is None:
+                    return
+                invocation = current.invocation_id
+                if (
+                    active_phase_gate is not None
+                    and active_phase_gate[0] is worker
+                    and active_phase_gate[1] == invocation
+                ):
                     active_phase_gate = None
+                if not current.uds_required or current.has_ready or current.ended:
+                    return
+                queued_phase_ids.add(invocation)
+                phase_queue[:] = [entry for entry in phase_queue if entry[1] != invocation]
+                try:
+                    (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
+                except OSError as error:
+                    print(
+                        f"::warning::Could not grant fail-open UDS startup permit for "
+                        f"{worker.mode.key}: {error}",
+                        flush=True,
+                    )
 
             def await_unresolved_startup() -> None:
                 """Await the tracked worker's startup, warning once if its budget runs out."""
@@ -1790,6 +1809,9 @@ def run(
                 cleanup_failed = True
             if worker.ended is None:
                 worker.ended = clock()
+        for permit in phase_gate_dir.glob("*.go"):
+            with contextlib.suppress(OSError):
+                permit.unlink()
         if windows_job is not None:
             try:
                 windows_job.close()
