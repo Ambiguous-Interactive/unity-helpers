@@ -134,8 +134,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                             fromClause.Type,
                             fromClause.Expression,
                             false,
-                            FindQueryScope(fromClause),
+                            fromClause,
                             fromClause.Span.End,
+                            -1,
                             tree,
                             state.Declarations
                         );
@@ -147,8 +148,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                             null,
                             letClause.Expression,
                             true,
-                            FindQueryScope(letClause),
+                            letClause,
                             letClause.Span.End,
+                            -1,
                             tree,
                             state.Declarations
                         );
@@ -160,8 +162,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                             joinClause.Type,
                             joinClause.InExpression,
                             false,
-                            FindQueryScope(joinClause),
-                            joinClause.Span.End,
+                            joinClause,
+                            joinClause.RightExpression.SpanStart,
+                            joinClause.Into == null ? -1 : joinClause.Into.SpanStart,
                             tree,
                             state.Declarations
                         );
@@ -172,8 +175,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                                 null,
                                 null,
                                 false,
-                                FindQueryScope(joinClause),
+                                joinClause,
                                 joinClause.Into.Identifier.Span.End,
+                                -1,
                                 tree,
                                 state.Declarations
                             );
@@ -188,6 +192,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                             false,
                             continuation,
                             continuation.Identifier.Span.End,
+                            -1,
                             tree,
                             state.Declarations
                         );
@@ -726,8 +731,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             SyntaxNode typeNode,
             SyntaxNode initializer,
             bool initializerIsDirect,
-            SyntaxNode scope,
+            SyntaxNode queryNode,
             int declarationEnd,
+            int scopeEndLimit,
             SyntaxTree tree,
             List<DeclarationRecord> declarations
         )
@@ -735,6 +741,12 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             if (name.Length == 0)
             {
                 return;
+            }
+
+            SyntaxNode scope = FindQueryScope(queryNode, out int scopeStart, out int scopeEnd);
+            if (0 <= scopeEndLimit && scopeEndLimit < scopeEnd)
+            {
+                scopeEnd = scopeEndLimit;
             }
 
             declarations.Add(
@@ -746,28 +758,59 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     Initializer = initializer,
                     InitializerIsDirect = initializerIsDirect,
                     Scope = scope,
+                    ScopeStart = scopeStart,
+                    ScopeEnd = scopeEnd,
                     DeclarationEnd = declarationEnd,
                     IsLocal = true,
                 }
             );
         }
 
-        private static SyntaxNode FindQueryScope(SyntaxNode node)
+        private static SyntaxNode FindQueryScope(
+            SyntaxNode node,
+            out int scopeStart,
+            out int scopeEnd
+        )
         {
+            if (node is QueryContinuationSyntax continuationNode)
+            {
+                scopeStart = continuationNode.SpanStart;
+                scopeEnd = QueryContinuationEnd(continuationNode);
+                return continuationNode;
+            }
+
             for (SyntaxNode current = node.Parent; current != null; current = current.Parent)
             {
-                if (current is QueryExpressionSyntax queryExpression)
-                {
-                    return queryExpression;
-                }
-
                 if (current is QueryContinuationSyntax continuation)
                 {
+                    scopeStart = continuation.SpanStart;
+                    scopeEnd = QueryContinuationEnd(continuation);
                     return continuation;
+                }
+
+                if (current is QueryExpressionSyntax queryExpression)
+                {
+                    scopeStart = queryExpression.SpanStart;
+                    QueryContinuationSyntax queryContinuation =
+                        queryExpression.Body == null ? null : queryExpression.Body.Continuation;
+                    scopeEnd =
+                        queryContinuation == null
+                            ? queryExpression.Span.End
+                            : queryContinuation.SpanStart;
+                    return queryExpression;
                 }
             }
 
+            scopeStart = node.SpanStart;
+            scopeEnd = node.Span.End;
             return node;
+        }
+
+        private static int QueryContinuationEnd(QueryContinuationSyntax continuation)
+        {
+            QueryContinuationSyntax nested =
+                continuation.Body == null ? null : continuation.Body.Continuation;
+            return nested == null ? continuation.Span.End : nested.SpanStart;
         }
 
         private static SyntaxNode FindImplicitParameterContext(ParameterSyntax parameter)
@@ -886,7 +929,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 : null;
             SyntaxNode scope = FindDeclarationExpressionScope(declarationExpression);
             int declarationEnd = declarationExpression.Span.End;
-            bool initializerIsDirect = !IsForEachVariableDeclaration(declarationExpression);
+            bool initializerIsDirect =
+                !(declarationExpression.Designation is ParenthesizedVariableDesignationSyntax)
+                && !IsForEachVariableDeclaration(declarationExpression);
             foreach (string name in names)
             {
                 declarations.Add(
@@ -909,7 +954,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         {
             for (SyntaxNode current = declaration.Parent; current != null; current = current.Parent)
             {
-                if (current is ForEachVariableStatementSyntax)
+                if (
+                    current is ForEachVariableStatementSyntax forEachVariable
+                    && forEachVariable.Variable.Span.Start <= declaration.SpanStart
+                    && declaration.Span.End <= forEachVariable.Variable.Span.End
+                )
                 {
                     return true;
                 }
@@ -929,7 +978,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         {
             for (SyntaxNode current = declaration.Parent; current != null; current = current.Parent)
             {
-                if (current is ForEachVariableStatementSyntax forEachVariable)
+                if (
+                    current is ForEachVariableStatementSyntax forEachVariable
+                    && forEachVariable.Variable.Span.Start <= declaration.SpanStart
+                    && declaration.Span.End <= forEachVariable.Variable.Span.End
+                )
                 {
                     return forEachVariable.Statement;
                 }
@@ -1227,6 +1280,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     current is BlockSyntax
                     || current is SwitchSectionSyntax
                     || current is SwitchExpressionArmSyntax
+                    || current is SimpleLambdaExpressionSyntax
+                    || current is ParenthesizedLambdaExpressionSyntax
+                    || current is AnonymousMethodExpressionSyntax
                     || current is TypeDeclarationSyntax
                     || current is MemberDeclarationSyntax
                 )
@@ -1680,9 +1736,13 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     continue;
                 }
 
+                int candidateScopeStart =
+                    0 <= candidate.ScopeStart ? candidate.ScopeStart : candidate.Scope.Span.Start;
+                int candidateScopeEnd =
+                    0 <= candidate.ScopeEnd ? candidate.ScopeEnd : candidate.Scope.Span.End;
                 if (
-                    invocation.SpanStart < candidate.Scope.Span.Start
-                    || candidate.Scope.Span.End < invocation.Span.End
+                    invocation.SpanStart < candidateScopeStart
+                    || candidateScopeEnd < invocation.Span.End
                 )
                 {
                     continue;
@@ -1698,7 +1758,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 {
                     best = candidate;
                     bestLocal = local;
-                    bestSpan = candidate.Scope.Span.Length;
+                    bestSpan = candidateScopeEnd - candidateScopeStart;
                     continue;
                 }
 
@@ -1708,13 +1768,13 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     {
                         best = candidate;
                         bestLocal = true;
-                        bestSpan = candidate.Scope.Span.Length;
+                        bestSpan = candidateScopeEnd - candidateScopeStart;
                     }
 
                     continue;
                 }
 
-                int span = candidate.Scope.Span.Length;
+                int span = candidateScopeEnd - candidateScopeStart;
                 if (
                     span < bestSpan
                     || (span == bestSpan && best.DeclarationEnd < candidate.DeclarationEnd)
@@ -1890,6 +1950,10 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             internal bool InitializerIsDirect { get; set; }
 
             internal SyntaxNode Scope { get; set; }
+
+            internal int ScopeStart { get; set; } = -1;
+
+            internal int ScopeEnd { get; set; } = -1;
 
             internal int DeclarationEnd { get; set; }
 

@@ -1225,6 +1225,188 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 null,
                 "RuntimeTypeModel.Add"
             ).SetName("RuntimeModelMigrationPrescreen.InferredDeconstructedForeachArrayVariable");
+            yield return new TestCaseData(
+                "QueryContinuationExcludesOuterRangeVariable",
+                @"using System.Linq;"
+                    + PlainTypes
+                    + @"public class QueryContinuationConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel x =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public void Configure()
+                           {
+                               var query =
+                                   from global::System.Collections.Generic.List<int> x in new[]
+                                   {
+                                       new global::System.Collections.Generic.List<int>(),
+                                   }
+                                   select x
+                                   into g
+                                   select x.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.QueryContinuationExcludesOuterRangeVariable");
+            yield return new TestCaseData(
+                "JoinVariableInEqualsRightExpression",
+                @"using System.Linq;"
+                    + PlainTypes
+                    + @"public class JoinRightExpressionConfiguration
+                       {
+                           private global::System.Collections.Generic.List<int> model =
+                               new global::System.Collections.Generic.List<int>();
+
+                           public void Configure()
+                           {
+                               var query =
+                                   from x in new[] { 1 }
+                                   join model in new[]
+                                   {
+                                       global::ProtoBuf.Meta.RuntimeTypeModel.Create(),
+                                   }
+                                       on 0
+                                       equals
+                                           model.Add(typeof(Plain), false) != null ? 1 : 0
+                                   select x;
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.JoinVariableInEqualsRightExpression");
+            yield return new TestCaseData(
+                "LocalDeconstructionArrayNotNonProtobuf",
+                PlainTypes
+                    + @"public static class ArrayModelExtensions
+                       {
+                           public static void Deconstruct(
+                               this global::ProtoBuf.Meta.RuntimeTypeModel[] models,
+                               out global::ProtoBuf.Meta.RuntimeTypeModel model,
+                               out int value
+                           )
+                           {
+                               model = models.Length == 0
+                                   ? global::ProtoBuf.Meta.RuntimeTypeModel.Create()
+                                   : models[0];
+                               value = 0;
+                           }
+                       }
+
+                       public class LocalDeconstructionConfiguration
+                       {
+                           public void Configure()
+                           {
+                               var (model, value) = new[]
+                               {
+                                   global::ProtoBuf.Meta.RuntimeTypeModel.Create(),
+                               };
+                               model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.LocalDeconstructionArrayNotNonProtobuf");
+            yield return new TestCaseData(
+                "ForEachHeaderLambdaDeclarationDoesNotScopeLoopBody",
+                PlainTypes
+                    + @"public class ForEachHeaderLambdaConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           private static bool Try(
+                               out global::System.Collections.Generic.List<int> value
+                           )
+                           {
+                               value = new global::System.Collections.Generic.List<int>();
+                               return true;
+                           }
+
+                           private static (int a, int b)[] Make(
+                               global::System.Func<int, bool> callback
+                           )
+                           {
+                               callback(0);
+                               return new[] { (0, 1) };
+                           }
+
+                           public void Configure()
+                           {
+                               foreach (
+                                   var (a, b) in Make(
+                                       ignored =>
+                                           Try(
+                                               out global::System.Collections.Generic.List<int> model
+                                           )
+                                   )
+                               )
+                               {
+                                   model.Add(typeof(Plain), false);
+                               }
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName(
+                "RuntimeModelMigrationPrescreen.ForEachHeaderLambdaDeclarationDoesNotScopeLoopBody"
+            );
+            yield return new TestCaseData(
+                "NestedQueryContinuationExcludesPreviousRangeVariable",
+                @"using System.Linq;"
+                    + PlainTypes
+                    + @"public class NestedQueryContinuationConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel y =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public void Configure()
+                           {
+                               var query =
+                                   from global::System.Collections.Generic.List<int> x in new[]
+                                   {
+                                       new global::System.Collections.Generic.List<int>(),
+                                   }
+                                   select x
+                                   into g
+                                   from global::System.Collections.Generic.List<int> y in new[]
+                                   {
+                                       new global::System.Collections.Generic.List<int>(),
+                                   }
+                                   select y
+                                   into h
+                                   select y.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName(
+                "RuntimeModelMigrationPrescreen.NestedQueryContinuationExcludesPreviousRangeVariable"
+            );
+            yield return new TestCaseData(
+                "JoinRangeVariableEndsAtGroupJoinInto",
+                @"using System.Linq;"
+                    + PlainTypes
+                    + @"public class JoinIntoScopeConfiguration
+                       {
+                           private global::ProtoBuf.Meta.RuntimeTypeModel model =
+                               global::ProtoBuf.Meta.RuntimeTypeModel.Create();
+
+                           public void Configure()
+                           {
+                               var query =
+                                   from x in new[] { 1 }
+                                   join global::System.Collections.Generic.List<int> model in new[]
+                                   {
+                                       new global::System.Collections.Generic.List<int>(),
+                                   }
+                                       on 0 equals 0 into g
+                                   select model.Add(typeof(Plain), false);
+                           }
+                       }",
+                null,
+                "RuntimeTypeModel.Add"
+            ).SetName("RuntimeModelMigrationPrescreen.JoinRangeVariableEndsAtGroupJoinInto");
         }
 
         private static List<InvocationExpressionSyntax> FindRegistrations(Compilation compilation)
