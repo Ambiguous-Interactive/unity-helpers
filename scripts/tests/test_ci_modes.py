@@ -1987,7 +1987,9 @@ def run_uds_repair_scenario(
         if worker.process.poll() is None:
             worker.forced = True
 
-    def forbid_killpg(_group: int, _sig: int) -> None:
+    def forbid_killpg(_group: int, sig: int) -> None:
+        if sig == 0:
+            raise ProcessLookupError
         raise AssertionError("Scripted UDS repair scenario attempted a real process signal")
 
     monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
@@ -2236,6 +2238,42 @@ def test_uds_repair_preserves_under_a_unique_name_when_attempt_1_exists(
     assert "MDB_CORRUPTED" in preserved_logs[0].read_text(encoding="utf-8")
 
 
+def test_uds_repair_ignores_results_left_by_an_earlier_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+    folder = tmp_path / "editmode"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "results.xml").write_text("<old-run />\n", encoding="utf-8")
+    launches = UdsRepairLaunches(datastores)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is True
+    assert launches.real_launches() == ["editmode", "playmode", "editmode"]
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {"editmode": "success", "playmode": "success"}
+
+
+def test_uds_repair_leaves_store_when_failed_worker_group_has_live_processes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    modes, preparation, private, datastores = make_uds_repair_inputs(tmp_path)
+
+    def live_process_group(_worker: Worker) -> bool:
+        return False
+
+    launches = UdsRepairLaunches(datastores)
+    monkeypatch.setattr(run_ci_modes, "worker_process_group_empty", live_process_group)
+    success = run_uds_repair_scenario(tmp_path, monkeypatch, launches, modes, preparation, private)
+    assert success is False
+    assert launches.real_launches() == ["editmode", "playmode"]
+    assert (datastores["editmode"] / "mdb.dat").is_file()
+    receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
+    assert receipt["Outcomes"] == {"editmode": "failure", "playmode": "success"}
+    assert "process group still has live processes" in capsys.readouterr().out
+
+
 def test_uds_repair_launch_failure_keeps_the_original_log_in_place(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2271,6 +2309,38 @@ def test_uds_repair_launch_waits_for_the_last_workers_startup(
     assert launches.real_launches() == ["editmode", "standalone", "editmode"]
     assert launches.peer_marker_seen_at_launch[-1] is True
     assert launches.peer_polls_at_launch[-1] >= 6
+
+
+def test_refill_does_not_launch_after_barrier_exit_past_deadline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("editmode", "standalone"))
+    launches = FakeLaunches(tmp_path, [(None, 3, 1), (None, 10_000, 0)])
+    clock = FakeStartupClock()
+    stopped: list[Worker] = []
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "stop", stopped.append)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.25)
+    shell = "pwsh"
+    with pytest.raises(TimeoutError, match="Unity mode deadline expired"):
+        run(
+            modes,
+            preparation,
+            private=private,
+            shell=shell,
+            environment={},
+            timeout=0.2,
+            receipt=tmp_path / "receipt.json",
+            output=None,
+            max_workers=2,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
+        )
+    assert "standalone" not in launches.modes
+    assert launches.first_worker is not None
+    assert launches.first_worker in stopped
+    output = capsys.readouterr().out
+    assert output.count("Unity mode worker editmode exited 1 at") == 1
 
 
 def test_uds_repair_relaunches_a_single_last_launched_worker(

@@ -362,6 +362,32 @@ def stop(worker: Worker) -> None:
     process.wait(timeout=30)
 
 
+def worker_process_group_empty(worker: Worker) -> bool:
+    """Report whether a reaped POSIX worker's process group has no live processes left."""
+    if sys.platform == "win32":
+        return True
+    else:  # noqa: RET505 - mypy needs the platform-constant branch for os.killpg.
+        pid = worker.process.pid
+        if pid <= 1:
+            return False
+        try:
+            os.killpg(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
+
+
+def file_stamp(path: Path) -> tuple[int, int] | None:
+    """Return a file's modification stamp, or None when it does not exist."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
 def publish_isolated_evidence(worker: Worker) -> None:
     """Move isolated evidence beside the main results so the verifier reads its real verdict.
 
@@ -1036,6 +1062,7 @@ def run(
     preparation_worker: Worker | None = None
     initializers: list[Worker] = []
     worker_logs: dict[str, BinaryIO] = {}
+    results_before_launch: dict[str, tuple[int, int] | None] = {}
     completed = False
     cleanup_failed = False
     windows_job = None
@@ -1171,11 +1198,10 @@ def run(
                     if signature is None:
                         uds_repair_decided.add(key)
                         continue
-                    try:
-                        has_results = (folder / "results.xml").is_file()
-                    except OSError:
-                        has_results = True
-                    if has_results:
+                    current_results = file_stamp(folder / "results.xml")
+                    if current_results is not None and current_results != results_before_launch.get(
+                        key
+                    ):
                         uds_repair_decided.add(key)
                         continue
                     datastore = corrupted_datastore_path(worker.mode, log_path)
@@ -1191,6 +1217,15 @@ def run(
                     # Defer undecided while an active peer may share this project; later
                     # scans retry once the peer ends or resolves to a different project.
                     if active_peer_may_share_project(worker, datastore.parent.parent, workers):
+                        continue
+                    if not worker_process_group_empty(worker):
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its process group still has live processes; "
+                            f"not deleting {datastore} or relaunching {key}.",
+                            flush=True,
+                        )
+                        uds_repair_decided.add(key)
                         continue
                     uds_repair_decided.add(key)
                     preserved_log = (
@@ -1287,14 +1322,19 @@ def run(
                     if active >= max_workers:
                         return True
                     if started + timeout <= clock():
+                        stamp_worker_exits()
                         raise TimeoutError("Unity mode deadline expired before worker launch")
                     # Resolve the previous launch's startup before this one, whatever mode
                     # this launch is - a repair queued at the front is no exception.
                     if max_workers > 1:
                         await_unresolved_startup()
+                        if started + timeout <= clock():
+                            stamp_worker_exits()
+                            raise TimeoutError("Unity mode deadline expired before worker launch")
                     mode = pending.pop(0)
                     folder = Path(str(mode.parameters["ArtifactsPath"]))
                     folder.mkdir(parents=True, exist_ok=True)
+                    results_before_launch[mode.key] = file_stamp(folder / "results.xml")
                     is_repair = mode.key in repair_launch_keys
                     repair_launch_keys.discard(mode.key)
                     stream = streams.enter_context(
