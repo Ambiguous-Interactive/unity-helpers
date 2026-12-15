@@ -3,10 +3,11 @@
 //
 // The algorithm in this file is Ska Sort, by Malte Skarupke,
 // https://probablydance.com/2016/12/27/i-wrote-a-faster-sorting-algorithm/. This is an adaptation of
-// that work; the design is the original author's. The upstream license is not recorded in this
-// repository. See docs/project/third-party-notices.md.
-// Upstream status: unverified; no upstream source file that can be pinned or license
-// recorded. See scripts/reference-upstreams.json.
+// that work; the design is the original author's. The upstream header declares the Boost Software
+// License 1.0. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/skarupke/ska_sort at commit
+// 2c14d4bf7b667032ed28a481065f721385e33849 (ska_sort.hpp, Boost Software License 1.0). See
+// scripts/reference-upstreams.json for documented deviations.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension
@@ -19,11 +20,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     public static partial class IListExtensions
     {
         /// <summary>
-        /// Sorts the list using Ska Sort, a branch-friendly dual-pivot quicksort inspired by Skarupke’s research.
+        /// Sorts the list using Ska Sort, a branch-friendly three-way single-pivot quicksort inspired by Skarupke’s research.
         /// </summary>
         /// <remarks>
         /// Implementation reference: Ska Sort by Malte Skarupke, https://probablydance.com/2016/12/27/i-wrote-a-faster-sorting-algorithm/.
-        /// This adaptation applies multi-way partitioning with five-position median-of-five pivot selection for ranges of at least 64 elements and tail recursion elimination.
+        /// This adaptation applies three-way single-pivot partitioning with five-position median-of-five pivot selection for ranges of at least 64 elements and tail recursion elimination.
         /// </remarks>
         public static void SkaSort<T, TComparer>(this IList<T> list, TComparer comparer)
             where TComparer : IComparer<T>

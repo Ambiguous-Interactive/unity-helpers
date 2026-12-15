@@ -4,9 +4,10 @@
 // The algorithm in this file is Squirrel Noise, by Squirrel Eiserloh, presented in his GDC talk
 // "Math for Game Programmers: Noise-Based RNG", https://youtu.be/LWFzPP8ZbdU?t=2673. This
 // implementation follows the approach presented there; the design is the original author's. The
-// upstream license is not recorded in this repository. See docs/project/third-party-notices.md.
-// Upstream status: unverified; follows the GDC talk, with no code upstream
-// or license recorded to pin.
+// Squirrel3 source and license are not published (the later SquirrelNoise5 is CC-BY-3.0 US but
+// uses different constants and shifts). See docs/project/third-party-notices.md.
+// Upstream status: published; no Squirrel3 source or license is available to pin. See
+// scripts/reference-upstreams.json.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

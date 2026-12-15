@@ -1,11 +1,13 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
-// The algorithm in this file is greeNsort, by Jens Oehlschlägel, https://www.greensort.org. This is
-// an adaptation of that work; the design is the original author's. The upstream license is not
-// recorded in this repository. See docs/project/third-party-notices.md.
-// Upstream status: unverified; no upstream source file that can be pinned or license
-// recorded. See scripts/reference-upstreams.json.
+// The algorithm in this file is inspired by greeNsort, by Jens Oehlschlägel,
+// https://www.greensort.org. The local stable top-down mergesort with ordered prefix/suffix
+// trimming is an independent implementation of symmetric adaptivity, not a port of a specific
+// greeNsort algorithm. The greeNsort R package's C reference code is BSD-3-Clause
+// (https://github.com/greeNsort/greeNsort.R). See docs/project/third-party-notices.md.
+// Upstream status: published; no single matching upstream source file is pinned. See
+// scripts/reference-upstreams.json.
 
 // ReSharper disable once CheckNamespace
 namespace WallstopStudios.UnityHelpers.Core.Extension

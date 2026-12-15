@@ -2,13 +2,11 @@
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
 // The algorithm in this file is Perlin noise (Improved Noise), by Ken Perlin. The default permutation
-// table and the fade and gradient functions come from his reference implementation. This is an
-// adaptation of that work; the design is the original author's. The upstream license is not recorded
-// in this repository. See docs/project/third-party-notices.md.
-// Upstream status: unverified; Perlin's reference implementation is the
-// source of the table and gradient functions, with no license recorded.
-// Reference: https://en.wikipedia.org/wiki/Perlin_noise
-// (see scripts/reference-upstreams.json).
+// table and quintic fade come from his reference implementation at
+// https://mrl.cs.nyu.edu/~perlin/noise/, which carries a 2002 copyright notice and no license grant.
+// The gradient function is a local 2D adaptation. See docs/project/third-party-notices.md.
+// Upstream status: published; the reference page is not a pinned source file and grants no license.
+// See scripts/reference-upstreams.json.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

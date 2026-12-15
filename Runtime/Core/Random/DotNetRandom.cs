@@ -1,9 +1,10 @@
 // MIT License - Copyright (c) 2024 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
-// Wraps System.Random (Microsoft, MIT License in the .NET runtime,
-// https://github.com/dotnet/runtime); behavior is runtime-dependent, so no
-// single upstream file is pinned (unverified). See scripts/reference-upstreams.json.
+// Wraps the runtime-provided System.Random (Microsoft, MIT License in the .NET runtime,
+// https://github.com/dotnet/runtime). System.Random is a runtime-owned API whose seeded and
+// unseeded implementations differ between Mono and modern .NET, so no single upstream file pins
+// its behavior. See scripts/reference-upstreams.json (status: published, not pinned).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

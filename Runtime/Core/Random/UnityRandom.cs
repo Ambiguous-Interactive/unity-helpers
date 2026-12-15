@@ -2,8 +2,9 @@
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
 // Mirrors UnityEngine.Random (Unity Technologies, documented as Xorshift 128,
-// https://docs.unity3d.com/ScriptReference/Random.html); no upstream source
-// is available to pin (unverified). See scripts/reference-upstreams.json.
+// https://docs.unity3d.com/ScriptReference/Random.html). The engine implementation is proprietary
+// and the public C# reference only declares native extern bindings, so no upstream source is
+// available to pin. See scripts/reference-upstreams.json (status: published).
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {
