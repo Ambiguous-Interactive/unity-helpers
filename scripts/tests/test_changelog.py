@@ -108,6 +108,11 @@ def test_released_long_entries_and_loose_lists_remain_accepted() -> None:
             "- Add an entry.\n  ```text\ncode\n- Wrapped entry.\n  continuation.",
             10,
         ),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n  ```text\n  code\n```\n- Fix an entry.\n  wrapped continuation.",
+            11,
+        ),
     ],
 )
 def test_wrapped_entry_is_an_error_in_every_section(old: str, new: str, entry_line: int) -> None:
@@ -164,6 +169,10 @@ def test_wrapped_entry_is_an_error_in_every_section(old: str, new: str, entry_li
         (
             "- Add an entry.",
             "-   Add an entry.\n  ```text\n## [1.2.0] - 2026-01-01\n  ```\nSeparate prose after the fence.",
+        ),
+        (
+            "- Add an entry.",
+            "- Add an entry.\n  - Detail\n    ```text\n    example\n    ```\nSeparate prose after the fence.",
         ),
     ],
 )

@@ -70,21 +70,29 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
         if line.strip(" \t"):
             while list_containers and indent_width < list_containers[-1]:
                 list_containers.pop()
+        ended_fence: tuple[str, int, int] | None = None
         if fence is not None and fence[2] > 0 and line.strip(" \t") and indent_width < fence[2]:
+            ended_fence = fence
             fence = None
-        fence_indent_ok = "\t" not in indent_prefix and len(indent_prefix) <= 3
+        base_indent = list_containers[-1] if list_containers else 0
+        max_fence_indent = base_indent + 3 if base_indent >= 4 else 3
+        fence_indent_ok = "\t" not in indent_prefix and indent_width <= max_fence_indent
         run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped) if fence_indent_ok else None
         fence_run = run_match[1] if run_match else ""
         fence_tail = run_match[2] if run_match else ""
-        opens_fence = (
-            bool(fence_run) and fence is None and (fence_run[0] == "~" or "`" not in fence_tail)
-        )
+        closing_reference = fence if fence is not None else ended_fence
         closes_fence = (
             bool(fence_run)
-            and fence is not None
-            and fence_run[0] == fence[0]
-            and len(fence_run) >= fence[1]
+            and closing_reference is not None
+            and fence_run[0] == closing_reference[0]
+            and len(fence_run) >= closing_reference[1]
             and not fence_tail.strip(" \t")
+        )
+        opens_fence = (
+            bool(fence_run)
+            and fence is None
+            and not closes_fence
+            and (fence_run[0] == "~" or "`" not in fence_tail)
         )
         if opens_fence or closes_fence:
             container_indent = list_containers[-1] if opens_fence and list_containers else 0
