@@ -756,8 +756,13 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 );
                 if (remainingSlots == int.MaxValue || exhausted)
                 {
-                    composed = null;
-                    return false;
+                    return TryBuildFallbackCover(
+                        candidates,
+                        candidateCount,
+                        cache,
+                        remaining,
+                        out composed
+                    );
                 }
 
                 Span<int> chosen = stackalloc int[64];
@@ -783,8 +788,13 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         );
                         if (exhausted)
                         {
-                            composed = null;
-                            return false;
+                            return TryBuildFallbackCover(
+                                candidates,
+                                candidateCount,
+                                cache,
+                                remaining,
+                                out composed
+                            );
                         }
                         if (needed != remainingSlots - 1)
                         {
@@ -800,8 +810,13 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     }
                     if (!selected)
                     {
-                        composed = null;
-                        return false;
+                        return TryBuildFallbackCover(
+                            candidates,
+                            candidateCount,
+                            cache,
+                            remaining,
+                            out composed
+                        );
                     }
                 }
 
@@ -834,6 +849,58 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 {
                     ArrayPool<char>.Shared.Return(output);
                 }
+            }
+        }
+
+        private static bool TryBuildFallbackCover(
+            int[] candidates,
+            int candidateCount,
+            EnumDisplayNameCacheData cache,
+            ulong remaining,
+            out string composed
+        )
+        {
+            int capacity = 0;
+            for (int i = 0; i < candidateCount; ++i)
+            {
+                capacity += cache.flagNames[candidates[i]].Length + FlagSeparator.Length;
+            }
+            char[] output = ArrayPool<char>.Shared.Rent(capacity);
+            try
+            {
+                int outputLength = 0;
+                int appended = 0;
+                ulong covered = 0;
+                for (int i = 0; i < candidateCount; ++i)
+                {
+                    int index = candidates[i];
+                    ulong flagBits = cache.flagKeys[index];
+                    if ((flagBits & ~covered) == 0)
+                    {
+                        continue;
+                    }
+                    if (0 < appended)
+                    {
+                        FlagSeparator.AsSpan().CopyTo(output.AsSpan(outputLength));
+                        outputLength += FlagSeparator.Length;
+                    }
+                    string flagName = cache.flagNames[index];
+                    flagName.AsSpan().CopyTo(output.AsSpan(outputLength));
+                    outputLength += flagName.Length;
+                    covered |= flagBits;
+                    ++appended;
+                }
+                if (covered != remaining)
+                {
+                    composed = null;
+                    return false;
+                }
+                composed = new string(output, 0, outputLength);
+                return true;
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(output);
             }
         }
 

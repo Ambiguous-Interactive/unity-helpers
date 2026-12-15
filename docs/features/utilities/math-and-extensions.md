@@ -1806,8 +1806,9 @@ Use for:
 For `[Flags]` enums, an exact declared member always wins, including a declared composite or
 `None`. Other combinations select the fewest declared non-zero flags that cover every bit, breaking
 ties by the earliest declared flags, and emit their display names in declaration order joined with
-`", "`. If no declared flags cover every bit, or zero has no declared member, the result falls back
-to `value.ToString("G")`. Small flag enums whose declared bitwise OR fits the 256-slot cache window
+`", "`. A bounded search limits pathological overlap; if its budget is exhausted, composition still
+emits a deterministic covering set of declared flags. If no declared flags cover every bit, or zero
+has no declared member, the result falls back to `value.ToString("G")`. Small flag enums whose declared bitwise OR fits the 256-slot cache window
 cache composed strings; wide or sparse enums compose per call without growing a cache.
 
 <a id="random-generators"></a>

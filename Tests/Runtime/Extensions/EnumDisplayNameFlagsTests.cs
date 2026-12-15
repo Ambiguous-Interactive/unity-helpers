@@ -108,6 +108,37 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void OverlappingGroupsStillComposeWithinSearchBudget()
+        {
+            const ulong allBits = (1UL << 24) - 1;
+            OverlappingGroupFlags value = (OverlappingGroupFlags)allBits;
+            string expected = string.Join(
+                ", ",
+                new[]
+                {
+                    "G1 AB",
+                    "G1 AC",
+                    "G2 AB",
+                    "G2 AC",
+                    "G3 AB",
+                    "G3 AC",
+                    "G4 AB",
+                    "G4 AC",
+                    "G5 AB",
+                    "G5 AC",
+                    "G6 AB",
+                    "G6 AC",
+                    "G7 AB",
+                    "G7 AC",
+                    "G8 AB",
+                    "G8 AC",
+                }
+            );
+
+            Assert.That(value.ToDisplayName(), Is.EqualTo(expected));
+        }
+
+        [Test]
         public void AliasesAreEmittedOnceByComposition()
         {
             string aliasName = AliasedSmallFlags.First.ToDisplayName();
@@ -268,6 +299,85 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
             [EnumDisplayName(null)]
             ReadWrite = Read | Write,
+        }
+
+        [Flags]
+        private enum OverlappingGroupFlags : uint
+        {
+            [Obsolete("Reserved zero value.")]
+            None = 0,
+
+            [EnumDisplayName("G1 AB")]
+            G1AB = 0x3U,
+
+            [EnumDisplayName("G1 AC")]
+            G1AC = 0x5U,
+
+            [EnumDisplayName("G1 BC")]
+            G1BC = 0x6U,
+
+            [EnumDisplayName("G2 AB")]
+            G2AB = 0x18U,
+
+            [EnumDisplayName("G2 AC")]
+            G2AC = 0x28U,
+
+            [EnumDisplayName("G2 BC")]
+            G2BC = 0x30U,
+
+            [EnumDisplayName("G3 AB")]
+            G3AB = 0xC0U,
+
+            [EnumDisplayName("G3 AC")]
+            G3AC = 0x140U,
+
+            [EnumDisplayName("G3 BC")]
+            G3BC = 0x180U,
+
+            [EnumDisplayName("G4 AB")]
+            G4AB = 0x600U,
+
+            [EnumDisplayName("G4 AC")]
+            G4AC = 0xA00U,
+
+            [EnumDisplayName("G4 BC")]
+            G4BC = 0xC00U,
+
+            [EnumDisplayName("G5 AB")]
+            G5AB = 0x3000U,
+
+            [EnumDisplayName("G5 AC")]
+            G5AC = 0x5000U,
+
+            [EnumDisplayName("G5 BC")]
+            G5BC = 0x6000U,
+
+            [EnumDisplayName("G6 AB")]
+            G6AB = 0x18000U,
+
+            [EnumDisplayName("G6 AC")]
+            G6AC = 0x28000U,
+
+            [EnumDisplayName("G6 BC")]
+            G6BC = 0x30000U,
+
+            [EnumDisplayName("G7 AB")]
+            G7AB = 0xC0000U,
+
+            [EnumDisplayName("G7 AC")]
+            G7AC = 0x140000U,
+
+            [EnumDisplayName("G7 BC")]
+            G7BC = 0x180000U,
+
+            [EnumDisplayName("G8 AB")]
+            G8AB = 0x600000U,
+
+            [EnumDisplayName("G8 AC")]
+            G8AC = 0xA00000U,
+
+            [EnumDisplayName("G8 BC")]
+            G8BC = 0xC00000U,
         }
 
         [Flags]
