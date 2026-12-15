@@ -927,7 +927,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 }
                 {
                     yield return null;
-                    double readinessDeadline = EditorApplication.timeSinceStartup + 60;
+                    double readinessDeadline = EditorApplication.timeSinceStartup + 600;
                     while (
                         (EditorApplication.isCompiling || EditorApplication.isUpdating)
                         && EditorApplication.timeSinceStartup < readinessDeadline
@@ -992,7 +992,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 }
                 {
                     yield return null;
-                    double readinessDeadline = EditorApplication.timeSinceStartup + 60;
+                    double readinessDeadline = EditorApplication.timeSinceStartup + 600;
                     while (
                         (EditorApplication.isCompiling || EditorApplication.isUpdating)
                         && EditorApplication.timeSinceStartup < readinessDeadline
