@@ -1,4 +1,4 @@
-"""Validate changelog sections and concise, contiguous unreleased entries."""
+"""Validate changelog sections and concise, single-line entries."""
 
 from __future__ import annotations
 
@@ -35,6 +35,19 @@ def utf16_length(text: str) -> int:
     return len(text.encode("utf-16-le")) // 2
 
 
+def list_content_indent(line: str) -> int:
+    marker = re.match(r"^[ \t]*[-*]([ \t]*)", line)
+    indent = len(line[: len(line) - len(line.lstrip(" \t"))].expandtabs(4))
+    if marker is None:
+        return indent + 2
+    marker_column = len(line[: marker.start(1)].expandtabs(4))
+    spacing_end_column = len(line[: marker.end()].expandtabs(4))
+    spacing_columns = spacing_end_column - marker_column
+    if 1 <= spacing_columns <= 4:
+        return spacing_end_column
+    return marker_column + 1
+
+
 def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     lines = source.splitlines()
     report = Report(lines=len(lines))
@@ -45,10 +58,59 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
     section = ""
     previous_indent: str | None = None
     blank_since_bullet = False
+    bullet_line: int | None = None
+    wrapped_reported = False
+    blank_pending = False
+    fence: tuple[str, int, int] | None = None
+    list_containers: list[int] = []
     for number, line in enumerate(lines, 1):
+        stripped = line.lstrip(" \t")
+        indent_prefix = line[: len(line) - len(stripped)]
+        indent_width = len(indent_prefix.expandtabs(4))
+        if line.strip(" \t"):
+            while list_containers and indent_width < list_containers[-1]:
+                list_containers.pop()
+        ended_fence: tuple[str, int, int] | None = None
+        if fence is not None and fence[2] > 0 and line.strip(" \t") and indent_width < fence[2]:
+            ended_fence = fence
+            fence = None
+        base_indent = list_containers[-1] if list_containers else 0
+        max_fence_indent = base_indent + 3 if base_indent >= 4 else 3
+        fence_indent_ok = "\t" not in indent_prefix and indent_width <= max_fence_indent
+        run_match = re.match(r"(`{3,}|~{3,})(.*)$", stripped) if fence_indent_ok else None
+        fence_run = run_match[1] if run_match else ""
+        fence_tail = run_match[2] if run_match else ""
+        closing_reference = fence if fence is not None else ended_fence
+        closes_fence = (
+            bool(fence_run)
+            and closing_reference is not None
+            and fence_run[0] == closing_reference[0]
+            and len(fence_run) >= closing_reference[1]
+            and not fence_tail.strip(" \t")
+        )
+        opens_fence = (
+            bool(fence_run)
+            and fence is None
+            and not closes_fence
+            and (fence_run[0] == "~" or "`" not in fence_tail)
+        )
+        if opens_fence or closes_fence:
+            container_indent = list_containers[-1] if opens_fence and list_containers else 0
+            fence = (fence_run[0], len(fence_run), container_indent) if opens_fence else None
+            bullet_line = None
+            wrapped_reported = False
+            blank_pending = False
+            previous_indent = None
+            blank_since_bullet = False
+            continue
+        if fence is not None:
+            continue
         if re.match(r"^#{2,3}\s", line):
             previous_indent = None
             blank_since_bullet = False
+            bullet_line = None
+            wrapped_reported = False
+            blank_pending = False
         if re.fullmatch(r"##\s+\[Unreleased\]\s*", line, re.IGNORECASE):
             unreleased_line = number
             section = "Unreleased"
@@ -92,7 +154,32 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
             report.errors.append(
                 f"Line {number}: Empty bullet list item detected. Remove the stray list marker or add entry text."
             )
-        bullet = re.match(r"^(\s*)[-*]\s+\S", line)
+        thematic_break = re.fullmatch(r"\s*([-*_])(?:\s*\1){2,}\s*", line)
+        bullet = None if thematic_break else re.match(r"^(\s*)[-*]\s+\S", line)
+        if bullet:
+            bullet_line = number
+            list_containers.append(list_content_indent(line))
+            wrapped_reported = False
+            blank_pending = False
+        elif not line.strip(" \t"):
+            blank_pending = bullet_line is not None
+        elif (
+            thematic_break
+            or re.fullmatch(r"\s*[-*]\s*", line)
+            or re.match(r"^\s*#{1,6}(?:\s|$)", line)
+            or re.match(r"^##[^\s]|^###[^\s]", line)
+            or (blank_pending and len(indent_prefix.expandtabs(4)) < 2)
+        ):
+            bullet_line = None
+            wrapped_reported = False
+            blank_pending = False
+        elif bullet_line is not None and not wrapped_reported:
+            blank_pending = False
+            report.errors.append(
+                f"Line {bullet_line}: Changelog entry wraps onto line {number}. "
+                "Keep each entry on a single line."
+            )
+            wrapped_reported = True
         if section == "Unreleased":
             if bullet:
                 rendered = rendered_entry(line)
@@ -108,7 +195,7 @@ def analyze(source: str, maximum_entry_length: int = 300) -> Report:
                     )
                 previous_indent = indent
                 blank_since_bullet = False
-            elif not line.strip():
+            elif not line.strip(" \t"):
                 if previous_indent is not None:
                     blank_since_bullet = True
             else:

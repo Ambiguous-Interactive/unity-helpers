@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import hashlib
 import json
 import math
 import os
@@ -19,12 +20,14 @@ import threading
 import time
 import uuid
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO, cast
 
 from credential_patterns import redact_credentials
 from desktop_worker import create_worker_job
 from editmode_shards import merge_results, partition_assemblies
+from project_workspace import workspace
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -319,24 +322,101 @@ def launch(
 
 
 def stop(worker: Worker) -> None:
-    """Reap a timed-out worker's process tree before central cleanup can run."""
-    if worker.process.poll() is not None:
+    """Reap a timed-out worker's process tree before central cleanup can run.
+
+    Refuses non-positive PIDs and, on POSIX, any process group this controller did not create.
+    ``launch()`` starts every worker as its own session leader (PID == PGID), so a process
+    whose group does not match its PID is not ours to signal. This keeps a malformed or
+    scripted process object from ever targeting PID/PGID 1 (container init and dockerd).
+    """
+    process = worker.process
+    pid = process.pid
+    if pid <= 1:
+        raise RuntimeError(f"Refusing to stop Unity mode worker with invalid process id {pid!r}")
+    if process.poll() is not None:
         return
-    worker.forced = True
     if sys.platform == "win32":
+        worker.forced = True
         taskkill = Path(os.environ["SYSTEMROOT"]) / "System32/taskkill.exe"
         result = subprocess.run(  # noqa: S603 - OS tool and the PID of our still-owned child.
-            [str(taskkill), "/PID", str(worker.process.pid), "/T", "/F"],
+            [str(taskkill), "/PID", str(pid), "/T", "/F"],
             capture_output=True,
             check=False,
             timeout=30,
         )
-        if result.returncode and worker.process.poll() is None:
+        if result.returncode and process.poll() is None:
             raise RuntimeError("Could not stop a Unity mode worker tree")
     else:
-        with contextlib.suppress(ProcessLookupError):
-            os.killpg(worker.process.pid, signal.SIGKILL)
-    worker.process.wait(timeout=30)
+        try:
+            process_group = os.getpgid(pid)
+        except ProcessLookupError:
+            process_group = None
+        if process_group is not None and process_group != pid:
+            raise RuntimeError(
+                f"Refusing to signal process group {process_group} for Unity mode worker {pid}"
+            )
+        worker.forced = True
+        if process_group is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process_group, signal.SIGKILL)
+    process.wait(timeout=30)
+
+
+def worker_process_group_empty(worker: Worker) -> bool:
+    """Report whether a reaped POSIX worker's process group has no live processes left."""
+    if sys.platform == "win32":
+        return True
+    else:  # noqa: RET505 - mypy needs the platform-constant branch for os.killpg.
+        pid = worker.process.pid
+        if pid <= 1:
+            return False
+        try:
+            os.killpg(pid, 0)
+        except ProcessLookupError:
+            return True
+        except OSError:
+            return False
+        return False
+
+
+def file_stamp(path: Path) -> tuple[int, int] | None:
+    """Return a file's modification stamp, or None when it does not exist."""
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+META_GUID = re.compile(r"^guid:\s*[0-9a-fA-F]{32}\s*$", re.MULTILINE)
+
+
+def remove_malformed_meta_files(project: Path) -> list[Path]:
+    """Delete .meta files without a GUID from a project's Assets tree before a repair relaunch."""
+    assets = project / "Assets"
+    try:
+        if not assets.is_dir() or linked_path(assets):
+            return []
+    except OSError:
+        return []
+    removed: list[Path] = []
+    for root, directories, files in os.walk(assets):
+        directories[:] = [name for name in directories if not linked_path(Path(root) / name)]
+        for name in files:
+            if not name.endswith(".meta"):
+                continue
+            path = Path(root) / name
+            try:
+                if linked_path(path):
+                    continue
+                text = path.read_bytes().decode("utf-8-sig", errors="replace")
+                if META_GUID.search(text) is not None:
+                    continue
+                path.unlink()
+            except OSError:
+                continue
+            removed.append(path)
+    return removed
 
 
 def publish_isolated_evidence(worker: Worker) -> None:
@@ -416,6 +496,19 @@ def read_log_tail(path: Path, limit: int = WORKER_LOG_TAIL_BYTES) -> str:
 
 # Unity's own message when the licensing client withdraws the editor's entitlement (#1458).
 LICENSE_REVOKED = "License revoked:"
+# Healthy editors print this once the Unity Data Store is initialised, and several editors
+# initialising it at once raced and crashed one (#1452, #1144), so launches serialise on it.
+UDS_READY = "Initialising UDS system complete:"
+WORKER_STARTUP_BUDGET_SECONDS = 300.0
+WORKER_STARTUP_POLL_SECONDS = 0.25
+
+
+class WorkerStartup(StrEnum):
+    """How a worker's UDS startup wait ended."""
+
+    READY = "ready"
+    EXITED = "exited"
+    TIMED_OUT = "timed-out"
 
 
 def log_contains(path: Path, marker: str, chunk_bytes: int = 1 << 20) -> bool:
@@ -432,6 +525,260 @@ def log_contains(path: Path, marker: str, chunk_bytes: int = 1 << 20) -> bool:
             if needle in window:
                 return True
             carry = window[-(len(needle) - 1) :]
+    return False
+
+
+def await_worker_startup(
+    worker: Worker,
+    log_path: Path,
+    *,
+    stream: BinaryIO | None = None,
+    budget_seconds: float = WORKER_STARTUP_BUDGET_SECONDS,
+    deadline: float | None = None,
+    poll_seconds: float = WORKER_STARTUP_POLL_SECONDS,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+    on_poll: Callable[[], None] | None = None,
+) -> WorkerStartup:
+    """Wait for one worker to finish starting Unity, so the next launch cannot race its UDS init.
+
+    Returns ``EXITED`` when the worker process ends (even at the deadline), ``READY`` when
+    the log shows UDS_READY, and ``TIMED_OUT`` when the startup budget expires with the worker
+    still running; the caller fails open on that last result. The overall ``deadline`` beats
+    ``READY``: once it is reached this raises TimeoutError like wait() instead of letting the
+    caller launch past it. An unreadable log (for example Windows sharing while the child
+    writes) counts as not ready and is retried until a deadline above binds. ``on_poll``, when
+    given, runs at the top of every iteration and once more immediately before that raise, so
+    the caller can record other workers' exits while this wait blocks the wait() loop; the
+    caller guards recording on ``ended`` so each exit is noted once.
+    """
+    if poll_seconds <= 0:
+        raise ValueError("Startup poll interval must be positive")
+    budget_deadline = clock() + budget_seconds
+    while True:
+        if on_poll is not None:
+            on_poll()
+        if stream is not None and not stream.closed:
+            with contextlib.suppress(OSError):
+                stream.flush()
+        try:
+            ready = log_contains(log_path, UDS_READY)
+        except OSError:
+            ready = False
+        if worker.process.poll() is not None:
+            return WorkerStartup.EXITED
+        now = clock()
+        if deadline is not None and now >= deadline:
+            # Record exits landing during this iteration's scan before aborting.
+            if on_poll is not None:
+                on_poll()
+            raise TimeoutError("Unity mode deadline expired")
+        if ready:
+            return WorkerStartup.READY
+        if now >= budget_deadline:
+            return WorkerStartup.TIMED_OUT
+        wait_for = min(poll_seconds, budget_deadline - now)
+        if deadline is not None:
+            wait_for = min(wait_for, deadline - now)
+        sleep(max(0.0, wait_for))
+
+
+# A corrupted persistent Library/DataStore aborts the editor during UDS initialisation,
+# before any test runs (#1452, #1144); every warm reuse of that project then dies the same way.
+UDS_FAILURE_SIGNATURES = ("MDB_CORRUPTED", "Failed to initialise UDS client")
+# The wrapper's generation-fingerprint inputs, mirroring Get-UnityTestFrameworkProjectFingerprint.
+FRAMEWORK_FINGERPRINT_FILES = (
+    ".github/unity-test-framework.json",
+    "scripts/unity/test-framework-evidence.cs.txt",
+    "scripts/unity/test-framework-evidence.asmdef.txt",
+)
+
+
+def uds_failure_signature(log_path: Path) -> str | None:
+    """Name a log's UDS startup-corruption signature, unless the healthy UDS marker also appears.
+
+    A worker that reached UDS_READY started its editor successfully, so a later failure is a
+    test failure rather than this startup corruption and must never be repaired by relaunching.
+    An unreadable log cannot prove the signature, so it yields no repair.
+    """
+    try:
+        signature = next(
+            (marker for marker in UDS_FAILURE_SIGNATURES if log_contains(log_path, marker)),
+            None,
+        )
+        if signature is None or log_contains(log_path, UDS_READY):
+            return None
+    except OSError:
+        return None
+    return signature
+
+
+def logged_project_paths(log_path: Path) -> list[Path]:
+    """Return the distinct ProjectPath values the wrapper printed to this worker's own log.
+
+    The wrapper prints its resolved project path once, before it launches the editor, so a
+    UDS startup crash (which happens inside that editor launch) always follows the line.
+    """
+    paths: list[Path] = []
+    try:
+        with log_path.open("rb") as stream:
+            for raw_line in stream:
+                line = raw_line.strip()
+                if not line.startswith(b"ProjectPath:"):
+                    continue
+                value = line.removeprefix(b"ProjectPath:").decode("utf-8", errors="replace").strip()
+                if value:
+                    candidate = Path(value)
+                    if candidate not in paths:
+                        paths.append(candidate)
+    except OSError:
+        return []
+    return paths
+
+
+def framework_text_hash(path: Path) -> str:
+    """Hash one fingerprint input the way Get-UnityFrameworkTextHash does (CRLF-normalised text).
+
+    Bytes are decoded directly, not via read_text: universal-newline translation would also
+    rewrite interior bare CRs, which the wrapper's CRLF-only replacement preserves.
+    """
+    text = path.read_bytes().decode("utf-8-sig")
+    normalized = text.replace("\r\n", "\n").rstrip("\r\n")
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def project_generation_fingerprint(repository: Path) -> str | None:
+    """Replicate the wrapper's generation fingerprint, or None when its inputs are unavailable."""
+    hashes: list[str] = []
+    try:
+        for relative in FRAMEWORK_FINGERPRINT_FILES:
+            evidence = repository / relative
+            if not evidence.is_file():
+                return None
+            hashes.append(framework_text_hash(evidence))
+    except (OSError, UnicodeDecodeError):
+        return None
+    hashes.append("player-input-manager-v1")
+    return hashlib.sha256("\n".join(hashes).encode("utf-8")).hexdigest()[:16]
+
+
+def computed_project_path(mode: Mode) -> Path | None:
+    """Resolve a mode's project through project_workspace, as the wrapper's workspace policy does.
+
+    The persistent root is the mode's ProjectRoot parameter and the leaf scope is its
+    ProjectScope/TestMode/ShareEditorProject parameters; the generation fingerprint is
+    recomputed from the mode's RepoRoot exactly as the wrapper computes it. Without the
+    fingerprint evidence files under RepoRoot the wrapper itself would fail before launching
+    an editor, so no path is guessed here.
+    """
+    parameters = mode.parameters
+    version = parameters.get("UnityVersion")
+    test_mode = parameters.get("TestMode")
+    repository = parameters.get("RepoRoot")
+    if not isinstance(version, str) or not version.strip():
+        return None
+    if not isinstance(test_mode, str) or not test_mode.strip():
+        return None
+    if not isinstance(repository, str) or not repository.strip():
+        return None
+    persistent = parameters.get("ProjectRoot")
+    if persistent is not None and not isinstance(persistent, str):
+        return None
+    scope = parameters.get("ProjectScope")
+    if scope is not None and not isinstance(scope, str):
+        return None
+    share = parameters.get("ShareEditorProject")
+    share_editor = share is True or (isinstance(share, str) and share.strip().lower() == "true")
+    fingerprint = project_generation_fingerprint(Path(repository))
+    if fingerprint is None:
+        return None
+    try:
+        resolved = workspace(
+            repository,
+            version,
+            test_mode,
+            scope or "",
+            share_editor=share_editor,
+            persistent=persistent or "",
+            fingerprint=fingerprint,
+        )
+    except ValueError:
+        return None
+    project = resolved["ProjectPath"]
+    return Path(project) if isinstance(project, str) and project.strip() else None
+
+
+def resolved_project_path(mode: Mode, log_path: Path) -> Path | None:
+    """Resolve a mode's project: explicit ProjectPath, else the single logged path, else computed.
+
+    More than one distinct logged path is ambiguous and yields None, as does a computed
+    resolution without fingerprint evidence. The DataStore need not exist yet.
+    """
+    explicit = mode.parameters.get("ProjectPath")
+    if isinstance(explicit, str) and explicit.strip():
+        return Path(explicit.strip())
+    logged = logged_project_paths(log_path)
+    if len(logged) > 1:
+        return None
+    if logged:
+        return logged[0]
+    return computed_project_path(mode)
+
+
+def corrupted_datastore_path(mode: Mode, log_path: Path) -> Path | None:
+    """Return the single DataStore directory a UDS repair may delete for this mode, or None.
+
+    Resolution precedence follows the wrapper's own authorities (see resolved_project_path).
+    A candidate whose Library/DataStore is missing or linked yields no candidate, so a wrong
+    guess can never delete another project's store (or anything outside this project's Library).
+    """
+    project = resolved_project_path(mode, log_path)
+    if project is None or not project.name:
+        return None
+    datastore = project / "Library" / "DataStore"
+    try:
+        if (
+            linked_path(project)
+            or linked_path(project / "Library")
+            or linked_path(datastore)
+            or not datastore.is_dir()
+        ):
+            return None
+    except OSError:
+        return None
+    return datastore
+
+
+def _same_project_path(left: Path, right: Path) -> bool:
+    try:
+        left_text, right_text = str(left.resolve()), str(right.resolve())
+    except OSError:
+        left_text, right_text = str(left), str(right)
+    if os.name == "nt":
+        return left_text.casefold() == right_text.casefold()
+    return left_text == right_text
+
+
+def active_peer_may_share_project(
+    candidate: Worker, candidate_project: Path, workers: list[Worker]
+) -> bool:
+    """Report whether an active peer might use the candidate's project, so deletion must defer.
+
+    A peer whose project cannot be resolved (no artifacts folder, ambiguous or not-yet-logged
+    paths, no fingerprint evidence) counts as potentially sharing: deleting a shared project's
+    DataStore under a running editor would corrupt that editor's startup.
+    """
+    for peer in workers:
+        if peer is candidate or peer.ended is not None:
+            continue
+        artifacts = peer.mode.parameters.get("ArtifactsPath")
+        if not isinstance(artifacts, str) or not artifacts.strip():
+            return True
+        peer_project = resolved_project_path(peer.mode, Path(artifacts) / "mode-controller.log")
+        if peer_project is None:
+            return True
+        if _same_project_path(peer_project, candidate_project):
+            return True
     return False
 
 
@@ -680,6 +1027,9 @@ def wait(
     deadline: float,
     refill: Callable[[], bool] | None = None,
     on_exit: Callable[[Worker], None] | None = None,
+    *,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     """Poll until every worker has ended and `refill` reports no pending mode."""
     last_report = 0.0
@@ -687,7 +1037,7 @@ def wait(
     def record_exits() -> None:
         for worker in workers:
             if worker.ended is None and worker.process.poll() is not None:
-                worker.ended = time.monotonic()
+                worker.ended = clock()
                 if on_exit is not None:
                     on_exit(worker)
 
@@ -699,13 +1049,13 @@ def wait(
         # A worker refill launched can exit before this check; its slot opens next pass.
         if not running and not pending:
             return
-        now = time.monotonic()
+        now = clock()
         if deadline <= now:
             raise TimeoutError("Unity mode deadline expired")
         if now - last_report >= 15:
             print(f"Unity modes running: {', '.join(running)}", flush=True)
             last_report = now
-        time.sleep(min(0.1, max(0.0, deadline - now)))
+        sleep(min(0.1, max(0.0, deadline - now)))
 
 
 def run(
@@ -721,11 +1071,16 @@ def run(
     started_at: float | None = None,
     max_workers: int = MAX_CONCURRENT_WORKERS,
     independent_outcomes: bool = False,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> bool:
     """Activate once, run independent projects and retain every outcome.
 
     Combined workflow callers gate each variant on its own published outcomes.
     Infrastructure failures still fail the controller even in that mode.
+    ``clock``/``sleep`` drive every controller deadline (wait, refill, startup barrier and
+    exit stamping) so tests can advance time deterministically instead of racing wall time;
+    process launch stamps and host timestamps remain real-time.
     """
     if not modes or not math.isfinite(timeout) or timeout <= 0:
         raise ValueError("Select at least one mode and a positive timeout")
@@ -733,11 +1088,12 @@ def run(
         raise ValueError("Select between one and five concurrent Unity workers")
     if len({mode.key for mode in modes}) != len(modes):
         raise ValueError("Unity workers require distinct controller keys")
-    started = time.monotonic() if started_at is None else started_at
+    started = clock() if started_at is None else started_at
     workers: list[Worker] = []
     preparation_worker: Worker | None = None
     initializers: list[Worker] = []
     worker_logs: dict[str, BinaryIO] = {}
+    results_before_launch: dict[str, tuple[int, int] | None] = {}
     completed = False
     cleanup_failed = False
     windows_job = None
@@ -751,7 +1107,7 @@ def run(
             preparation_worker = launch(
                 preparation, private, shell, environment, preparation_log, windows_job
             )
-            wait([preparation_worker], started + min(timeout, 600))
+            wait([preparation_worker], started + min(timeout, 600), clock=clock, sleep=sleep)
             if preparation_worker.process.returncode != 0:
                 raise RuntimeError(
                     "Unity license preparation failed; inspect the private activation log"
@@ -779,7 +1135,7 @@ def run(
                     windows_job,
                 )
                 initializers.append(initializer)
-                wait([initializer], started + timeout)
+                wait([initializer], started + timeout, clock=clock, sleep=sleep)
                 if initializer.process.returncode != 0:
                     initialization_log.flush()
                     folder = Path(str(mode.parameters["ArtifactsPath"]))
@@ -789,34 +1145,273 @@ def run(
                         folder / "project-initialization.log",
                     )
                     raise RuntimeError(f"Unity project initialization failed for {mode.key}")
+            if windows_job is not None:
+                evidence = ExitEvidence(exit_evidence_commands(shell))
+
+            def stamp_worker_exits() -> None:
+                """Stamp and note every exited worker not yet recorded.
+
+                Called from the startup barrier while wait()'s loop is blocked in refill.
+                The ended-is-None check-and-set is the same guard wait()'s record_exits
+                uses, on this one thread, so each exit is stamped and noted exactly once
+                across both paths.
+                """
+                for worker in workers:
+                    if worker.ended is None and worker.process.poll() is not None:
+                        worker.ended = clock()
+                        note_worker_exit(worker, evidence)
+
             pending = sorted(modes, key=lambda mode: WORKER_PRIORITY.index(mode.name))
+            # Each mode key enters this set the first time an ended worker is judged for a
+            # UDS repair, whatever the verdict, so its log is scanned and its store considered
+            # exactly once and a replacement's failure can never queue a second repair.
+            uds_repair_decided: set[str] = set()
+            # Identities of crashed attempts a repair relaunch replaced; they leave the
+            # workers list before evidence publishing and receipt generation, so only the
+            # replacement worker counts for outcomes. Their logs survive as attempt-1 files.
+            repaired_workers: set[int] = set()
+            # Mode keys whose next launch is a repair relaunch; fill opens those logs in
+            # append mode so a failed relaunch cannot truncate the original crash log.
+            repair_launch_keys: set[str] = set()
+
+            def queue_uds_datastore_repairs() -> bool:
+                """Preserve and queue one repair relaunch per UDS-corrupted startup failure.
+
+                A worker qualifies only when it exited nonzero, its log carries a UDS
+                corruption signature without the UDS_READY marker, and it produced no
+                results.xml in its artifacts folder (the wrapper's authoritative results
+                file, so a failure after tests ran is never mistaken for startup
+                corruption). The failed log is preserved before the resolved project's
+                Library/DataStore is deleted; a preservation or deletion failure leaves the
+                original failure standing with no relaunch into a still-corrupt store. A
+                candidate whose project an active peer may share is deferred undecided -
+                not deleted, not decided - and retried on later scans once the peer ends,
+                so a shared project is never repaired under a running editor.
+                Qualifying modes re-enter the front of pending, so the next slot refill
+                launches them through the same slot accounting and startup barrier as any
+                other launch, under the same overall deadline. Exits are already stamped
+                exactly once by wait()'s record_exits (or the barrier's stamp_worker_exits)
+                before this scan can see an ended worker.
+                """
+                if started + timeout <= clock():
+                    return False
+                repaired_modes: list[Mode] = []
+                for worker in workers:
+                    key = worker.mode.key
+                    if key in uds_repair_decided or worker.ended is None:
+                        continue
+                    code = worker.process.returncode
+                    if code == 0 or code is None or worker.forced:
+                        uds_repair_decided.add(key)
+                        continue
+                    artifacts = worker.mode.parameters.get("ArtifactsPath")
+                    if not isinstance(artifacts, str) or not artifacts.strip():
+                        print(
+                            f"::warning::Unity mode worker {key} failed, but it has no "
+                            "artifacts folder to judge a UDS repair from; not relaunching it.",
+                            flush=True,
+                        )
+                        uds_repair_decided.add(key)
+                        continue
+                    folder = Path(artifacts)
+                    log_path = folder / "mode-controller.log"
+                    stream = worker_logs.get(key)
+                    if stream is not None and not stream.closed:
+                        # The process has exited, so close our end before reading the log
+                        # back: scanning, copying and any relaunch append then cannot
+                        # contend with a still-open writer handle. A deferred scan can
+                        # inspect the same ended worker again, so a closed stream is left
+                        # alone instead of flushing it again (which raises ValueError).
+                        with contextlib.suppress(OSError):
+                            stream.flush()
+                            stream.close()
+                    signature = uds_failure_signature(log_path)
+                    if signature is None:
+                        uds_repair_decided.add(key)
+                        continue
+                    current_results = file_stamp(folder / "results.xml")
+                    if current_results is not None and current_results != results_before_launch.get(
+                        key
+                    ):
+                        uds_repair_decided.add(key)
+                        continue
+                    datastore = corrupted_datastore_path(worker.mode, log_path)
+                    if datastore is None:
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its project DataStore could not be determined "
+                            f"safely; not relaunching {key}.",
+                            flush=True,
+                        )
+                        uds_repair_decided.add(key)
+                        continue
+                    # Defer undecided while an active peer may share this project; later
+                    # scans retry once the peer ends or resolves to a different project.
+                    if active_peer_may_share_project(worker, datastore.parent.parent, workers):
+                        continue
+                    if not worker_process_group_empty(worker):
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its process group still has live processes; "
+                            f"not deleting {datastore} or relaunching {key}.",
+                            flush=True,
+                        )
+                        uds_repair_decided.add(key)
+                        continue
+                    uds_repair_decided.add(key)
+                    preserved_log = (
+                        folder / f"mode-controller-attempt-1-{os.getpid()}-{uuid.uuid4().hex}.log"
+                    )
+                    try:
+                        with (
+                            log_path.open("rb") as source,
+                            preserved_log.open("xb") as destination,
+                        ):
+                            shutil.copyfileobj(source, destination)
+                    except OSError as error:
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its log could not be preserved at "
+                            f"{preserved_log}: {error}; not relaunching {key}.",
+                            flush=True,
+                        )
+                        continue
+                    try:
+                        shutil.rmtree(datastore)
+                    except OSError as error:
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its corrupted DataStore {datastore} could not "
+                            f"be deleted: {error}; not relaunching {key}, so the original "
+                            "failure stands.",
+                            flush=True,
+                        )
+                        continue
+                    if datastore.exists():
+                        print(
+                            f"::warning::Unity mode worker {key} failed at UDS startup "
+                            f"({signature}), but its corrupted DataStore {datastore} still "
+                            f"exists after deletion; not relaunching {key}, so the original "
+                            "failure stands.",
+                            flush=True,
+                        )
+                        continue
+                    removed_meta = remove_malformed_meta_files(datastore.parent.parent)
+                    if removed_meta:
+                        print(
+                            f"::warning::Removed {len(removed_meta)} malformed .meta file(s) "
+                            f"from {datastore.parent.parent} before repairing {key}.",
+                            flush=True,
+                        )
+                    print(
+                        f"::warning::Unity mode worker {key} failed at UDS startup ({signature}); "
+                        f"deleted corrupted DataStore {datastore}; performing the single "
+                        f"repair relaunch of {key}.",
+                        flush=True,
+                    )
+                    repaired_workers.add(id(worker))
+                    repair_launch_keys.add(key)
+                    repaired_modes.append(worker.mode)
+                pending[:0] = repaired_modes
+                return bool(repaired_modes)
+
+            # The most recently launched worker whose startup no barrier has resolved yet,
+            # as (worker, log path, stream). A launch that nothing followed at the time
+            # (the last scheduled worker) stays tracked here, so a later repair relaunch
+            # queued behind it still awaits its startup first instead of launching unchecked.
+            unresolved_startup: tuple[Worker, Path, BinaryIO] | None = None
+
+            def await_unresolved_startup() -> None:
+                """Await the tracked worker's startup, warning once if its budget runs out."""
+                nonlocal unresolved_startup
+                tracked = unresolved_startup
+                if tracked is None:
+                    return
+                unresolved_startup = None
+                launched, log_path, stream = tracked
+                startup = await_worker_startup(
+                    launched,
+                    log_path,
+                    stream=stream,
+                    budget_seconds=WORKER_STARTUP_BUDGET_SECONDS,
+                    deadline=started + timeout,
+                    poll_seconds=WORKER_STARTUP_POLL_SECONDS,
+                    clock=clock,
+                    sleep=sleep,
+                    on_poll=stamp_worker_exits,
+                )
+                if startup is WorkerStartup.TIMED_OUT:
+                    print(
+                        "::warning::Unity mode worker "
+                        f"{launched.mode.key} did not report UDS startup within "
+                        f"{WORKER_STARTUP_BUDGET_SECONDS:.0f} s; "
+                        "launching the next worker anyway.",
+                        flush=True,
+                    )
 
             def fill_available_slots() -> bool:
                 """Launch into free slots; report whether any mode still waits for one."""
+                nonlocal unresolved_startup
+                queue_uds_datastore_repairs()
                 while pending:
                     # Count exits wait() has recorded, so a slot frees only after the
                     # finished worker's end time is stamped and the receipt never overlaps.
                     active = sum(worker.ended is None for worker in workers)
                     if active >= max_workers:
                         return True
-                    if started + timeout <= time.monotonic():
+                    if started + timeout <= clock():
+                        stamp_worker_exits()
                         raise TimeoutError("Unity mode deadline expired before worker launch")
+                    # Resolve the previous launch's startup before this one, whatever mode
+                    # this launch is - a repair queued at the front is no exception.
+                    if max_workers > 1:
+                        await_unresolved_startup()
+                        if started + timeout <= clock():
+                            stamp_worker_exits()
+                            raise TimeoutError("Unity mode deadline expired before worker launch")
                     mode = pending.pop(0)
                     folder = Path(str(mode.parameters["ArtifactsPath"]))
                     folder.mkdir(parents=True, exist_ok=True)
-                    stream = streams.enter_context((folder / "mode-controller.log").open("wb"))
+                    results_before_launch[mode.key] = file_stamp(folder / "results.xml")
+                    is_repair = mode.key in repair_launch_keys
+                    repair_launch_keys.discard(mode.key)
+                    stream = streams.enter_context(
+                        (folder / "mode-controller.log").open("ab" if is_repair else "wb")
+                    )
                     worker_logs[mode.key] = stream
-                    workers.append(launch(mode, private, shell, environment, stream, windows_job))
+                    launched = launch(mode, private, shell, environment, stream, windows_job)
+                    workers.append(launched)
+                    unresolved_startup = (launched, folder / "mode-controller.log", stream)
+                    # Serialise only startup; test execution stays parallel (#1452, #1144). Barrier every
+                    # launch another can follow, slot-filling included, or a refill launches unchecked beside it.
+                    if pending and max_workers > 1:
+                        await_unresolved_startup()
                 return False
 
-            if windows_job is not None:
-                evidence = ExitEvidence(exit_evidence_commands(shell))
             wait(
                 workers,
                 started + timeout,
                 fill_available_slots,
                 lambda worker: note_worker_exit(worker, evidence),
+                clock=clock,
+                sleep=sleep,
             )
+            # A worker can exit after the last refill scan but before wait() returns, too
+            # late for fill_available_slots to queue its repair; sweep once more here, and
+            # repeat while a sweep queues a relaunch (bounded by the once-per-mode decision
+            # set). This still precedes the job close, evidence join and all publishing, so
+            # replacements are the workers those steps see.
+            while queue_uds_datastore_repairs():
+                wait(
+                    workers,
+                    started + timeout,
+                    fill_available_slots,
+                    lambda worker: note_worker_exit(worker, evidence),
+                    clock=clock,
+                    sleep=sleep,
+                )
+            if repaired_workers:
+                workers[:] = [worker for worker in workers if id(worker) not in repaired_workers]
             if evidence is not None:
                 evidence.join()
             if windows_job is not None:
@@ -883,7 +1478,7 @@ def run(
             except (OSError, RuntimeError, subprocess.TimeoutExpired):
                 cleanup_failed = True
             if worker.ended is None:
-                worker.ended = time.monotonic()
+                worker.ended = clock()
         if windows_job is not None:
             try:
                 windows_job.close()
@@ -906,7 +1501,7 @@ def run(
             json.dumps(
                 {
                     "SchemaVersion": 1,
-                    "ElapsedSeconds": time.monotonic() - started,
+                    "ElapsedSeconds": clock() - started,
                     "Outcomes": outcomes,
                     "CleanupFailed": cleanup_failed,
                     "ControllerCompleted": completed,
