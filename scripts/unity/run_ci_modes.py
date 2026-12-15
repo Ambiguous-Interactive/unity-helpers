@@ -707,7 +707,7 @@ class EditorPhaseLogScanner:
 
     def has_ready(self) -> bool:
         if self.saw_phases:
-            return self.current is not None and self.current.has_ready
+            return self.current is not None and self.current.uds_required and self.current.has_ready
         return self.legacy_has_ready
 
     def failure_signature(self) -> str | None:
@@ -732,7 +732,7 @@ class EditorPhaseLogScanner:
         for segment in reversed(self.segments):
             if segment.uds_required:
                 return segment
-        return self.segments[-1]
+        return None
 
 
 def uds_failure_signature(log_path: Path) -> str | None:
@@ -1608,6 +1608,23 @@ def run(
                 stamp_worker_exits()
                 service_editor_phase_gate()
 
+            def release_timed_out_phase_gate(worker: Worker, log_path: Path) -> None:
+                """Release the permit held by the invocation whose startup barrier timed out."""
+                nonlocal active_phase_gate
+                if active_phase_gate is None or active_phase_gate[0] is not worker:
+                    return
+                monitor = phase_monitors.get(id(worker))
+                if monitor is None:
+                    monitor = EditorPhaseLogScanner(log_path)
+                    phase_monitors[id(worker)] = monitor
+                try:
+                    monitor.update()
+                except OSError:
+                    return
+                current = monitor.current
+                if current is not None and current.invocation_id == active_phase_gate[1]:
+                    active_phase_gate = None
+
             def await_unresolved_startup() -> None:
                 """Await the tracked worker's startup, warning once if its budget runs out."""
                 nonlocal unresolved_startup
@@ -1628,6 +1645,7 @@ def run(
                     on_poll=poll_startup_state,
                 )
                 if startup is WorkerStartup.TIMED_OUT:
+                    release_timed_out_phase_gate(launched, log_path)
                     print(
                         "::warning::Unity mode worker "
                         f"{launched.mode.key} did not report UDS startup within "

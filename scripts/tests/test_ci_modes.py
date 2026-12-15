@@ -1369,6 +1369,30 @@ def test_worker_startup_times_out_when_only_an_earlier_phase_was_ready(
     assert clock.sleeps == [0.25] * 4
 
 
+def test_worker_startup_auxiliary_ready_marker_does_not_satisfy_required_barrier(
+    tmp_path: Path,
+) -> None:
+    log = tmp_path / "mode-controller.log"
+    invocation = phase_id(1)
+    log.write_text(
+        phase_begin(1, "license-return", invocation, "none")
+        + f"{UDS_READY} auxiliary ready\n"
+        + phase_end(1, "license-return", invocation),
+        encoding="utf-8",
+    )
+    worker = startup_worker(tmp_path, StubProcess(None))
+    clock = FakeStartupClock()
+    result = await_worker_startup(
+        worker,
+        log,
+        budget_seconds=1.0,
+        poll_seconds=0.25,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert result is WorkerStartup.TIMED_OUT
+
+
 def test_worker_startup_waits_for_a_project_phase_after_auxiliary_editor_phases(
     tmp_path: Path,
 ) -> None:
@@ -2227,10 +2251,11 @@ class GatePhaseProcess(StubProcess):
         self,
         worker_key: str,
         worker_index: int,
-        phases: list[tuple[str, str, int]],
+        phases: list[tuple[str, str, int | None]],
         stream: BinaryIO,
         gate_dir: Path | None,
         activity_dir: Path,
+        exit_after_event: str | None = None,
     ) -> None:
         super().__init__(None)
         self._worker_key = worker_key
@@ -2239,11 +2264,12 @@ class GatePhaseProcess(StubProcess):
         self._stream = stream
         self._gate_dir = gate_dir
         self._activity_dir = activity_dir
+        self._exit_after_event = exit_after_event
         self._phase_index = 0
         self._phase_started = False
         self._waiting_for_gate = False
         self._active = False
-        self._polls_until_ready = 0
+        self._polls_until_ready: int | None = 0
         self._ordinal = 0
         self._phase_name = ""
         self._invocation = ""
@@ -2315,6 +2341,17 @@ class GatePhaseProcess(StubProcess):
             self._begin_editor_launch()
             return None
         if self._active:
+            if self._polls_until_ready is None:
+                events_path = self._activity_dir / "events.txt"
+                if (
+                    self._exit_after_event is not None
+                    and events_path.is_file()
+                    and self._exit_after_event
+                    in events_path.read_text(encoding="utf-8", errors="ignore")
+                ):
+                    self.active_phase_file.unlink()
+                    self._finish_phase()
+                return None
             if self._polls_until_ready > 0:
                 self._polls_until_ready -= 1
                 return None
@@ -2328,8 +2365,18 @@ class GatePhaseProcess(StubProcess):
 class PhaseGateLaunches:
     """Multi-editor worker launches that require controller UDS startup permits."""
 
-    def __init__(self, activity_dir: Path) -> None:
+    def __init__(
+        self,
+        activity_dir: Path,
+        phase_map: dict[str, list[tuple[str, str, int | None]]] | None = None,
+        exit_after_events: dict[str, str] | None = None,
+    ) -> None:
         self._activity_dir = activity_dir
+        self._phase_map = phase_map or {
+            "standalone": [("configure", "required", 1), ("build", "required", 1)],
+            "playmode": [("test", "required", 1)],
+        }
+        self._exit_after_events = exit_after_events or {}
         self.launches: list[str] = []
 
     def real_launches(self) -> list[str]:
@@ -2349,15 +2396,18 @@ class PhaseGateLaunches:
         self.launches.append(mode.key)
         if mode.name == "prepare" or mode.name.startswith("initialize-"):
             return Worker(mode, StubProcess(0), time.monotonic())
-        phases = {
-            "standalone": [("configure", "required", 1), ("build", "required", 1)],
-            "playmode": [("test", "required", 1)],
-        }[mode.name]
+        phases = self._phase_map[mode.name]
         gate_value = environment.get("UH_EDITOR_PHASE_GATE_DIR")
         gate_dir = Path(gate_value) if gate_value else None
         worker_index = 1 if mode.name == "standalone" else 2
         process = GatePhaseProcess(
-            mode.name, worker_index, phases, stream, gate_dir, self._activity_dir
+            mode.name,
+            worker_index,
+            phases,
+            stream,
+            gate_dir,
+            self._activity_dir,
+            exit_after_event=self._exit_after_events.get(mode.name),
         )
         return Worker(mode, process, time.monotonic())
 
@@ -2401,6 +2451,59 @@ def test_concurrent_workers_serialise_every_editor_phase_uds_initialisation(
     violations = activity / "violations.txt"
     assert not violations.exists(), violations.read_text(encoding="utf-8")
     assert any(line.startswith("wait ") for line in events)
+
+
+def test_startup_timeout_fail_open_releases_the_phase_permit_for_the_next_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(tmp_path, ("standalone", "playmode"))
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            "standalone": [("configure", "required", None)],
+            "playmode": [("test", "required", 1)],
+        },
+        exit_after_events={"standalone": "launch playmode test 1"},
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.02)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.3)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
+    shell = "pwsh"
+    started = time.monotonic()
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=3,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=2,
+    )
+    elapsed = time.monotonic() - started
+    assert success is True
+    assert elapsed < 3
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    assert "launch standalone configure 1" in events
+    assert "wait playmode test 1" in events
+    assert "launch playmode test 1" in events
+    assert "ready playmode test 1" in events
+    output = capsys.readouterr().out
+    assert output.count("did not report UDS startup") == 1
+    assert "::warning::Unity mode worker standalone did not report UDS startup" in output
 
 
 def test_uds_repair_relaunches_once_after_deleting_only_the_corrupted_datastore(
@@ -2900,10 +3003,10 @@ def healthy_phase_lines(ordinal: int, phase: str, value: int, *, uds: str = "req
 
 
 def corrupted_phase_lines(
-    ordinal: int, phase: str, value: int, *, ready_after: bool = False
+    ordinal: int, phase: str, value: int, *, uds: str = "required", ready_after: bool = False
 ) -> str:
     invocation = phase_id(value)
-    lines = phase_begin(ordinal, phase, invocation) + UDS_CORRUPTION_LOG
+    lines = phase_begin(ordinal, phase, invocation, uds) + UDS_CORRUPTION_LOG
     if ready_after:
         lines += f"{UDS_READY} {phase} ready\n"
     return lines + phase_end(ordinal, phase, invocation)
@@ -2938,6 +3041,10 @@ def corrupted_phase_lines(
             + corrupted_phase_lines(3, "test", 3, ready_after=True),
             None,
         ),
+        (
+            corrupted_phase_lines(1, "license-return", 1, uds="none"),
+            None,
+        ),
     ],
     ids=[
         "later-phase-corruption-after-healthy-configure",
@@ -2945,6 +3052,7 @@ def corrupted_phase_lines(
         "configure-corruption-before-cleanup-return",
         "third-phase-corruption",
         "third-phase-post-startup-failure",
+        "auxiliary-only-corruption-is-not-repaired",
     ],
 )
 def test_uds_failure_signature_judges_the_failing_editor_phase_segment(
