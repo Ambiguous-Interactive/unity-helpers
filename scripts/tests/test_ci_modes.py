@@ -2705,9 +2705,9 @@ def test_pending_fail_open_retry_waits_for_active_phase_gate_release(
         activity,
         phase_map={
             "standalone": [("configure", "required", 0), ("build", "required", None)],
-            "playmode": [("test", "required", 1)],
+            "playmode": [("test", "required", 1), ("followup", "none", 1)],
         },
-        exit_after_events={"standalone": "ready playmode test 1"},
+        exit_after_events={"standalone": "ready playmode followup 2"},
     )
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.02)
@@ -2764,9 +2764,7 @@ def test_pending_fail_open_retry_waits_for_active_phase_gate_release(
     )
     assert success is True
     assert playmode_written is True
-    assert len(build_attempts) == 2
-    assert build_attempts[0] is False
-    assert build_attempts[1] is False
+    assert build_attempts == [False, False, True]
     assert "will retry." in capsys.readouterr().out
 
 
