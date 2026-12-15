@@ -2607,6 +2607,80 @@ def test_startup_timeout_fail_open_grants_a_queued_worker_while_another_gate_rem
     )
 
 
+def test_fail_open_permit_write_failure_retries_without_clearing_active_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    modes, preparation, private = fake_run_inputs(
+        tmp_path, ("standalone", "playmode", "proto_only")
+    )
+    activity = tmp_path / "phase-activity"
+    activity.mkdir()
+    launches = PhaseGateLaunches(
+        activity,
+        phase_map={
+            "standalone": [("configure", "required", 0), ("build", "required", None)],
+            "playmode": [("test", "required", 1)],
+        },
+        exit_after_events={"standalone": "ready playmode test 1"},
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.02)
+    monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_BUDGET_SECONDS", 0.3)
+    original_write_text = Path.write_text
+    playmode_permit = f"{phase_id(2001)}.go"
+    failed_writes: list[int] = []
+
+    def flaky_write_text(
+        self: Path,
+        data: str,
+        encoding: str | None = None,
+        errors: str | None = None,
+        newline: str | None = None,
+    ) -> int:
+        if self.name == playmode_permit and len(failed_writes) < 2:
+            failed_writes.append(1)
+            raise OSError("transient permit write failure")
+        return original_write_text(self, data, encoding=encoding, errors=errors, newline=newline)
+
+    monkeypatch.setattr(Path, "write_text", flaky_write_text)
+
+    def stop_scripted(worker: Worker) -> None:
+        if worker.process.poll() is None:
+            worker.forced = True
+
+    def forbid_killpg(_group: int, _signal: int) -> None:
+        raise ProcessLookupError
+
+    monkeypatch.setattr(run_ci_modes, "stop", stop_scripted)
+    monkeypatch.setattr(os, "killpg", forbid_killpg, raising=False)
+    clock = FakeStartupClock()
+    shell = "pwsh"
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=3,
+        receipt=tmp_path / "receipt.json",
+        output=None,
+        max_workers=3,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    assert success is True
+    assert len(failed_writes) == 2
+    events = (activity / "events.txt").read_text(encoding="utf-8").splitlines()
+    assert "launch playmode test 1" in events
+    assert "ready playmode test 1" in events
+    assert "end standalone build 2" in events
+    assert events.index("ready playmode test 1") < events.index("end standalone build 2")
+    assert list((private / "editor-phase-gate").glob("*.go")) == []
+    output = capsys.readouterr().out
+    assert "Could not grant fail-open UDS startup permit for playmode" in output
+    assert "will retry." in output
+
+
 def test_later_editor_phase_timeout_releases_gate_for_queued_worker(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3107,7 +3181,9 @@ def test_prelaunch_sweep_removes_malformed_meta_without_a_uds_repair(
         assert "malformed .meta" not in output
 
 
-def test_prelaunch_sweep_defers_while_an_active_peer_shares_the_project(tmp_path: Path) -> None:
+def test_prelaunch_sweep_defers_while_an_active_peer_shares_the_project(
+    tmp_path: Path,
+) -> None:
     modes, _preparation, _private, datastores = make_uds_repair_inputs(
         tmp_path, ("editmode", "standalone")
     )
@@ -3271,7 +3347,12 @@ def healthy_phase_lines(ordinal: int, phase: str, value: int, *, uds: str = "req
 
 
 def corrupted_phase_lines(
-    ordinal: int, phase: str, value: int, *, uds: str = "required", ready_after: bool = False
+    ordinal: int,
+    phase: str,
+    value: int,
+    *,
+    uds: str = "required",
+    ready_after: bool = False,
 ) -> str:
     invocation = phase_id(value)
     lines = phase_begin(ordinal, phase, invocation, uds) + UDS_CORRUPTION_LOG

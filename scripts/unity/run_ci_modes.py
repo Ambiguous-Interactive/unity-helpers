@@ -1371,6 +1371,7 @@ def run(
             phase_monitors: dict[int, EditorPhaseLogScanner] = {}
             phase_queue: list[tuple[Worker, str]] = []
             queued_phase_ids: set[str] = set()
+            pending_fail_open_grants: dict[str, Worker] = {}
             active_phase_gate: tuple[Worker, str] | None = None
             active_phase_gate_started: float | None = None
             awaiting_startup_worker: Worker | None = None
@@ -1402,6 +1403,39 @@ def run(
                     ):
                         queued_phase_ids.add(current.invocation_id)
                         phase_queue.append((worker, current.invocation_id))
+                for invocation, candidate in list(pending_fail_open_grants.items()):
+                    if candidate.ended is not None:
+                        del pending_fail_open_grants[invocation]
+                        continue
+                    monitor = phase_monitors.get(id(candidate))
+                    phase = (
+                        next(
+                            (
+                                segment
+                                for segment in reversed(monitor.segments)
+                                if segment.invocation_id == invocation
+                            ),
+                            None,
+                        )
+                        if monitor is not None
+                        else None
+                    )
+                    if (
+                        phase is None
+                        or not phase.uds_required
+                        or phase.has_ready
+                        or phase.ended
+                        or monitor is None
+                        or monitor.current is None
+                        or monitor.current.invocation_id != invocation
+                    ):
+                        del pending_fail_open_grants[invocation]
+                        continue
+                    try:
+                        (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
+                    except OSError:
+                        continue
+                    del pending_fail_open_grants[invocation]
                 if active_phase_gate is not None:
                     granted_worker, granted_id = active_phase_gate
                     monitor = phase_monitors.get(id(granted_worker))
@@ -1669,11 +1703,14 @@ def run(
                 try:
                     (phase_gate_dir / f"{invocation}.go").write_text("", encoding="utf-8")
                 except OSError as error:
+                    pending_fail_open_grants[invocation] = worker
                     print(
                         f"::warning::Could not grant fail-open UDS startup permit for "
-                        f"{worker.mode.key}: {error}",
+                        f"{worker.mode.key}: {error}; will retry.",
                         flush=True,
                     )
+                else:
+                    pending_fail_open_grants.pop(invocation, None)
 
             def await_unresolved_startup() -> None:
                 """Await the tracked worker's startup, warning once if its budget runs out."""
