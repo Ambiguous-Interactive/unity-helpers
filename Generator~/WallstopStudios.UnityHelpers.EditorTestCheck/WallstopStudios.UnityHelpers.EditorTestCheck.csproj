@@ -290,16 +290,10 @@
       <HintPath>$(RepoRoot)/Runtime/Protobuf-Net/System.Collections.Immutable.dll</HintPath>
     </Reference>
     <!--
-      RUNTIME-ONLY, and switchable for that reason - the same three TestCheck holds behind the same
-      switch. NO governed asmdef declares any of them, so nothing under `Tests/**` may bind them;
-      `Runtime/**` needs all three and its asmdef auto-references every bundled plugin.
+      RUNTIME-ONLY, and switchable for that reason - the same two TestCheck holds behind the same
+      switch. NO governed asmdef declares either of them, so nothing under `Tests/**` may bind them;
+      `Runtime/**` needs both and its asmdef auto-references every bundled plugin.
     -->
-    <Reference
-      Include="System.Runtime.CompilerServices.Unsafe"
-      Condition="'$(WallstopRuntimeOnlyReferences)' == 'true'"
-    >
-      <HintPath>$(RepoRoot)/Runtime/Protobuf-Net/System.Runtime.CompilerServices.Unsafe.dll</HintPath>
-    </Reference>
     <Reference
       Include="System.Text.Encodings.Web"
       Condition="'$(WallstopRuntimeOnlyReferences)' == 'true'"

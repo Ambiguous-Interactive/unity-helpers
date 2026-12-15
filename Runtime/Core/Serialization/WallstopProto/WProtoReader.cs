@@ -5,7 +5,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
 {
     using System;
     using System.Runtime.CompilerServices;
-    using System.Runtime.InteropServices;
 
     /// <summary>
     /// Reads protobuf wire-format primitives out of a <see cref="ReadOnlySpan{T}"/>.
@@ -196,11 +195,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
                 && reader.End
                 && reader.Depth == expected.Depth
                 && reader.Position == expected.Remaining
-                && reader._buffer.Length == expected._buffer.Length
-                && Unsafe.AreSame(
-                    ref MemoryMarshal.GetReference(reader._buffer),
-                    ref MemoryMarshal.GetReference(expected._buffer)
-                );
+                /*
+                    Span equality compares origin and length, not elements, so a replacement
+                    reader with identical bytes stays rejected.
+                */
+                && reader._buffer == expected._buffer;
         }
 
         private static ReadBudget CreateCollectionElementBudget(WProtoReadLimits limits)
