@@ -108,7 +108,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             SessionState.SetString(DeferredFoldersKey, string.Join("\n", folders));
         }
 
-#if !UNITY_6000_0_OR_NEWER
+#if !UNITY_6000_6_OR_NEWER
         private static void ForgetDeferredFolder(string folder)
         {
             List<string> folders = ReadDeferredFolders();
@@ -769,7 +769,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 Assert.AreEqual(OdinMigrationApplyState.Recovered, state, recoveryFailure);
             }
             folder = SessionState.GetString(FolderKey, string.Empty);
-#if !UNITY_6000_0_OR_NEWER
+#if !UNITY_6000_6_OR_NEWER
             if (!string.IsNullOrWhiteSpace(folder) && AssetDatabase.IsValidFolder(folder))
             {
                 string assemblyName = Path.GetFileName(folder);
@@ -880,7 +880,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             SessionState.EraseBool(RetirementKey);
         }
 
-#if UNITY_6000_0_OR_NEWER
+        // Deferred collective retirement compiles once on 6000.6+, but Unity 6000.5.2f1
+        // deadlocks inside RecompileScripts from UnityOneTimeTearDown after the fixture's
+        // last scenario; keep the per-case retirement path there.
+#if UNITY_6000_6_OR_NEWER
         [UnityOneTimeTearDown]
         public IEnumerator RetireDeferredConsumerFolders()
         {
