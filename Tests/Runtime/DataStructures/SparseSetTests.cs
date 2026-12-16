@@ -1141,6 +1141,76 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         }
 
         [Test]
+        public void GenericVersionLookupsDistinguishArbitraryWords()
+        {
+            string[] added =
+            {
+                "amber",
+                "birch",
+                "cobalt",
+                "dahlia",
+                "ember",
+                "fjord",
+                "garnet",
+                "harbor",
+            };
+            string[] unrelated =
+            {
+                "alpine",
+                "basalt",
+                "canyon",
+                "dusk",
+                "estuary",
+                "flint",
+                "glacier",
+                "hollow",
+                "ivory",
+                "jasper",
+                "kelp",
+                "lantern",
+                "meadow",
+                "nectar",
+                "orchard",
+                "prairie",
+            };
+            SparseSet<string> set = new(added.Length * 2);
+            foreach (string word in added)
+            {
+                Assert.IsTrue(set.TryAdd(word));
+            }
+            foreach (string word in unrelated)
+            {
+                Assert.IsFalse(set.Contains(word));
+            }
+
+            for (int index = 0; index < added.Length; index += 2)
+            {
+                Assert.IsTrue(set.TryRemove(added[index]));
+            }
+            for (int index = 0; index < added.Length; ++index)
+            {
+                Assert.AreEqual((index & 1) == 1, set.Contains(added[index]));
+            }
+            foreach (string word in unrelated)
+            {
+                Assert.IsFalse(set.Contains(word));
+            }
+
+            for (int index = 0; index < unrelated.Length; index += 2)
+            {
+                Assert.IsTrue(set.TryAdd(unrelated[index]));
+            }
+            for (int index = 0; index < added.Length; ++index)
+            {
+                Assert.AreEqual((index & 1) == 1, set.Contains(added[index]));
+            }
+            for (int index = 0; index < unrelated.Length; ++index)
+            {
+                Assert.AreEqual((index & 1) == 0, set.Contains(unrelated[index]));
+            }
+        }
+
+        [Test]
         public void GenericVersionRemoveAllowsReAddingAtCapacity()
         {
             SparseSet<string> set = new(2);
