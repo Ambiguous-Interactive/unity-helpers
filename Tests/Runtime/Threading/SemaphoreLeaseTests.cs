@@ -18,10 +18,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
     public sealed class SemaphoreLeaseTests : CommonTestBase
     {
         private const int RendezvousPollMilliseconds = 50;
+
+        /*
+            The concurrent workers use a 120s progress hard cap, which is longer than the assembly's
+            default 60s NUnit timeout; give both concurrent cases headroom so their bounded join
+            reports its own failure diagnostics instead of being aborted by the assembly timeout.
+        */
+        private const int WorkerHardCapMilliseconds = 120_000;
+        private const int WorkerTestTimeoutMilliseconds = WorkerHardCapMilliseconds + 60_000;
         private static readonly TimeSpan NoWait = TimeSpan.Zero;
         private static readonly TimeSpan ShortWait = TimeSpan.FromMilliseconds(50);
         private static readonly TimeSpan WorkerStallTimeout = TimeSpan.FromSeconds(10);
-        private static readonly TimeSpan WorkerHardCap = TimeSpan.FromSeconds(120);
+        private static readonly TimeSpan WorkerHardCap = TimeSpan.FromMilliseconds(
+            WorkerHardCapMilliseconds
+        );
 
         /*
             Waits at the round barrier while the round is still moving: a slow peer that keeps completing
@@ -260,7 +270,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             Assert.Throws<ArgumentNullException>(() => semaphore.Acquire());
         }
 
-        [Test]
+        [Test, Timeout(WorkerTestTimeoutMilliseconds)]
         public void ConcurrentLeasesSerializeTheCriticalSection()
         {
 #if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
@@ -304,6 +314,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
 
         [TestCase(2)]
         [TestCase(8)]
+        [Timeout(WorkerTestTimeoutMilliseconds)]
         public void ConcurrentIndependentSemaphoresPreserveLeaseOwnership(int workerCount)
         {
 #if SINGLE_THREADED || (UNITY_WEBGL && !UNITY_EDITOR)
