@@ -270,6 +270,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void PartitionReturnsConcreteListBatchesAndValidatesSizeImmediately()
+        {
+            IEnumerable<int> values = new[] { 1, 2, 3, 4, 5 };
+            IEnumerable<List<int>> batches = values.Partition(2);
+            List<List<int>> actual = batches.ToList();
+
+            Assert.AreEqual(3, actual.Count);
+            CollectionAssert.AreEqual(new[] { 1, 2 }, actual[0]);
+            CollectionAssert.AreEqual(new[] { 3, 4 }, actual[1]);
+            CollectionAssert.AreEqual(new[] { 5 }, actual[2]);
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = values.Partition(0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = values.Partition(-1));
+        }
+
+        [Test]
         public void PartitionReturnsNoPartitionsForEmptySequence()
         {
             int[][] partitions = Array
