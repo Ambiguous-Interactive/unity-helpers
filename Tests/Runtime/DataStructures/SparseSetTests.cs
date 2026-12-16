@@ -1182,6 +1182,14 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             Assert.IsTrue(set.TryAdd(70));
             Assert.IsTrue(set.TryAdd(80));
             Assert.AreEqual(new[] { 60, 70, 80 }, set.ToArray());
+
+            Assert.IsTrue(set.TryRemove(60));
+            set.Clear();
+            Assert.AreEqual(0, set.Count);
+            Assert.IsTrue(set.TryAdd(90));
+            Assert.IsTrue(set.TryAdd(100));
+            Assert.IsTrue(set.TryAdd(110));
+            Assert.AreEqual(new[] { 90, 100, 110 }, set.ToArray());
         }
 
         [Test]
