@@ -1125,6 +1125,144 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         }
 
         [Test]
+        public void GenericVersionRemoveClearsTheRemovedElement()
+        {
+            SparseSet<string> set = new(4);
+            set.TryAdd("alpha");
+            set.TryAdd("beta");
+
+            Assert.IsTrue(set.TryRemove("alpha"));
+
+            Assert.AreEqual(1, set.Count);
+            Assert.IsFalse(set.Contains("alpha"));
+            Assert.IsTrue(set.Contains("beta"));
+            Assert.AreEqual("beta", set[0]);
+            Assert.AreEqual(new[] { "beta" }, set.ToArray());
+        }
+
+        [Test]
+        public void GenericVersionLookupsDistinguishArbitraryWords()
+        {
+            string[] added =
+            {
+                "amber",
+                "birch",
+                "cobalt",
+                "dahlia",
+                "ember",
+                "fjord",
+                "garnet",
+                "harbor",
+            };
+            string[] unrelated =
+            {
+                "alpine",
+                "basalt",
+                "canyon",
+                "dusk",
+                "estuary",
+                "flint",
+                "glacier",
+                "hollow",
+                "ivory",
+                "jasper",
+                "kelp",
+                "lantern",
+                "meadow",
+                "nectar",
+                "orchard",
+                "prairie",
+            };
+            SparseSet<string> set = new(added.Length * 2);
+            foreach (string word in added)
+            {
+                Assert.IsTrue(set.TryAdd(word));
+            }
+            foreach (string word in unrelated)
+            {
+                Assert.IsFalse(set.Contains(word));
+            }
+
+            for (int index = 0; index < added.Length; index += 2)
+            {
+                Assert.IsTrue(set.TryRemove(added[index]));
+            }
+            for (int index = 0; index < added.Length; ++index)
+            {
+                Assert.AreEqual((index & 1) == 1, set.Contains(added[index]));
+            }
+            foreach (string word in unrelated)
+            {
+                Assert.IsFalse(set.Contains(word));
+            }
+
+            for (int index = 0; index < unrelated.Length; index += 2)
+            {
+                Assert.IsTrue(set.TryAdd(unrelated[index]));
+            }
+            for (int index = 0; index < added.Length; ++index)
+            {
+                Assert.AreEqual((index & 1) == 1, set.Contains(added[index]));
+            }
+            for (int index = 0; index < unrelated.Length; ++index)
+            {
+                Assert.AreEqual((index & 1) == 0, set.Contains(unrelated[index]));
+            }
+        }
+
+        [Test]
+        public void GenericVersionRemoveAllowsReAddingAtCapacity()
+        {
+            SparseSet<string> set = new(2);
+            Assert.IsTrue(set.TryAdd("alpha"));
+            Assert.IsTrue(set.TryAdd("beta"));
+
+            Assert.IsTrue(set.TryRemove("alpha"));
+            Assert.IsTrue(set.TryAdd("gamma"));
+
+            Assert.AreEqual(2, set.Count);
+            Assert.IsFalse(set.Contains("alpha"));
+            Assert.IsTrue(set.Contains("beta"));
+            Assert.IsTrue(set.Contains("gamma"));
+            Assert.AreEqual("beta", set[0]);
+            Assert.AreEqual("gamma", set[1]);
+            Assert.IsFalse(set.TryAdd("delta"));
+        }
+
+        [Test]
+        public void GenericVersionReusedSlotsSurviveRepeatedChurnAndClear()
+        {
+            SparseSet<int> set = new(3);
+            Assert.IsTrue(set.TryAdd(10));
+            Assert.IsTrue(set.TryAdd(20));
+            Assert.IsTrue(set.TryAdd(30));
+            Assert.IsTrue(set.TryRemove(10));
+            Assert.IsTrue(set.TryRemove(20));
+            Assert.IsFalse(set.TryAdd(30));
+            Assert.IsTrue(set.TryAdd(40));
+            Assert.IsTrue(set.TryAdd(50));
+
+            Assert.AreEqual(new[] { 30, 40, 50 }, set.ToArray());
+            Assert.IsTrue(set.TryRemove(30));
+            Assert.IsTrue(set.TryRemove(40));
+            Assert.IsTrue(set.TryRemove(50));
+            Assert.AreEqual(0, set.Count);
+
+            Assert.IsTrue(set.TryAdd(60));
+            Assert.IsTrue(set.TryAdd(70));
+            Assert.IsTrue(set.TryAdd(80));
+            Assert.AreEqual(new[] { 60, 70, 80 }, set.ToArray());
+
+            Assert.IsTrue(set.TryRemove(60));
+            set.Clear();
+            Assert.AreEqual(0, set.Count);
+            Assert.IsTrue(set.TryAdd(90));
+            Assert.IsTrue(set.TryAdd(100));
+            Assert.IsTrue(set.TryAdd(110));
+            Assert.AreEqual(new[] { 90, 100, 110 }, set.ToArray());
+        }
+
+        [Test]
         public void GenericVersionStressTestAddRemove()
         {
             SparseSet<int> set = new(1000);
