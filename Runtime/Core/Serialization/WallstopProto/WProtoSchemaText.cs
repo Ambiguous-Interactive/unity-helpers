@@ -554,11 +554,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
                     return known;
                 }
 
-                object[] contractMarkers = contractType.GetCustomAttributes(
-                    typeof(WProtoContractAttribute),
-                    false
-                );
-                if (contractMarkers.Length == 0)
+                if (!contractType.IsDefined(typeof(WProtoContractAttribute), false))
                 {
                     return null;
                 }
@@ -864,11 +860,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
                     return $"{rectName} {member.SchemaName} = {member.Tag};";
                 }
 
-                object[] contractMarkers = memberType.GetCustomAttributes(
-                    typeof(WProtoContractAttribute),
-                    false
-                );
-                if (0 < contractMarkers.Length)
+                if (memberType.IsDefined(typeof(WProtoContractAttribute), false))
                 {
                     string contractName = TryAddContract(memberType);
                     return $"{contractName} {member.SchemaName} = {member.Tag};";
@@ -1023,8 +1015,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
 
             private bool TryMapContract(Type type, out string protoType)
             {
-                object[] markers = type.GetCustomAttributes(typeof(WProtoContractAttribute), false);
-                if (markers.Length == 0)
+                if (!type.IsDefined(typeof(WProtoContractAttribute), false))
                 {
                     protoType = null;
                     return false;

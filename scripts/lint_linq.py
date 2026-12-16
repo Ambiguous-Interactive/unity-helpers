@@ -126,11 +126,6 @@ ALLOWLIST: dict[str, Allowance] = {
         "ToList materializes the filtered list before the existing IList sort helper, which "
         "would otherwise mutate the source.",
     ),
-    "Editor/Tools/WProtoSubtypeTagAssigner.cs": Allowance(
-        1,
-        "Any tests reflection attribute enumerables while numbering subtypes; editor-only and "
-        "once per assembly reload.",
-    ),
     "Editor/Tools/ProtoSchemaExporterWindow.cs": Allowance(
         1,
         "Where, Count and OrderBy drive the contract list UI; replacing them would duplicate "
