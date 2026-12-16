@@ -880,9 +880,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             SessionState.EraseBool(RetirementKey);
         }
 
-        // Deferred collective retirement compiles once on 6000.6+, but Unity 6000.5.2f1
-        // deadlocks inside RecompileScripts from UnityOneTimeTearDown after the fixture's
-        // last scenario; keep the per-case retirement path there.
+        /*
+            Deferred collective retirement compiles once on 6000.6+, but Unity 6000.5.2f1
+            deadlocks inside RecompileScripts from UnityOneTimeTearDown after the fixture's
+            last scenario; keep the per-case retirement path there.
+        */
 #if UNITY_6000_6_OR_NEWER
         [UnityOneTimeTearDown]
         public IEnumerator RetireDeferredConsumerFolders()
