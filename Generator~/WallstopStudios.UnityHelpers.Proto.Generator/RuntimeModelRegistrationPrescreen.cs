@@ -659,7 +659,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     )
                 )
                 {
-                    discardCount++;
+                    ++discardCount;
                 }
             }
 
