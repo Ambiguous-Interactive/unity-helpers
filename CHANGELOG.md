@@ -80,6 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Change eligible owned whole-image sprite snapshots that preserve source alpha to read RGBA32 and ARGB32 textures faster; crops and borrowed views remain unchanged ([#1556](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1556)).
 - Change `Helpers.HasEnoughTimePassed` to the exact, inclusive elapsed check, so large `Time.time` values no longer round a wait. Zero or negative delays now defer one frame, and `ExecuteOverTime` with zero duration runs its first action immediately ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
 - Change `ExecuteTrackedAfterDelay` with a zero delay to resume on the next frame even while scaled time is frozen ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
 - Change JSON loads of colors, `Color32` and quaternions that omit `a` or `w` to read 0, matching Unity. A hand-written `{"r":1,"g":0,"b":0}` now loads transparent; write `"a":1` (`Color`) or `"a":255` (`Color32`) for opaque ([#1439](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1439)).
