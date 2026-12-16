@@ -164,8 +164,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Core.Threading
             {
                 pool.Enqueue(() =>
                 {
-                    ran++;
-                    pool.Enqueue(() => ran++);
+                    ++ran;
+                    pool.Enqueue(() => ++ran);
                 });
             }
             finally
@@ -186,7 +186,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core.Threading
 
             public override void Post(SendOrPostCallback d, object state)
             {
-                Posts++;
+                ++Posts;
                 if (1 < Posts)
                 {
                     throw new InvalidOperationException("signal failed");
