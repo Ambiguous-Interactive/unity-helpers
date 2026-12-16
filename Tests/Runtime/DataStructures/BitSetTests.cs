@@ -799,6 +799,29 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         }
 
         [Test]
+        public void RightShiftCrossesWordsAndMasksBitsBeyondCapacity()
+        {
+            BitSet bits = new(200);
+            Assert.IsTrue(bits.TrySet(70));
+            Assert.IsTrue(bits.TrySet(128));
+            Assert.IsTrue(bits.TrySet(199));
+
+            bits.RightShift(65);
+
+            Assert.IsTrue(bits[5]);
+            Assert.IsTrue(bits[63]);
+            Assert.IsTrue(bits[134]);
+            Assert.IsFalse(bits[64]);
+            Assert.IsFalse(bits[135]);
+            Assert.AreEqual(3, bits.CountSetBits());
+
+            bits.SetAll();
+            bits.RightShift(1);
+            Assert.AreEqual(199, bits.CountSetBits());
+            Assert.IsFalse(bits[199]);
+        }
+
+        [Test]
         public void TryAndWorks()
         {
             BitSet bits1 = new(8);

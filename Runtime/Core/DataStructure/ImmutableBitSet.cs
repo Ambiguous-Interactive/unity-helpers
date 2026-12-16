@@ -255,11 +255,21 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 throw new ArgumentNullException(nameof(results));
             }
             results.Clear();
-            for (int i = 0; i < _capacity; ++i)
+            if (_bits == null || _capacity <= 0)
             {
-                if (TryGet(i, out bool value) && value)
+                return results;
+            }
+
+            int wordCount = ((_capacity - 1) >> BitsPerLongShift) + 1;
+            for (int word = 0; word < wordCount; ++word)
+            {
+                foreach (int bit in BitOps.SetBits(_bits[word]))
                 {
-                    results.Add(i);
+                    int index = (word << BitsPerLongShift) + bit;
+                    if (index < _capacity)
+                    {
+                        results.Add(index);
+                    }
                 }
             }
             return results;
@@ -271,11 +281,21 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         /// </summary>
         public IEnumerable<int> EnumerateSetIndices()
         {
-            for (int i = 0; i < _capacity; ++i)
+            if (_bits == null || _capacity <= 0)
             {
-                if (TryGet(i, out bool value) && value)
+                yield break;
+            }
+
+            int wordCount = ((_capacity - 1) >> BitsPerLongShift) + 1;
+            for (int word = 0; word < wordCount; ++word)
+            {
+                foreach (int bit in BitOps.SetBits(_bits[word]))
                 {
-                    yield return i;
+                    int index = (word << BitsPerLongShift) + bit;
+                    if (index < _capacity)
+                    {
+                        yield return index;
+                    }
                 }
             }
         }
@@ -292,11 +312,16 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 return result;
             }
 
-            for (int i = 0; i < _capacity; ++i)
+            int wordCount = ((_capacity - 1) >> BitsPerLongShift) + 1;
+            for (int word = 0; word < wordCount; ++word)
             {
-                if (TryGet(i, out bool value) && value)
+                foreach (int bit in BitOps.SetBits(_bits[word]))
                 {
-                    result.TrySet(i);
+                    int index = (word << BitsPerLongShift) + bit;
+                    if (index < _capacity)
+                    {
+                        result.TrySet(index);
+                    }
                 }
             }
             return result;

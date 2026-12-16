@@ -328,6 +328,52 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         }
 
         [Test]
+        public void SetBitQueriesAgreeOnLargeSparseCapacity()
+        {
+            const int capacity = 1 << 20;
+            int[] expected = { 0, 63, 64, 129, capacity - 1 };
+            BitSet bits = new(capacity);
+            foreach (int index in expected)
+            {
+                Assert.IsTrue(bits.TrySet(index));
+            }
+
+            ImmutableBitSet immutable = bits.ToImmutable();
+            List<int> results = new() { 999 };
+            CollectionAssert.AreEqual(expected, immutable.GetSetBits(results));
+            CollectionAssert.AreEqual(expected, immutable.EnumerateSetIndices().ToList());
+
+            BitSet copy = immutable.ToBitSet();
+            List<int> copied = new();
+            copy.GetSetBits(copied);
+            CollectionAssert.AreEqual(expected, copied);
+            Assert.AreEqual(capacity, copy.Capacity);
+        }
+
+        [Test]
+        public void SetBitQueriesPreserveNonMultipleOf64Capacity()
+        {
+            BitSet bits = new(130);
+            bits.TrySet(0);
+            bits.TrySet(64);
+            bits.TrySet(129);
+            ImmutableBitSet immutable = bits.ToImmutable();
+
+            List<int> results = new();
+            CollectionAssert.AreEqual(new[] { 0, 64, 129 }, immutable.GetSetBits(results));
+            CollectionAssert.AreEqual(
+                new[] { 0, 64, 129 },
+                immutable.EnumerateSetIndices().ToList()
+            );
+
+            BitSet copy = immutable.ToBitSet();
+            List<int> copied = new();
+            copy.GetSetBits(copied);
+            CollectionAssert.AreEqual(new[] { 0, 64, 129 }, copied);
+            Assert.AreEqual(130, copy.Capacity);
+        }
+
+        [Test]
         public void GetSetBitsReturnsCorrectIndices()
         {
             BitSet bits = new(64);
