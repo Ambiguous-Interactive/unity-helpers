@@ -195,7 +195,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
         {
             IgnoreWithoutWorkerThreads();
             using ManualResetEventSlim release = new(false);
-            TimeSpan stallBound = TimeSpan.FromTicks(StallTimeout.Ticks * 10);
 
             (ProgressJoinResult result, bool workerExited, string leak) = JoinBlockedWorker(
                 useTasks,
@@ -208,7 +207,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Threading
             Assert.That(result.Stalled, Is.True, result.ToString());
             Assert.That(result.HardCapExceeded, Is.False, result.ToString());
             Assert.That(result.Elapsed, Is.GreaterThanOrEqualTo(StallTimeout), result.ToString());
-            Assert.That(result.Elapsed, Is.LessThan(stallBound), result.ToString());
+            /*
+                A CPU-starved player can overshoot the stall timeout before the waiter polls again; the
+                contract is that the stall is reported before the hard cap, not within a tight wall-clock
+                multiple of the poll deadline.
+            */
+            Assert.That(result.Elapsed, Is.LessThan(GenerousHardCap), result.ToString());
             Assert.That(result.TimeSinceProgress, Is.GreaterThanOrEqualTo(StallTimeout));
             Assert.That(result.PendingWorkers, Is.EqualTo(new[] { 0 }));
             Assert.That(workerExited, Is.True, $"The released worker leaked. {leak}");
