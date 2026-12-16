@@ -281,15 +281,15 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <typeparam name="T">The type of the elements of items.</typeparam>
         /// <param name="items">The sequence to partition.</param>
         /// <param name="size">The maximum number of elements per partition.</param>
-        /// <returns>An IEnumerable of IEnumerable where each inner enumerable contains up to 'size' elements.</returns>
+        /// <returns>An IEnumerable of Lists where each List contains up to 'size' elements.</returns>
         /// <remarks>
         /// <para>Null handling: Throws NullReferenceException if items is null when GetEnumerator is called.</para>
         /// <para>Thread safety: Not thread-safe. No Unity main thread requirement.</para>
         /// <para>Performance: O(n) where n is the total number of elements. Lazy evaluation - partitions are created as enumerated.</para>
-        /// <para>Allocations: Uses a pooled List buffer for each partition, reducing allocations. The buffer is reused across partitions.</para>
+        /// <para>Allocations: Allocates one List per partition. The source is enumerated through a value enumerator where supported.</para>
         /// <para>Edge cases: Last partition may have fewer than 'size' elements. Throws ArgumentOutOfRangeException immediately when size is less than 1. Empty items yields no partitions.</para>
         /// </remarks>
-        public static IEnumerable<IEnumerable<T>> Partition<T>(this IEnumerable<T> items, int size)
+        public static IEnumerable<List<T>> Partition<T>(this IEnumerable<T> items, int size)
         {
             if (size <= 0)
             {
@@ -328,10 +328,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return new PartitionPooledEnumerable<T>(items, size);
         }
 
-        private static IEnumerable<IEnumerable<T>> PartitionIterator<T>(
-            IEnumerable<T> items,
-            int size
-        )
+        private static IEnumerable<List<T>> PartitionIterator<T>(IEnumerable<T> items, int size)
         {
             using ValueEnumerator<T> enumerator = items.AsValueEnumerableRequired().GetEnumerator();
 
