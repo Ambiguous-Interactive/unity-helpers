@@ -319,10 +319,24 @@ namespace WallstopStudios.UnityHelpers.Utils
                 region = default;
                 return false;
             }
+            bool useBulkGetPixels32 =
+                !borrowReadableTexture
+                && !ignoreSourceAlpha
+                && !alphaFromGrayscale
+                && (
+                    texture.format == TextureFormat.RGBA32 || texture.format == TextureFormat.ARGB32
+                )
+                && xStart == 0
+                && yStart == 0
+                && width == sourceTextureWidth
+                && height == sourceTextureHeight;
             Color32[] pixels;
             int textureWidth;
             RectInt sourceRegion;
-            if (SpritePixelRegion.TryGetBytesPerPixel(texture.format, out int bytesPerPixel))
+            if (
+                SpritePixelRegion.TryGetBytesPerPixel(texture.format, out int bytesPerPixel)
+                && !useBulkGetPixels32
+            )
             {
                 NativeArray<byte> raw = texture.GetPixelData<byte>(0);
                 if ((long)sourceTextureWidth * sourceTextureHeight * bytesPerPixel != raw.Length)

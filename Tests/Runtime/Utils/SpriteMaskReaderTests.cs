@@ -102,6 +102,106 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             CollectionAssert.AreEqual(expected, texture.GetPixels32());
         }
 
+        [TestCase(TextureFormat.RGBA32, false)]
+        [TestCase(TextureFormat.RGBA32, true)]
+        [TestCase(TextureFormat.ARGB32, false)]
+        [TestCase(TextureFormat.ARGB32, true)]
+        public void WholeOwnedSnapshotsMatchPixelsPivotAndScaleAndSurviveTextureLoss(
+            TextureFormat format,
+            bool mipmaps
+        )
+        {
+            const int size = 16;
+            Texture2D texture = Track(new Texture2D(size, size, format, mipmaps));
+            Color32[] original = new Color32[size * size];
+            for (int index = 0; index < original.Length; ++index)
+            {
+                original[index] = new Color32(
+                    (byte)(index * 5),
+                    (byte)(255 - index * 3),
+                    (byte)(index * 7),
+                    (byte)(index * 11)
+                );
+            }
+            texture.SetPixels32(original);
+            texture.Apply();
+            Color32[] expected = texture.GetPixels32();
+            Sprite sprite = Track(
+                Sprite.Create(texture, new Rect(0, 0, size, size), new Vector2(0.25f, 0.75f), 4f)
+            );
+            Assert.IsTrue(
+                SpriteMaskReader.TryReadPixels(
+                    sprite,
+                    out SpritePixelRegion region,
+                    out string error
+                ),
+                error
+            );
+            Assert.That(region.Pixels, Is.Not.Null);
+            Assert.AreEqual(size * size, region.Pixels.Length);
+            Assert.AreEqual(size, region.TextureWidth);
+            Assert.AreEqual(new RectInt(0, 0, size, size), region.Region);
+            Assert.AreEqual(new Vector2(size * 0.25f, size * 0.75f), region.Pivot);
+            Assert.AreEqual(new Vector2(0.25f, 0.25f), region.UnitsPerPixel);
+            for (int index = 0; index < expected.Length; ++index)
+            {
+                Assert.AreEqual(expected[index], region.GetPixel(index % size, index / size));
+            }
+            Color32[] snapshot = region.Pixels;
+            int expectedLength = snapshot.Length;
+            texture.SetPixels32(new Color32[size * size]);
+            texture.Apply(false, true);
+            Assert.IsFalse(texture.isReadable);
+            Assert.AreEqual(expectedLength, region.Pixels.Length);
+            CollectionAssert.AreEqual(expected, snapshot);
+            Assert.AreEqual(expected[0], region.GetPixel(0, 0));
+            Assert.AreEqual(expected[expected.Length - 1], region.GetPixel(size - 1, size - 1));
+        }
+
+        [Test]
+        public void CroppedOwnedSnapshotsStillMatchSourcePixels()
+        {
+            const int size = 16;
+            Texture2D texture = Track(new Texture2D(size, size, TextureFormat.RGBA32, true));
+            Color32[] original = new Color32[size * size];
+            for (int index = 0; index < original.Length; ++index)
+            {
+                original[index] = new Color32(
+                    (byte)(index * 3),
+                    (byte)(index * 5),
+                    (byte)(index * 7),
+                    (byte)(index * 11)
+                );
+            }
+            texture.SetPixels32(original);
+            texture.Apply();
+            original = texture.GetPixels32();
+            Sprite sprite = Track(
+                Sprite.Create(texture, new Rect(2, 3, 5, 4), new Vector2(0.25f, 0.75f), 2f)
+            );
+            Assert.IsTrue(
+                SpriteMaskReader.TryReadPixels(
+                    sprite,
+                    out SpritePixelRegion region,
+                    out string error
+                ),
+                error
+            );
+            Assert.AreEqual(20, region.Pixels.Length);
+            Assert.AreEqual(5, region.TextureWidth);
+            Assert.AreEqual(new RectInt(0, 0, 5, 4), region.Region);
+            for (int row = 0; row < 4; ++row)
+            {
+                for (int column = 0; column < 5; ++column)
+                {
+                    Assert.AreEqual(
+                        original[(row + 3) * size + column + 2],
+                        region.GetPixel(column, row)
+                    );
+                }
+            }
+        }
+
         [TestCase(0, 0, 4, 3, false, TextureFormat.RGBA32)]
         [TestCase(0, 0, 4, 3, false, TextureFormat.RGB24)]
         [TestCase(1, 2, 3, 2, false, TextureFormat.RGBA32)]
