@@ -42,6 +42,7 @@
   cannot silently drift from either enforcement or the user-facing tool.
 -->
 <RuleSet Name="Unity Helpers production check projects" Description="Package-internal analyzer opt-ins for the Generator~ gates over Runtime/, Editor/ and Tests/." ToolsVersion="15.0">
+  <Include Path="MeziantouCheckProjects.ruleset" Action="Default" />
   <Rules AnalyzerId="WallstopStudios.UnityHelpers.Analyzers" RuleNamespace="WallstopStudios.UnityHelpers.Analyzers">
     <Rule Id="WUH010" Action="Warning" />
     <Rule Id="WUH013" Action="Warning" />

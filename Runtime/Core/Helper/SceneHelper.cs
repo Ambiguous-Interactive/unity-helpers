@@ -170,17 +170,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             try
             {
                 context.Post(
-                    async _ =>
+                    _ =>
                     {
-                        try
-                        {
-                            await sceneScope.DisposeAsync();
-                            completion.TrySetResult(true);
-                        }
-                        catch (Exception exception)
-                        {
-                            completion.TrySetException(exception);
-                        }
+                        _ = DisposeSceneScopeOnContextAsync(sceneScope, completion);
                     },
                     null
                 );
@@ -190,6 +182,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 completion.TrySetException(exception);
             }
             return new ValueTask(completion.Task);
+        }
+
+        private static async Task DisposeSceneScopeOnContextAsync(
+            SceneLoadScope sceneScope,
+            TaskCompletionSource<bool> completion
+        )
+        {
+            try
+            {
+                await sceneScope.DisposeAsync();
+                completion.TrySetResult(true);
+            }
+            catch (Exception exception)
+            {
+                completion.TrySetException(exception);
+            }
         }
 
         private static T[] FindObjectsInScene<T>(Scene scene)

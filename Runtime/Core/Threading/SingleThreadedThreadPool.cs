@@ -480,7 +480,47 @@ namespace WallstopStudios.UnityHelpers.Core.Threading
             return disposal;
         }
 
-        private async void ProcessNextOnContext(object state)
+        private void ProcessNextOnContext(object state)
+        {
+            Task processing = ProcessNextOnContextAsync(state);
+            if (processing.IsCompleted)
+            {
+                ObserveProcessTask(processing);
+                return;
+            }
+
+            _ = processing.ContinueWith(
+                static (completed, pool) =>
+                {
+                    ((SingleThreadedThreadPool)pool).ObserveProcessTask(completed);
+                },
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+        }
+
+        private void ObserveProcessTask(Task processing)
+        {
+            if (!processing.IsFaulted)
+            {
+                return;
+            }
+
+            AggregateException aggregate = processing.Exception;
+            if (aggregate == null)
+            {
+                return;
+            }
+
+            foreach (Exception error in aggregate.Flatten().InnerExceptions)
+            {
+                ReportException(error);
+            }
+        }
+
+        private async Task ProcessNextOnContextAsync(object state)
         {
             WorkItem workItem;
             lock (_workGate)

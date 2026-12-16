@@ -621,7 +621,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         {
             UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
 
+#pragma warning disable MA0022 // Deliberately returns null to verify the dispatcher rejects a null Task.
             Task task = dispatcher.RunAsync(token => null);
+#pragma warning restore MA0022
 
             while (!task.IsCompleted)
             {
@@ -645,7 +647,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
             using (ManualResetEventSlim completed = new(false))
             {
-                Task.Run(() =>
+                _ = Task.Run(() =>
                 {
                     try
                     {
@@ -684,7 +686,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
             using (ManualResetEventSlim completed = new(false))
             {
-                Task.Run(() =>
+                _ = Task.Run(() =>
                 {
                     try
                     {
@@ -818,7 +820,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || DEBUG || ENABLE_UBERLOGGING || DEBUG_LOGGING
                 LogAssert.Expect(LogType.Log, new Regex(".*Background log 1.*"));
 #endif
-                Task.Run(() =>
+                _ = Task.Run(() =>
                 {
                     try
                     {

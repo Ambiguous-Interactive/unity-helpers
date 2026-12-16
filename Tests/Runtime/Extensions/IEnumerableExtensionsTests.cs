@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
     using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
@@ -28,6 +29,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             throw new InvalidOperationException("the source stopped part way through a partition");
         }
 
+#pragma warning disable MA0072 // Test helper deliberately throws from finally to simulate a failing source cleanup.
         private static IEnumerable<int> ThrowsOnDisposal(Action onDispose)
         {
             try
@@ -43,6 +45,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 throw new InvalidOperationException("Source cleanup failed.");
             }
         }
+#pragma warning restore MA0072
 
         private static void EnumerateWithoutDisposing(List<int> values)
         {
@@ -265,6 +268,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             CollectionAssert.AreEqual(new[] { 1, 2 }, partitions[0]);
             CollectionAssert.AreEqual(new[] { 3, 4 }, partitions[1]);
             CollectionAssert.AreEqual(new[] { 5 }, partitions[2]);
+        }
+
+        [Test]
+        public void PartitionReturnsConcreteListBatchesAndValidatesSizeImmediately()
+        {
+            IEnumerable<int> values = new[] { 1, 2, 3, 4, 5 };
+            PartitionEnumerable<int> batches = values.Partition(2);
+            using PartitionEnumerator<int> enumerator = batches.GetEnumerator();
+            List<List<int>> actual = new();
+            while (enumerator.MoveNext())
+            {
+                actual.Add(enumerator.Current);
+            }
+
+            Assert.AreEqual(3, actual.Count);
+            CollectionAssert.AreEqual(new[] { 1, 2 }, actual[0]);
+            CollectionAssert.AreEqual(new[] { 3, 4 }, actual[1]);
+            CollectionAssert.AreEqual(new[] { 5 }, actual[2]);
+            IEnumerable<IEnumerable<int>> legacyEnumerable = values.Partition(2);
+            Assert.AreEqual(3, legacyEnumerable.Count());
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = values.Partition(0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => _ = values.Partition(-1));
+        }
+
+        [Test]
+        public void PartitionDirectEnumerationOfEmptySourceDoesNotAllocate()
+        {
+            int[] values = Array.Empty<int>();
+            GCAssert.DoesNotAllocate(() =>
+            {
+                foreach (List<int> batch in values.Partition(2))
+                {
+                    Assert.Fail("Empty source must not yield a partition.");
+                }
+            });
         }
 
         [Test]

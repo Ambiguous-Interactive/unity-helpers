@@ -281,35 +281,22 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <typeparam name="T">The type of the elements of items.</typeparam>
         /// <param name="items">The sequence to partition.</param>
         /// <param name="size">The maximum number of elements per partition.</param>
-        /// <returns>An IEnumerable of IEnumerable where each inner enumerable contains up to 'size' elements.</returns>
+        /// <returns>A value-based enumerable of Lists where each List contains up to 'size' elements.</returns>
         /// <remarks>
         /// <para>Null handling: Throws NullReferenceException if items is null when GetEnumerator is called.</para>
         /// <para>Thread safety: Not thread-safe. No Unity main thread requirement.</para>
         /// <para>Performance: O(n) where n is the total number of elements. Lazy evaluation - partitions are created as enumerated.</para>
-        /// <para>Allocations: Uses a pooled List buffer for each partition, reducing allocations. The buffer is reused across partitions.</para>
-        /// <para>Edge cases: Last partition may have fewer than 'size' elements. Size less than 1 will cause infinite loop or no partitions. Empty items yields no partitions.</para>
+        /// <para>Allocations: Allocates one List per partition. Direct foreach uses a struct enumerator without an iterator object or interface boxing.</para>
+        /// <para>Edge cases: Last partition may have fewer than 'size' elements. Throws ArgumentOutOfRangeException immediately when size is less than 1. Empty items yields no partitions.</para>
         /// </remarks>
-        public static IEnumerable<IEnumerable<T>> Partition<T>(this IEnumerable<T> items, int size)
+        public static PartitionEnumerable<T> Partition<T>(this IEnumerable<T> items, int size)
         {
             if (size <= 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(size), size, "Size must be positive.");
             }
-            using ValueEnumerator<T> enumerator = items.AsValueEnumerableRequired().GetEnumerator();
 
-            while (enumerator.MoveNext())
-            {
-                // Each yielded partition must remain stable after enumeration advances.
-                List<T> partition = new(size);
-
-                int count = 0;
-                do
-                {
-                    partition.Add(enumerator.Current);
-                } while (++count < size && enumerator.MoveNext());
-
-                yield return partition;
-            }
+            return new PartitionEnumerable<T>(items, size);
         }
 
         /// <summary>

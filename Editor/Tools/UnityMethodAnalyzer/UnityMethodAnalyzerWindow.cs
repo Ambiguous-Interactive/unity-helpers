@@ -446,7 +446,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.UnityMethodAnalyzer
 
             _analysisTask = _analyzer.AnalyzeAsync(rootPath, directories, progress, token);
 
-            _analysisTask.ContinueWith(
+            _ = _analysisTask.ContinueWith(
                 task =>
                 {
                     EnqueueOnMainThread(() => HandleAnalysisCompletion(task));

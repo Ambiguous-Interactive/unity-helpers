@@ -286,6 +286,10 @@ jobs:
     name: Type-check (${{ matrix.phase }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      # The check projects build and run net9.0 audit/test helpers while the analyzer requires
+      # SDK 10.0.403; roll those net9.0 apps forward onto the installed .NET 10 runtime.
+      DOTNET_ROLL_FORWARD: Major
     strategy:
       fail-fast: false
       matrix:
@@ -302,7 +306,9 @@ jobs:
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/unity-helpers-dotnet
         with:
-          dotnet-version: "9.0.320"
+          # Meziantou.Analyzer 3.0.344 ships Roslyn 5.0+ analyzers only; Roslyn 4.14
+          # (SDK 9.0.320) silently omits them from the check projects.
+          dotnet-version: "10.0.403"
 
       - name: Require the installed .NET SDK
         shell: bash

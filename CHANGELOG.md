@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix `Partition` rejecting a non-positive size only when enumerated; it now throws immediately ([#1377](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1377)).
 - Fix seeded Gaussian, exponential, Gumbel and weighted-race draws differing by platform in the last bit; they now use a deterministic logarithm, so identical seeds match on every platform ([#1506](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1506)).
 - Fix JSON loads of `Matrix4x4`, `Hash128`, `SphericalHarmonicsL2`, `RenderTextureDescriptor` and `ImmutableBitSet` misreading omitted fields; a saved default `ImmutableBitSet` (`{"capacity":0,...}`) now loads with capacity 0, not 64 ([#1457](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1457)).
 - Fix WallstopProto and hybrid `Serializer` protobuf loads refusing an empty `Uri` region, including older bytes; it now reads as `new Uri("", UriKind.Relative)`, while protobuf-net itself still reads `null` ([#1459](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1459)).
@@ -80,6 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** Return value-based `PartitionEnumerable<T>`/`PartitionEnumerator<T>` from `IEnumerableExtensions.Partition` for allocation-free direct `foreach`; precompiled callers must recompile, while `IEnumerable<IEnumerable<T>>` assignments stay source-compatible ([#1377](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1377)).
 - Change eligible owned whole-image sprite snapshots that preserve source alpha to read RGBA32 and ARGB32 textures faster; crops and borrowed views remain unchanged ([#1556](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1556)).
 - Change `Helpers.HasEnoughTimePassed` to the exact, inclusive elapsed check, so large `Time.time` values no longer round a wait. Zero or negative delays now defer one frame, and `ExecuteOverTime` with zero duration runs its first action immediately ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
 - Change `ExecuteTrackedAfterDelay` with a zero delay to resume on the next frame even while scaled time is frozen ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).

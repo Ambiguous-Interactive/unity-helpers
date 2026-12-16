@@ -151,6 +151,106 @@ namespace WallstopStudios.UnityHelpers.Tests.Core.Threading
             Assert.That(droppedItemRan, Is.False);
             Assert.That(pool.Count, Is.Zero);
         }
+
+        [Test]
+        public void FaultedContextPostIsReportedInsteadOfDiscarded()
+        {
+            SynchronizationContext previous = SynchronizationContext.Current;
+            ThrowingPostSynchronizationContext context = new();
+            SynchronizationContext.SetSynchronizationContext(context);
+            int ran = 0;
+            using SingleThreadedThreadPool pool = new(false, Timeout.InfiniteTimeSpan, null);
+            try
+            {
+                pool.Enqueue(() =>
+                {
+                    ++ran;
+                    pool.Enqueue(() => ++ran);
+                });
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            Assert.That(ran, Is.EqualTo(1));
+            Assert.That(context.Posts, Is.EqualTo(2));
+            Assert.That(pool.Exceptions.TryDequeue(out Exception reported), Is.True);
+            Assert.That(reported, Is.TypeOf<InvalidOperationException>());
+            Assert.That(reported.Message, Is.EqualTo("signal failed"));
+        }
+
+        [UnityTest]
+        public IEnumerator FaultedPendingProcessingTaskIsReportedAfterCallbackReturns()
+        {
+            SynchronizationContext previous = SynchronizationContext.Current;
+            ThrowingPostSynchronizationContext context = new() { AllowedPosts = int.MaxValue };
+            SynchronizationContext.SetSynchronizationContext(context);
+            List<Exception> reported = new();
+            TaskCompletionSource<bool> release = new();
+            bool started = false;
+            int ran = 0;
+            using SingleThreadedThreadPool pool = new(
+                false,
+                Timeout.InfiniteTimeSpan,
+                reported.Add
+            );
+            try
+            {
+                pool.Enqueue(
+                    (Func<Task>)(
+                        async () =>
+                        {
+                            started = true;
+                            await release.Task;
+                            context.RejectPosts = true;
+                            ++ran;
+                            pool.Enqueue(() => { });
+                        }
+                    )
+                );
+                Assert.That(started, Is.True);
+                release.TrySetResult(true);
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            for (int frame = 0; frame < 30 && reported.Count == 0; ++frame)
+            {
+                yield return null;
+            }
+
+            Assert.That(ran, Is.EqualTo(1));
+            Assert.That(context.RejectedPosts, Is.EqualTo(1));
+            Assert.That(reported.Count, Is.EqualTo(1));
+            Assert.That(reported[0], Is.TypeOf<InvalidOperationException>());
+            Assert.That(reported[0].Message, Is.EqualTo("signal failed"));
+        }
+
+        private sealed class ThrowingPostSynchronizationContext : SynchronizationContext
+        {
+            public int AllowedPosts { get; set; } = 1;
+
+            public int Posts { get; private set; }
+
+            public int RejectedPosts { get; private set; }
+
+            public bool RejectPosts { get; set; }
+
+            public override void Post(SendOrPostCallback d, object state)
+            {
+                ++Posts;
+                if (AllowedPosts < Posts || RejectPosts)
+                {
+                    ++RejectedPosts;
+                    throw new InvalidOperationException("signal failed");
+                }
+
+                d(state);
+            }
+        }
     }
 #endif
 }
