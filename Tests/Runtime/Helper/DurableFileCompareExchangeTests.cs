@@ -179,6 +179,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void CompareThenDeleteAllTextTreatsMissingDirectoryAsAbsent()
+        {
+            string missingDirectory = Path.Combine(_directory, "missing");
+            string missingPath = Path.Combine(missingDirectory, "file.txt");
+            foreach (bool expectedExists in new[] { true, false })
+            {
+                Assert.IsTrue(
+                    DurableFile.TryCompareThenDeleteAllText(
+                        missingPath,
+                        expectedExists,
+                        string.Empty,
+                        out bool deleted,
+                        out Exception error
+                    ),
+                    error?.ToString()
+                );
+                Assert.AreEqual(!expectedExists, deleted);
+                Assert.IsTrue(error == null);
+                Assert.IsFalse(Directory.Exists(missingDirectory));
+            }
+        }
+
+        [Test]
         public void RestoresSnapshotOnlyWhileThePublishedBytesStillMatch()
         {
             byte[] snapshot = { 1, 2 };

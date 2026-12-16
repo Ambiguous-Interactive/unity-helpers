@@ -1375,6 +1375,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     if (!TryOpenStagingOwnership(path + TemporarySuffix, out ownership, out error))
                     {
                         deleted = false;
+                        if (error is DirectoryNotFoundException)
+                        {
+                            error = null;
+                            deleted = !expectedExists;
+                            return true;
+                        }
                         return false;
                     }
                     bool exists;
@@ -1388,6 +1394,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         exists = true;
                     }
                     catch (FileNotFoundException)
+                    {
+                        current = string.Empty;
+                        exists = false;
+                    }
+                    catch (DirectoryNotFoundException)
                     {
                         current = string.Empty;
                         exists = false;
