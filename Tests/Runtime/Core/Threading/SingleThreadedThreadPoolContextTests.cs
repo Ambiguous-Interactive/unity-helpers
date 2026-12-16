@@ -151,6 +151,50 @@ namespace WallstopStudios.UnityHelpers.Tests.Core.Threading
             Assert.That(droppedItemRan, Is.False);
             Assert.That(pool.Count, Is.Zero);
         }
+
+        [Test]
+        public void FaultedContextPostIsReportedInsteadOfDiscarded()
+        {
+            SynchronizationContext previous = SynchronizationContext.Current;
+            ThrowingPostSynchronizationContext context = new();
+            SynchronizationContext.SetSynchronizationContext(context);
+            int ran = 0;
+            using SingleThreadedThreadPool pool = new(false, Timeout.InfiniteTimeSpan, null);
+            try
+            {
+                pool.Enqueue(() =>
+                {
+                    ran++;
+                    pool.Enqueue(() => ran++);
+                });
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(previous);
+            }
+
+            Assert.That(ran, Is.EqualTo(1));
+            Assert.That(context.Posts, Is.EqualTo(2));
+            Assert.That(pool.Exceptions.TryDequeue(out Exception reported), Is.True);
+            Assert.That(reported, Is.TypeOf<InvalidOperationException>());
+            Assert.That(reported.Message, Is.EqualTo("signal failed"));
+        }
+
+        private sealed class ThrowingPostSynchronizationContext : SynchronizationContext
+        {
+            public int Posts { get; private set; }
+
+            public override void Post(SendOrPostCallback d, object state)
+            {
+                Posts++;
+                if (1 < Posts)
+                {
+                    throw new InvalidOperationException("signal failed");
+                }
+
+                d(state);
+            }
+        }
     }
 #endif
 }

@@ -445,7 +445,19 @@ namespace WallstopStudios.UnityHelpers.Core.Threading
                 _posted = true;
             }
 
-            _context.Post(_processNext, null);
+            try
+            {
+                _context.Post(_processNext, null);
+            }
+            catch
+            {
+                lock (_workGate)
+                {
+                    _posted = false;
+                }
+
+                throw;
+            }
 #else
             try
             {
@@ -482,7 +494,42 @@ namespace WallstopStudios.UnityHelpers.Core.Threading
 
         private void ProcessNextOnContext(object state)
         {
-            _ = ProcessNextOnContextAsync(state);
+            Task processing = ProcessNextOnContextAsync(state);
+            if (processing.IsCompleted)
+            {
+                ObserveProcessTask(processing);
+                return;
+            }
+
+            _ = processing.ContinueWith(
+                static (completed, pool) =>
+                {
+                    ((SingleThreadedThreadPool)pool).ObserveProcessTask(completed);
+                },
+                this,
+                CancellationToken.None,
+                TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+        }
+
+        private void ObserveProcessTask(Task processing)
+        {
+            if (!processing.IsFaulted)
+            {
+                return;
+            }
+
+            AggregateException aggregate = processing.Exception;
+            if (aggregate == null)
+            {
+                return;
+            }
+
+            foreach (Exception error in aggregate.Flatten().InnerExceptions)
+            {
+                ReportException(error);
+            }
         }
 
         private async Task ProcessNextOnContextAsync(object state)
@@ -522,9 +569,19 @@ namespace WallstopStudios.UnityHelpers.Core.Threading
                     _disposalCompletion = null;
                 }
 
-                Signal();
-                completedDrain?.TrySetResult(true);
-                completedDisposal?.TrySetResult(true);
+                try
+                {
+                    Signal();
+                }
+                catch (Exception error)
+                {
+                    ReportException(error);
+                }
+                finally
+                {
+                    completedDrain?.TrySetResult(true);
+                    completedDisposal?.TrySetResult(true);
+                }
             }
         }
 #endif
