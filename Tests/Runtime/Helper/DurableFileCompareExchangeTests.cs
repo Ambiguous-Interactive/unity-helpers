@@ -50,6 +50,135 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void CompareThenDeleteAllTextDeletesOnlyMatchingExistingContent()
+        {
+            File.WriteAllText(_path, "original");
+            Assert.IsTrue(
+                DurableFile.TryCompareThenDeleteAllText(
+                    _path,
+                    true,
+                    "stale",
+                    out bool deleted,
+                    out Exception error
+                ),
+                error?.ToString()
+            );
+            Assert.IsFalse(deleted);
+            Assert.IsTrue(File.Exists(_path));
+            Assert.AreEqual("original", File.ReadAllText(_path));
+
+            Assert.IsTrue(
+                DurableFile.TryCompareThenDeleteAllText(
+                    _path,
+                    true,
+                    "original",
+                    out deleted,
+                    out error
+                ),
+                error?.ToString()
+            );
+            Assert.IsTrue(deleted);
+            Assert.IsFalse(File.Exists(_path));
+            Assert.IsTrue(error == null);
+
+            Assert.IsTrue(
+                DurableFile.TryCompareThenDeleteAllText(
+                    _path,
+                    true,
+                    "original",
+                    out deleted,
+                    out error
+                ),
+                error?.ToString()
+            );
+            Assert.IsFalse(deleted);
+            Assert.IsTrue(error == null);
+            Assert.IsFalse(File.Exists(_path));
+
+            Assert.IsTrue(
+                DurableFile.TryCompareThenDeleteAllText(
+                    _path,
+                    false,
+                    string.Empty,
+                    out deleted,
+                    out error
+                ),
+                error?.ToString()
+            );
+            Assert.IsTrue(deleted);
+            Assert.IsFalse(File.Exists(_path));
+
+            File.WriteAllText(_path, "new");
+            Assert.IsTrue(
+                DurableFile.TryCompareThenDeleteAllText(
+                    _path,
+                    false,
+                    string.Empty,
+                    out deleted,
+                    out error
+                ),
+                error?.ToString()
+            );
+            Assert.IsFalse(deleted);
+            Assert.AreEqual("new", File.ReadAllText(_path));
+        }
+
+        [Test]
+        public void CompareThenDeleteAllTextRejectsBlankPathAndStagingOwnership()
+        {
+            Assert.IsFalse(
+                DurableFile.TryCompareThenDeleteAllText(
+                    " ",
+                    false,
+                    string.Empty,
+                    out bool deleted,
+                    out Exception error
+                )
+            );
+            Assert.IsFalse(deleted);
+            Assert.That(error, Is.InstanceOf<ArgumentException>());
+
+            File.WriteAllText(_path, "content");
+            string staging = _path + DurableFile.TemporarySuffix;
+            Assert.IsTrue(
+                DurableFile.TryOpenStagingOwnership(
+                    staging,
+                    out FileStream writer,
+                    out Exception openError
+                ),
+                openError?.ToString()
+            );
+            using (writer)
+            {
+                Assert.IsFalse(
+                    DurableFile.TryCompareThenDeleteAllText(
+                        _path,
+                        true,
+                        "content",
+                        out deleted,
+                        out error
+                    )
+                );
+                Assert.IsFalse(deleted);
+                Assert.IsTrue(error != null);
+                Assert.IsTrue(File.Exists(_path));
+            }
+
+            Assert.IsTrue(
+                DurableFile.TryCompareThenDeleteAllText(
+                    _path,
+                    true,
+                    "content",
+                    out deleted,
+                    out error
+                ),
+                error?.ToString()
+            );
+            Assert.IsTrue(deleted);
+            Assert.IsFalse(File.Exists(_path));
+        }
+
+        [Test]
         public void RestoresSnapshotOnlyWhileThePublishedBytesStillMatch()
         {
             byte[] snapshot = { 1, 2 };

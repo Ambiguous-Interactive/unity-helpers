@@ -82,7 +82,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 return false;
             }
 
-            undo = () => UndoChange(path, updated, previous);
+            undo = () => UndoChange(path, previousExists, updated, previous);
             failure = null;
             return true;
         }
@@ -108,33 +108,84 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
         private static string WithoutSuppression(string text, string id)
         {
+            if (text.Length == 0)
+            {
+                return string.Empty;
+            }
+
+            string[] lines = text.Replace("\r\n", "\n").Split('\n');
+            int lineCount = lines.Length;
+            bool removed = false;
+            foreach (string line in lines)
+            {
+                if (string.Equals(line.Trim(), id, StringComparison.Ordinal))
+                {
+                    removed = true;
+                    break;
+                }
+            }
+            if (!removed)
+            {
+                return text;
+            }
+
             using PooledResource<StringBuilder> remainingLease = Buffers.StringBuilder.Get(
                 out StringBuilder remaining
             );
-            foreach (string line in text.Replace("\r\n", "\n").Split('\n'))
+            for (int i = 0; i < lineCount; ++i)
             {
-                if (!string.Equals(line.Trim(), id, StringComparison.Ordinal))
+                if (string.Equals(lines[i].Trim(), id, StringComparison.Ordinal))
                 {
-                    remaining.Append(line).Append('\n');
+                    continue;
+                }
+                remaining.Append(lines[i]);
+                if (i < lineCount - 1)
+                {
+                    remaining.Append('\n');
                 }
             }
             return remaining.ToString();
         }
 
-        private static string UndoChange(string path, string updated, string previous)
+        private static string UndoChange(
+            string path,
+            bool previousExists,
+            string updated,
+            string previous
+        )
         {
-            if (
-                !DurableFile.TryCompareThenReplaceAllText(
-                    path,
-                    true,
-                    updated,
-                    previous,
-                    out bool undone,
-                    out Exception undoError
-                )
-            )
+            bool undone;
+            Exception undoError;
+            if (previousExists)
             {
-                return "Could not undo suppression: " + undoError.Message;
+                if (
+                    !DurableFile.TryCompareThenReplaceAllText(
+                        path,
+                        true,
+                        updated,
+                        previous,
+                        out undone,
+                        out undoError
+                    )
+                )
+                {
+                    return "Could not undo suppression: " + undoError.Message;
+                }
+            }
+            else
+            {
+                if (
+                    !DurableFile.TryCompareThenDeleteAllText(
+                        path,
+                        true,
+                        updated,
+                        out undone,
+                        out undoError
+                    )
+                )
+                {
+                    return "Could not undo suppression: " + undoError.Message;
+                }
             }
             if (!undone)
             {

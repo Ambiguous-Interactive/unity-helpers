@@ -1341,6 +1341,89 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        /// <summary>Compares current text, then deletes the file.</summary>
+        /// <remarks>
+        /// Cooperating DurableFile writers share destination ownership from comparison through
+        /// deletion. An external writer can change an existing file between those steps.
+        /// </remarks>
+        internal static bool TryCompareThenDeleteAllText(
+            string path,
+            bool expectedExists,
+            string expectedContents,
+            out bool deleted,
+            out Exception error
+        )
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                error = new ArgumentException("A destination path is required.", nameof(path));
+                deleted = false;
+                return false;
+            }
+
+            if (!TryNormalizePath(path, out path, out error))
+            {
+                deleted = false;
+                return false;
+            }
+
+            using (EnterGate(path))
+            {
+                FileStream ownership = null;
+                try
+                {
+                    if (!TryOpenStagingOwnership(path + TemporarySuffix, out ownership, out error))
+                    {
+                        deleted = false;
+                        return false;
+                    }
+                    bool exists;
+                    string current;
+                    try
+                    {
+                        File.GetAttributes(path);
+                        using FileStream source = OpenSourceStream(path, useAsync: false);
+                        using StreamReader reader = new(source);
+                        current = reader.ReadToEnd();
+                        exists = true;
+                    }
+                    catch (FileNotFoundException)
+                    {
+                        current = string.Empty;
+                        exists = false;
+                    }
+
+                    if (
+                        exists != expectedExists
+                        || !string.Equals(current, expectedContents, StringComparison.Ordinal)
+                    )
+                    {
+                        error = null;
+                        deleted = false;
+                        return true;
+                    }
+
+                    if (exists)
+                    {
+                        File.Delete(path);
+                    }
+                    error = null;
+                    deleted = true;
+                    return true;
+                }
+                catch (Exception failure)
+                {
+                    error = failure;
+                    deleted = false;
+                    return false;
+                }
+                finally
+                {
+                    ReleaseStagingOwnership(ownership);
+                }
+            }
+        }
+
         internal static async ValueTask<Exception> CopyAsync(
             string sourcePath,
             string destinationPath,
