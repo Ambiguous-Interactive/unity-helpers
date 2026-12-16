@@ -69,10 +69,10 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
 - License URL: [Boost Software License 1.0](https://www.boost.org/LICENSE_1_0.txt)
 - Notes: Upstream drift detection is pinned to
   [ska_sort.hpp at commit `2c14d4b`](https://github.com/skarupke/ska_sort/blob/2c14d4bf7b667032ed28a481065f721385e33849/ska_sort.hpp).
-  The package's [`SkaSort`](../../Runtime/Core/Extension/Sorting/IListSortSka.cs) is a three-way
+  The package's `SkaSort` is a three-way
   single-pivot quicksort with median-of-five pivot selection and heapsort depth fallback; it does
   not reproduce the upstream radix/flag-sort algorithm, so parity is not claimed (see
-  [the reference manifest](../../scripts/reference-upstreams.json), issue #756).
+  `scripts/reference-upstreams.json`, issue #756).
 
 ### Grail Sort
 
@@ -128,7 +128,7 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 
 ### System.Random (SystemRandom, DotNetRandom)
 
-- Description: [`SystemRandom`](../../Runtime/Core/Random/SystemRandom.cs) reimplements the seeded legacy .NET `System.Random` (Knuth subtractive generator) for serializable cross-runtime determinism; [`DotNetRandom`](../../Runtime/Core/Random/DotNetRandom.cs) is a thin wrapper over the runtime-provided `System.Random`.
+- Description: `SystemRandom` reimplements the seeded legacy .NET `System.Random` (Knuth subtractive generator) for serializable cross-runtime determinism; `DotNetRandom` is a thin wrapper over the runtime-provided `System.Random`.
 - Authors: Microsoft (.NET Foundation); adaptations by wallstop
 - Upstream: [dotnet/runtime](https://github.com/dotnet/runtime); [System.Random API reference](https://learn.microsoft.com/en-us/dotnet/api/system.random)
 - License: MIT License
@@ -167,7 +167,7 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 - Upstream: [Romu reference code](https://romu-random.org/code.c) (canonical, checked 2026-12-15); [archived copy](https://web.archive.org/web/20260731111623/http://www.romu-random.org/code.c); [Overton's paper](https://arxiv.org/abs/2002.11331)
 - License: Apache License 2.0
 - License URL: [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
-- Notes: Canonical `code.c` carries the Apache License 2.0 notice and matches published romuDuo: two 64-bit state words, the ROMU multiplier and the `ROTL(y,36) + ROTL(y,15) - x` update. The host certificate does not match the hostname and no official source mirror exists, so the source is not pinnable by the HTTPS-only drift checker and is recorded as `published`; the archived copy is evidence only. Through 3.5.1 the update rule differed from both published romuDuo and romuDuoJr; see [`RomuDuo.cs`](../../Runtime/Core/Random/RomuDuo.cs).
+- Notes: Canonical `code.c` carries the Apache License 2.0 notice and matches published romuDuo: two 64-bit state words, the ROMU multiplier and the `ROTL(y,36) + ROTL(y,15) - x` update. The host certificate does not match the hostname and no official source mirror exists, so the source is not pinnable by the HTTPS-only drift checker and is recorded as `published`; the archived copy is evidence only. Through 3.5.1 the update rule differed from both published romuDuo and romuDuoJr; see `RomuDuo.cs`.
 
 ### SFC64
 
@@ -208,7 +208,7 @@ License: These implementations are used with attribution to the original author.
 - Author: Ken Perlin
 - Upstream: [Improved Noise reference implementation](https://mrl.cs.nyu.edu/~perlin/noise/)
 - License: Copyright 2002 Ken Perlin; the reference page carries a copyright notice without a license grant.
-- Notes: Implemented in [`PerlinNoise.cs`](../../Runtime/Core/Random/PerlinNoise.cs), which uses a local 2D gradient variant (`hash & 7`) and adds seeded permutation shuffling, an octave wrapper, and Unity vector overloads; recorded as `published` in [the reference manifest](../../scripts/reference-upstreams.json), issue #757.
+- Notes: Implemented in `PerlinNoise.cs`, which uses a local 2D gradient variant (`hash & 7`) and adds seeded permutation shuffling, an octave wrapper, and Unity vector overloads; recorded as `published` in `scripts/reference-upstreams.json`, issue #757.
 
 ## Runtime Utilities
 
