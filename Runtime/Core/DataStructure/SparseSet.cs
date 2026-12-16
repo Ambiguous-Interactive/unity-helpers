@@ -388,6 +388,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         private readonly int[] _dense;
         private int _count;
         private int _nextIndex;
+        private int _freeHead;
         private readonly IEqualityComparer<T> _comparer;
 
         /// <summary>
@@ -410,6 +411,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             _dense = new int[capacity];
             _count = 0;
             _nextIndex = 0;
+            _freeHead = 0;
         }
 
         /// <summary>
@@ -423,17 +425,26 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 throw new ArgumentNullException(nameof(element));
             }
 
-            if (_elements.Length <= _nextIndex)
+            int index = _freeHead != 0 ? _freeHead - 1 : _nextIndex;
+            if (_elements.Length <= index)
             {
                 return false;
             }
 
-            if (!_elementToIndex.TryAdd(element, _nextIndex + 1))
+            if (!_elementToIndex.TryAdd(element, index))
             {
                 return false;
             }
 
-            int index = _nextIndex++;
+            if (_freeHead != 0)
+            {
+                _freeHead = _sparse[index];
+            }
+            else
+            {
+                ++_nextIndex;
+            }
+
             _elements[index] = element;
             _dense[_count] = index;
             _sparse[index] = _count;
@@ -463,6 +474,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             _dense[indexInDense] = lastDenseIndex;
             _sparse[lastDenseIndex] = indexInDense;
             _elements[index] = default;
+            _sparse[index] = _freeHead;
+            _freeHead = index + 1;
             _count--;
             return true;
         }
@@ -490,6 +503,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             Array.Clear(_elements, 0, _nextIndex);
             _count = 0;
             _nextIndex = 0;
+            _freeHead = 0;
         }
 
         /// <summary>
