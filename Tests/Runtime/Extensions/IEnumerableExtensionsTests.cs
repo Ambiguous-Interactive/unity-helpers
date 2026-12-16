@@ -286,8 +286,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             CollectionAssert.AreEqual(new[] { 1, 2 }, actual[0]);
             CollectionAssert.AreEqual(new[] { 3, 4 }, actual[1]);
             CollectionAssert.AreEqual(new[] { 5 }, actual[2]);
-            IEnumerable<List<int>> asEnumerable = batches;
-            Assert.AreEqual(3, asEnumerable.Count());
+            IEnumerable<IEnumerable<int>> legacyEnumerable = values.Partition(2);
+            Assert.AreEqual(3, legacyEnumerable.Count());
             Assert.Throws<ArgumentOutOfRangeException>(() => _ = values.Partition(0));
             Assert.Throws<ArgumentOutOfRangeException>(() => _ = values.Partition(-1));
         }

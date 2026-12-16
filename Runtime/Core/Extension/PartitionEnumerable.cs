@@ -9,9 +9,12 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using WallstopStudios.UnityHelpers.Core.Helper;
 
     /// <summary>A value-based sequence of fixed-size list partitions.</summary>
-    /// <remarks>Enumerate directly to use the struct enumerator; each partition is a new list.</remarks>
+    /// <remarks>
+    /// Enumerate directly to use the struct enumerator; each partition is a new list.
+    /// Implements the previous generic enumerable return contract for source compatibility.
+    /// </remarks>
     public readonly struct PartitionEnumerable<T>
-        : IEnumerable<List<T>>,
+        : IEnumerable<IEnumerable<T>>,
             IEquatable<PartitionEnumerable<T>>
     {
         private readonly IEnumerable<T> _items;
@@ -51,10 +54,14 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return Objects.HashCode(_items, _size);
         }
 
-        IEnumerator<List<T>> IEnumerable<List<T>>.GetEnumerator()
+        /* Compatibility boundary: interface consumers require an enumerator object; direct foreach uses the struct pattern. */
+#pragma warning disable WUH022
+        IEnumerator<IEnumerable<T>> IEnumerable<IEnumerable<T>>.GetEnumerator()
         {
-            return GetEnumerator();
+            IEnumerator<List<T>> enumerator = GetEnumerator();
+            return enumerator;
         }
+#pragma warning restore WUH022
 
         IEnumerator IEnumerable.GetEnumerator()
         {
