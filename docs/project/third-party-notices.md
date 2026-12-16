@@ -60,6 +60,20 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
   `scripts/reference-upstreams.json`, issue #756). Comparison based on
   [pdqsort commit `b1ef26a`](https://github.com/orlp/pdqsort/blob/b1ef26a55cdb60d236a5cb199c4234c704f46726/pdqsort.h).
 
+### Ska Sort
+
+- Description: Generic radix sort with in-place American-flag and `std::sort` fallbacks.
+- Author: Malte Skarupke
+- Upstream: [GitHub repository](https://github.com/skarupke/ska_sort)
+- License: Boost Software License 1.0
+- License URL: [Boost Software License 1.0](https://www.boost.org/LICENSE_1_0.txt)
+- Notes: Upstream drift detection is pinned to
+  [ska_sort.hpp at commit `2c14d4b`](https://github.com/skarupke/ska_sort/blob/2c14d4bf7b667032ed28a481065f721385e33849/ska_sort.hpp).
+  The package's `SkaSort` is a three-way
+  single-pivot quicksort with median-of-five pivot selection and heapsort depth fallback; it does
+  not reproduce the upstream radix/flag-sort algorithm, so parity is not claimed (see
+  `scripts/reference-upstreams.json`, issue #756).
+
 ### Grail Sort
 
 - Description: Block merge sort algorithm achieving stable O(n log n) sorting with O(1) extra space.
@@ -112,6 +126,23 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
 
 The following PRNG implementations in `Runtime/Core/Random/` are adapted from or inspired by third-party sources. The authoritative per-generator inventory — upstream URL, pinned commit or SHA-256, license, status (`pinned`, `offline`, `unverified`, `original`, or `published`), and documented deviations — is `scripts/reference-upstreams.json`, hash-checked weekly for pinned entries by the reference-upstream-drift workflow. Generators with no upstream are marked original there and, where the metadata surface exists, in `RandomGeneratorMetadata`.
 
+### System.Random (SystemRandom, DotNetRandom)
+
+- Description: `SystemRandom` reimplements the seeded legacy .NET `System.Random` (Knuth subtractive generator) for serializable cross-runtime determinism; `DotNetRandom` is a thin wrapper over the runtime-provided `System.Random`.
+- Authors: Microsoft (.NET Foundation); adaptations by wallstop
+- Upstream: [dotnet/runtime](https://github.com/dotnet/runtime); [System.Random API reference](https://learn.microsoft.com/en-us/dotnet/api/system.random)
+- License: MIT License
+- License URL: [MIT License](https://opensource.org/license/MIT)
+- Notes: `SystemRandom` drift detection is pinned to `Random.CompatImpl.cs` at commit `2d0ca357ce85052001d174534b74c1a30a348acf`; its seed-array initialization and internal sample match `CompatPrng` in that file, while serialization, validation, and `IRandom` surfaces are local additions. `DotNetRandom` delegates to the runtime implementation and snapshots private fields; because seeded and unseeded `System.Random` differ across Mono and modern .NET, no single file pins its behavior and it is recorded as `published` rather than pinned (issue #757).
+
+### UnityEngine.Random Adapter (UnityRandom)
+
+- Description: Adapter over the global `UnityEngine.Random` state.
+- Author: Unity Technologies
+- Upstream: [UnityEngine.Random scripting reference](https://docs.unity3d.com/ScriptReference/Random.html)
+- License: Proprietary (Unity Engine); the public C# reference is under the [Unity Reference Only License](https://unity3d.com/legal/licenses/Unity_Reference_Only_License)
+- Notes: Unity documents the generator as Xorshift 128 (Marsaglia 2003). The public C# reference only declares `extern` bindings to the native engine and the implementation is unpublished, so no source file can be pinned (issue #757).
+
 ### PCG Random
 
 - Description: Permuted Congruential Generator family of PRNGs with excellent statistical properties.
@@ -133,10 +164,10 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 
 - Description: Rotate-multiply PRNG family optimized for modern CPUs.
 - Author: Mark A. Overton
-- Upstream: [Romu reference code (archived)](https://web.archive.org/web/20260731111623/http://www.romu-random.org/code.c); [Overton's paper](https://arxiv.org/abs/2002.11331)
+- Upstream: [Romu reference code](https://romu-random.org/code.c) (canonical, checked 2026-12-15); [archived copy](https://web.archive.org/web/20260731111623/http://www.romu-random.org/code.c); [Overton's paper](https://arxiv.org/abs/2002.11331)
 - License: Apache License 2.0
 - License URL: [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
-- Notes: Implements published romuDuo: two 64-bit state words, the ROMU multiplier and the `ROTL(y,36) + ROTL(y,15) - x` update. Through 3.5.1 the update rule differed from both published romuDuo and romuDuoJr; see Runtime/Core/Random/RomuDuo.cs.
+- Notes: Canonical `code.c` carries the Apache License 2.0 notice and matches published romuDuo: two 64-bit state words, the ROMU multiplier and the `ROTL(y,36) + ROTL(y,15) - x` update. The host certificate does not match the hostname and no official source mirror exists, so the source is not pinnable by the HTTPS-only drift checker and is recorded as `published`; the archived copy is evidence only. Through 3.5.1 the update rule differed from both published romuDuo and romuDuoJr; see `RomuDuo.cs`.
 
 ### SFC64
 
@@ -173,11 +204,11 @@ License: These implementations are used with attribution to the original author.
 
 ### Perlin Noise (Improved Noise)
 
-- Description: Gradient noise function; the default permutation table and the fade and gradient functions come from Ken Perlin's reference implementation.
+- Description: 2D gradient noise adapted from Improved Noise; the default 256-entry permutation table and quintic fade match Ken Perlin's published Java reference implementation.
 - Author: Ken Perlin
-- Upstream: Not recorded in this repository (Ken Perlin's Improved Noise reference implementation).
-- License: Not recorded in this repository.
-- Notes: Implemented in `Runtime/Core/Random/PerlinNoise.cs`, which adds seeded permutation shuffling and Unity vector overloads.
+- Upstream: [Improved Noise reference implementation](https://mrl.cs.nyu.edu/~perlin/noise/)
+- License: Copyright 2002 Ken Perlin; the reference page carries a copyright notice without a license grant.
+- Notes: Implemented in `PerlinNoise.cs`, which uses a local 2D gradient variant (`hash & 7`) and adds seeded permutation shuffling, an octave wrapper, and Unity vector overloads; recorded as `published` in `scripts/reference-upstreams.json`, issue #757.
 
 ## Runtime Utilities
 
@@ -210,14 +241,14 @@ The following algorithms are based on well-known academic work and are implement
 - **SmoothSort**: Heap-based adaptive sort by Edsger Dijkstra. Further analysis by Stefan Edelkamp and Armin Wegener.
 - **JesseSort**: Dual-patience sort hybrid by Jesse Lew (Copyright (c) 2026 Jesse Lew), licensed under MIT. [GitHub](https://github.com/lewj85/jessesort)
 - **greeNsort**: Symmetric mergesort by Jens Oehlschlegel. [Website](https://www.greensort.org)
-- **Ska Sort**: Branch-friendly dual-pivot quicksort by Malte Skarupke. [Blog post](https://probablydance.com/2016/12/27/i-wrote-a-faster-sorting-algorithm/)
+- **Ska Sort**: Branch-friendly sorting algorithm by Malte Skarupke. [Blog post](https://probablydance.com/2016/12/27/i-wrote-a-faster-sorting-algorithm/)
 - **PowerSort+**: Enhanced run-priority mergesort by Sebastian Wild and Martin Nebel.
 
 ### Random Number Generators
 
 - **XorShift**: Classic PRNG by George Marsaglia (2003). [Paper](https://doi.org/10.18637/jss.v008.i14)
 - **Linear Congruential Generator**: "Quick and dirty" LCG (a = 1664525, c = 1013904223, m = 2^32) from Press et al., _Numerical Recipes in C_ (ranqd1), after Knuth and H. W. Lewis.
-- **Squirrel Noise**: Hash-based noise function by Squirrel Eiserloh. [GDC Talk](https://youtu.be/LWFzPP8ZbdU?t=2673)
+- **Squirrel Noise**: Hash-based noise function by Squirrel Eiserloh. [GDC Talk](https://youtu.be/LWFzPP8ZbdU?t=2673). The package implements Squirrel3 from the talk; Eiserloh's official GitHub repository is empty and no Squirrel3 source file or license is published. The later successor [SquirrelNoise5.hpp](http://eiserloh.net/noise/SquirrelNoise5.hpp) is CC-BY-3.0 US but uses different constants and shifts, so it is not pinned as parity.
 - **SystemRandom**: Reimplements the algorithm of .NET's classic `System.Random`: Knuth's subtractive lagged-Fibonacci generator (modulus 2^31-1, the 161803398 seed constant, and a 55-element lag table) from Donald Knuth, _The Art of Computer Programming_, Vol. 2.
 
 ### Sampling & Geometry
@@ -233,7 +264,7 @@ The following algorithms are based on well-known academic work and are implement
 
 ### MIT License
 
-Used by: Unity-Serializable-Dictionary, Unity Editor Toolbox, Grail Sort, YamSort, JesseSort, cocowalla/wyhash-dotnet
+Used by: Unity-Serializable-Dictionary, Unity Editor Toolbox, Grail Sort, YamSort, JesseSort, cocowalla/wyhash-dotnet, .NET System.Random (SystemRandom)
 
 ```text
 MIT License
@@ -257,6 +288,36 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+### Boost Software License 1.0
+
+Used by: Ska Sort
+
+```text
+Boost Software License - Version 1.0 - August 17th, 2003
+
+Permission is hereby granted, free of charge, to any person or organization
+obtaining a copy of the software and accompanying documentation covered by
+this license (the "Software") to use, reproduce, display, distribute,
+execute, and transmit the Software, and to prepare derivative works of the
+Software, and to permit third-parties to whom the Software is furnished to
+do so, all subject to the following:
+
+The copyright notices in the Software and this entire statement, including
+the above license grant, this restriction and the following disclaimer,
+must be included in all copies of the Software, in whole or in part, and
+all derivative works of the Software, unless such copies or derivative
+works are solely in the form of machine-executable object code generated by
+a source language processor.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT
+SHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE
+FOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
 ```
 
 ### Apache License 2.0

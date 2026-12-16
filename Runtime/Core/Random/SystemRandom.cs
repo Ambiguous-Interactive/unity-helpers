@@ -1,11 +1,13 @@
 // MIT License - Copyright (c) 2023 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 //
-// Reimplements .NET System.Random's classic Knuth subtractive algorithm
-// (MIT License in the .NET runtime, https://github.com/dotnet/runtime) for
-// cross-runtime determinism. The modern .NET unseeded generator lives in a
-// separate upstream file and is not the reference here; this reference is
-// unverified, not pinned. See scripts/reference-upstreams.json.
+// Reimplements the seeded legacy .NET System.Random algorithm (MIT License in the .NET runtime,
+// https://github.com/dotnet/runtime) for cross-runtime determinism. The seed-array initialization
+// and Knuth subtractive InternalSample match CompatPrng in Random.CompatImpl.cs; the separate
+// unseeded .NET generator is not used. See docs/project/third-party-notices.md.
+// Reference pin: https://github.com/dotnet/runtime at commit
+// 2d0ca357ce85052001d174534b74c1a30a348acf (Random.CompatImpl.cs, MIT License). See
+// scripts/reference-upstreams.json for documented deviations.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {

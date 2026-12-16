@@ -86,6 +86,11 @@ def test_live_manifest(manifest: dict[str, object]) -> None:
             assert entry["sha256"]
 
 
+def test_manifest_has_no_unverified_entries(manifest: dict[str, object]) -> None:
+    entries = audit.validate_manifest(manifest)
+    assert [entry["name"] for entry in entries if entry["status"] == "unverified"] == []
+
+
 @pytest.mark.parametrize(
     "value", [None, [], {}, {"implementations": []}, {"implementations": [None, None]}]
 )

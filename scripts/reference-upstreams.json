@@ -109,26 +109,26 @@
       "kind": "sort",
       "issue": 756,
       "localPath": "Runtime/Core/Extension/Sorting/IListSortGreen.cs",
-      "status": "unverified",
+      "status": "published",
       "author": "Jens Oehlschlägel",
-      "license": "Not recorded",
-      "upstreamUrl": "https://www.greensort.org",
+      "license": "BSD-3-Clause (greeNsort C reference sources)",
+      "upstreamUrl": "https://github.com/greeNsort/greeNsort.R",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Adaptation of greeNsort symmetric merging with ordered prefix/suffix trimming; no upstream source file that can be pinned or license was identified at audit time."
+      "deviations": "Independent stable top-down mergesort with ordered prefix/suffix trimming, inspired by greeNsort's symmetric adaptivity rather than a port of a specific greeNsort algorithm. The greeNsort.R package (version 1.0.0, main commit f2fc24a07e64009e663f861424c0c7dedce3a646, checked 2026-12-15) publishes C reference algorithms under BSD-3-Clause and R code under GPL-3; its Frogsort/Geckosort/Walksort/Jumpsort files and triplet-based symmetric merge are not reproduced, so no single upstream source file is pinned."
     },
     {
       "name": "SkaSort",
       "kind": "sort",
       "issue": 756,
       "localPath": "Runtime/Core/Extension/Sorting/IListSortSka.cs",
-      "status": "unverified",
+      "status": "pinned",
       "author": "Malte Skarupke",
-      "license": "Not recorded",
-      "upstreamUrl": "https://probablydance.com/2016/12/27/i-wrote-a-faster-sorting-algorithm/",
-      "referenceCommit": "",
-      "sha256": "",
-      "deviations": "Adaptation applies multiway partitioning, five-position median-of-five pivot selection for ranges of at least 64 elements (MedianOfFiveIndices in SkaSelectPivot), and tail-recursion elimination from the published write-up; no upstream source file that can be pinned or license was identified at audit time."
+      "license": "Boost Software License 1.0",
+      "upstreamUrl": "https://raw.githubusercontent.com/skarupke/ska_sort/2c14d4bf7b667032ed28a481065f721385e33849/ska_sort.hpp",
+      "referenceCommit": "2c14d4bf7b667032ed28a481065f721385e33849",
+      "sha256": "440456435f9052998bd48fbc501870ce3975bcff400b906783768694f37264ca",
+      "deviations": "Reference is ska_sort.hpp at the repository's final commit (2017-05-15), whose header declares the Boost Software License 1.0. The local adaptation is a three-way single-pivot quicksort over IList<T> with insertion threshold 32, median-of-five pivot selection for ranges of at least 64 elements, and heapsort depth fallback; the upstream generic radix sort with American-flag/std::sort fallbacks and key extraction is not reproduced, so parity is not claimed."
     },
     {
       "name": "IpnSort",
@@ -252,13 +252,13 @@
       "kind": "random",
       "issue": 757,
       "localPath": "Runtime/Core/Random/DotNetRandom.cs",
-      "status": "unverified",
-      "author": "Microsoft (System.Random); wrapper by wallstop",
+      "status": "published",
+      "author": "Microsoft (.NET System.Random); wrapper by wallstop",
       "license": "MIT License (.NET runtime)",
-      "upstreamUrl": "https://github.com/dotnet/runtime",
+      "upstreamUrl": "https://learn.microsoft.com/en-us/dotnet/api/system.random",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Wraps the runtime-provided System.Random, whose algorithm differs between Mono and modern .NET and between seeded and unseeded construction; the sequence is runtime-dependent, so no single upstream file pins its behaviour."
+      "deviations": "Thin wrapper that delegates to the runtime-provided System.Random and reflects over its private snapshot fields; no runtime source is copied. The runtime-owned API's seeded implementation is the legacy subtractive generator in dotnet/runtime Random.CompatImpl.cs while unseeded construction uses a runtime-specific generator (and Mono differs), so no single upstream file pins the behavior; recorded as published with no source pinned."
     },
     {
       "name": "FlurryBurstRandom",
@@ -330,13 +330,13 @@
       "kind": "random",
       "issue": 757,
       "localPath": "Runtime/Core/Random/PerlinNoise.cs",
-      "status": "unverified",
+      "status": "published",
       "author": "Ken Perlin",
-      "license": "Not recorded",
-      "upstreamUrl": "https://en.wikipedia.org/wiki/Perlin_noise",
+      "license": "Not recorded (COPYRIGHT 2002 KEN PERLIN; no license grant stated)",
+      "upstreamUrl": "https://mrl.cs.nyu.edu/~perlin/noise/",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Default permutation table and fade/gradient functions come from Perlin's reference implementation; seeded permutation shuffling and Unity vector overloads are local. No upstream source file that can be pinned or license was identified at audit time."
+      "deviations": "Default 256-entry permutation table and quintic fade match Ken Perlin's published Improved Noise Java reference implementation; the gradient selector is a local 2D adaptation (hash & 7, mapped to [0,1]) rather than the reference's 3D grad, and seeded permutation shuffling, octave wrapper, and Unity vector overloads are local. The reference page carries a copyright notice without a license grant and is not a pinned source file."
     },
     {
       "name": "PhotonSpinRandom",
@@ -356,13 +356,13 @@
       "kind": "random",
       "issue": 757,
       "localPath": "Runtime/Core/Random/RomuDuo.cs",
-      "status": "unverified",
+      "status": "published",
       "author": "Mark A. Overton",
       "license": "Apache License 2.0",
       "upstreamUrl": "https://romu-random.org/code.c",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Published romuDuo update ROTL(y,36)+ROTL(y,15)-x with the ROMU multiplier is implemented as documented in the local header; the upstream site certificate is invalid for romu-random.org when checked 2026-12-10, so no file hash is pinned (an archived copy is linked from third-party notices)."
+      "deviations": "Published romuDuo update ROTL(y,36)+ROTL(y,15)-x with the ROMU multiplier matches the canonical https://romu-random.org/code.c file checked 2026-12-15 (Apache License 2.0 header). That host serves a certificate for *.web-hosting.com, so HTTPS verification fails, and no official GitHub mirror exists; the source cannot be pinned by the HTTPS-only drift checker (an archived copy and the arXiv:2002.11331 paper are linked from third-party notices)."
     },
     {
       "name": "Sfc64Random",
@@ -396,13 +396,13 @@
       "kind": "random",
       "issue": 757,
       "localPath": "Runtime/Core/Random/SquirrelRandom.cs",
-      "status": "unverified",
+      "status": "published",
       "author": "Squirrel Eiserloh",
-      "license": "Not recorded",
+      "license": "Not recorded (Squirrel3 talk); later SquirrelNoise5 is CC-BY-3.0 US",
       "upstreamUrl": "https://youtu.be/LWFzPP8ZbdU?t=2673",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Hash-based Squirrel3 implementation following the GDC talk; no code upstream or license is pinned."
+      "deviations": "Implements the Squirrel3 bit-noise constants and shifts presented in Squirrel Eiserloh's GDC 2017 talk; sequential state advance, coordinate noise with current position, 64-bit/double and serializable-state surfaces are local. Eiserloh's official GitHub repository SquirrelEiserloh/SquirrelNoise is empty (checked 2026-12-15) and no Squirrel3 source file or license is published; the later http://eiserloh.net/noise/SquirrelNoise5.hpp is CC-BY-3.0 US but uses different constants and shifts, so it is not pinned as parity."
     },
     {
       "name": "StormDropRandom",
@@ -422,26 +422,26 @@
       "kind": "random",
       "issue": 757,
       "localPath": "Runtime/Core/Random/SystemRandom.cs",
-      "status": "unverified",
-      "author": "Microsoft (.NET System.Random legacy algorithm); Knuth subtractive generator",
-      "license": "MIT License (.NET runtime)",
-      "upstreamUrl": "https://github.com/dotnet/runtime",
-      "referenceCommit": "",
-      "sha256": "",
-      "deviations": "Reimplements the classic Knuth subtractive lagged-Fibonacci generator (mod 2^31-1) for serializable cross-runtime determinism; modern .NET also ships a different unseeded generator in a separate upstream file, so a whole-file pin would misstate the parity actually claimed."
+      "status": "pinned",
+      "author": "Microsoft (.NET Foundation; classic System.Random); adaptation by wallstop",
+      "license": "MIT License",
+      "upstreamUrl": "https://raw.githubusercontent.com/dotnet/runtime/2d0ca357ce85052001d174534b74c1a30a348acf/src/libraries/System.Private.CoreLib/src/System/Random.CompatImpl.cs",
+      "referenceCommit": "2d0ca357ce85052001d174534b74c1a30a348acf",
+      "sha256": "69b3ae81ce87043a9e68e5c0de2a0354f95e17b5126e26a785f4789f9f5b84df",
+      "deviations": "Reimplements the seeded legacy System.Random algorithm from CompatPrng in the pinned dotnet/runtime Random.CompatImpl.cs file: 56-entry seed-array initialization and Knuth subtractive InternalSample match; NextDouble/NextFloat use local division/multiplication arithmetic and rejection rather than CompatPrng.Sample's reciprocal multiplication. Local adds serializable state capture, index validation, NextUint/NextBool and IRandom surfaces, and seeds parameterless construction from Guid; the separate unseeded runtime generator is not used."
     },
     {
       "name": "UnityRandom",
       "kind": "random",
       "issue": 757,
       "localPath": "Runtime/Core/Random/UnityRandom.cs",
-      "status": "unverified",
+      "status": "published",
       "author": "Unity Technologies (UnityEngine.Random)",
-      "license": "Not recorded (proprietary engine)",
+      "license": "Proprietary (Unity Engine; UnityCsReference bindings use the Unity Reference Only License)",
       "upstreamUrl": "https://docs.unity3d.com/ScriptReference/Random.html",
       "referenceCommit": "",
       "sha256": "",
-      "deviations": "Mirrors UnityEngine.Random (documented by Unity as Xorshift 128) for compatibility; no upstream source is available to pin."
+      "deviations": "Adapter over UnityEngine.Random's global engine state (InitState/state/draws) under UNITY_5_3_OR_NEWER, documented by Unity as Xorshift 128 (Marsaglia 2003). Unity's public C# reference only declares extern bindings to native GetScriptingRand and is under the Unity Reference Only License; the engine implementation is proprietary and unpublished, so no source file can be pinned."
     },
     {
       "name": "WDoomRandom",

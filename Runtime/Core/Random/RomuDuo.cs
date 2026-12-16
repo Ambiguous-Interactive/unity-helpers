@@ -6,9 +6,10 @@
 // which is neither published romuDuo nor romuDuoJr, so upstream test results did not transfer; it
 // now implements published romuDuo exactly. A given seed therefore produces a different sequence
 // than it did in 3.5.1. See docs/project/third-party-notices.md.
-// Upstream status: unverified; https://romu-random.org/code.c certificate is
-// invalid at audit, so no file hash is pinned. Published update constants
-// are implemented as documented above.
+// Upstream status: published; canonical https://romu-random.org/code.c carries the Apache License
+// 2.0 notice and matches published romuDuo, but its host certificate does not match the hostname
+// and no official mirror exists, so no file hash is pinned. Published update constants are
+// implemented as documented above. See scripts/reference-upstreams.json.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {
