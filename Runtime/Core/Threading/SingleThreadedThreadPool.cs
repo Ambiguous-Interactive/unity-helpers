@@ -445,19 +445,7 @@ namespace WallstopStudios.UnityHelpers.Core.Threading
                 _posted = true;
             }
 
-            try
-            {
-                _context.Post(_processNext, null);
-            }
-            catch
-            {
-                lock (_workGate)
-                {
-                    _posted = false;
-                }
-
-                throw;
-            }
+            _context.Post(_processNext, null);
 #else
             try
             {
@@ -569,19 +557,9 @@ namespace WallstopStudios.UnityHelpers.Core.Threading
                     _disposalCompletion = null;
                 }
 
-                try
-                {
-                    Signal();
-                }
-                catch (Exception error)
-                {
-                    ReportException(error);
-                }
-                finally
-                {
-                    completedDrain?.TrySetResult(true);
-                    completedDisposal?.TrySetResult(true);
-                }
+                Signal();
+                completedDrain?.TrySetResult(true);
+                completedDisposal?.TrySetResult(true);
             }
         }
 #endif
