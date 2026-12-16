@@ -81,7 +81,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Return concrete `List<T>` partition batches from `IEnumerableExtensions.Partition` so callers see the list it already yields without casting ([#1377](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1377)).
+- Return a value-based `PartitionEnumerable<T>` with a struct `PartitionEnumerator<T>` from `IEnumerableExtensions.Partition`, so direct `foreach` avoids an iterator allocation and callers see the concrete `List<T>` batches ([#1377](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1377)).
 - Change eligible owned whole-image sprite snapshots that preserve source alpha to read RGBA32 and ARGB32 textures faster; crops and borrowed views remain unchanged ([#1556](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1556)).
 - Change `Helpers.HasEnoughTimePassed` to the exact, inclusive elapsed check, so large `Time.time` values no longer round a wait. Zero or negative delays now defer one frame, and `ExecuteOverTime` with zero duration runs its first action immediately ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
 - Change `ExecuteTrackedAfterDelay` with a zero delay to resume on the next frame even while scaled time is frozen ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
