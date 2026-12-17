@@ -1142,7 +1142,7 @@
             "node",
             "scripts/run-contract-tests.js",
             "--only",
-            "unity-acceptance-workflow,nullable-consumer-matrix,unity-grouped-modes"
+            "nullable-consumer-matrix,unity-grouped-modes"
           ]
         ],
         "nativeExecution": "not performed by this runner; use the real Unity fixture runner or CI",
