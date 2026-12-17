@@ -244,45 +244,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
-        [Platform("Linux")]
-        public void CompareTextOperationsRejectSymbolicLinkDestination()
-        {
-            string target = Path.Combine(_directory, "target.txt");
-            string link = Path.Combine(_directory, "link.txt");
-            File.WriteAllText(target, "original");
-            File.CreateSymbolicLink(link, target);
-
-            Assert.IsFalse(
-                DurableFile.TryCompareThenReplaceAllText(
-                    link,
-                    true,
-                    "original",
-                    "replacement",
-                    out bool exchanged,
-                    out Exception replaceError
-                )
-            );
-            Assert.IsFalse(exchanged);
-            Assert.That(replaceError, Is.InstanceOf<IOException>());
-            Assert.IsTrue(File.Exists(link));
-            Assert.AreEqual("original", File.ReadAllText(target));
-
-            Assert.IsFalse(
-                DurableFile.TryCompareThenDeleteAllText(
-                    link,
-                    true,
-                    "original",
-                    out bool deleted,
-                    out Exception deleteError
-                )
-            );
-            Assert.IsFalse(deleted);
-            Assert.That(deleteError, Is.InstanceOf<IOException>());
-            Assert.IsTrue(File.Exists(link));
-            Assert.AreEqual("original", File.ReadAllText(target));
-        }
-
-        [Test]
         public void KeepsPredictableTemporarySiblingIntact()
         {
             string sibling = _path + DurableFile.TemporarySuffix;

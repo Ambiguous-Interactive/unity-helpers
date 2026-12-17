@@ -315,6 +315,45 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             Assert.IsFalse(RealFile.Exists(_destination));
         }
 
+        [Test]
+        [Platform("Linux")]
+        public void CompareTextOperationsRejectSymbolicLinkDestination()
+        {
+            string target = Path.Combine(_directory, "target.txt");
+            string link = Path.Combine(_directory, "link.txt");
+            RealFile.WriteAllText(target, "original");
+            RealFile.CreateSymbolicLink(link, target);
+
+            Assert.IsFalse(
+                DurableFile.TryCompareThenReplaceAllText(
+                    link,
+                    true,
+                    "original",
+                    "replacement",
+                    out bool exchanged,
+                    out Exception replaceError
+                )
+            );
+            Assert.IsFalse(exchanged);
+            Assert.IsInstanceOf<IOException>(replaceError);
+            Assert.IsTrue(RealFile.Exists(link));
+            Assert.AreEqual("original", RealFile.ReadAllText(target));
+
+            Assert.IsFalse(
+                DurableFile.TryCompareThenDeleteAllText(
+                    link,
+                    true,
+                    "original",
+                    out bool deleted,
+                    out Exception deleteError
+                )
+            );
+            Assert.IsFalse(deleted);
+            Assert.IsInstanceOf<IOException>(deleteError);
+            Assert.IsTrue(RealFile.Exists(link));
+            Assert.AreEqual("original", RealFile.ReadAllText(target));
+        }
+
         [TestCase(false, 12)]
         [TestCase(true, 12)]
         [TestCase(false, 220)]
