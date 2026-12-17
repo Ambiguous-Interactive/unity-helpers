@@ -138,6 +138,19 @@ def test_evaluator_status_helpers_read_context(
 
 
 @pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(chr(0x0661), id="arabic-indic-one"),
+        pytest.param(chr(0x0660), id="arabic-indic-zero"),
+        pytest.param(chr(0xFF11) + chr(0xFF12) + chr(0xFF13), id="fullwidth-digits"),
+    ],
+)
+def test_evaluator_does_not_coerce_unicode_digits_to_zero(value: str) -> None:
+    assert evaluate("github.value == null", {"github": {"value": value}}) is False
+    assert evaluate("github.value != null", {"github": {"value": value}}) is True
+
+
+@pytest.mark.parametrize(
     "expression",
     [
         "fromJSON('[')",

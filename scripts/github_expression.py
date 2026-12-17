@@ -20,7 +20,7 @@ from typing import TypeGuard, cast
 
 Value = str | bool | int | None | tuple[str, ...]
 LEXEME = re.compile(r"\s*(?:('(?:[^']|'')*')|(&&|\|\||==|!=|[!(),])|(-?[0-9]+)|([A-Za-z_][\w.-]*))")
-JSON_NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?")
+JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 INTEGER = re.compile(r"-?[0-9]+")
 
 
