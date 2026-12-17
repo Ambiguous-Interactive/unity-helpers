@@ -1366,8 +1366,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     {
                         if (error is DirectoryNotFoundException)
                         {
+                            deleted =
+                                !expectedExists
+                                && string.Equals(
+                                    expectedContents,
+                                    string.Empty,
+                                    StringComparison.Ordinal
+                                );
                             error = null;
-                            deleted = !expectedExists;
                             return true;
                         }
                         deleted = false;

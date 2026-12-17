@@ -199,6 +199,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Assert.IsTrue(error == null);
                 Assert.IsFalse(Directory.Exists(missingDirectory));
             }
+            Assert.IsTrue(
+                DurableFile.TryCompareThenDeleteAllText(
+                    missingPath,
+                    false,
+                    "expected content",
+                    out bool mismatchedDeleted,
+                    out Exception mismatchError
+                ),
+                mismatchError?.ToString()
+            );
+            Assert.IsFalse(mismatchedDeleted);
+            Assert.IsTrue(mismatchError == null);
         }
 
         [Test]
