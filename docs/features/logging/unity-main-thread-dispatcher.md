@@ -112,11 +112,16 @@ reads `Instance` while auto-creation is enabled and no dispatcher is cached thro
 // Async/await with Unity API access
 public async Task<GameObject> LoadAssetAsync(string path)
 {
+    UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+    if (dispatcher == null)
+    {
+        return null;
+    }
     GameObject asset = await LoadFromDiskAsync(path);
 
     // Marshal instantiation to main thread
     TaskCompletionSource<GameObject> tcs = new();
-    UnityMainThreadDispatcher.Instance.RunOnMainThread(() =>
+    dispatcher.RunOnMainThread(() =>
     {
         tcs.SetResult(Object.Instantiate(asset));
     });
@@ -125,25 +130,33 @@ public async Task<GameObject> LoadAssetAsync(string path)
 }
 
 // Thread Pool work
-ThreadPool.QueueUserWorkItem(_ =>
+UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+if (dispatcher != null)
 {
-    ComputedData data = ProcessHeavyComputation();
-
-    UnityMainThreadDispatcher.Instance.RunOnMainThread(() =>
+    ThreadPool.QueueUserWorkItem(_ =>
     {
-        ApplyToScene(data);  // Safe Unity API calls
-    });
-});
+        ComputedData data = ProcessHeavyComputation();
 
-// Task continuation
-Task.Run(() => ComputeData())
-    .ContinueWith(task =>
-    {
-        UnityMainThreadDispatcher.Instance.RunOnMainThread(() =>
+        dispatcher.RunOnMainThread(() =>
         {
-            DisplayResults(task.Result);
+            ApplyToScene(data);  // Safe Unity API calls
         });
     });
+}
+
+// Task continuation
+UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+if (dispatcher != null)
+{
+    Task.Run(() => ComputeData())
+        .ContinueWith(task =>
+        {
+            dispatcher.RunOnMainThread(() =>
+            {
+                DisplayResults(task.Result);
+            });
+        });
+}
 ```
 
 ## Default Bootstrapping Flow
