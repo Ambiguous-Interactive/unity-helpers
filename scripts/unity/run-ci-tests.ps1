@@ -1283,13 +1283,20 @@ function New-UnityEditorTestPhases {
 }
 
 function New-UnityImportArguments {
-    param([string[]]$Arguments, [string]$UnityVersion)
+    param([string[]]$Arguments, [string]$UnityVersion, [switch]$ConfigureOrBuild)
 
     # CI observed 6000.5 worker crashes during assembly reload; UUM-135237 also
-    # affects worker teardown during Editor shutdown. 6000.6 reproduces the same
-    # asset-import-worker file-lock class (issue #1452), so keep importing the same
-    # assets in-process without starting the failing worker process.
-    if ($UnityVersion -match '^6000\.(5|6)\.' -and [Array]::IndexOf($Arguments, '-refreshImportMode') -lt 0) {
+    # affects worker teardown during Editor shutdown, so 6000.5 always imports
+    # in-process. 6000.6 configure/build launches hit the same asset-import-worker
+    # file-lock class on player PDBs (issue #1452), but serializing 6000.6 test-phase
+    # imports tripped per-test timeouts and the no-output guard, so only configure and
+    # build launches use in-process importing.
+    $affected = if ($ConfigureOrBuild) {
+        $UnityVersion -match '^6000\.(5|6)\.'
+    } else {
+        $UnityVersion -match '^6000\.5\.'
+    }
+    if ($affected -and [Array]::IndexOf($Arguments, '-refreshImportMode') -lt 0) {
         return @($Arguments) + @('-refreshImportMode', 'InProcess')
     }
     return $Arguments
@@ -4147,7 +4154,7 @@ function Invoke-UnityObservedEditor {
         [switch]$StopOnAssetDatabaseStartupFailure
     )
 
-    $Arguments = @(New-UnityImportArguments -Arguments $Arguments -UnityVersion $UnityVersion)
+    $Arguments = @(New-UnityImportArguments -Arguments $Arguments -UnityVersion $UnityVersion -ConfigureOrBuild)
     if ($null -eq $ProcessObservation) { $ProcessObservation = @{} }
     $frameworkEvidence = $null
     $projectArgument = [Array]::IndexOf($Arguments, '-projectPath')
