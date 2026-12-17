@@ -688,7 +688,6 @@ function Test-UnityLockCleanupIsGated {
         # the literal pin, not the quote style.
         $expectedVersion = switch ($job.Key) {
             'benchmarks' { '"6000.6.0f1"' }
-            'unitypackage-smoke' { '"6000.6.0f1"' }
             'unitypackage' { '"6000.6.0f1"' }
             default { '${{ matrix.unity-version }}' }
         }
@@ -2054,7 +2053,6 @@ $unityCiSuccessContract = (
     $unityCiSuccessJob.Contains('needs.runner-preflight.result') -and
     $unityCiSuccessJob.Contains('needs.unity-tests.result') -and
     $unityCiSuccessJob.Contains('needs.unity-tests-single-threaded.result') -and
-    $unityCiSuccessJob.Contains('needs.unitypackage-smoke.result') -and
     -not $unityCiSuccessJob.Contains('needs.unity-tests-standalone.result') -and
     $unityCiSuccessJob.Contains('Unexpected Unity CI job result')
 )
@@ -4122,8 +4120,7 @@ if (-not $cancelsSupersededBenchmarkRuns) {
 $currentPrHeadGuardUses = "Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/require-current-pr-head@$currentPrHeadGuardCommit"
 $licensedJobIds = @(
     'unity-tests',
-    'unity-tests-single-threaded',
-    'unitypackage-smoke'
+    'unity-tests-single-threaded'
 )
 
 # ---------------------------------------------------------------------------
@@ -4492,10 +4489,9 @@ $supersededGateContracts = @(
         Ok = (
             (Test-TrustedSkipAggregateJobText -JobText $jobTexts['unity-tests-aggregate'] -LicensedJobResult "needs.unity-tests.result" -AllowHistoricalReadback) -and
             (Test-TrustedSkipAggregateJobText -JobText $jobTexts['unity-tests-single-threaded-aggregate'] -LicensedJobResult "needs.unity-tests-single-threaded.result" -AllowHistoricalReadback) -and
-            (Test-TrustedSkipAggregateJobText -JobText $jobTexts['unitypackage-smoke-aggregate'] -LicensedJobResult "needs.unitypackage-smoke.result" -AllowHistoricalReadback) -and
             (Test-TrustedSkipAggregateJobText -JobText $benchmarksAggregateJobText -LicensedJobResult "needs.benchmarks.result")
         )
-        Message = 'unity-tests, unity-tests-single-threaded, unitypackage-smoke, and benchmarks must each be covered by a single-step always-reporting aggregate that binds RUNNER_PREFLIGHT_RESULT and UNITY_TESTS_RESULT to the exact needs results and green-reports only an exact untrusted skip (FORK_PR/DEPENDABOT_PR) or full success. Any other script shape hides a skipped or cancelled licensed tier.'
+        Message = 'unity-tests, unity-tests-single-threaded, and benchmarks must each be covered by a single-step always-reporting aggregate that binds RUNNER_PREFLIGHT_RESULT and UNITY_TESTS_RESULT to the exact needs results and green-reports only an exact untrusted skip (FORK_PR/DEPENDABOT_PR) or full success. Any other script shape hides a skipped or cancelled licensed tier.'
     },
     @{
         # A same-repository Dependabot PR skips runner-preflight (job-level
@@ -4755,9 +4751,8 @@ $unityLockCleanupIsGated = (
             -Jobs $jobTexts `
             -WorkflowFile '.github/workflows/unity-tests.yml' `
             -LicensedWorkStepNames @{
-                'unity-tests' = @('Run EditMode tests', 'Run PlayMode tests', 'Run Standalone tests')
+                'unity-tests' = @('Run EditMode tests', 'Run PlayMode tests', 'Run Standalone tests', 'Export Unity package smoke artifact')
                 'unity-tests-single-threaded' = @('Run EditMode tests (SINGLE_THREADED)', 'Run PlayMode tests (SINGLE_THREADED)')
-                'unitypackage-smoke' = 'Export Unity package smoke artifact'
             }) -and
     (Test-UnityLockCleanupIsGated `
             -Jobs $benchmarksJobTexts `
@@ -4773,7 +4768,7 @@ if (-not $unityLockCleanupIsGated) {
 $centralReturnUses = "Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/return-unity-license@$centralReturnActionCommit"
 $testCentralReturnCalls = [regex]::Matches($workflowContent, [regex]::Escape("uses: $centralReturnUses")).Count
 $benchmarkCentralReturnCalls = [regex]::Matches(($benchmarksWorkflowLines -join "`n"), [regex]::Escape("uses: $centralReturnUses")).Count
-if ($testCentralReturnCalls -ne 3 -or $benchmarkCentralReturnCalls -ne 1) {
+if ($testCentralReturnCalls -ne 2 -or $benchmarkCentralReturnCalls -ne 1) {
     Write-Host "::error file=scripts/tests/test-unity-workflow-matrix-contract.ps1::All Windows licensed callers must use the immutable central return executor (tests=$testCentralReturnCalls, benchmarks=$benchmarkCentralReturnCalls)."
     $failed = $true
 } elseif ($VerboseOutput) {
@@ -4853,14 +4848,14 @@ foreach ($workflowJobSet in $licensedWorkflowJobSets) {
     }
 }
 if (
-    $licensedLifecycleCount -ne 4 -or
-    $centralLifecycleCount -ne 4 -or
+    $licensedLifecycleCount -ne 3 -or
+    $centralLifecycleCount -ne 3 -or
     $centralLifecycleFailures.Count -gt 0
 ) {
-    Write-Host "::error file=scripts/tests/test-unity-workflow-matrix-contract.ps1::All four licensed jobs must preserve central return -> digest classifier -> release -> gate with classifier-owned evidence deletion. Total=$licensedLifecycleCount Central=$centralLifecycleCount Failures=$($centralLifecycleFailures -join ', ')."
+    Write-Host "::error file=scripts/tests/test-unity-workflow-matrix-contract.ps1::All licensed jobs must preserve central return -> digest classifier -> release -> gate with classifier-owned evidence deletion. Total=$licensedLifecycleCount Central=$centralLifecycleCount Failures=$($centralLifecycleFailures -join ', ')."
     $failed = $true
 } elseif ($VerboseOutput) {
-    Write-Info 'Checked all four central Windows cleanup lifecycles.'
+    Write-Info 'Checked all three central Windows cleanup lifecycles.'
 }
 
 $preActivationReturnGuardIndex = $runCiTestsContent.IndexOf('if ($hasLicenseCreds -and -not $reuseLicenseSession) {', [StringComparison]::Ordinal)
@@ -4918,7 +4913,7 @@ function Test-NativeExportFleet {
 }
 
 foreach ($exportContract in @(
-        @{ Job = [string]$jobTexts['unitypackage-smoke']; Preflight = [string]$jobTexts['runner-preflight']; Name = 'smoke' }
+        @{ Job = [string]$jobTexts['unity-tests']; Preflight = [string]$jobTexts['runner-preflight']; Name = 'selected-modes' }
     )) {
     if (-not (Test-NativeExportFleet -Job $exportContract.Job -Preflight $exportContract.Preflight)) {
         Write-Host "::error::The $($exportContract.Name) export must stage the release payload before native activation on the preflighted Windows fleet and finish with an unconditional central cleanup gate."
@@ -4957,7 +4952,7 @@ $sharedDiagnosticEvidenceFailures = @()
 foreach ($sharedDiagnosticJob in @(
         @{
             File = '.github/workflows/unity-tests.yml'
-            Text = [string]$jobTexts['unitypackage-smoke']
+            Text = [string]$jobTexts['unity-tests']
             Upload = 'Upload Unity package export smoke diagnostics'
         }
     )) {
@@ -5177,40 +5172,48 @@ if (-not $jobTexts.ContainsKey('unity-tests-single-threaded')) {
     }
 }
 
-if (-not $jobTexts.ContainsKey('unitypackage-smoke')) {
-    Write-Host "::error file=.github/workflows/unity-tests.yml::Missing unitypackage-smoke job."
+if ($jobTexts.ContainsKey('unitypackage-smoke')) {
+    Write-Host "::error file=.github/workflows/unity-tests.yml::The package export smoke must run inside unity-tests, not as a separate queue entry."
+    $failed = $true
+} elseif (-not $jobTexts.ContainsKey('unity-tests')) {
+    Write-Host "::error file=.github/workflows/unity-tests.yml::Missing unity-tests job for folded package export."
     $failed = $true
 } else {
-    $unitypackageSmokeJob = $jobTexts['unitypackage-smoke']
-    if ($unitypackageSmokeJob -match '(?m)^      - unity-tests(?:-single-threaded)?\s*$|needs\.unity-tests(?:-single-threaded)?\.') {
-        Write-Host '::error file=.github/workflows/unity-tests.yml::Package smoke must enter the runner queue with the tests; only the final Unity CI Success job waits for all licensed jobs.'
-        $failed = $true
-    }
-
-    $requiredUnitypackageSmokeContracts = $requiredQueuedUnityContracts + @(
+    $unityTestsJob = $jobTexts['unity-tests']
+    $requiredUnitypackageSmokeContracts = @(
         @{
-            Name = 'runs the release exporter'
+            Name = 'stages the release payload into the selected job'
             Pattern = 'uv run --project scripts/python~ --locked --no-dev python scripts/unity/stage_unitypackage\.py'
-            Message = 'unitypackage-smoke must stage the shared npm payload so Samples~ compile as release assets.'
+            Message = 'Folded export smoke must stage the shared npm payload so Samples~ compile as release assets.'
         },
         @{
             Name = 'uses release Unity version'
             Pattern = [regex]::Escape('UNITY_VERSION: ${{ needs.matrix-config.outputs.release-unity-version }}')
-            Message = 'unitypackage-smoke must use the release Unity version source of truth.'
+            Message = 'Folded export smoke must use the release Unity version source of truth.'
+        },
+        @{
+            Name = 'gates export to the release editor leg'
+            Pattern = [regex]::Escape('matrix.unity-version == needs.matrix-config.outputs.release-unity-version')
+            Message = 'Folded export smoke must run only on the release editor matrix leg.'
+        },
+        @{
+            Name = 'runs the native exporter'
+            Pattern = "-TestMode 'export'"
+            Message = 'Folded export smoke must run the native export test mode.'
         },
         @{
             Name = 'uploads export diagnostics'
             Pattern = [regex]::Escape('unitypackage-smoke-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}')
-            Message = 'unitypackage-smoke must upload export diagnostics when the smoke export fails.'
+            Message = 'Folded export smoke must upload export diagnostics when the smoke export fails.'
         }
     )
 
     foreach ($contract in $requiredUnitypackageSmokeContracts) {
-        if ($unitypackageSmokeJob -notmatch $contract.Pattern) {
+        if ($unityTestsJob -notmatch $contract.Pattern) {
             Write-Host "::error file=.github/workflows/unity-tests.yml::Unity workflow contract failed ($($contract.Name)): $($contract.Message)"
             $failed = $true
         } elseif ($VerboseOutput) {
-            Write-Info "Checked unitypackage-smoke contract '$($contract.Name)'."
+            Write-Info "Checked folded package export contract '$($contract.Name)'."
         }
     }
 }

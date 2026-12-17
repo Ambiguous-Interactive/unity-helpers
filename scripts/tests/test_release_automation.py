@@ -497,6 +497,38 @@ def test_native_pagination_bound_and_latest_second_page(mode: str) -> None:
         assert len(calls) == (20 if mode == "exhausted" else 1)
 
 
+def test_native_export_accepts_folded_selected_modes_job() -> None:
+    run = release.record(FIXTURE["nativeRun"])
+    job = release.record(FIXTURE["nativeJob"])
+    folded = {**job, "name": "Unity 6000.6.0f1 (selected modes)"}
+
+    def request(endpoint: str) -> object:
+        return {"workflow_runs": [run]} if "/workflows/" in endpoint else {"jobs": [folded]}
+
+    assert release.require_native_export(REPOSITORY, SHA, request) == {
+        "runId": run["id"],
+        "jobId": job["id"],
+        "sourceSha": SHA,
+    }
+
+
+def test_native_export_rejects_selected_modes_job_without_export_step() -> None:
+    run = release.record(FIXTURE["nativeRun"])
+    job = release.record(FIXTURE["nativeJob"])
+    steps = [
+        step
+        for step in cast("list[object]", job.get("steps") or [])
+        if release.field(step, "name") != "Export Unity package smoke artifact"
+    ]
+    folded = {**job, "name": "Unity 6000.6.0f1 (selected modes)", "steps": steps}
+
+    def request(endpoint: str) -> object:
+        return {"workflow_runs": [run]} if "/workflows/" in endpoint else {"jobs": [folded]}
+
+    with pytest.raises(ValueError, match="Exactly one native Unity export job is required"):
+        release.require_native_export(REPOSITORY, SHA, request)
+
+
 @pytest.mark.parametrize("value", ["", "short", "A" * 40, SHA + "\n"])
 def test_invalid_source_refused_before_request(value: str) -> None:
     def request(endpoint: str) -> object:

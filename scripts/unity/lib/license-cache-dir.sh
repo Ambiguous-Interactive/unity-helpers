@@ -20,7 +20,7 @@
 # is already outside the checkout. Only when the project directory is itself
 # inside .artifacts does the cache move: export-unitypackage.sh puts its export
 # project there deliberately, and .artifacts is the tree the release and
-# unitypackage-smoke jobs upload from.
+# the selected-modes export steps upload from.
 #
 # Sourced by run-unity-docker.sh, generate-activation.sh, retry-license.sh and
 # validate-license-setup.sh so the four cannot drift apart; exercised directly

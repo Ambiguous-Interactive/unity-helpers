@@ -259,10 +259,10 @@ jobs:
         run: |
           $version = (Get-Content .github/unity-versions.json -Raw | ConvertFrom-Json).release
           if ($version -notmatch '^\d+\.\d+\.\d+f\d+$') { throw 'Invalid release Unity version.' }
-          # The unitypackage-smoke editor gate and central return pin this
+          # The release editor export/ensure and central return pin this
           # version literally (enrollment contract); fail closed on drift.
           if ($version -ne '6000.6.0f1') {
-            throw "unity-versions.json release '$version' drifted from the pinned unitypackage-smoke editor version '6000.6.0f1'; update the smoke ensure/return pin in the same change."
+            throw "unity-versions.json release '$version' drifted from the pinned release editor version '6000.6.0f1'; update the editor ensure/return pin in the same change."
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 

@@ -427,7 +427,8 @@ for (const file of fs.readdirSync(workflowDirectory).filter((name) => /\.ya?ml$/
               "matrix-config": {
                 outputs: {
                   "test-modes": '["editmode","playmode","standalone"]',
-                  "combine-variants": "true"
+                  "combine-variants": "true",
+                  "release-unity-version": "6000.6.0f1"
                 }
               }
             },
@@ -571,11 +572,8 @@ const readbackOriginalJobPredicates = {
     "!cancelled() &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.test-modes != '[]' &&\n        needs.matrix-config.outputs.superseded != 'true'",
   "unity-tests-single-threaded":
     "!cancelled() &&\n        (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_protected)) &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.outputs.combine-variants != 'true' &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.superseded != 'true'",
-  "unitypackage-smoke":
-    "!cancelled() &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.superseded != 'true'",
   "unity-tests-aggregate": "always()",
   "unity-tests-single-threaded-aggregate": "always()",
-  "unitypackage-smoke-aggregate": "always()",
   "unity-ci-success": "always()"
 };
 
@@ -1185,11 +1183,7 @@ for (const event of ["workflow_dispatch", "push", "pull_request"]) {
   }
 }
 let historicalAggregateControls = 0;
-for (const name of [
-  "unity-tests-aggregate",
-  "unity-tests-single-threaded-aggregate",
-  "unitypackage-smoke-aggregate"
-]) {
+for (const name of ["unity-tests-aggregate", "unity-tests-single-threaded-aggregate"]) {
   const block = workflow.match(
     new RegExp("^  " + name + ":\n([\\s\\S]*?)(?=^  [\\w-]+:\n)", "m")
   )?.[1];
@@ -1287,7 +1281,7 @@ console.log(
   `${historicalAggregateControls} diagnostic exclusion and executed qualification result controls passed.`
 );
 let unitySkipControls = 0;
-for (const name of ["unity-tests", "unitypackage-smoke"]) {
+for (const name of ["unity-tests"]) {
   const block = workflow.match(
     new RegExp(`^  ${name}:\\n([\\s\\S]*?)(?=^  [\\w-]+:\\n)`, "m")
   )?.[1];

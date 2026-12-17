@@ -25,6 +25,7 @@ Record = Mapping[str, object]
 Request = Callable[[str], object]
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHA = re.compile(r"[a-f0-9]{40}")
+SELECTED_MODES_JOB = re.compile(r"Unity .+ \(selected modes\)")
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 REQUIRED_WORKFLOWS = (
     "unity-tests.yml",
@@ -300,9 +301,23 @@ def require_native_export(repository: str, source_sha: str, request: Request) ->
     jobs = collect_pages(
         request, f"/repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest", "jobs"
     )
-    matches_jobs = [
-        record(job) for job in jobs if field(job, "name") == "Unity package export smoke"
-    ]
+    matches_jobs = []
+    for job in jobs:
+        candidate = record(job)
+        name = field(candidate, "name")
+        if name == "Unity package export smoke":
+            matches_jobs.append(candidate)
+            continue
+        if not isinstance(name, str) or SELECTED_MODES_JOB.fullmatch(name) is None:
+            continue
+        steps = candidate.get("steps")
+        if isinstance(steps, list) and any(
+            isinstance(step, dict)
+            and step.get("name") == "Export Unity package smoke artifact"
+            and step.get("status") != "skipped"
+            for step in steps
+        ):
+            matches_jobs.append(candidate)
     if len(matches_jobs) != 1:
         raise ValueError(
             "Exactly one native Unity export job is required in the latest run attempt."

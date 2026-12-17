@@ -186,7 +186,7 @@ def test_cli_appends_ordered_lf_matrix_and_summary(
     assert summary.read_bytes() == (
         "# Retained\n\n### Selected Unity coverage\n\n"
         + json.dumps(selected, separators=(",", ":"))
-        + "\n\nSINGLE_THREADED follows the selected modes. Package export smoke also runs. "
+        + "\n\nSINGLE_THREADED follows the selected modes. Package export smoke runs on the release editor leg. "
         "Unselected versions and modes are not validated by this run. Older editors run in Unity "
         "Compatibility; default manual dispatch retains full qualification.\n"
     ).encode("utf-8")
@@ -488,12 +488,11 @@ SKIP_EXPRESSION = (
 def test_every_unity_gate_reads_the_same_resolver_decision() -> None:
     for job in (
         "unity-tests-aggregate",
-        "unitypackage-smoke-aggregate",
         "unity-ci-success",
     ):
         assert SKIP_EXPRESSION in workflow_job(job), job
         assert "      - matrix-config\n" in workflow_job(job), job
-    for job in ("unity-tests", "unitypackage-smoke"):
+    for job in ("unity-tests",):
         assert (
             "        !(github.event_name == 'pull_request' && "
             "needs.matrix-config.outputs.unity-skip == 'true') &&\n"
@@ -514,7 +513,7 @@ def run_gate(program: str, environment: dict[str, str]) -> subprocess.CompletedP
     )
 
 
-@pytest.mark.parametrize("job", ["unity-tests-aggregate", "unitypackage-smoke-aggregate"])
+@pytest.mark.parametrize("job", ["unity-tests-aggregate"])
 @pytest.mark.parametrize(
     ("skipped", "preflight", "licensed", "passes"),
     [
@@ -554,8 +553,6 @@ INPUTS = json.dumps([[".llm/context.md", "agent guidance (.llm)"], ["docs/index.
     [
         ({}, True),
         ({"UNITY_TESTS_RESULT": "success"}, False),
-        ({"UNITYPACKAGE_SMOKE_RESULT": "success"}, False),
-        ({"UNITYPACKAGE_SMOKE_RESULT": "cancelled"}, False),
         ({"SINGLE_THREADED_RESULT": "failure"}, False),
         ({"RUNNER_PREFLIGHT_RESULT": "failure"}, False),
         ({"MATRIX_CONFIG_RESULT": "failure"}, False),
@@ -585,7 +582,6 @@ def test_unity_ci_success_reports_an_explicit_skip(
         "UNITY_TESTS_RESULT": "skipped",
         "SINGLE_THREADED_RESULT": "skipped",
         "UH_COMBINED": "false",
-        "UNITYPACKAGE_SMOKE_RESULT": "skipped",
         "UNITY_SKIPPED": "true",
         "UNITY_REASON": "no Unity-consumable file changed: agent guidance (.llm) (1); docs (1)",
         "UNITY_INPUTS": INPUTS,
@@ -629,7 +625,6 @@ def test_unity_ci_success_still_requires_a_full_run_without_a_skip(
             "UNITY_TESTS_RESULT": "success",
             "SINGLE_THREADED_RESULT": "skipped",
             "UH_COMBINED": "true",
-            "UNITYPACKAGE_SMOKE_RESULT": "success",
             "UNITY_SKIPPED": "false",
             "UNITY_REASON": "",
             "UNITY_INPUTS": "",

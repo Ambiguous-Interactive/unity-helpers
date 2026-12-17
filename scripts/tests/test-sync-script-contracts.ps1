@@ -2272,7 +2272,7 @@ function Run-ReleasePublishWorkflowBudgetContractTests {
   $dockerRunnerContent = Get-Content -Path $dockerRunnerPath -Raw
 
   $releaseJob = [regex]::Match($workflowContent, '(?ms)^  unitypackage:\s*$.*?(?=^  [A-Za-z0-9_-]+:\s*$|\z)').Value
-  $smokeJob = [regex]::Match($unityTestsWorkflowContent, '(?ms)^  unitypackage-smoke:\s*$.*?(?=^  [A-Za-z0-9_-]+:\s*$|\z)').Value
+  $exportJob = [regex]::Match($unityTestsWorkflowContent, '(?ms)^  unity-tests:\s*$.*?(?=^  [A-Za-z0-9_-]+:\s*$|\z)').Value
   $unityTimeoutMatch = [regex]::Match(
     $exporterContent,
     '(?m)^DEFAULT_UNITY_TIMEOUT = "(?<seconds>\d+)"$'
@@ -2302,7 +2302,7 @@ function Run-ReleasePublishWorkflowBudgetContractTests {
 
   $timeoutBudgetFailures = @()
   foreach ($caller in @(
-      @{ Name = 'unitypackage-smoke'; Job = $smokeJob; ExportStep = 'Export Unity package smoke artifact'; HasArtifactUpload = $false }
+      @{ Name = 'unity-tests'; Job = $exportJob; ExportStep = 'Export Unity package smoke artifact'; HasArtifactUpload = $false; MaxLockMinutes = 300 }
     )) {
     $jobTimeoutMatch = [regex]::Match($caller.Job, '(?m)^    timeout-minutes:\s*(?<minutes>\d+)\s*$')
     $lockTimeoutMatch = [regex]::Match($caller.Job, '(?ms)^\s+- name: Acquire organization Unity lock\s*\r?\n(?:(?!^\s*- name:).)*?^\s+timeout-minutes:\s*["'']?(?<minutes>\d+)["'']?\s*$')
@@ -2327,8 +2327,9 @@ function Run-ReleasePublishWorkflowBudgetContractTests {
     $successCleanupMinutes = $returnMinutes + $releaseMinutes + $artifactUploadMinutes
     $requiredJobMinutes = $minimumSetupMinutes + $lockMinutes + $exportMinutes + [Math]::Max($failureCleanupMinutes, $successCleanupMinutes) + $minimumImplicitPostMinutes + $minimumUnallocatedSlackMinutes
 
-    if ($lockMinutes -le 0 -or $lockMinutes -gt 180 -or $exportMinutes -lt $requiredExportStepTimeoutMinutes -or $returnMinutes -le 0 -or $releaseMinutes -le 0 -or $dumpMinutes -le 0 -or $diagnosticUploadMinutes -le 0 -or ($caller.HasArtifactUpload -and $artifactUploadMinutes -le 0) -or $jobMinutes -lt $requiredJobMinutes) {
-      $timeoutBudgetFailures += "$($caller.Name): job=${jobMinutes}m/${requiredJobMinutes}m required; lock=${lockMinutes}m (max 180m); export=${exportMinutes}m/${requiredExportStepTimeoutMinutes}m required; cleanup failure/success=${failureCleanupMinutes}m/${successCleanupMinutes}m"
+    $maximumLockMinutes = if ($caller.ContainsKey('MaxLockMinutes')) { [int]$caller.MaxLockMinutes } else { 180 }
+    if ($lockMinutes -le 0 -or $lockMinutes -gt $maximumLockMinutes -or $exportMinutes -lt $requiredExportStepTimeoutMinutes -or $returnMinutes -le 0 -or $releaseMinutes -le 0 -or $dumpMinutes -le 0 -or $diagnosticUploadMinutes -le 0 -or ($caller.HasArtifactUpload -and $artifactUploadMinutes -le 0) -or $jobMinutes -lt $requiredJobMinutes) {
+      $timeoutBudgetFailures += "$($caller.Name): job=${jobMinutes}m/${requiredJobMinutes}m required; lock=${lockMinutes}m (max ${maximumLockMinutes}m); export=${exportMinutes}m/${requiredExportStepTimeoutMinutes}m required; cleanup failure/success=${failureCleanupMinutes}m/${successCleanupMinutes}m"
     }
   }
   $timeoutBudgetIsCoherent = $unityTimeoutMatch.Success -and $activationTimeoutMatch.Success -and $returnTimeoutMatch.Success -and $terminationGraceMatch.Success -and $containerWrapperMatch.Success -and $dockerClientTimeoutMatch.Success -and $dockerClientGraceMatch.Success -and $timeoutBudgetFailures.Count -eq 0
