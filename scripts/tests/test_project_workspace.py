@@ -372,6 +372,13 @@ def test_native_adapter_reads_actual_child_status_with_local_shadow(tmp_path: Pa
     assert result.stdout.strip() == "6000-editmode"
 
 
+def test_native_adapter_runs_without_dev_dependencies() -> None:
+    source = (REPOSITORY / "scripts/unity/lib/project-workspace.ps1").read_text(encoding="utf-8")
+    commands = [line for line in source.splitlines() if "uv run" in line]
+    assert commands, "workspace helper must invoke the locked Python module"
+    assert all("--locked --no-dev" in command for command in commands)
+
+
 def test_review_prune_planning_failure_is_best_effort_and_preserves_files(tmp_path: Path) -> None:
     projects = tmp_path / "projects"
     project = projects / "old"

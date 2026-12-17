@@ -9,7 +9,7 @@ function Invoke-UnityWorkspacePolicy {
         $project = Join-Path $scriptsRoot 'python~'
         $module = Join-Path $scriptsRoot 'unity/project_workspace.py'
         $payload = ConvertTo-Json -InputObject $Request -Depth 10 -Compress -EscapeHandling EscapeNonAscii
-        $output = @($payload | & uv run --project $project --locked python $module)
+        $output = @($payload | & uv run --project $project --locked --no-dev python $module)
         $status = $global:LASTEXITCODE
         $document = [System.Text.Json.JsonDocument]::Parse(($output -join "`n"))
         try {
