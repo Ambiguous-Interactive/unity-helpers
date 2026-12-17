@@ -6,7 +6,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
     using System;
     using System.Collections.Generic;
     using System.IO;
-    using System.Linq;
     using System.Reflection;
     using System.Text;
     using UnityEditor;
@@ -264,12 +263,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
         {
             for (Type current = type; current != null; current = current.BaseType)
             {
-                if (current.GetCustomAttributes<WProtoNotSerializedAttribute>(false).Any())
+                if (current.IsDefined(typeof(WProtoNotSerializedAttribute), false))
                 {
                     return false;
                 }
 
-                if (current.GetCustomAttributes<WProtoContractAttribute>(false).Any())
+                if (current.IsDefined(typeof(WProtoContractAttribute), false))
                 {
                     return true;
                 }
@@ -448,7 +447,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
 
                     // Explicit declarations already have numbers; a second entry would claim another tag.
                     if (
-                        subType.GetCustomAttributes<WProtoSubtypeAttribute>(false).Any()
+                        subType.IsDefined(typeof(WProtoSubtypeAttribute), false)
                         || DeclaresInclude(baseType, subType)
                     )
                     {

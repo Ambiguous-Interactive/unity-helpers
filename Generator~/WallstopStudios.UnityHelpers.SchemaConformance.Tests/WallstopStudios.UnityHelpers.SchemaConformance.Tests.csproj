@@ -18,6 +18,10 @@
       Link="WProtoSchemaTextTests.cs"
     />
     <Compile
+      Include="../../Tests/Runtime/Serialization/SchemaOptedOutDerivative.cs"
+      Link="SchemaOptedOutDerivative.cs"
+    />
+    <Compile
       Include="../../Tests/Runtime/Serialization/WProtoSchemaSubtypeHolder.cs"
       Link="WProtoSchemaSubtypeHolder.cs"
     />
