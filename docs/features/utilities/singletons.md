@@ -694,9 +694,9 @@ public void SettingsWithCustomValuesWork()
 
 ### Key Testing Guidelines
 
-1. **Inherit from `UnityObjectTrackingTestBase`**: Transient GameObjects, ScriptableObjects and tracked disposables are cleaned up after each test.
+1. **Inherit from `UnityObjectTrackingTestBase`**: It cleans up GameObjects, ScriptableObjects and disposables registered through its tracking helpers (`Track<T>()`, `TrackDisposable<T>()`, and related helpers). Track every object you create in a test; untracked objects are not cleaned up.
 
-2. **Use `AutoCreationScope` for dispatcher**: Configure real scoped auto-creation and instance cleanup with `Enabled` or `Disabled`; keep fixture helpers in the test assembly.
+2. **Use `AutoCreationScope` for dispatcher**: Configure real scoped auto-creation and dispatcher instance cleanup with `Enabled` or `Disabled`; keep fixture helpers in the test assembly. This scope does not clean up arbitrary GameObjects.
 
 3. **Prefer `destroyImmediate: true` in EditMode**: EditMode tests should use `DestroyImmediate` to ensure synchronous cleanup without Unity's delayed destruction.
 
@@ -719,7 +719,7 @@ public void SettingsWithCustomValuesWork()
 - Multiple ScriptableObject assets found: a warning is logged and the first by name is used. Resolve by keeping only one asset in Resources or by letting the auto‑creator relocate the correct one.
 - `Instance` returns null for ScriptableObject: Ensure the asset exists under `Resources/` and the type name or custom path matches.
 - Domain reloads: Both singletons clear cached instances before scene load.
-- Leaked GameObjects in tests: Use `UnityObjectTrackingTestBase` or wrap test code with `AutoCreationScope.Disabled()` to ensure cleanup.
+- Leaked GameObjects in tests: Use `UnityObjectTrackingTestBase` and register each created object with its tracking helpers; `AutoCreationScope.Disabled()` only controls dispatcher instances and does not clean up arbitrary GameObjects.
 
 ## Related Docs
 

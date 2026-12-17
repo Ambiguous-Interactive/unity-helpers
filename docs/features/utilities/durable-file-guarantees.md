@@ -17,8 +17,11 @@ storage, and publishes the staged file with a replacement primitive. It also own
 cooperating-writer lock. It does not own the destination format, the caller's schema, or writers
 that bypass its API.
 
-Use it for a file that must keep its previous contents if a write fails. It does not make a
-multi-file update atomic or replace your save format.
+Use it for a file that must keep its previous contents if a write fails. The guarantee has
+exceptions: a failed directory barrier can leave the new file live, and a failed Windows
+restoration can leave the destination absent. See the
+[failure model](./durable-file-guarantees.md#failure-model). It does not make a multi-file update
+atomic or replace your save format.
 
 ## Definitions
 

@@ -2397,7 +2397,7 @@ None of the tools that rewrite image data have an undo. Commit before running th
 
 ### Common workflows
 
-**A folder of new character art:**
+#### A folder of new character art
 
 1. [Sprite Sheet Extractor](#sprite-sheet-extractor) if it arrived as sheets.
 2. [Sprite Cropper](#sprite-cropper) to trim the padding.
@@ -2407,14 +2407,14 @@ None of the tools that rewrite image data have an undo. Commit before running th
 6. [Animation Event Editor](#animation-event-editor) for footsteps and hitboxes.
 7. [Sprite Atlas Generator](#sprite-atlas-generator) to pack them.
 
-**Before you commit changes:**
+#### Before you commit changes
 
 1. [Prefab Checker](#prefab-checker) over the prefab folders you touched.
 2. [Unity Method Analyzer](#unity-method-analyzer) over `Assets/Scripts`.
 3. [Serialized Field Validator](#serialized-field-validator) on any new `MonoBehaviour` or
    `ScriptableObject`.
 
-**Trimming build size:**
+#### Trimming build size
 
 1. [Fit Texture Size](#fit-texture-size) in `GrowAndShrink` mode across `Assets/Sprites`.
 2. [Sprite Cropper](#sprite-cropper) on anything still padded.

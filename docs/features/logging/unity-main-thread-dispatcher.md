@@ -26,16 +26,22 @@ using WallstopStudios.UnityHelpers.Core.Helper;
 
 public class BackgroundProcessor
 {
+    private readonly UnityMainThreadDispatcher _dispatcher;
+
+    public BackgroundProcessor(UnityMainThreadDispatcher dispatcher)
+    {
+        _dispatcher = dispatcher;
+    }
+
     public void ProcessOnWorkerThread()
     {
-        UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
-        if (dispatcher == null)
+        if (_dispatcher == null)
         {
             return;
         }
 
         // Queue work from any thread to execute on Unity's main thread
-        dispatcher.RunOnMainThread(() =>
+        _dispatcher.RunOnMainThread(() =>
         {
             // This code executes on the main thread during the next Update
             Debug.Log("Safe to call Unity APIs here");
@@ -44,6 +50,10 @@ public class BackgroundProcessor
     }
 }
 ```
+
+Resolve `UnityMainThreadDispatcher.Instance` on the main thread, such as in a bootstrap component's
+`Start`, and pass the reference to worker code. Reading `Instance` on a worker thread throws
+`InvalidOperationException` when auto-creation is enabled and no dispatcher is cached yet.
 
 ### API
 
@@ -93,7 +103,10 @@ outside this cancellation contract; use `RunAsync` or `Post<T>` for awaited work
 ### Use Cases
 
 The examples below assume a `UnityMainThreadDispatcher` component is present or auto-creation
-is enabled; resolve `Instance` once and guard against `null` when either is not guaranteed.
+is enabled. Resolve `Instance` once on the main thread before starting worker code, and pass that
+reference to the worker; guard against `null` when auto-creation is disabled. A worker thread that
+reads `Instance` while auto-creation is enabled and no dispatcher is cached throws
+`InvalidOperationException`.
 
 ```csharp
 // Async/await with Unity API access

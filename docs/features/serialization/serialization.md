@@ -379,9 +379,10 @@ if (!Serializer.TryJsonDeserialize(downloaded, out LevelPack pack))
 }
 ```
 
-Converters are tested against structure-aware mutations of their own output -- wrong token kinds,
-out-of-range numbers, dropped and duplicated members, truncations and oversized repeated members --
-and every value they write must read back unchanged.
+Readable converters are tested against structure-aware mutations of their own output -- wrong
+token kinds, out-of-range numbers, dropped and duplicated members, truncations and oversized
+repeated members -- and every value they write must read back unchanged. Write-only converters do
+not make that round-trip claim.
 
 Both guarantees above are about **reporting** a bad document. Size is the other hazard: nesting
 costs a payload three bytes per level and an element run two bytes per element, while the objects a
