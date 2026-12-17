@@ -793,7 +793,7 @@ function Get-UnityCompilationSourceInventory {
         }
     )
 
-    return ((@('unity-compilation-inventory-v2') + @($inventoryEntries | Sort-Object -CaseSensitive)) -join "`n")
+    return ((@('unity-compilation-inventory-v3') + @($inventoryEntries | Sort-Object -CaseSensitive)) -join "`n")
 }
 
 function Write-UnityCompilationSourceInventoryMarker {
@@ -807,7 +807,34 @@ function Write-UnityCompilationSourceInventoryMarker {
     $sourceMarkerPath = Join-Path $libraryPath '.unity-helpers-source-inventory.txt'
     $currentSourceInventory = Get-UnityCompilationSourceInventory -RepoRoot $RepoRoot
     Set-Content -LiteralPath $sourceMarkerPath -Value $currentSourceInventory -Encoding utf8
-    Write-Host "Wrote successful source-inventory marker: $sourceMarkerPath"
+    Write-Host "Wrote source-inventory marker: $sourceMarkerPath"
+}
+
+function Test-UnityCompilationCacheOutputsNewerThanFile {
+    param(
+        [Parameter(Mandatory = $true)][string]$LibraryPath,
+        [Parameter(Mandatory = $true)][string]$MarkerPath
+    )
+
+    if (-not (Test-Path -LiteralPath $MarkerPath -PathType Leaf)) {
+        return $false
+    }
+    $markerTime = (Get-Item -LiteralPath $MarkerPath -Force).LastWriteTimeUtc
+    foreach ($relativePath in @(
+            'Bee',
+            'ScriptAssemblies',
+            'PlayerScriptAssemblies',
+            'Il2cppBuildCache'
+        )) {
+        $path = Join-Path $LibraryPath $relativePath
+        if (
+            (Test-Path -LiteralPath $path) -and
+            ((Get-Item -LiteralPath $path -Force).LastWriteTimeUtc -gt $markerTime)
+        ) {
+            return $true
+        }
+    }
+    return $false
 }
 
 function Clear-StaleUnityCompilationCache {
@@ -850,11 +877,38 @@ function Clear-StaleUnityCompilationCache {
     $repoRootMatches = Test-UnityCompilationCacheRepoRootMatch `
         -PreviousRepoRoot $previousRepoRoot `
         -CurrentRepoRoot $currentRepoRoot
+    $legacyInventoryEquivalent = (
+        $null -ne $previousSourceInventory -and
+        $previousSourceInventory -ceq (
+            $currentSourceInventory -replace '^unity-compilation-inventory-v3', 'unity-compilation-inventory-v2'
+        )
+    )
     $sourceInventoryMatches = (
         $null -ne $previousSourceInventory -and
-        $previousSourceInventory -ceq $currentSourceInventory
+        (
+            $previousSourceInventory -ceq $currentSourceInventory -or
+            $legacyInventoryEquivalent
+        )
     )
     if (-not $Force -and $repoRootMatches -and $sourceInventoryMatches) {
+        if ($legacyInventoryEquivalent) {
+            Set-Content -LiteralPath $sourceMarkerPath -Value $currentSourceInventory -Encoding utf8
+            Write-Host 'Upgraded source-inventory marker to v3 without clearing matching caches.'
+        }
+        return
+    }
+    if (
+        -not $Force -and
+        $repoRootMatches -and
+        $null -ne $previousSourceInventory -and
+        $previousSourceInventory.StartsWith(
+            'unity-compilation-inventory-v2',
+            [System.StringComparison]::Ordinal
+        ) -and
+        (Test-UnityCompilationCacheOutputsNewerThanFile -LibraryPath $libraryPath -MarkerPath $sourceMarkerPath)
+    ) {
+        Set-Content -LiteralPath $sourceMarkerPath -Value $currentSourceInventory -Encoding utf8
+        Write-Host 'Adopted compilation cache outputs produced after the legacy source-inventory marker.'
         return
     }
 
@@ -896,8 +950,8 @@ function Clear-StaleUnityCompilationCache {
 
     Set-Content -LiteralPath $markerPath -Value $currentRepoRoot -Encoding utf8
     Write-Host "Wrote repo-root marker: $markerPath"
-    Write-Host "Deferring the source-inventory marker until Unity produces valid passing NUnit results."
-    Write-Host "::endgroup::"
+    Write-UnityCompilationSourceInventoryMarker -Project $Project -RepoRoot $RepoRoot
+    Write-Host '::endgroup::'
 }
 
 function Write-UnityPackageManagerDiagnostics {
@@ -5940,9 +5994,9 @@ try {
                 -RequiredFixture $phase.RequiredFixture -RequirePassedTests:$phase.RequirePassedTests
         }
     }
-    # Commit the inventory only after the selected mode produced valid passing
-    # NUnit output. If import/compilation fails, the old or missing marker remains
-    # and the next attempt invalidates compilation outputs again.
+    # Refresh the inventory marker after valid passing NUnit output. The cache-clear path
+    # also records the attempted inventory so an interrupted attempt can resume its partial
+    # compilation cache, while a later inventory change still invalidates it.
     Write-UnityCompilationSourceInventoryMarker -Project $ProjectPath -RepoRoot $RepoRoot
 } catch {
     if ($null -ne $frozenPlayerProvenance) { $frozenPlayerProvenance.ExecutionError = $_.ToString() }
