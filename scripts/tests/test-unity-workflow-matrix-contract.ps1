@@ -5181,6 +5181,7 @@ if ($jobTexts.ContainsKey('unitypackage-smoke')) {
 } else {
     $unityTestsJob = $jobTexts['unity-tests']
     $stageStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Stage release package payload'
+    $exportGateStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Require selected modes succeeded before package export'
     $exportStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Export Unity package smoke artifact'
     $dumpStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Dump Unity export log tail on failure or cancellation'
     $redactStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Redact credentials from Unity artifacts'
@@ -5212,10 +5213,16 @@ if ($jobTexts.ContainsKey('unitypackage-smoke')) {
             Message = 'Folded export smoke must run only on the release editor matrix leg.'
         },
         @{
-            Name = 'requires earlier steps to succeed'
+            Name = 'skips export when the selected-mode outcome gate fails'
             Text = $exportStep
-            Pattern = [regex]::Escape('success() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version')
-            Message = 'Folded export smoke must skip when an earlier test or setup step failed.'
+            Pattern = [regex]::Escape("steps.selected_modes_ready_for_export.outcome == 'success'")
+            Message = 'Folded export smoke must run only after the selected-mode outcome gate succeeds.'
+        },
+        @{
+            Name = 'rejects failed continue-on-error mode outcomes before export'
+            Text = $exportGateStep
+            Pattern = "(?s)RUN_MODES.*EDITMODE.*PLAYMODE_HEAD.*PLAYMODE.*STANDALONE_HEAD.*STANDALONE.*ACCEPTANCE.*PROTO_ONLY_HEAD.*PROTO_ONLY.*outcome -ne 'success' -and .* -ne 'skipped'"
+            Message = 'Folded export smoke must reject failed or cancelled Unity mode and head-guard outcomes while allowing intentional skips.'
         },
         @{
             Name = 'requires the organization Unity lock'
