@@ -176,6 +176,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         [TestCase("{fileID: 0}", 0L, null)]
         [TestCase("{fileID: 11500000, guid: abc, type: 3}", 11500000L, "abc")]
         [TestCase("{fileID: -8964, guid: def, type: 2}", -8964L, "def")]
+        [TestCase("{fileID: 12, guid: a:b}", 12L, "a:b")]
+        [TestCase("{fileID: 12, guid: }", 12L, "")]
+        [TestCase("  { fileID : 12 , guid : external , type : 3 }  ", 12L, "external")]
+        [TestCase("{fileID: 12, GUID: external, type: 3}", 12L, null)]
+        [TestCase("\t{ fileID : 12 , guid :\texternal\t }\r\n", 12L, "external")]
         public void AnInlineReferenceSplitsIntoItsFileIdAndGuid(
             string value,
             long expectedFileId,
@@ -243,6 +248,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         [TestCase("{x: 0, y: 0}")]
         [TestCase("{guid: abc}")]
         [TestCase("{fileID: nope}")]
+        [TestCase("{FILEID: 12}")]
         public void AValueWithoutAValidObjectReferenceIsRefused(string value)
         {
             Assert.IsFalse(
