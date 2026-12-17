@@ -376,22 +376,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 return;
             }
 
-            for (int i = 0; i < _capacity - shift; ++i)
-            {
-                if (TryGet(i + shift, out bool value) && value)
-                {
-                    TrySet(i);
-                }
-                else
-                {
-                    TryClear(i);
-                }
-            }
-
-            for (int i = _capacity - shift; i < _capacity; ++i)
-            {
-                TryClear(i);
-            }
+            ShiftWordsRight(shift);
         }
 
         /// <summary>
@@ -622,6 +607,37 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 _bits[destination] = value;
             }
             int remainingBits = _capacity & BitsPerLongMask;
+            if (remainingBits != 0)
+            {
+                _bits[wordCount - 1] &= (1UL << remainingBits) - 1;
+            }
+            Array.Clear(_bits, wordCount, _bits.Length - wordCount);
+        }
+
+        private void ShiftWordsRight(int shift)
+        {
+            int wordCount = WordCountForCapacity(_capacity);
+            int wordShift = shift >> BitsPerLongShift;
+            int bitShift = shift & BitsPerLongMask;
+            int remainingBits = _capacity & BitsPerLongMask;
+            if (remainingBits != 0)
+            {
+                _bits[wordCount - 1] &= (1UL << remainingBits) - 1;
+            }
+            for (int destination = 0; destination < wordCount; ++destination)
+            {
+                int source = destination + wordShift;
+                ulong value = 0;
+                if (source < wordCount)
+                {
+                    value = _bits[source] >> bitShift;
+                    if (bitShift != 0 && source + 1 < wordCount)
+                    {
+                        value |= _bits[source + 1] << (BitsPerLong - bitShift);
+                    }
+                }
+                _bits[destination] = value;
+            }
             if (remainingBits != 0)
             {
                 _bits[wordCount - 1] &= (1UL << remainingBits) - 1;

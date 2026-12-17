@@ -136,6 +136,23 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             }
         }
 
+        [Test]
+        public void RightShiftIgnoresTrailingSerializedBits(
+            [Values(3, 65, 127)] int capacity,
+            [Values(1, 2, 63, 64, 65, int.MaxValue)] int shift
+        )
+        {
+            BitSet bits = CreateWithTrailingWords(capacity);
+            bits.RightShift(shift);
+            Assert.AreEqual(capacity, bits.Capacity);
+            int expectedCount = shift < capacity ? capacity - shift : 0;
+            Assert.AreEqual(expectedCount, bits.CountSetBits());
+            for (int index = 0; index < capacity; ++index)
+            {
+                Assert.AreEqual(index < capacity - shift, bits[index]);
+            }
+        }
+
         [TestCase(65, 1)]
         [TestCase(129, 64)]
         [TestCase(129, 65)]
