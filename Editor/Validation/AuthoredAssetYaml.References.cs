@@ -74,17 +74,29 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 reference = null;
                 return false;
             }
-            string content = KeyOf(line);
-            if (!content.StartsWith("{", StringComparison.Ordinal))
+
+            ReadOnlySpan<char> content = TrimWhitespace(line.AsSpan());
+            if (content.Length == 1 && content[0] == '-')
             {
-                if (!TrySplitEntry(content, out string _, out string inlineValue))
+                reference = null;
+                return false;
+            }
+
+            if (content.Length >= 2 && content[0] == '-' && content[1] == ' ')
+            {
+                content = TrimWhitespace(content.Slice(ColumnStep));
+            }
+
+            if (content.IsEmpty || content[0] != '{')
+            {
+                if (!TrySplitEntry(content, out _, out ReadOnlySpan<char> inlineValue))
                 {
                     reference = null;
                     return false;
                 }
                 content = inlineValue;
             }
-            if (!content.StartsWith("{", StringComparison.Ordinal))
+            if (content.IsEmpty || content[0] != '{')
             {
                 reference = null;
                 return false;
@@ -95,22 +107,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 reference = null;
                 return false;
             }
-            string suffix = content.Substring(close + 1).TrimStart();
-            if (suffix.Length != 0 && suffix[0] != '#')
+            ReadOnlySpan<char> suffix = TrimStartWhitespace(content.Slice(close + 1));
+            if (!suffix.IsEmpty && suffix[0] != '#')
             {
                 reference = null;
                 return false;
             }
-            string candidate = content.Substring(0, close + 1);
+            ReadOnlySpan<char> candidate = content.Slice(0, close + 1);
             if (
-                !TryParseObjectReference(candidate, out long _, out string _, out bool hasFileId)
-                || !hasFileId
+                !TryParseObjectReference(
+                    candidate,
+                    out long _,
+                    out ReadOnlySpan<char> _,
+                    out bool _,
+                    out bool hasFileId
+                ) || !hasFileId
             )
             {
                 reference = null;
                 return false;
             }
-            reference = candidate;
+            reference = candidate.Length == line.Length ? line : candidate.ToString();
             return true;
         }
 

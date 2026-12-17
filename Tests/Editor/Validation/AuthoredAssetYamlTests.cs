@@ -181,6 +181,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         [TestCase("  { fileID : 12 , guid : external , type : 3 }  ", 12L, "external")]
         [TestCase("{fileID: 12, GUID: external, type: 3}", 12L, null)]
         [TestCase("\t{ fileID : 12 , guid :\texternal\t }\r\n", 12L, "external")]
+        [TestCase("\u00A0{ fileID : 12 , guid : external }\u2003", 12L, "external")]
         public void AnInlineReferenceSplitsIntoItsFileIdAndGuid(
             string value,
             long expectedFileId,
@@ -384,6 +385,170 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             );
             Assert.AreEqual(0, lines.Count);
             Assert.AreEqual(0, documents.Count);
+        }
+
+        [TestCase(null, false, null, "")]
+        [TestCase("", false, null, "")]
+        [TestCase("   ", false, null, "")]
+        [TestCase("\t\r\n", false, null, "")]
+        [TestCase("\u00A0", false, null, "")]
+        [TestCase("key", false, null, "")]
+        [TestCase("key : value", false, null, "")]
+        [TestCase(" key: value", false, null, "")]
+        [TestCase("key:value", false, null, "")]
+        [TestCase(": value", false, null, "")]
+        [TestCase("key:\tvalue", false, null, "")]
+        [TestCase("key:\u2003value\u00A0", false, null, "")]
+        [TestCase("key:\u00A0", false, null, "")]
+        [TestCase("key:: value", false, null, "")]
+        [TestCase("'key':value", false, null, "")]
+        [TestCase("'key':\tvalue", false, null, "")]
+        [TestCase("'key':\u00A0value", false, null, "")]
+        [TestCase("'' : value", false, null, "")]
+        [TestCase("'k e y': value", false, null, "")]
+        [TestCase("key:", true, "key", "")]
+        [TestCase("key:   ", true, "key", "")]
+        [TestCase("key: \tvalue\t\r\n", true, "key", "value")]
+        [TestCase("key: \u2003value\u00A0", true, "key", "value")]
+        [TestCase("'key':", true, "key", "")]
+        [TestCase("'key': ", true, "key", "")]
+        [TestCase("'key':  \tvalue\r\n", true, "key", "value")]
+        [TestCase("\"key\": value", true, "key", "value")]
+        [TestCase("$allowed_-.<>: value", true, "$allowed_-.<>", "value")]
+        [TestCase("-key: value", true, "-key", "value")]
+        public void EntrySplittingPreservesQuotedKeysAndWhitespacePolicies(
+            string content,
+            bool expected,
+            string expectedKey,
+            string expectedInlineValue
+        )
+        {
+            Assert.AreEqual(
+                expected,
+                AuthoredAssetYaml.TrySplitEntry(content, out string key, out string inlineValue),
+                content
+            );
+            Assert.AreEqual(expectedKey, key, content);
+            Assert.AreEqual(expectedInlineValue, inlineValue, content);
+        }
+
+        [TestCase("{fileID: 7}", "{fileID: 7}")]
+        [TestCase("\u00A0{fileID: 7}\u00A0", "{fileID: 7}")]
+        [TestCase("\u2003field: {fileID: 7}\u3000", "{fileID: 7}")]
+        [TestCase("field: \u2003{fileID: 7}\u00A0", "{fileID: 7}")]
+        [TestCase("field: {fileID: 7}\t# comment\r\n", "{fileID: 7}")]
+        [TestCase("  \"field\": {fileID: 7} # c", "{fileID: 7}")]
+        [TestCase("field: { fileID : 7 , guid : a:b }\t", "{ fileID : 7 , guid : a:b }")]
+        [TestCase("field: {fileID: 7,}", "{fileID: 7,}")]
+        [TestCase("field: {,fileID: 7,, guid: external,}", "{,fileID: 7,, guid: external,}")]
+        [TestCase("{fileID: 7}#comment", "{fileID: 7}")]
+        [TestCase("field: {fileID: 7} \t # {fileID: 8}", "{fileID: 7}")]
+        [TestCase("field: {fileID: 7, type: 3, guid: }", "{fileID: 7, type: 3, guid: }")]
+        [TestCase("field: {fileID: -12, guid: a:b, type: 3}", "{fileID: -12, guid: a:b, type: 3}")]
+        [TestCase("-   field: {fileID: 7}", "{fileID: 7}")]
+        [TestCase("- \u00A0field: {fileID: 7}", "{fileID: 7}")]
+        [TestCase("  'field': {fileID: 0}\r\n", "{fileID: 0}")]
+        public void InlineReferencesReadWhitespaceCommentsAndSequenceMarkers(
+            string line,
+            string expected
+        )
+        {
+            Assert.IsTrue(AuthoredAssetYaml.TryGetInlineReference(line, out string reference));
+            Assert.AreEqual(expected, reference);
+        }
+
+        [TestCase("field:\u2003{fileID: 7}")]
+        [TestCase("field: '{fileID: 7}'")]
+        [TestCase("field: \"{fileID: 7}\" # comment")]
+        [TestCase("field: {fileID: 7} ; comment")]
+        [TestCase("{fileID: 7}{fileID: 8}")]
+        [TestCase("field: {fileID: 7, fileID: 8}")]
+        [TestCase("field: {fileID: nope}")]
+        [TestCase("field: {guid: external, type: 3}")]
+        [TestCase("- ")]
+        [TestCase("  -")]
+        [TestCase("-\t{fileID: 7}")]
+        [TestCase("-  - field: {fileID: 7}")]
+        [TestCase("field: {fileID: 7")]
+        [TestCase("{fileID: 7")]
+        public void InlineReferencesRefuseMalformedPartsAndNonCommentSuffixes(string line)
+        {
+            Assert.IsFalse(AuthoredAssetYaml.TryGetInlineReference(line, out string reference));
+            Assert.IsTrue(reference == null);
+        }
+
+        [Test]
+        public void BlockScalarIndicatorsScanAcrossFoldedLiteralAndQuotedValues()
+        {
+            string[] lines =
+            {
+                "--- !u!114 &7",
+                "MonoBehaviour:",
+                "  values:",
+                "  - |",
+                "      - hiddenLiteral",
+                "  - > # folded",
+                "      - hiddenFolded",
+                "  - note: | # comment",
+                "      - hiddenMapping",
+                "  - 'quoted': >-",
+                "      - hiddenQuoted",
+                "  - key: '|'",
+                "    - nestedVisible",
+                "  - key: >",
+                "      - hiddenTrailing",
+                "  trailing: done",
+            };
+            AuthoredAssetDocument document = AuthoredAssetYaml.ReadDocuments(lines)[0];
+
+            Assert.IsTrue(document.TryGetEntry("values", out AuthoredAssetEntry values));
+            Assert.AreEqual(7, AuthoredAssetYaml.CountBlockItems(lines, values));
+            Assert.AreEqual(
+                6,
+                AuthoredAssetYaml.CountBlockItems(lines, values, includeNested: false)
+            );
+        }
+
+        [Test]
+        public void FoldedAndLiteralBlocksHideTheirContent()
+        {
+            string[] lines =
+            {
+                "--- !u!114 &7",
+                "MonoBehaviour:",
+                "  _folded: >- # comment",
+                "    notAFoldedKey: still text",
+                "  _afterFolded: 1",
+                "  _literal: |+",
+                "    notALiteralKey: still text",
+                "  _afterLiteral: 2",
+            };
+            AuthoredAssetDocument document = AuthoredAssetYaml.ReadDocuments(lines)[0];
+
+            Assert.IsFalse(document.TryGetEntry("notAFoldedKey", out AuthoredAssetEntry _));
+            Assert.IsFalse(document.TryGetEntry("notALiteralKey", out AuthoredAssetEntry _));
+            Assert.IsTrue(document.TryGetEntry("_afterFolded", out AuthoredAssetEntry afterFolded));
+            Assert.AreEqual("1", afterFolded.InlineValue);
+            Assert.IsTrue(
+                document.TryGetEntry("_afterLiteral", out AuthoredAssetEntry afterLiteral)
+            );
+            Assert.AreEqual("2", afterLiteral.InlineValue);
+        }
+
+        [TestCase(null, "")]
+        [TestCase("", "")]
+        [TestCase("   ", "")]
+        [TestCase("-", "")]
+        [TestCase("  -  ", "")]
+        [TestCase("-\tkey: value", "-\tkey: value")]
+        [TestCase("  -key: value", "-key: value")]
+        [TestCase("  - key: value", "key: value")]
+        [TestCase("  -   key: value", "key: value")]
+        [TestCase("key: value\r\n", "key: value")]
+        [TestCase("\u00A0- \u2003key: value\u3000", "key: value")]
+        public void KeyOfTrimsWhitespaceAndOneSequenceMarker(string line, string expected)
+        {
+            Assert.AreEqual(expected, AuthoredAssetYaml.KeyOf(line));
         }
     }
 }
