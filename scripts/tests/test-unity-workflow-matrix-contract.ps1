@@ -5180,36 +5180,70 @@ if ($jobTexts.ContainsKey('unitypackage-smoke')) {
     $failed = $true
 } else {
     $unityTestsJob = $jobTexts['unity-tests']
+    $stageStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Stage release package payload'
+    $exportStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Export Unity package smoke artifact'
+    $dumpStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Dump Unity export log tail on failure or cancellation'
+    $redactStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Redact credentials from Unity artifacts'
+    $uploadStep = Get-UnityWorkflowStepText -JobText $unityTestsJob -StepName 'Upload Unity package export smoke diagnostics'
+    $releaseGate = [regex]::Escape('matrix.unity-version == needs.matrix-config.outputs.release-unity-version')
     $requiredUnitypackageSmokeContracts = @(
         @{
             Name = 'stages the release payload into the selected job'
+            Text = $stageStep
             Pattern = 'uv run --project scripts/python~ --locked --no-dev python scripts/unity/stage_unitypackage\.py'
             Message = 'Folded export smoke must stage the shared npm payload so Samples~ compile as release assets.'
         },
         @{
-            Name = 'uses release Unity version'
+            Name = 'gates staging to the release editor leg'
+            Text = $stageStep
+            Pattern = $releaseGate
+            Message = 'Folded export smoke staging must run only on the release editor matrix leg.'
+        },
+        @{
+            Name = 'uses release Unity version for staging'
+            Text = $stageStep
             Pattern = [regex]::Escape('UNITY_VERSION: ${{ needs.matrix-config.outputs.release-unity-version }}')
-            Message = 'Folded export smoke must use the release Unity version source of truth.'
+            Message = 'Folded export smoke staging must use the release Unity version source of truth.'
         },
         @{
             Name = 'gates export to the release editor leg'
-            Pattern = [regex]::Escape('matrix.unity-version == needs.matrix-config.outputs.release-unity-version')
+            Text = $exportStep
+            Pattern = $releaseGate
             Message = 'Folded export smoke must run only on the release editor matrix leg.'
         },
         @{
-            Name = 'runs the native exporter'
-            Pattern = "-TestMode 'export'"
-            Message = 'Folded export smoke must run the native export test mode.'
+            Name = 'requires earlier steps to succeed'
+            Text = $exportStep
+            Pattern = [regex]::Escape('success() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version')
+            Message = 'Folded export smoke must skip when an earlier test or setup step failed.'
+        },
+        @{
+            Name = 'requires the organization Unity lock'
+            Text = $exportStep
+            Pattern = [regex]::Escape("steps.unity_lock.outputs.acquired == 'true'")
+            Message = 'Folded export smoke must hold the organization Unity lock.'
+        },
+        @{
+            Name = 'runs the native exporter with the release editor'
+            Text = $exportStep
+            Pattern = "(?s)UNITY_VERSION: \$\{\{ needs\.matrix-config\.outputs\.release-unity-version \}\}.*-TestMode 'export'"
+            Message = 'Folded export smoke must run the native export test mode with the release editor version.'
+        },
+        @{
+            Name = 'scopes export diagnostics to the export step outcome'
+            Text = ($dumpStep + $redactStep + $uploadStep)
+            Pattern = "(?s)(steps\.export_unitypackage\.outcome != 'skipped'.*){3}"
+            Message = 'Folded export diagnostics must skip when the export step itself was skipped.'
         },
         @{
             Name = 'uploads export diagnostics'
+            Text = $uploadStep
             Pattern = [regex]::Escape('unitypackage-smoke-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}')
             Message = 'Folded export smoke must upload export diagnostics when the smoke export fails.'
         }
     )
-
     foreach ($contract in $requiredUnitypackageSmokeContracts) {
-        if ($unityTestsJob -notmatch $contract.Pattern) {
+        if ([string]::IsNullOrWhiteSpace($contract.Text) -or $contract.Text -notmatch $contract.Pattern) {
             Write-Host "::error file=.github/workflows/unity-tests.yml::Unity workflow contract failed ($($contract.Name)): $($contract.Message)"
             $failed = $true
         } elseif ($VerboseOutput) {

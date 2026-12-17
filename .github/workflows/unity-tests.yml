@@ -692,6 +692,8 @@ jobs:
         with:
           node-version: "22.23.4"
 
+      # Package export smoke runs on the release-editor matrix leg; a manual
+      # dispatch pinned to an older editor intentionally skips it.
       - name: Stage release package payload
         if: ${{ !cancelled() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version }}
         shell: pwsh
@@ -1151,7 +1153,9 @@ jobs:
 
       - name: Export Unity package smoke artifact
         id: export_unitypackage
-        if: ${{ !cancelled() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version && steps.unity_lock.outputs.acquired == 'true' }}
+        if: >-
+          ${{ success() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
+          && steps.unity_lock.outputs.acquired == 'true' }}
         timeout-minutes: 155
         shell: pwsh
         env:
@@ -1170,44 +1174,6 @@ jobs:
             -ProjectRoot (Join-Path $env:RUNNER_WORKSPACE 'unity-workspace') `
             -ArtifactsPath '.artifacts/unity/unitypackage-smoke-project/unitypackage-output' `
             -ExportPackagePath ".artifacts/unity/unitypackage-smoke/$($package.name)-$($package.version).unitypackage"
-
-      - name: Dump Unity export log tail on failure or cancellation
-        if: ${{ steps.checkout.outcome == 'success' && matrix.unity-version == needs.matrix-config.outputs.release-unity-version && (failure() || cancelled()) }}
-        timeout-minutes: 2
-        uses: ./.github/actions/dump-unity-log-tail
-        with:
-          results-dir: .artifacts/unity/unitypackage-smoke-project/unitypackage-output
-          label: Unity package export smoke
-
-      - name: Redact credentials from Unity artifacts
-        id: redact_unitypackage
-        if: ${{ steps.checkout.outcome == 'success' && matrix.unity-version == needs.matrix-config.outputs.release-unity-version && always() }}
-        timeout-minutes: 2
-        uses: ./.github/actions/redact-unity-artifacts
-        with:
-          paths: |
-            .artifacts/unity/unitypackage-smoke-project/Assets/Editor
-            .artifacts/unity/unitypackage-smoke-project/Packages
-            .artifacts/unity/unitypackage-smoke-project/ProjectSettings
-            .artifacts/unity/unitypackage-smoke-project/unitypackage-output
-
-      - name: Upload Unity package export smoke diagnostics
-        if: >-
-          ${{ (failure() || cancelled())
-          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
-          && steps.redact_unitypackage.outcome == 'success' }}
-        timeout-minutes: 5
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: unitypackage-smoke-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
-          path: |
-            .artifacts/unity/unitypackage-smoke-project/Assets/Editor/UnityHelpersPackageExporter.cs
-            .artifacts/unity/unitypackage-smoke-project/Packages/manifest.json
-            .artifacts/unity/unitypackage-smoke-project/ProjectSettings/
-            .artifacts/unity/unitypackage-smoke-project/unitypackage-output/*.log
-          if-no-files-found: warn
-          retention-days: 14
-          overwrite: true
 
       - name: Return Unity license
         id: return_unity_license
@@ -1797,6 +1763,53 @@ jobs:
           STANDALONE_REDACT: ${{ steps.redact_st_standalone.outcome }}
           STANDALONE_UPLOAD: ${{ steps.upload_st_standalone.outcome }}
         run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/unity/assert_test_mode_outcomes.py --require-controller
+
+      - name: Dump Unity export log tail on failure or cancellation
+        if: >-
+          ${{ steps.checkout.outcome == 'success'
+          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
+          && steps.export_unitypackage.outcome != 'skipped'
+          && (failure() || cancelled()) }}
+        timeout-minutes: 2
+        uses: ./.github/actions/dump-unity-log-tail
+        with:
+          results-dir: .artifacts/unity/unitypackage-smoke-project/unitypackage-output
+          label: Unity package export smoke
+
+      - name: Redact credentials from Unity artifacts
+        id: redact_unitypackage
+        if: >-
+          ${{ steps.checkout.outcome == 'success'
+          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
+          && steps.export_unitypackage.outcome != 'skipped'
+          && always() }}
+        timeout-minutes: 2
+        uses: ./.github/actions/redact-unity-artifacts
+        with:
+          paths: |
+            .artifacts/unity/unitypackage-smoke-project/Assets/Editor
+            .artifacts/unity/unitypackage-smoke-project/Packages
+            .artifacts/unity/unitypackage-smoke-project/ProjectSettings
+            .artifacts/unity/unitypackage-smoke-project/unitypackage-output
+
+      - name: Upload Unity package export smoke diagnostics
+        if: >-
+          ${{ (failure() || cancelled())
+          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
+          && steps.export_unitypackage.outcome != 'skipped'
+          && steps.redact_unitypackage.outcome == 'success' }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unitypackage-smoke-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .artifacts/unity/unitypackage-smoke-project/Assets/Editor/UnityHelpersPackageExporter.cs
+            .artifacts/unity/unitypackage-smoke-project/Packages/manifest.json
+            .artifacts/unity/unitypackage-smoke-project/ProjectSettings/
+            .artifacts/unity/unitypackage-smoke-project/unitypackage-output/*.log
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
 
       - name: Require confirmed Unity cleanup
         if: always()

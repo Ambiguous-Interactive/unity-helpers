@@ -25,7 +25,6 @@ Record = Mapping[str, object]
 Request = Callable[[str], object]
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 SHA = re.compile(r"[a-f0-9]{40}")
-SELECTED_MODES_JOB = re.compile(r"Unity .+ \(selected modes\)")
 VERSION = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)")
 REQUIRED_WORKFLOWS = (
     "unity-tests.yml",
@@ -301,6 +300,14 @@ def require_native_export(repository: str, source_sha: str, request: Request) ->
     jobs = collect_pages(
         request, f"/repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest", "jobs"
     )
+    versions = json.loads(
+        (ROOT / ".github/unity-versions.json").read_text(encoding="utf-8"),
+        parse_constant=reject_non_json_number,
+    )
+    release_version = field(versions, "release")
+    if not isinstance(release_version, str) or not release_version:
+        raise ValueError("Unity version manifest is missing its release editor.")
+    selected_job_name = f"Unity {release_version} (selected modes)"
     matches_jobs: list[Record] = []
     for candidate_job in jobs:
         candidate = record(candidate_job)
@@ -308,7 +315,7 @@ def require_native_export(repository: str, source_sha: str, request: Request) ->
         if name == "Unity package export smoke":
             matches_jobs.append(candidate)
             continue
-        if not isinstance(name, str) or SELECTED_MODES_JOB.fullmatch(name) is None:
+        if name != selected_job_name:
             continue
         candidate_steps = candidate.get("steps")
         if isinstance(candidate_steps, list) and any(

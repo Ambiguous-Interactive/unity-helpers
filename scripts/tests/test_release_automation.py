@@ -529,6 +529,18 @@ def test_native_export_rejects_selected_modes_job_without_export_step() -> None:
         release.require_native_export(REPOSITORY, SHA, request)
 
 
+def test_native_export_rejects_non_release_selected_modes_job() -> None:
+    run = release.record(FIXTURE["nativeRun"])
+    job = release.record(FIXTURE["nativeJob"])
+    folded = {**job, "name": "Unity 2021.3.45f1 (selected modes)"}
+
+    def request(endpoint: str) -> object:
+        return {"workflow_runs": [run]} if "/workflows/" in endpoint else {"jobs": [folded]}
+
+    with pytest.raises(ValueError, match="Exactly one native Unity export job is required"):
+        release.require_native_export(REPOSITORY, SHA, request)
+
+
 def test_native_export_ignores_skipped_steps_on_other_selected_mode_legs() -> None:
     run = release.record(FIXTURE["nativeRun"])
     job = release.record(FIXTURE["nativeJob"])

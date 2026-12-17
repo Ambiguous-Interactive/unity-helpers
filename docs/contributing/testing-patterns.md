@@ -192,13 +192,13 @@ export smoke. The matrix resolver (`scripts/unity/resolve_test_matrix.py`) holds
 allowlist: `.llm/`, `.agents/`, `.claude/`, `.devcontainer/`, issue templates, GitHub markdown,
 top-level workflows not named `unity-*` that no Unity workflow calls, and root markdown beside an
 existing, unchanged `.meta` other than the root readme, the
-changelog and other export-smoke entries. Documentation and scripts always run
+changelog and other required package entries. Documentation and scripts always run
 Unity, because editor tests read files such as the documentation image manifest from disk. Any
 other file, a workflow any Unity workflow reaches through reusable calls, an empty change list,
 more than 50 changed files, or a failure to read the Unity workflows runs Unity.
-`Unity CI Success` and the test and package smoke aggregates pass a skip only on that recorded
-decision, and still fail on a run, failure or cancellation. `Unity CI Success` lists each file's
-classification; the other two aggregates print only a generic skip message. Fork and Dependabot
+`Unity CI Success` passes a skip only on that recorded decision, the tests aggregate passes the
+same skip, and both still fail on a run, failure or cancellation. `Unity CI Success` lists each
+file's classification; the tests aggregate prints only a generic skip message. Fork and Dependabot
 pull requests are separate: they never queue licensed jobs, whatever they change, and the gates
 accept those skips; for Dependabot, `Unity CI Success` also requires the hosted matrix job to
 pass. Pushes and Unity
