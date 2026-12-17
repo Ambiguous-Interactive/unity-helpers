@@ -1,0 +1,3996 @@
+{
+  "source": "Frozen decisions captured from scripts/tests/test-unity-acceptance-workflow.js before its typed Python port and deletion.",
+  "cases": [
+    {
+      "expression": "!(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') && ((github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected))",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "!(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') && ((github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected))",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": true,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "!(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') && (always())",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": "39132725629"
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "!(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') && (always())",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() &&\n        !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.test-modes != '[]' &&\n        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-skip == 'true') &&\n        needs.matrix-config.outputs.superseded != 'true'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() &&\n        !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.test-modes != '[]' &&\n        !(github.event_name == 'pull_request' && needs.matrix-config.outputs.unity-skip == 'true') &&\n        needs.matrix-config.outputs.superseded != 'true'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": true,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.test-modes != '[]' &&\n        needs.matrix-config.outputs.superseded != 'true'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.test-modes != '[]' &&\n        needs.matrix-config.outputs.superseded != 'true'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": true,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() &&\n        (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_protected)) &&\n        !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.outputs.combine-variants != 'true' &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.superseded != 'true'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() &&\n        (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_protected)) &&\n        !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.outputs.combine-variants != 'true' &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.superseded != 'true'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": true,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() &&\n        (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_protected)) &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.outputs.combine-variants != 'true' &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.superseded != 'true'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() &&\n        (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_protected)) &&\n        (github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected) &&\n        needs.matrix-config.outputs.combine-variants != 'true' &&\n        needs.matrix-config.result == 'success' &&\n        needs.runner-preflight.result == 'success' &&\n        needs.matrix-config.outputs.superseded != 'true'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": true,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch'\n          && (inputs.acceptance == 'wproto' || (inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none' && matrix.unity-version == '6000.6.0f1'))\n          && (matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')\n          && steps.unity_lock.outputs.acquired == 'true'",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": ""
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch'\n          && (inputs.acceptance == 'wproto' || (inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none' && matrix.unity-version == '6000.6.0f1'))\n          && (matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')\n          && steps.unity_lock.outputs.acquired == 'true'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": ""
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          }
+        }
+      },
+      "result": null
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch'\n          && (inputs.acceptance == 'wproto' || (inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none' && matrix.unity-version == '6000.6.0f1'))\n          && (matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')\n          && steps.unity_lock.outputs.acquired == 'true'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "wproto"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch'\n          && inputs.acceptance != '' && inputs.acceptance != 'none'\n          && ((inputs.acceptance != 'nullableconsumer' && inputs.acceptance != 'wproto')\n          || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')\n          && (inputs.acceptance != 'wproto' || steps.acceptance_node.outcome == 'success')\n          && steps.unity_lock.outputs.acquired == 'true'",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": ""
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "acceptance_node": {
+            "outcome": "failure"
+          },
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch'\n          && inputs.acceptance != '' && inputs.acceptance != 'none'\n          && ((inputs.acceptance != 'nullableconsumer' && inputs.acceptance != 'wproto')\n          || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')\n          && (inputs.acceptance != 'wproto' || steps.acceptance_node.outcome == 'success')\n          && steps.unity_lock.outputs.acquired == 'true'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "sentinel"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "acceptance_node": {
+            "outcome": "failure"
+          },
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' &&\n          (inputs.native-build-attach-control || inputs.native-build-attach-after-startup || inputs.native-build-attach-after-shutdown)",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-build-attach-control": false,
+          "native-build-attach-after-startup": false,
+          "native-build-attach-after-shutdown": false
+        },
+        "cancelled": false
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' &&\n          (inputs.native-build-attach-control || inputs.native-build-attach-after-startup || inputs.native-build-attach-after-shutdown)",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-build-attach-control": false,
+          "native-build-attach-after-startup": true,
+          "native-build-attach-after-shutdown": false
+        },
+        "cancelled": false
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-build-direct-control",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-build-direct-control": false
+        },
+        "cancelled": false
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-build-direct-control",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-build-direct-control": true
+        },
+        "cancelled": false
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-debugger-standard-heap",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-debugger-standard-heap": false
+        },
+        "cancelled": false
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-debugger-standard-heap",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-debugger-standard-heap": true
+        },
+        "cancelled": false
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none'\n          && matrix.unity-version == '6000.6.0f1' && steps.unity_lock.outputs.acquired == 'true'\n          && steps.run_standalone.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "test-mode": "standalone",
+          "acceptance": "none"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": true,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "false"
+            }
+          },
+          "run_standalone": {
+            "outcome": "skipped"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none'\n          && matrix.unity-version == '6000.6.0f1' && steps.unity_lock.outputs.acquired == 'true'\n          && steps.run_standalone.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "test-mode": "standalone",
+          "acceptance": "none"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "false"
+            }
+          },
+          "run_standalone": {
+            "outcome": "skipped"
+          }
+        }
+      },
+      "result": null
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none'\n          && matrix.unity-version == '6000.6.0f1' && steps.unity_lock.outputs.acquired == 'true'\n          && steps.run_standalone.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-diagnostics": true,
+          "test-mode": "standalone",
+          "acceptance": "none"
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          },
+          "run_standalone": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none'\n          && matrix.unity-version == '6000.6.0f1' && steps.unity_lock.outputs.acquired == 'true'\n          && steps.run_standalone.outcome == 'success'\n          && steps.native_build_python.outcome == 'success' && steps.acceptance_node.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "test-mode": "standalone",
+          "acceptance": "none"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": true,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "false"
+            }
+          },
+          "run_standalone": {
+            "outcome": "skipped"
+          },
+          "native_build_python": {
+            "outcome": "skipped"
+          },
+          "acceptance_node": {
+            "outcome": "skipped"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none'\n          && matrix.unity-version == '6000.6.0f1' && steps.unity_lock.outputs.acquired == 'true'\n          && steps.run_standalone.outcome == 'success'\n          && steps.native_build_python.outcome == 'success' && steps.acceptance_node.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "test-mode": "standalone",
+          "acceptance": "none"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "false"
+            }
+          },
+          "run_standalone": {
+            "outcome": "skipped"
+          },
+          "native_build_python": {
+            "outcome": "skipped"
+          },
+          "acceptance_node": {
+            "outcome": "skipped"
+          }
+        }
+      },
+      "result": null
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-diagnostics\n          && inputs.test-mode == 'standalone' && inputs.acceptance == 'none'\n          && matrix.unity-version == '6000.6.0f1' && steps.unity_lock.outputs.acquired == 'true'\n          && steps.run_standalone.outcome == 'success'\n          && steps.native_build_python.outcome == 'success' && steps.acceptance_node.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-diagnostics": true,
+          "test-mode": "standalone",
+          "acceptance": "none"
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          },
+          "run_standalone": {
+            "outcome": "success"
+          },
+          "native_build_python": {
+            "outcome": "success"
+          },
+          "acceptance_node": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' && needs.runner-preflight.result == 'success'",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' && needs.runner-preflight.result == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": "39132725629"
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && inputs.native-readback-build-receipt-sha256 != '' && steps.readback_standalone_input.outcome == 'success' && steps.readback_host_idle.outcome == 'success'",
+      "context": {
+        "inputs": {
+          "native-readback-build-receipt-sha256": ""
+        },
+        "cancelled": false,
+        "steps": {
+          "readback_standalone_input": {
+            "outcome": "success"
+          },
+          "readback_host_idle": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && inputs.native-readback-build-receipt-sha256 != '' && steps.readback_standalone_input.outcome == 'success' && steps.readback_host_idle.outcome == 'success'",
+      "context": {
+        "inputs": {
+          "native-readback-build-receipt-sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "cancelled": false,
+        "steps": {
+          "readback_standalone_input": {
+            "outcome": "success"
+          },
+          "readback_host_idle": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && inputs.native-readback-build-receipt-sha256 == '' && steps.readback_acceptance_input.outcome == 'success' && steps.readback_host_idle.outcome == 'success'",
+      "context": {
+        "inputs": {
+          "native-readback-build-receipt-sha256": ""
+        },
+        "cancelled": false,
+        "steps": {
+          "readback_acceptance_input": {
+            "outcome": "success"
+          },
+          "readback_host_idle": {
+            "outcome": "failure"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && inputs.native-readback-build-receipt-sha256 == '' && steps.readback_acceptance_input.outcome == 'success' && steps.readback_host_idle.outcome == 'success'",
+      "context": {
+        "inputs": {
+          "native-readback-build-receipt-sha256": ""
+        },
+        "cancelled": false,
+        "steps": {
+          "readback_acceptance_input": {
+            "outcome": "success"
+          },
+          "readback_host_idle": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && inputs.native-readback-build-receipt-sha256 == '' && steps.readback_selection.outcome == 'success'",
+      "context": {
+        "cancelled": false,
+        "steps": {
+          "readback_selection": {
+            "outcome": "failure"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && inputs.native-readback-build-receipt-sha256 == '' && steps.readback_selection.outcome == 'success'",
+      "context": {
+        "cancelled": false,
+        "steps": {
+          "readback_selection": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && inputs.native-readback-build-receipt-sha256 == '' && steps.readback_standalone_input.outcome == 'success' && steps.readback_host_idle.outcome == 'success'",
+      "context": {
+        "inputs": {
+          "native-readback-build-receipt-sha256": ""
+        },
+        "cancelled": false,
+        "steps": {
+          "readback_standalone_input": {
+            "outcome": "success"
+          },
+          "readback_host_idle": {
+            "outcome": "failure"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && inputs.native-readback-build-receipt-sha256 == '' && steps.readback_standalone_input.outcome == 'success' && steps.readback_host_idle.outcome == 'success'",
+      "context": {
+        "inputs": {
+          "native-readback-build-receipt-sha256": ""
+        },
+        "cancelled": false,
+        "steps": {
+          "readback_standalone_input": {
+            "outcome": "success"
+          },
+          "readback_host_idle": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && steps.readback_selection.outcome == 'success'",
+      "context": {
+        "cancelled": false,
+        "steps": {
+          "readback_selection": {
+            "outcome": "failure"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && steps.readback_selection.outcome == 'success'",
+      "context": {
+        "cancelled": false,
+        "steps": {
+          "readback_selection": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && steps.unity_lock.outputs.acquired == 'true'\n          && steps.proto_only_head.outcome == 'success' && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')",
+      "context": {
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\"]"
+            }
+          }
+        },
+        "cancelled": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          },
+          "proto_only_head": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "!cancelled() && steps.unity_lock.outputs.acquired == 'true'\n          && steps.proto_only_head.outcome == 'success' && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')",
+      "context": {
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"standalone\"]"
+            }
+          }
+        },
+        "cancelled": false,
+        "steps": {
+          "unity_lock": {
+            "outputs": {
+              "acquired": "true"
+            }
+          },
+          "proto_only_head": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "!cancelled() && success()",
+      "context": {
+        "cancelled": false,
+        "success": true
+      },
+      "result": true
+    },
+    {
+      "expression": "(github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected)",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "(github.event_name != 'pull_request' ||\n          github.event.pull_request.head.repo.full_name == github.repository) &&\n        (github.event_name != 'push' || github.ref_protected)",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": true,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "(github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')) &&\n          steps.checkout.outcome == 'success' &&\n          (always() &&\n          steps.run_standalone.outcome != 'success' &&\n          steps.run_standalone.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_standalone": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "(github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')) &&\n          steps.checkout.outcome == 'success' &&\n          (always() &&\n          steps.run_standalone.outcome != 'success' &&\n          steps.run_standalone.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_standalone": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "(github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')) && steps.checkout.outcome == 'success' && always()",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "(github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')) && steps.checkout.outcome == 'success' && always()",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "(github.event_name == 'workflow_dispatch' &&\n            !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') ||\n            (github.event_name == 'push' && github.ref_protected)) &&\n            needs.matrix-config.outputs.combine-variants != 'true'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "ref_protected": true
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "combine-variants": "true"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "(github.event_name == 'workflow_dispatch' &&\n            !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') ||\n            (github.event_name == 'push' && github.ref_protected)) &&\n            needs.matrix-config.outputs.combine-variants != 'true'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "ref_protected": true
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "combine-variants": "false"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "1 == 1",
+      "context": {},
+      "result": true
+    },
+    {
+      "expression": "150 && 1 || 120",
+      "context": {},
+      "result": 1
+    },
+    {
+      "expression": "always()",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "always() && !cancelled() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')",
+      "context": {
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\"]"
+            }
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "always() && !cancelled() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')",
+      "context": {
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"standalone\"]"
+            }
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "always() && !cancelled() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone') && steps.run_proto_only.outcome != 'skipped'",
+      "context": {
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\"]"
+            }
+          }
+        },
+        "cancelled": false,
+        "steps": {
+          "run_proto_only": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "always() && !cancelled() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone') && steps.run_proto_only.outcome != 'skipped'",
+      "context": {
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"standalone\"]"
+            }
+          }
+        },
+        "cancelled": false,
+        "steps": {
+          "run_proto_only": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.acceptance != '' && inputs.acceptance != 'none'\n          && ((inputs.acceptance != 'nullableconsumer' && inputs.acceptance != 'wproto') || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": ""
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.acceptance != '' && inputs.acceptance != 'none'\n          && ((inputs.acceptance != 'nullableconsumer' && inputs.acceptance != 'wproto') || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "sentinel"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.acceptance == 'wproto'\n          && (matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1') && steps.redact_acceptance.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": ""
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "redact_acceptance": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.acceptance == 'wproto'\n          && (matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1') && steps.redact_acceptance.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "wproto"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "redact_acceptance": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "always() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone') && steps.redact_proto_only.outcome == 'success'",
+      "context": {
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\"]"
+            }
+          }
+        },
+        "cancelled": false,
+        "steps": {
+          "redact_proto_only": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "always() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone') && steps.redact_proto_only.outcome == 'success'",
+      "context": {
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"standalone\"]"
+            }
+          }
+        },
+        "cancelled": false,
+        "steps": {
+          "redact_proto_only": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "always() && github.event_name == 'workflow_dispatch'\n          && inputs.acceptance != '' && inputs.acceptance != 'none'\n          && ((inputs.acceptance != 'nullableconsumer' && inputs.acceptance != 'wproto')\n          || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')\n          && steps.redact_acceptance.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": ""
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "redact_acceptance": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "always() && github.event_name == 'workflow_dispatch'\n          && inputs.acceptance != '' && inputs.acceptance != 'none'\n          && ((inputs.acceptance != 'nullableconsumer' && inputs.acceptance != 'wproto')\n          || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1')\n          && steps.redact_acceptance.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "sentinel"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "redact_acceptance": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "always() && steps.redact_native_readback.outcome == 'success'",
+      "context": {
+        "steps": {
+          "redact_native_readback": {
+            "outcome": "failure"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "always() && steps.redact_native_readback.outcome == 'success'",
+      "context": {
+        "steps": {
+          "redact_native_readback": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "cancelled()",
+      "context": {
+        "cancelled": false
+      },
+      "result": false
+    },
+    {
+      "expression": "cancelled()",
+      "context": {
+        "cancelled": true
+      },
+      "result": true
+    },
+    {
+      "expression": "contains(fromJSON('[\"editmode\",\"standalone\"]'), 'standalone')",
+      "context": {},
+      "result": true
+    },
+    {
+      "expression": "contains(fromJSON('[]'), 'standalone')",
+      "context": {},
+      "result": false
+    },
+    {
+      "expression": "contains(fromJSON(steps.resolve.outputs.unity-versions || '[]'), '6000.6.0f1') &&\n          steps.resolve.outputs.test-modes != '' && steps.resolve.outputs.test-modes != '[]' &&\n          (github.event_name == 'pull_request' ||\n            (github.event_name == 'workflow_dispatch' && inputs.latest-mode-scheduling == 'combined'))",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "latest-mode-scheduling": "split"
+        },
+        "steps": {
+          "resolve": {
+            "outputs": {
+              "test-modes": ""
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "contains(fromJSON(steps.resolve.outputs.unity-versions || '[]'), '6000.6.0f1') &&\n          steps.resolve.outputs.test-modes != '' && steps.resolve.outputs.test-modes != '[]' &&\n          (github.event_name == 'pull_request' ||\n            (github.event_name == 'workflow_dispatch' && inputs.latest-mode-scheduling == 'combined'))",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "latest-mode-scheduling": "split"
+        },
+        "steps": {
+          "resolve": {
+            "outputs": {
+              "unity-versions": "[\"6000.6.0f1\"]",
+              "test-modes": "[\"editmode\",\"playmode\"]"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "failure()",
+      "context": {
+        "failure": false
+      },
+      "result": false
+    },
+    {
+      "expression": "failure()",
+      "context": {
+        "failure": true
+      },
+      "result": true
+    },
+    {
+      "expression": "false && 150 || 120",
+      "context": {},
+      "result": 120
+    },
+    {
+      "expression": "format('[[\"self-hosted\",\"Windows\",\"RAM-64GB\"{0}]]', github.event_name == 'workflow_dispatch' &&\n            inputs.native-readback-run-id != '' && format(',{0}', toJSON(inputs.native-readback-runner)) || '')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "native-readback-run-id": "39132725629",
+          "native-readback-runner": "source-runner",
+          "native-readback-build-receipt-sha256": ""
+        }
+      },
+      "result": "[[\"self-hosted\",\"Windows\",\"RAM-64GB\",\"source-runner\"]]"
+    },
+    {
+      "expression": "format('[[\"self-hosted\",\"Windows\",\"RAM-64GB\"{0}]]', github.event_name == 'workflow_dispatch' &&\n            inputs.native-readback-run-id != '' && format(',{0}', toJSON(inputs.native-readback-runner)) || '')",
+      "context": {
+        "github": {
+          "event_name": "push"
+        },
+        "inputs": {
+          "native-readback-run-id": "",
+          "native-readback-runner": "source-runner",
+          "native-readback-build-receipt-sha256": ""
+        }
+      },
+      "result": "[[\"self-hosted\",\"Windows\",\"RAM-64GB\"]]"
+    },
+    {
+      "expression": "format('x-{0}-{1}', 'a', 'b')",
+      "context": {},
+      "result": "x-a-b"
+    },
+    {
+      "expression": "fromJSON(format('[\"a\",{0}]', toJSON('b')))",
+      "context": {},
+      "result": ["a", "b"]
+    },
+    {
+      "expression": "fromJSON(format('[\"self-hosted\",\"Windows\",\"RAM-64GB\",{0}]', toJSON(inputs.native-readback-runner)))",
+      "context": {
+        "inputs": {
+          "native-readback-build-receipt-sha256": "",
+          "native-readback-runner": "source-runner"
+        }
+      },
+      "result": ["self-hosted", "Windows", "RAM-64GB", "source-runner"]
+    },
+    {
+      "expression": "github.event.pull_request.user.login != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)",
+      "context": {
+        "github": {
+          "event_name": "pull_request",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Other/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "github.event.pull_request.user.login != 'dependabot[bot]' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "repository": "Org/Repo",
+          "ref_protected": false,
+          "ref": "refs/heads/feature",
+          "sha": "abc",
+          "run_id": "100",
+          "workflow": "Unity Tests",
+          "event": {
+            "pull_request": {
+              "number": 42,
+              "head": {
+                "repo": {
+                  "full_name": "Org/Repo"
+                }
+              },
+              "user": {
+                "login": "developer"
+              }
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        },
+        "needs": {
+          "matrix-config": {
+            "result": "success",
+            "outputs": {
+              "test-modes": "[\"standalone\"]",
+              "superseded": "false"
+            }
+          },
+          "runner-preflight": {
+            "result": "success"
+          }
+        },
+        "cancelled": false,
+        "steps": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')) && always() &&\n            steps.checkout.outcome == 'success' && steps.run_modes.outputs.st_editmode != 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_modes": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')) && always() &&\n            steps.checkout.outcome == 'success' && steps.run_modes.outputs.st_editmode != 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_modes": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')) && always() && steps.checkout.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')) && always() && steps.checkout.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'playmode')) && always() &&\n            steps.checkout.outcome == 'success' && steps.run_modes.outputs.st_playmode != 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_modes": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'playmode')) && always() &&\n            steps.checkout.outcome == 'success' && steps.run_modes.outputs.st_playmode != 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_modes": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'playmode')) && always() && steps.checkout.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'playmode')) && always() && steps.checkout.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')) && always() &&\n            steps.checkout.outcome == 'success' && steps.run_modes.outputs.st_standalone != 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_modes": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')) && always() &&\n            steps.checkout.outcome == 'success' && steps.run_modes.outputs.st_standalone != 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_modes": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')) && always() && steps.checkout.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "github.event_name != 'pull_request' && needs.matrix-config.outputs.combine-variants == 'true' && matrix.unity-version == '6000.6.0f1' &&\n            (github.event_name != 'pull_request' || contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')) && always() && steps.checkout.outcome == 'success'",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "github.event_name == 'push' && github.sha || github.event.pull_request.number || github.ref",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "sha": "abc",
+          "ref": "refs/heads/feature",
+          "run_id": "100",
+          "event": {
+            "pull_request": {}
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        }
+      },
+      "result": "refs/heads/feature"
+    },
+    {
+      "expression": "github.event_name == 'push' && github.sha || github.event.pull_request.number || github.ref",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "workflow": "Unity Tests",
+          "sha": "source-sha",
+          "ref": "refs/heads/feature",
+          "run_id": "456",
+          "event": {
+            "pull_request": {}
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        }
+      },
+      "result": "source-sha"
+    },
+    {
+      "expression": "github.event_name == 'push' && github.sha || github.event.pull_request.number || github.ref",
+      "context": {
+        "github": {
+          "event_name": "pull_request",
+          "workflow": "Unity Tests",
+          "sha": "source-sha",
+          "ref": "refs/heads/feature",
+          "run_id": "456",
+          "event": {
+            "pull_request": {
+              "number": 42
+            }
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        }
+      },
+      "result": 42
+    },
+    {
+      "expression": "github.event_name == 'push' && github.sha || github.ref",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "sha": "abc",
+          "ref": "refs/heads/feature",
+          "run_id": "101",
+          "event": {
+            "pull_request": {}
+          },
+          "workflow": "Unity Tests"
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        }
+      },
+      "result": "refs/heads/feature"
+    },
+    {
+      "expression": "github.event_name == 'push' && github.sha || github.ref",
+      "context": {
+        "github": {
+          "event_name": "push",
+          "workflow": "Unity Tests",
+          "sha": "source-sha",
+          "ref": "refs/heads/feature",
+          "run_id": "456",
+          "event": {
+            "pull_request": {}
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        }
+      },
+      "result": "source-sha"
+    },
+    {
+      "expression": "github.event_name == 'workflow_dispatch' && inputs.acceptance == 'intmap' && inputs.intmap-diagnostics && '1' || ''",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": "none"
+        }
+      },
+      "result": ""
+    },
+    {
+      "expression": "github.event_name == 'workflow_dispatch' && inputs.acceptance == 'intmap' && inputs.intmap-diagnostics && '1' || ''",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "intmap",
+          "intmap-diagnostics": true
+        }
+      },
+      "result": "1"
+    },
+    {
+      "expression": "github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' && format('-native-readback-{0}', github.run_id) || ''",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "sha": "abc",
+          "ref": "refs/heads/feature",
+          "run_id": "100",
+          "event": {
+            "pull_request": {}
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        }
+      },
+      "result": ""
+    },
+    {
+      "expression": "github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' && format('-native-readback-{0}', github.run_id) || ''",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "sha": "abc",
+          "ref": "refs/heads/feature",
+          "run_id": "100",
+          "event": {
+            "pull_request": {}
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": "39132725629"
+        }
+      },
+      "result": "-native-readback-100"
+    },
+    {
+      "expression": "github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' && format('-native-readback-{0}', github.run_id) || ''",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "sha": "abc",
+          "ref": "refs/heads/feature",
+          "run_id": "101",
+          "event": {
+            "pull_request": {}
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": "39132725629"
+        }
+      },
+      "result": "-native-readback-101"
+    },
+    {
+      "expression": "github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' && format('-native-readback-{0}', github.run_id) || ''",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "workflow": "Unity Tests",
+          "sha": "source-sha",
+          "ref": "refs/heads/feature",
+          "run_id": "456",
+          "event": {
+            "pull_request": {}
+          }
+        },
+        "inputs": {
+          "native-readback-run-id": "39132725629"
+        }
+      },
+      "result": "-native-readback-456"
+    },
+    {
+      "expression": "github.missing == 'true'",
+      "context": {
+        "github": {}
+      },
+      "result": false
+    },
+    {
+      "expression": "github.missing == null",
+      "context": {
+        "github": {}
+      },
+      "result": true
+    },
+    {
+      "expression": "github.workflow",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch",
+          "sha": "abc",
+          "ref": "refs/heads/feature",
+          "run_id": "101",
+          "event": {
+            "pull_request": {}
+          },
+          "workflow": "Unity Tests"
+        },
+        "inputs": {
+          "native-readback-run-id": ""
+        }
+      },
+      "result": "Unity Tests"
+    },
+    {
+      "expression": "inputs.acceptance == 'wproto' && 150 || 120",
+      "context": {
+        "inputs": {
+          "acceptance": "none"
+        }
+      },
+      "result": 120
+    },
+    {
+      "expression": "inputs.acceptance == 'wproto' && 150 || 120",
+      "context": {
+        "inputs": {
+          "acceptance": "wproto"
+        }
+      },
+      "result": 150
+    },
+    {
+      "expression": "inputs.acceptance == 'wproto' && steps.reverify_wproto_acceptance.outcome != 'success' && '!**/corpus-summary.json' || ''",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": "wproto"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "reverify_wproto_acceptance": {
+            "outcome": "failure"
+          }
+        }
+      },
+      "result": "!**/corpus-summary.json"
+    },
+    {
+      "expression": "inputs.acceptance == 'wproto' && steps.reverify_wproto_acceptance.outcome != 'success' && '!**/corpus-summary.json' || ''",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": ""
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "reverify_wproto_acceptance": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": ""
+    },
+    {
+      "expression": "inputs.native-build-direct-control && 'Direct' || 'Debugger'",
+      "context": {
+        "inputs": {}
+      },
+      "result": "Debugger"
+    },
+    {
+      "expression": "inputs.native-build-direct-control && 'Direct' || 'Debugger'",
+      "context": {
+        "inputs": {
+          "native-build-direct-control": true
+        }
+      },
+      "result": "Direct"
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success'\n          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version\n          && steps.export_unitypackage.outcome != 'skipped'\n          && (failure() || cancelled())",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "export_unitypackage": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success'\n          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version\n          && steps.export_unitypackage.outcome != 'skipped'\n          && (failure() || cancelled())",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "export_unitypackage": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success'\n          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version\n          && steps.export_unitypackage.outcome != 'skipped'\n          && always()",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "export_unitypackage": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success'\n          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version\n          && steps.export_unitypackage.outcome != 'skipped'\n          && always()",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "export_unitypackage": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')\n          && steps.run_editmode.outcome != 'success' && steps.run_editmode.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_editmode": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')\n          && steps.run_editmode.outcome != 'success' && steps.run_editmode.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_editmode": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'playmode')\n          && steps.run_playmode.outcome != 'success' && steps.run_playmode.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_playmode": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'playmode')\n          && steps.run_playmode.outcome != 'success' && steps.run_playmode.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_playmode": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')\n          && steps.run_standalone.outcome != 'success' && steps.run_standalone.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_standalone": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')\n          && steps.run_standalone.outcome != 'success' && steps.run_standalone.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_standalone": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && github.event_name == 'workflow_dispatch'\n          && 'none' != '' && 'none' != 'none'\n          && (('none' != 'nullableconsumer' && 'none' != 'wproto') || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1'))",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && github.event_name == 'workflow_dispatch'\n          && inputs.acceptance != '' && inputs.acceptance != 'none'\n          && ((inputs.acceptance != 'nullableconsumer' && inputs.acceptance != 'wproto') || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1'))",
+      "context": {
+        "github": {
+          "event_name": "pull_request"
+        },
+        "inputs": {
+          "acceptance": ""
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always()\n          && github.event_name == 'workflow_dispatch'\n          && inputs.acceptance != '' && inputs.acceptance != 'none'\n          && ((inputs.acceptance != 'nullableconsumer' && inputs.acceptance != 'wproto') || matrix.unity-version == '2021.3.45f1' || matrix.unity-version == '6000.6.0f1'))",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "sentinel"
+        },
+        "matrix": {
+          "unity-version": "2021.3.45f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success"
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always() && steps.run_editmode.outcome != 'success' && steps.run_editmode.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_editmode": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always() && steps.run_editmode.outcome != 'success' && steps.run_editmode.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_editmode": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always() && steps.run_playmode.outcome != 'success' && steps.run_playmode.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          },
+          "run_playmode": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (always() && steps.run_playmode.outcome != 'success' && steps.run_playmode.outcome != 'skipped')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          },
+          "run_playmode": {
+            "outcome": "failure",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (failure() || cancelled())",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && (failure() || cancelled())",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": false,
+        "failure": true,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "failure",
+              "st_playmode": "failure",
+              "st_standalone": "failure"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && always()",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && always()",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && always() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && always() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && always() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'playmode')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && always() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'playmode')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && always() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "skipped",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": false
+    },
+    {
+      "expression": "steps.checkout.outcome == 'success' && always() && contains(fromJSON(needs.matrix-config.outputs.test-modes), 'standalone')",
+      "context": {
+        "github": {
+          "event_name": "workflow_dispatch"
+        },
+        "inputs": {
+          "acceptance": "all",
+          "latest-mode-scheduling": "combined"
+        },
+        "needs": {
+          "matrix-config": {
+            "outputs": {
+              "test-modes": "[\"editmode\",\"playmode\",\"standalone\"]",
+              "combine-variants": "true",
+              "release-unity-version": "6000.6.0f1"
+            }
+          }
+        },
+        "matrix": {
+          "unity-version": "6000.6.0f1"
+        },
+        "cancelled": false,
+        "success": true,
+        "failure": false,
+        "steps": {
+          "checkout": {
+            "outcome": "success",
+            "outputs": {
+              "st_editmode": "success",
+              "st_playmode": "success",
+              "st_standalone": "success"
+            }
+          }
+        }
+      },
+      "result": true
+    },
+    {
+      "expression": "success()",
+      "context": {
+        "success": false
+      },
+      "result": false
+    },
+    {
+      "expression": "success()",
+      "context": {
+        "success": true
+      },
+      "result": true
+    },
+    {
+      "expression": "toJSON('source-runner')",
+      "context": {},
+      "result": "\"source-runner\""
+    }
+  ]
+}

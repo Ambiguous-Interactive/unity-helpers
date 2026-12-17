@@ -1,8 +1,10 @@
 """Evaluate the subset of GitHub Actions expressions that workflow decision tests pin.
 
-Supported: string literals, `true`/`false`/`null`, dotted context paths (strings, string lists,
-booleans, null), `==`/`!=` between values of one type, `!`, `&&`, `||`, parentheses, and the
-`startsWith`, `contains` and `format` functions over strings (null reads as the empty string). Semantics follow
+Supported: string, integer, `true`/`false` and `null` literals, dotted context paths (strings,
+string lists, booleans, integers, null), `==`/`!=` between values of one type (plus an absent
+value against a non-numeric string), `!`, `&&`, `||`, parentheses, and the `startsWith`,
+`contains`, `format`, `fromJSON`, `toJSON`, `always`, `cancelled`, `success` and `failure`
+functions. Semantics follow
 https://docs.github.com/actions/reference/workflows-and-actions/expressions: `&&` and `||`
 return an operand, string comparison and `startsWith` ignore case, and a missing property is
 null. Anything else raises ValueError, so a test can never pass on an expression it did not
@@ -11,12 +13,15 @@ understand.
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from typing import TypeGuard, cast
 
-Value = str | bool | None | tuple[str, ...]
-LEXEME = re.compile(r"\s*(?:('(?:[^']|'')*')|(&&|\|\||==|!=|[!(),])|([A-Za-z_][\w.-]*))")
+Value = str | bool | int | None | tuple[str, ...]
+LEXEME = re.compile(r"\s*(?:('(?:[^']|'')*')|(&&|\|\||==|!=|[!(),])|(-?[0-9]+)|([A-Za-z_][\w.-]*))")
+JSON_NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?")
+INTEGER = re.compile(r"-?[0-9]+")
 
 
 def split_lexemes(expression: str) -> list[str]:
@@ -41,7 +46,18 @@ def truthy(value: Value) -> bool:
     return isinstance(value, tuple) or bool(value)
 
 
+def equals_missing_string(value: str) -> bool:
+    # GitHub coerces null to 0 and a string to its JSON number value or NaN.
+    if JSON_NUMBER.fullmatch(value) is None:
+        return False
+    return float(value) == 0
+
+
 def equal(left: Value, right: Value) -> bool:
+    if left is None and isinstance(right, str):
+        return equals_missing_string(right)
+    if isinstance(left, str) and right is None:
+        return equals_missing_string(left)
     if type(left) is not type(right) or isinstance(left, tuple):
         raise ValueError(f"Unsupported comparison of {left!r} with {right!r}.")
     if isinstance(left, str) and isinstance(right, str):
@@ -56,6 +72,17 @@ def text(value: Value) -> str:
     if not isinstance(value, str):
         raise ValueError(f"Unsupported non-string argument {value!r}.")
     return value
+
+
+def json_to_value(payload: object) -> Value:
+    if payload is None or isinstance(payload, (str, bool, int)):
+        return payload
+    if isinstance(payload, list):
+        values = cast("list[object]", payload)
+        if not all(isinstance(value, str) for value in values):
+            raise ValueError("fromJSON only supports arrays of strings.")
+        return tuple(cast("list[str]", values))
+    raise ValueError(f"Unsupported fromJSON value {payload!r}.")
 
 
 class Parser:
@@ -122,16 +149,28 @@ class Parser:
             return lexeme == "true"
         if lexeme == "null":
             return None
+        if INTEGER.fullmatch(lexeme):
+            return int(lexeme)
         if self.peek() == "(":
             return self.call(lexeme)
         return self.lookup(lexeme)
 
+    def status(self, name: str) -> bool:
+        value: object = self.context.get(name, False)
+        if value is None or value is False:
+            return False
+        if value is True:
+            return True
+        raise ValueError(f"Context status {name} is not a boolean.")
+
     def call(self, name: str) -> Value:
         self.take("(")
-        arguments = [self.disjunction()]
-        while self.peek() == ",":
-            self.take()
+        arguments: list[Value] = []
+        if self.peek() != ")":
             arguments.append(self.disjunction())
+            while self.peek() == ",":
+                self.take()
+                arguments.append(self.disjunction())
         self.take(")")
         if name == "startsWith" and len(arguments) == 2:
             return text(arguments[0]).casefold().startswith(text(arguments[1]).casefold())
@@ -150,19 +189,36 @@ class Parser:
             if "{" in remainder or "}" in remainder or any(i >= len(values) for i in placeholders):
                 raise ValueError(f"Unsupported format string {template!r}.")
             return re.sub(r"\{(\d+)\}", lambda match: values[int(match[1])], template)
+        if name == "fromJSON" and len(arguments) == 1:
+            raw = text(arguments[0])
+            try:
+                payload: object = json.loads(raw)
+            except json.JSONDecodeError as error:
+                raise ValueError(f"Unsupported fromJSON text {raw!r}.") from error
+            return json_to_value(payload)
+        if name == "toJSON" and len(arguments) == 1:
+            argument = arguments[0]
+            encoded: object = list(argument) if isinstance(argument, tuple) else argument
+            return json.dumps(encoded, ensure_ascii=False, separators=(",", ":"))
+        if name == "always" and not arguments:
+            return True
+        if name in ("cancelled", "success", "failure") and not arguments:
+            return self.status(name)
         raise ValueError(f"Unsupported function {name} with {len(arguments)} argument(s).")
 
     def lookup(self, path: str) -> Value:
         current: object = self.context
         for part in path.split("."):
             current = current.get(part) if is_mapping(current) else None
-        if current is None or isinstance(current, (str, bool)):
+        if current is None or isinstance(current, (str, bool, int)):
             return current
         if isinstance(current, (list, tuple)) and all(
             isinstance(element, str) for element in cast("list[object]", current)
         ):
             return tuple(cast("list[str]", current))
-        raise ValueError(f"Context path {path} is not a string, string list, boolean or null.")
+        raise ValueError(
+            f"Context path {path} is not a string, string list, boolean, integer or null."
+        )
 
 
 def evaluate(expression: str, context: Mapping[str, object]) -> Value:

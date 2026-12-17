@@ -672,9 +672,11 @@
     "run": "npm run test:unity-acceptance-workflow:predicates",
     "inputs": [
       "@tooling",
-      "scripts/unity/resolve-test-matrix.js",
       ".github/workflows/unity-tests.yml",
-      "scripts/tests/test-unity-acceptance-workflow.js",
+      "scripts/github_expression.py",
+      "scripts/tests/test_unity_acceptance_workflow.py",
+      "scripts/tests/fixtures/unity-acceptance-workflow-parity.json",
+      "scripts/unity/resolve_test_matrix.py",
       "scripts/unity/native_build_selection.py",
       "scripts/tests/test_native_build_selection.py",
       "scripts/unity/validate-native-build-*-selection.js"

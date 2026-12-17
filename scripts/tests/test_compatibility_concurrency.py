@@ -75,6 +75,30 @@ def test_no_run_cancels_an_active_licensed_run() -> None:
         pytest.param("contains(github.files, 'package')", False, id="contains-list-exact"),
         pytest.param("contains('package.json', 'AGE.j')", True, id="contains-substring"),
         pytest.param("!github.empty", False, id="empty-array-is-true"),
+        pytest.param(
+            'fromJSON(\'["editmode","standalone"]\')',
+            ("editmode", "standalone"),
+            id="from-json-list",
+        ),
+        pytest.param("fromJSON('[]')", (), id="from-json-empty-list"),
+        pytest.param(
+            "contains(fromJSON('[\"editmode\"]'), 'EDITMODE')", True, id="from-json-contains"
+        ),
+        pytest.param("toJSON('source-runner')", '"source-runner"', id="to-json-string"),
+        pytest.param("toJSON(github.files)", '["package.json"]', id="to-json-list"),
+        pytest.param(
+            "fromJSON(format('[\"Windows\",{0}]', toJSON('source-runner')))",
+            ("Windows", "source-runner"),
+            id="from-json-composes-with-format",
+        ),
+        pytest.param("1 == 1", True, id="integer-equality"),
+        pytest.param("150 && 1 || 120", 1, id="integer-operands"),
+        pytest.param("false && 150 || 120", 120, id="integer-fallback"),
+        pytest.param(
+            "github.missing == 'true'", False, id="missing-compared-with-non-numeric-string"
+        ),
+        pytest.param("github.missing == '0'", True, id="missing-compared-with-numeric-zero"),
+        pytest.param("always()", True, id="always"),
     ],
 )
 def test_evaluator_follows_github_semantics(expression: str, expected: object) -> None:
@@ -82,15 +106,51 @@ def test_evaluator_follows_github_semantics(expression: str, expected: object) -
 
 
 @pytest.mark.parametrize(
+    ("expression", "context", "expected"),
+    [
+        pytest.param("cancelled()", {"cancelled": True}, True, id="cancelled-true"),
+        pytest.param("cancelled()", {"cancelled": False}, False, id="cancelled-false"),
+        pytest.param("cancelled()", {}, False, id="cancelled-missing"),
+        pytest.param("success()", {"success": True}, True, id="success-true"),
+        pytest.param("failure()", {"failure": True}, True, id="failure-true"),
+        pytest.param("failure()", {"failure": False}, False, id="failure-false"),
+        pytest.param(
+            "!cancelled() && success()",
+            {"cancelled": False, "success": True},
+            True,
+            id="status-composition",
+        ),
+        pytest.param(
+            "format('{0}', github.event_name)",
+            {"github": {"event_name": "push"}},
+            "push",
+            id="format-context",
+        ),
+    ],
+)
+def test_evaluator_status_helpers_read_context(
+    expression: str, context: dict[str, object], expected: object
+) -> None:
+    assert evaluate(expression, context) == expected
+
+
+@pytest.mark.parametrize(
     "expression",
     [
-        "fromJSON('[]')",
-        "1 == 1",
+        "fromJSON('[')",
+        "fromJSON('{\"a\":1}')",
+        "fromJSON('[1]')",
+        "fromJSON('[null]')",
+        "toJSON()",
+        "always('x')",
+        "cancelled(true)",
+        "success('yes')",
+        "1.5 == 1.5",
         "'a' <= 'b'",
         "('a'",
         "github.sha github.sha",
         "github.missing == false",
-        "'' == github.missing",
+        "false == github.missing",
         "format('{0}', false)",
         "startsWith(false, 'f')",
         "format('{{0}}', 'x')",
