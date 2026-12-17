@@ -256,6 +256,65 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             );
         }
 
+        [Test]
+        public void CompareExistingTextTreatsDeletionBeforeReadAsAbsentForReplacement()
+        {
+            RealFile.WriteAllText(_destination, "previous suppression");
+            bool deletedOnce = false;
+            SimulatedFile.AfterAttributesRead = path =>
+            {
+                if (!deletedOnce && string.Equals(path, _destination, StringComparison.Ordinal))
+                {
+                    deletedOnce = true;
+                    RealFile.Delete(path);
+                }
+            };
+
+            bool completed = DurableFile.TryCompareThenReplaceAllText(
+                _destination,
+                expectedExists: false,
+                expectedContents: string.Empty,
+                replacementContents: ReplacementText,
+                out bool exchanged,
+                out Exception error
+            );
+
+            Assert.IsTrue(completed, error?.ToString());
+            Assert.IsTrue(deletedOnce);
+            Assert.IsTrue(exchanged);
+            Assert.IsTrue(error == null);
+            Assert.AreEqual(ReplacementText, RealFile.ReadAllText(_destination));
+        }
+
+        [Test]
+        public void CompareExistingTextTreatsDeletionBeforeReadAsAbsentForDelete()
+        {
+            RealFile.WriteAllText(_destination, "previous suppression");
+            bool deletedOnce = false;
+            SimulatedFile.AfterAttributesRead = path =>
+            {
+                if (!deletedOnce && string.Equals(path, _destination, StringComparison.Ordinal))
+                {
+                    deletedOnce = true;
+                    RealFile.Delete(path);
+                }
+            };
+
+            bool completed = DurableFile.TryCompareThenDeleteAllText(
+                _destination,
+                expectedExists: false,
+                expectedContents: string.Empty,
+                out bool deleted,
+                out Exception error
+            );
+
+            Assert.IsTrue(completed, error?.ToString());
+            Assert.IsTrue(deletedOnce);
+            Assert.IsTrue(deleted);
+            Assert.IsTrue(error == null);
+            Assert.IsFalse(RealFile.Exists(_destination));
+        }
+
         [TestCase(false, 12)]
         [TestCase(true, 12)]
         [TestCase(false, 220)]

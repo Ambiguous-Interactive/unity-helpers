@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         internal static Action<string> AfterSuccessfulReplacement { get; set; }
         internal static Action<string> BeforeExists { get; set; }
         internal static Action<string> AfterMissingTextRead { get; set; }
+        internal static Action<string> AfterAttributesRead { get; set; }
         internal static string ObservedDestination { get; set; }
         internal static int ReplacementCalls { get; private set; }
         internal static int MoveCalls { get; private set; }
@@ -29,6 +30,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             AfterSuccessfulReplacement = null;
             BeforeExists = null;
             AfterMissingTextRead = null;
+            AfterAttributesRead = null;
             ObservedDestination = null;
             ReplacementCalls = 0;
             MoveCalls = 0;
@@ -45,7 +47,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             try
             {
-                return System.IO.File.GetAttributes(path);
+                FileAttributes attributes = System.IO.File.GetAttributes(path);
+                AfterAttributesRead?.Invoke(path);
+                return attributes;
             }
             catch (FileNotFoundException)
             {
