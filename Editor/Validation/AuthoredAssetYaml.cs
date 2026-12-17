@@ -638,18 +638,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             return content.Length == line.Length ? line : content.ToString();
         }
 
-        internal static ReadOnlySpan<char> KeyOf(ReadOnlySpan<char> line)
-        {
-            ReadOnlySpan<char> content = line.Trim();
-            if (content.Length == 1 && content[0] == '-')
-            {
-                return ReadOnlySpan<char>.Empty;
-            }
-            return content.Length >= ColumnStep && content[0] == '-' && content[1] == ' '
-                ? content.Slice(ColumnStep).Trim()
-                : content;
-        }
-
         /// <summary>Reads the first direct field of a Unity document, without matching nested names.</summary>
         /// <param name="document">The document to inspect.</param>
         /// <param name="field">The exact serialized key, with an optional trailing colon.</param>
@@ -979,6 +967,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return string.Empty;
             }
             return JoinDirectChildValues(document.Entries, parent);
+        }
+
+        internal static ReadOnlySpan<char> KeyOf(ReadOnlySpan<char> line)
+        {
+            ReadOnlySpan<char> content = line.Trim();
+            if (content.Length == 1 && content[0] == '-')
+            {
+                return ReadOnlySpan<char>.Empty;
+            }
+            return ColumnStep <= content.Length && content[0] == '-' && content[1] == ' '
+                ? content.Slice(ColumnStep).Trim()
+                : content;
         }
 
         internal static bool TryGetOnlyDirectField(
@@ -1427,12 +1427,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 }
 
                 ReadOnlySpan<char> content = line.AsSpan(indent);
-                if (content.Length > 0 && content[0] == '#')
+                if (0 < content.Length && content[0] == '#')
                 {
                     continue;
                 }
                 bool sequenceItem =
-                    (content.Length >= 2 && content[0] == '-' && content[1] == ' ')
+                    (2 <= content.Length && content[0] == '-' && content[1] == ' ')
                     || (content.Length == 1 && content[0] == '-');
                 while (0 < sequenceIndents.Count)
                 {
@@ -1453,7 +1453,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     sequenceIndents.Add(indent);
                     ++sequenceDepth;
                 }
-                if (content.Length >= 2 && content[0] == '-' && content[1] == ' ')
+                if (2 <= content.Length && content[0] == '-' && content[1] == ' ')
                 {
                     indent += 2;
                     content = content.Slice(2);
