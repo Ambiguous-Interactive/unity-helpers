@@ -259,10 +259,10 @@ jobs:
         run: |
           $version = (Get-Content .github/unity-versions.json -Raw | ConvertFrom-Json).release
           if ($version -notmatch '^\d+\.\d+\.\d+f\d+$') { throw 'Invalid release Unity version.' }
-          # The unitypackage-smoke editor gate and central return pin this
+          # The release editor export/ensure and central return pin this
           # version literally (enrollment contract); fail closed on drift.
           if ($version -ne '6000.6.0f1') {
-            throw "unity-versions.json release '$version' drifted from the pinned unitypackage-smoke editor version '6000.6.0f1'; update the smoke ensure/return pin in the same change."
+            throw "unity-versions.json release '$version' drifted from the pinned release editor version '6000.6.0f1'; update the editor ensure/return pin in the same change."
           }
           "version=$version" >> $env:GITHUB_OUTPUT
 
@@ -401,6 +401,24 @@ jobs:
         uses: ./.github/actions/print-self-hosted-runner-diagnostics
         with:
           matrix-note: "default (organization lock wraps the Unity section)"
+
+      - name: Setup Node.js for native acceptance verification
+        if: always()
+        timeout-minutes: 2
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: "22.23.4"
+
+      # Package export smoke runs on the release-editor matrix leg; a manual
+      # dispatch pinned to an older editor intentionally skips it.
+      - name: Stage release package payload
+        if: ${{ !cancelled() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version }}
+        shell: pwsh
+        env:
+          UNITY_VERSION: ${{ needs.matrix-config.outputs.release-unity-version }}
+        run: |
+          uv run --project scripts/python~ --locked --no-dev python scripts/unity/stage_unitypackage.py --project-dir ".artifacts/unity/unitypackage-smoke-project"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Validate Unity license secrets
         uses: ./.github/actions/validate-unity-license
@@ -850,6 +868,67 @@ jobs:
             -ManagedStrippingLevel 'High' `
             -Il2CppCompilerConfiguration 'Release'
 
+      - name: Require selected modes succeeded before package export
+        id: selected_modes_ready_for_export
+        if: ${{ !cancelled() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version }}
+        timeout-minutes: 2
+        shell: pwsh
+        env:
+          RUN_MODES: ${{ steps.run_modes.outcome }}
+          EDITMODE: ${{ steps.run_editmode.outcome }}
+          PLAYMODE_HEAD: ${{ steps.playmode_head.outcome }}
+          PLAYMODE: ${{ steps.run_playmode.outcome }}
+          STANDALONE_HEAD: ${{ steps.standalone_head.outcome }}
+          STANDALONE: ${{ steps.run_standalone.outcome }}
+          ACCEPTANCE: ${{ steps.run_acceptance.outcome }}
+          PROTO_ONLY_HEAD: ${{ steps.proto_only_head.outcome }}
+          PROTO_ONLY: ${{ steps.run_proto_only.outcome }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $names = @(
+            'RUN_MODES',
+            'EDITMODE',
+            'PLAYMODE_HEAD',
+            'PLAYMODE',
+            'STANDALONE_HEAD',
+            'STANDALONE',
+            'ACCEPTANCE',
+            'PROTO_ONLY_HEAD',
+            'PROTO_ONLY'
+          )
+          foreach ($name in $names) {
+            $outcome = [Environment]::GetEnvironmentVariable($name)
+            if ($outcome -ne 'success' -and $outcome -ne 'skipped') {
+              throw "Package export requires every earlier Unity mode to succeed or skip; $name was $outcome."
+            }
+          }
+
+      - name: Export Unity package smoke artifact
+        id: export_unitypackage
+        if: >-
+          ${{ success()
+          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
+          && steps.selected_modes_ready_for_export.outcome == 'success'
+          && steps.unity_lock.outputs.acquired == 'true' }}
+        timeout-minutes: 155
+        shell: pwsh
+        env:
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_EDITOR_PATH: ${{ steps.ensure_unity_editor.outputs.editor-path }}
+          UNITY_VERSION: ${{ needs.matrix-config.outputs.release-unity-version }}
+          UH_CENTRAL_LICENSE_RETURN: "true"
+        run: |
+          $package = Get-Content package.json -Raw | ConvertFrom-Json
+          ./scripts/unity/run-ci-tests.ps1 `
+            -UnityVersion $env:UNITY_VERSION `
+            -TestMode 'export' `
+            -ProjectPath '.artifacts/unity/unitypackage-smoke-project' `
+            -ProjectRoot (Join-Path $env:RUNNER_WORKSPACE 'unity-workspace') `
+            -ArtifactsPath '.artifacts/unity/unitypackage-smoke-project/unitypackage-output' `
+            -ExportPackagePath ".artifacts/unity/unitypackage-smoke/$($package.name)-$($package.version).unitypackage"
+
       - name: Return Unity license
         id: return_unity_license
         if: ${{ always() && steps.unity_lock.outputs.acquired == 'true' }}
@@ -983,13 +1062,6 @@ jobs:
           results-dir: .artifacts/unity/${{ matrix.unity-version }}-standalone
           label: Unity ${{ matrix.unity-version }} standalone
           expected-empty: false
-
-      - name: Setup Node.js for native acceptance verification
-        if: always()
-        timeout-minutes: 2
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: "22.23.4"
 
       - name: Redact credentials from EditMode artifacts
         id: redact_editmode
@@ -1222,6 +1294,53 @@ jobs:
           STANDALONE_REDACT: ${{ steps.redact_standalone.outcome }}
           STANDALONE_UPLOAD: ${{ steps.upload_standalone.outcome }}
         run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/unity/assert_test_mode_outcomes.py
+
+      - name: Dump Unity export log tail on failure or cancellation
+        if: >-
+          ${{ steps.checkout.outcome == 'success'
+          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
+          && steps.export_unitypackage.outcome != 'skipped'
+          && (failure() || cancelled()) }}
+        timeout-minutes: 2
+        uses: ./.github/actions/dump-unity-log-tail
+        with:
+          results-dir: .artifacts/unity/unitypackage-smoke-project/unitypackage-output
+          label: Unity package export smoke
+
+      - name: Redact credentials from Unity artifacts
+        id: redact_unitypackage
+        if: >-
+          ${{ steps.checkout.outcome == 'success'
+          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
+          && steps.export_unitypackage.outcome != 'skipped'
+          && always() }}
+        timeout-minutes: 2
+        uses: ./.github/actions/redact-unity-artifacts
+        with:
+          paths: |
+            .artifacts/unity/unitypackage-smoke-project/Assets/Editor
+            .artifacts/unity/unitypackage-smoke-project/Packages
+            .artifacts/unity/unitypackage-smoke-project/ProjectSettings
+            .artifacts/unity/unitypackage-smoke-project/unitypackage-output
+
+      - name: Upload Unity package export smoke diagnostics
+        if: >-
+          ${{ (failure() || cancelled())
+          && matrix.unity-version == needs.matrix-config.outputs.release-unity-version
+          && steps.export_unitypackage.outcome != 'skipped'
+          && steps.redact_unitypackage.outcome == 'success' }}
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: unitypackage-smoke-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            .artifacts/unity/unitypackage-smoke-project/Assets/Editor/UnityHelpersPackageExporter.cs
+            .artifacts/unity/unitypackage-smoke-project/Packages/manifest.json
+            .artifacts/unity/unitypackage-smoke-project/ProjectSettings/
+            .artifacts/unity/unitypackage-smoke-project/unitypackage-output/*.log
+          if-no-files-found: warn
+          retention-days: 14
+          overwrite: true
 
       - name: Require confirmed Unity cleanup
         if: always()

@@ -961,14 +961,15 @@ using a license. `scripts/unity/create_unitypackage.py` stages the validated npm
 SHA256 sidecar. Generated package-root and renamed-sample folder GUIDs are stable hashes of their
 paths instead of fresh values from each temporary Unity project.
 
-The Unity Tests smoke job remains on the `self-hosted`, `Windows`, `RAM-64GB` fleet. It imports and
-compiles the same staged Assets payload with release optimization before using Unity's native
-export API. This retains sample compilation and native import/export coverage. Release Publish
-requires the latest Unity Tests run attempt at the selected source commit to have completed this
-native smoke job, including successful acquire, export, return, classification, lock release, and
-confirmed-cleanup steps in order. Missing, skipped, stale, or failed evidence prevents tag mutation
-and publication. The smoke job acquires, activates, returns, classifies, and releases in the same
-physical runner context, with a final cleanup gate.
+The package export smoke runs inside the selected-modes `unity-tests` job on the release-editor
+matrix leg, on the `self-hosted`, `Windows`, `RAM-64GB` fleet. It imports and compiles the same
+staged Assets payload with release optimization before using Unity's native export API. This
+retains sample compilation and native import/export coverage. Release Publish requires the latest
+Unity Tests run attempt at the selected source commit to have completed that selected-modes job,
+including successful acquire, export, return, classification, lock release, and confirmed-cleanup
+steps in order. Missing, skipped, stale, or failed evidence prevents tag mutation and publication.
+The job acquires, activates, returns, classifies, and releases in the same physical runner context,
+with a final cleanup gate.
 
 The release gate script comes from the workflow commit. Its evidence query remains bound to the
 selected source SHA, allowing an older validated source to use the current release controls.

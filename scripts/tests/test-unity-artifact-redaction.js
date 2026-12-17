@@ -315,7 +315,6 @@ runTest("the workflow scanner still finds the Unity jobs, steps and uploads", ()
   for (const expected of [
     "unity-tests",
     "unity-tests-single-threaded",
-    "unitypackage-smoke",
     "native-historical-readback"
   ]) {
     assert.ok(jobIds.has(expected), `scanner: unity-tests.yml job ${expected} was not found`);

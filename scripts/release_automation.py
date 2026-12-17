@@ -300,14 +300,36 @@ def require_native_export(repository: str, source_sha: str, request: Request) ->
     jobs = collect_pages(
         request, f"/repos/{repository}/actions/runs/{run['id']}/jobs?filter=latest", "jobs"
     )
-    matches_jobs = [
-        record(job) for job in jobs if field(job, "name") == "Unity package export smoke"
-    ]
+    versions = json.loads(
+        (ROOT / ".github/unity-versions.json").read_text(encoding="utf-8"),
+        parse_constant=reject_non_json_number,
+    )
+    release_version = field(versions, "release")
+    if not isinstance(release_version, str) or not release_version:
+        raise ValueError("Unity version manifest is missing its release editor.")
+    selected_job_name = f"Unity {release_version} (selected modes)"
+    matches_jobs: list[Record] = []
+    for candidate_job in jobs:
+        candidate = record(candidate_job)
+        name = field(candidate, "name")
+        if name == "Unity package export smoke":
+            matches_jobs.append(candidate)
+            continue
+        if name != selected_job_name:
+            continue
+        candidate_steps = candidate.get("steps")
+        if isinstance(candidate_steps, list) and any(
+            field(record(step), "name") == "Export Unity package smoke artifact"
+            and field(record(step), "status") == "completed"
+            and field(record(step), "conclusion") != "skipped"
+            for step in cast("list[object]", candidate_steps)
+        ):
+            matches_jobs.append(candidate)
     if len(matches_jobs) != 1:
         raise ValueError(
             "Exactly one native Unity export job is required in the latest run attempt."
         )
-    job = matches_jobs[0]
+    job: Record = matches_jobs[0]
     steps = job.get("steps")
     if (
         not safe_integer(job.get("id"))

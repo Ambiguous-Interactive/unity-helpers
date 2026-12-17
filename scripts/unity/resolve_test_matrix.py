@@ -24,7 +24,7 @@ ACCEPTANCE_VERSIONS = {"2021.3.45f1", "6000.6.0f1"}
 JS_WHITESPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 INVALID_VERSIONS = "Unity versions must be a nonempty list of distinct version strings."
 SUMMARY = (
-    "SINGLE_THREADED follows the selected modes. Package export smoke also runs. "
+    "SINGLE_THREADED follows the selected modes. Package export smoke runs on the release editor leg. "
     "Unselected versions and modes are not validated by this run. Older editors run in Unity "
     "Compatibility; default manual dispatch retains full qualification.\n"
 )
