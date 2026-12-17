@@ -570,21 +570,22 @@ Use this chart to pick an approach based on constraints:
 
 ### Testing with `RuntimeSingleton<T>`
 
-Runtime singletons require special handling in tests to avoid leaked GameObjects and unpredictable state across test runs. The recommended pattern uses `CommonTestBase` which handles cleanup automatically.
+Runtime singletons require special handling in tests to avoid leaked GameObjects and unpredictable state across test runs. Add `WallstopStudios.UnityHelpers.TestSupport` to your test assembly's references: its `UnityObjectTrackingTestBase` destroys transient objects and tracked disposables after each test. Pair it with `UnityMainThreadDispatcher.AutoCreationScope` when the dispatcher is part of the test.
 
-#### Pattern 1: Extend CommonTestBase
+#### Pattern 1: Extend UnityObjectTrackingTestBase
 
 ```csharp
-using WallstopStudios.UnityHelpers.Tests.Core;
+using NUnit.Framework;
+using WallstopStudios.UnityHelpers.TestSupport;
 
-public sealed class MyServiceTests : CommonTestBase
+public sealed class MyServiceTests : UnityObjectTrackingTestBase
 {
     [Test]
     public void MyServiceInitializesCorrectly()
     {
-        // CommonTestBase automatically manages dispatcher lifecycle
-        // and cleans up any spawned GameObjects after each test
-        var service = MyService.Instance;
+        MyService service = MyService.Instance;
+        // UnityObjectTrackingTestBase destroys tracked objects after each test.
+        Track(service.gameObject);
         Assert.That(service != null);
     }
 }
@@ -656,18 +657,16 @@ ScriptableObject singletons load from `Resources/` and are typically tested in E
 #### Pattern 1: Use Editor Test Fixtures
 
 ```csharp
-using WallstopStudios.UnityHelpers.Tests.Core;
-#if UNITY_EDITOR
-using UnityEditor;
-#endif
+using NUnit.Framework;
+using WallstopStudios.UnityHelpers.TestSupport;
 
-public sealed class AudioSettingsTests : CommonTestBase
+public sealed class AudioSettingsTests : UnityObjectTrackingTestBase
 {
     [Test]
     public void AudioSettingsLoadsFromResources()
     {
         // ScriptableObjectSingleton loads lazily from Resources
-        var settings = AudioSettings.Instance;
+        AudioSettings settings = AudioSettings.Instance;
         Assert.That(settings != null);
         Assert.That(settings.masterVolume, Is.InRange(0f, 1f));
     }
@@ -683,8 +682,8 @@ For tests that need controlled data:
 [Test]
 public void SettingsWithCustomValuesWork()
 {
-    // Create a test instance (tracked by CommonTestBase for cleanup)
-    var testSettings = CreateScriptableObject<AudioSettings>();
+    // Create a test instance (tracked by UnityObjectTrackingTestBase for cleanup)
+    AudioSettings testSettings = CreateScriptableObject<AudioSettings>();
     testSettings.masterVolume = 0.5f;
 
     // Test logic using the instance directly (not via Instance property)
@@ -695,9 +694,9 @@ public void SettingsWithCustomValuesWork()
 
 ### Key Testing Guidelines
 
-1. **Inherit from `CommonTestBase`**: This handles most singleton cleanup automatically, including dispatcher scope management.
+1. **Inherit from `UnityObjectTrackingTestBase`**: It cleans up GameObjects, ScriptableObjects and disposables registered through its tracking helpers (`Track<T>()`, `TrackDisposable<T>()`, and related helpers). Track every object you create in a test; untracked objects are not cleaned up.
 
-2. **Use `AutoCreationScope` for dispatcher**: Configure real scoped auto-creation and instance cleanup with `Enabled` or `Disabled`; keep fixture helpers in the test assembly.
+2. **Use `AutoCreationScope` for dispatcher**: Configure real scoped auto-creation and dispatcher instance cleanup with `Enabled` or `Disabled`; keep fixture helpers in the test assembly. This scope does not clean up arbitrary GameObjects.
 
 3. **Prefer `destroyImmediate: true` in EditMode**: EditMode tests should use `DestroyImmediate` to ensure synchronous cleanup without Unity's delayed destruction.
 
@@ -720,10 +719,10 @@ public void SettingsWithCustomValuesWork()
 - Multiple ScriptableObject assets found: a warning is logged and the first by name is used. Resolve by keeping only one asset in Resources or by letting the auto‑creator relocate the correct one.
 - `Instance` returns null for ScriptableObject: Ensure the asset exists under `Resources/` and the type name or custom path matches.
 - Domain reloads: Both singletons clear cached instances before scene load.
-- Leaked GameObjects in tests: Use `CommonTestBase` or wrap test code with `AutoCreationScope.Disabled()` to ensure cleanup.
+- Leaked GameObjects in tests: Use `UnityObjectTrackingTestBase` and register each created object with its tracking helpers; `AutoCreationScope.Disabled()` only controls dispatcher instances and does not clean up arbitrary GameObjects.
 
 ## Related Docs
 
 - Editor tool: [ScriptableObject Singleton Creator](../editor-tools/editor-tools-guide.md#scriptableobject-singleton-creator).
-- Tests: `Tests/Runtime/Utils/RuntimeSingletonTests.cs` and `Tests/Editor/Utils/ScriptableObjectSingletonTests.cs`.
+- Test support helpers: [Testing Patterns](../../contributing/testing-patterns.md#reuse-the-packaged-test-helpers).
 - Dispatcher testing: [Unity Main Thread Dispatcher Guide](../logging/unity-main-thread-dispatcher.md#test-bootstrap-workflow).

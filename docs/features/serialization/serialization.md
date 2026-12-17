@@ -141,10 +141,9 @@ the keys, field 2 contains only present values, and field 3 carries one presence
 For keys `2, 3, 4` with values `null, 0, 7`, the legacy wrapper bytes are
 `08 02 08 03 08 04 10 00 10 07 1A 01 06`. Reads validate the bitmap and dense values before
 restoring their alignment. If field 3 repeats, its final occurrence supplies the bitmap.
-The internal presence codec accepts ordered indexed collections, including lists and read-only
-lists, and shares its bitmap algorithm with a thin array adapter used by these wrappers. A valid
-delivered slot count is required before reconstruction; unchanged collections need no replacement
-array. This reuse does not add a new list or set wire format.
+The presence encoding also supports ordered indexed collections, including lists and read-only
+lists. Reads require a valid delivered slot count before reconstruction; unchanged collections need
+no replacement array. This does not add a new list or set wire format.
 Wrapper payloads without field 3 remain readable. A reader that does not read field 3 misreads a
 wrapper containing null slots; upgrade every reader before writing those payloads.
 
@@ -380,9 +379,10 @@ if (!Serializer.TryJsonDeserialize(downloaded, out LevelPack pack))
 }
 ```
 
-The converters are fuzzed against structure-aware mutations of their own output on every CI run --
-wrong token kinds, out-of-range numbers, dropped and duplicated members, truncations and oversized
-repeated members, and each one must also read back anything it writes.
+Readable converters are tested against structure-aware mutations of their own output -- wrong
+token kinds, out-of-range numbers, dropped and duplicated members, truncations and oversized
+repeated members -- and every value they write must read back unchanged. Write-only converters do
+not make that round-trip claim.
 
 Both guarantees above are about **reporting** a bad document. Size is the other hazard: nesting
 costs a payload three bytes per level and an element run two bytes per element, while the objects a
@@ -1060,13 +1060,8 @@ Features
 
 - Unity converters for JSON: Vector2/3/4, Color, Matrix4x4, GameObject, Type
 - Protobuf (protobuf-net) integration
-- LZMA compression utilities (`Runtime/Utils/LZMA.cs`)
+- LZMA compression utilities
 - Pooled buffers/writers to reduce allocations
-
-References
-
-- API: `Runtime/Core/Serialization/Serializer.cs:1`
-- LZMA: `Runtime/Utils/LZMA.cs:1`
 
 ## Migration
 
@@ -2117,7 +2112,7 @@ A base built with an older generator must be rebuilt before it can be extended. 
 bases with inaccessible upstream subtypes cannot supply a complete replacement chain, so `WPROTO040`
 refuses them. Composition remains available: put a `Weapon` in a `[WProtoMember]` on a separate
 contract. There are no reserved extension ranges; numbers come from explicit declarations or
-committed manifests. See [issue 612](https://github.com/Ambiguous-Interactive/unity-helpers/issues/612).
+committed manifests.
 
 #### Retiring a member
 
@@ -2572,7 +2567,7 @@ if (!result.Success)
 ```
 
 The API does not show an overwrite prompt or refresh the Asset Database. Callers that need those
-Editor actions must perform them after export. File output is Tier C for Unity Undo: an error during
+Editor actions must perform them after export. File output is outside Unity Undo: an error during
 a directory export may leave paths listed in `WrittenPaths`, and overwritten files cannot be restored
 through Unity Undo.
 

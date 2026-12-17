@@ -100,14 +100,14 @@ UnityExtensions.ConcaveHullOptions tileOptions = UnityExtensions.ConcaveHullOpti
 List<FastVector3Int> gridHull = tileSamples.BuildConcaveHull(grid, tileOptions);
 ```
 
-See `Samples~/Spatial Structures - 2D and 3D/Scripts/HullUsageDemo.cs` for a runnable MonoBehaviour that draws both loops (cyan for gridless, yellow for grid-aware) and logs the strategy/neighbor counts so you can copy the pattern directly into your own tooling, or just open `Samples~/Spatial Structures - 2D and 3D/Scenes/HullUsageDemo.unity` and press Play to watch both flows without extra setup.
+Import the `Spatial Structures - 2D and 3D` sample from Package Manager to get a runnable MonoBehaviour that draws both loops (cyan for gridless, yellow for grid-aware) and logs the strategy and neighbor counts, or open `Scenes/HullUsageDemo.unity` in that sample and press Play to watch both flows without extra setup.
 
 ## Collinear Points & includeColinearPoints
 
 - Convex hull helpers prune collinear points by default so only the true corners remain, even after grid-to-world projections introduce float skew.
 - Opt into boundary retention by passing `includeColinearPoints: true` to `BuildConvexHull` (gridless) or its grid-aware overloads.
 - Concave hulls inherit the pruned convex frontier; enabling collinear inclusion widens the seed set and can improve fidelity for dense edge sampling.
-- The comprehensive tests `UnityExtensionsComprehensiveTests.ConvexHullDenseSamplesOnAllEdgesCollapseToCorners` (grid) and `.Vector2ConvexHullDenseSamplesCollapseToCorners` (gridless) cover both paths so you can trust the deterministic behavior.
+- Dense collinear samples collapse to the true corners deterministically for both grid-aware and gridless hulls.
 
 ```csharp
 List<FastVector3Int> cornersOnly = gridPoints.BuildConvexHull(grid, includeColinearPoints: false);

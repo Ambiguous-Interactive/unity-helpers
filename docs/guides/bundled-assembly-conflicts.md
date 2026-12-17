@@ -104,8 +104,8 @@ to **Project Settings → Player → Scripting Define Symbols**:
 
 Dropping the explicitly-referenced copy lets this package's auto-referenced copy win the name, and
 the AI Assistant's own assemblies then resolve against it; the winning assemblies must expose the APIs that each consumer requires.
-Verified on Unity `6000.4.6f1`: `System.Text.Encodings.Web` went from 0 of 245 assemblies to 221
-of 221, and every `Unity.AI.Assistant.*` assembly still compiled.
+On Unity `6000.4.6f1`, enabling these defines restores `System.Text.Encodings.Web` resolution and
+every `Unity.AI.Assistant.*` assembly still compiles.
 
 Only add the defines for names that actually resolve to the wrong file. `System.Text.Json` frequently
 resolves to this package's copy already, in which case `EXCLUDE_TEXT_JSON` changes nothing.
@@ -130,10 +130,10 @@ Immutable **10.0.15**. The Unsafe importer disables the Editor platform; the Imm
 enables it. Check the actual winning assembly path and references in the consuming editor.
 Importer settings alone do not identify an assembly already loaded into a running domain.
 
-Do not add another Unsafe DLL under `Runtime/Binaries/`. Unity also supplies this name,
-and adding another competing source can change assembly resolution. The linter's deliberate
-absence rule applies to `Runtime/Binaries/`; it does not inventory the separate protobuf
-dependency directory.
+Do not add another copy of `System.Runtime.CompilerServices.Unsafe` to the project. Unity also
+supplies this name, and an extra competing copy can change assembly resolution. The package's
+protobuf-net dependency keeps its own copy under `Runtime/Protobuf-Net/`, separate from the bundled
+BCL assemblies.
 
 When reporting a conflict, include the Unity version, target, failing assembly, selected DLL path
 and the relevant plugin/asmdef settings. Do not include credentials or unrelated project data.
@@ -141,17 +141,13 @@ and the relevant plugin/asmdef settings. Do not include credentials or unrelated
 ## Bundled dependency versions
 
 The four BCL assemblies under `Runtime/Binaries/` use official NuGet **10.0.15**
-.NET Standard 2.0 assets. Their package source commit is
-`8e0f8ed2312954727f8919d7d1c2f78b483b4ee7`. DLL/XML provenance is recorded in the
+.NET Standard 2.0 assets. DLL/XML provenance is recorded in the
 [bundled BCL inventory](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Runtime/Binaries/README.md).
-The existing Unity-version constraints and importer GUIDs remain unchanged.
+The Unity-version constraints and importer GUIDs remain fixed.
 Newer Unity versions continue to use their own JSON, encodings and async-interface assemblies.
 
 Protobuf-net **3.4.40** uses the package's AOT patch, Immutable **10.0.15** and
 Unsafe **6.1.2**. These versions identify the bundled files; they do not override Unity's assembly
 selection. On newer editors the selected JSON-related assemblies can come from Unity instead.
 
-If you maintain the package's bundled assemblies, use the
-[dependency rebuild instructions](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md#rebuild-bundled-serialization-dependencies).
-Game projects do not need to rebuild the package or run its historical compatibility oracles to
-resolve a duplicate-reference error.
+Game projects do not need to rebuild the package to resolve a duplicate-reference error.

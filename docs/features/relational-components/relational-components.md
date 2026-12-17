@@ -546,7 +546,7 @@ If you import Zenject/VContainer/Reflex as source code, .unitypackage, or raw DL
   - `_resolver.AssignRelationalHierarchy(existingRoot, includeInactiveChildren: true)`
   - `RelationalObjectPools.CreatePoolWithRelations(...)` + `pool.GetWithRelations(resolver)`
 
-- **Full walkthrough**: See `Samples~/DI - VContainer` folder in the repository
+- **Full walkthrough**: Import the `DI - VContainer` sample from Package Manager
 
 ### Zenject at a Glance
 
@@ -560,7 +560,7 @@ If you import Zenject/VContainer/Reflex as source code, .unitypackage, or raw DL
   - `_container.AssignRelationalHierarchy(existingRoot, includeInactiveChildren: true)`
   - Subclass `RelationalMemoryPool<T>` to hydrate pooled items on spawn.
 
-- **Full walkthrough**: See `Samples~/DI - Zenject` folder in the repository
+- **Full walkthrough**: Import the `DI - Zenject` sample from Package Manager
 
 ### Reflex at a Glance
 
@@ -574,7 +574,7 @@ If you import Zenject/VContainer/Reflex as source code, .unitypackage, or raw DL
   - `_container.InstantiateGameObjectWithRelations(rootPrefab, parent, includeInactiveChildren: true)` for full hierarchies.
   - `_container.AssignRelationalHierarchy(existingRoot, includeInactiveChildren: true)` to hydrate arbitrary hierarchies after manual instantiation.
 
-- **Full walkthrough**: See `Samples~/DI - Reflex` folder in the repository
+- **Full walkthrough**: Import the `DI - Reflex` sample from Package Manager
 
 - Reflex shares the same fallback behaviour: if the assigner is not bound, the helpers call `AssignRelationalComponents()` directly so you can adopt incrementally.
 
@@ -713,9 +713,9 @@ Common pitfalls and how to avoid them
 
 **DI Integration Samples:**
 
-- VContainer Integration - See `Samples~/DI - VContainer` folder in the repository
-- Zenject Integration - See `Samples~/DI - Zenject` folder in the repository
-- Reflex Integration - See `Samples~/DI - Reflex` folder in the repository
+- VContainer Integration - Import the `DI - VContainer` package sample
+- Zenject Integration - Import the `DI - Zenject` package sample
+- Reflex Integration - Import the `DI - Reflex` package sample
 
 **Need help?** [Open an issue](https://github.com/wallstop/unity-helpers/issues) | [Troubleshooting](#troubleshooting)
 

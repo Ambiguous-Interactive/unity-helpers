@@ -1,17 +1,22 @@
-# Unity Main Thread Dispatcher & Guard
+# Unity Main Thread Dispatcher
 
-`UnityMainThreadDispatcher` and `UnityMainThreadGuard` provide thread-safe access to Unity's main thread from background workers, ensuring callbacks execute correctly and preventing common threading errors.
+`UnityMainThreadDispatcher` provides thread-safe access to Unity's main thread from background workers, ensuring callbacks execute correctly and preventing common threading errors.
 
 ## Overview
 
-| Component                   | Purpose                               | Usage Pattern                             |
-| --------------------------- | ------------------------------------- | ----------------------------------------- |
-| `UnityMainThreadDispatcher` | **Dispatch** work to the main thread  | `dispatcher.RunOnMainThread(() => ...)`   |
-| `UnityMainThreadGuard`      | **Assert** code is on the main thread | `UnityMainThreadGuard.EnsureMainThread()` |
+| Component                   | Purpose                              | Usage Pattern                           |
+| --------------------------- | ------------------------------------ | --------------------------------------- |
+| `UnityMainThreadDispatcher` | **Dispatch** work to the main thread | `dispatcher.RunOnMainThread(() => ...)` |
+
+<a id="unitymainthreadguard"></a>
+
+The package's internal main-thread assertion helpers are not part of the public API. Consumer code should use `UnityMainThreadDispatcher`.
 
 ## UnityMainThreadDispatcher
 
-The `UnityMainThreadDispatcher` is the package-wide bridge for marshaling callbacks from worker threads back onto Unity's main thread. The dispatcher is implemented as a `RuntimeSingleton<UnityMainThreadDispatcher>`, is marked `[ExecuteAlways]`, and runs both in Edit Mode and Play Mode so background logging, importers, and build scripts can all enqueue work safely.
+`UnityMainThreadDispatcher` is the package-wide bridge for marshaling callbacks from worker threads back onto Unity's main thread. It is implemented as a `RuntimeSingleton<UnityMainThreadDispatcher>`, is marked `[ExecuteAlways]`, and runs both in Edit Mode and Play Mode so background logging, importers, and build scripts can all enqueue work safely.
+
+Auto-creation is off by default. To use the dispatcher, either add a `UnityMainThreadDispatcher` component to a bootstrap GameObject or enable scoped auto-creation with `UnityMainThreadDispatcher.AutoCreationScope.Enabled(...)`. `Instance` returns an existing dispatcher or `null` when auto-creation is off and no component is present.
 
 ### Basic Usage
 
@@ -21,10 +26,22 @@ using WallstopStudios.UnityHelpers.Core.Helper;
 
 public class BackgroundProcessor
 {
+    private readonly UnityMainThreadDispatcher _dispatcher;
+
+    public BackgroundProcessor(UnityMainThreadDispatcher dispatcher)
+    {
+        _dispatcher = dispatcher;
+    }
+
     public void ProcessOnWorkerThread()
     {
+        if (_dispatcher == null)
+        {
+            return;
+        }
+
         // Queue work from any thread to execute on Unity's main thread
-        UnityMainThreadDispatcher.Instance.RunOnMainThread(() =>
+        _dispatcher.RunOnMainThread(() =>
         {
             // This code executes on the main thread during the next Update
             Debug.Log("Safe to call Unity APIs here");
@@ -33,6 +50,10 @@ public class BackgroundProcessor
     }
 }
 ```
+
+Resolve `UnityMainThreadDispatcher.Instance` on the main thread, such as in a bootstrap component's
+`Start`, and pass the reference to worker code. Reading `Instance` on a worker thread throws
+`InvalidOperationException` when auto-creation is enabled and no dispatcher is cached yet.
 
 ### API
 
@@ -81,15 +102,26 @@ outside this cancellation contract; use `RunAsync` or `Post<T>` for awaited work
 
 ### Use Cases
 
+The examples below assume a `UnityMainThreadDispatcher` component is present or auto-creation
+is enabled. Resolve `Instance` once on the main thread before starting worker code, and pass that
+reference to the worker; guard against `null` when auto-creation is disabled. A worker thread that
+reads `Instance` while auto-creation is enabled and no dispatcher is cached throws
+`InvalidOperationException`.
+
 ```csharp
 // Async/await with Unity API access
 public async Task<GameObject> LoadAssetAsync(string path)
 {
+    UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+    if (dispatcher == null)
+    {
+        return null;
+    }
     GameObject asset = await LoadFromDiskAsync(path);
 
     // Marshal instantiation to main thread
     TaskCompletionSource<GameObject> tcs = new();
-    UnityMainThreadDispatcher.Instance.RunOnMainThread(() =>
+    dispatcher.RunOnMainThread(() =>
     {
         tcs.SetResult(Object.Instantiate(asset));
     });
@@ -98,111 +130,52 @@ public async Task<GameObject> LoadAssetAsync(string path)
 }
 
 // Thread Pool work
-ThreadPool.QueueUserWorkItem(_ =>
+UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+if (dispatcher != null)
 {
-    ComputedData data = ProcessHeavyComputation();
-
-    UnityMainThreadDispatcher.Instance.RunOnMainThread(() =>
+    ThreadPool.QueueUserWorkItem(_ =>
     {
-        ApplyToScene(data);  // Safe Unity API calls
-    });
-});
+        ComputedData data = ProcessHeavyComputation();
 
-// Task continuation
-Task.Run(() => ComputeData())
-    .ContinueWith(task =>
-    {
-        UnityMainThreadDispatcher.Instance.RunOnMainThread(() =>
+        dispatcher.RunOnMainThread(() =>
         {
-            DisplayResults(task.Result);
+            ApplyToScene(data);  // Safe Unity API calls
         });
     });
-```
-
-## UnityMainThreadGuard
-
-The `UnityMainThreadGuard` is a **guard/assertion** that throws an exception if called from a background thread. Use it to protect Unity API access points that must never be called off-thread.
-
-> ⚠️ **Important:** `EnsureMainThread()` does NOT dispatch work to the main thread. It throws `InvalidOperationException` if called from a background thread. To dispatch work, use `UnityMainThreadDispatcher.Instance.RunOnMainThread()`.
->
-> 📦 **Internal API:** `UnityMainThreadGuard` is an `internal` class, accessible only within the Unity Helpers assembly or via `[InternalsVisibleTo]`. For most use cases, prefer using `UnityMainThreadDispatcher` directly which is `public`.
-
-Diagnostic labels treat null, empty, and whitespace-only text as absent, including control and
-Unicode whitespace. A blank member name uses the source filename; a blank context adds no
-parenthesized label. Nonblank labels keep their exact text, including surrounding spaces. This
-formatting rule does not normalize serialized values or gameplay keys: effect tags remain exact
-ordinal strings, including whitespace-only tags.
-
-### Basic Usage
-
-```csharp
-using WallstopStudios.UnityHelpers.Core.Helper;
-
-public class PlayerManager
-{
-    private Player _cachedPlayer;
-
-    public Player Instance
-    {
-        get
-        {
-            // Throws if accessed from background thread
-            UnityMainThreadGuard.EnsureMainThread();
-            return _cachedPlayer;
-        }
-    }
-
-    public void RefreshUI()
-    {
-        // Optional context string for better error messages
-        UnityMainThreadGuard.EnsureMainThread("Refreshing player UI");
-        // Safe to interact with Unity objects here
-    }
 }
-```
 
-### Why It Exists
-
-**Problem:** Unity APIs must be called from the main thread, but bugs can allow background thread access that causes silent corruption or crashes.
-
-**Solution:** `UnityMainThreadGuard.EnsureMainThread()` fails fast with a clear error message, catching threading bugs during development.
-
-### API
-
-```csharp
-// Throws InvalidOperationException if not on main thread
-UnityMainThreadGuard.EnsureMainThread();
-UnityMainThreadGuard.EnsureMainThread("optional context");
-
-// Check without throwing (internal API)
-bool isMainThread = UnityMainThreadGuard.IsMainThread;
+// Task continuation
+UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+if (dispatcher != null)
+{
+    Task.Run(() => ComputeData())
+        .ContinueWith(task =>
+        {
+            dispatcher.RunOnMainThread(() =>
+            {
+                DisplayResults(task.Result);
+            });
+        });
+}
 ```
 
 ## Default Bootstrapping Flow
 
-- A `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]` (`EnsureDispatcherBootstrap`) spins up the dispatcher before user assemblies receive their own `RuntimeInitializeOnLoadMethod` callbacks. This guarantees that worker threads can enqueue diagnostics as soon as your game loads.
-- Inside the editor, `[InitializeOnLoadMethod]` (`EnsureDispatcherBootstrapInEditor`) mirrors the same behavior for Edit Mode tools. The bootstrap politely skips when play mode is already running, so it does not duplicate the instance scene-side.
-- Both entry points run through `UnityMainThreadGuard.EnsureMainThread(...)` before touching Unity APIs, so the dispatcher is always created on the real main thread even when background code tries to force instantiation.
+Auto-creation is off by default. When auto-creation is enabled, package bootstraps handle the dispatcher lifecycle:
 
-With no configuration, the dispatcher therefore always exists, enforces the queue bound exposed via `PendingActionLimit`, and is hidden from the hierarchy during Edit Mode by `HideFlags.HideInHierarchy | HideFlags.HideInInspector | HideFlags.NotEditable`.
+- In players, a `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSplashScreen)]` bootstrap creates the dispatcher before your own runtime initialization callbacks run, so worker threads can enqueue diagnostics as soon as the game loads.
+- In the editor, an `[InitializeOnLoadMethod]` bootstrap mirrors that behavior for Edit Mode tools. It skips while Play Mode is running so it does not duplicate a scene-side instance.
+- Both entry points check that they are on the main thread before touching Unity APIs, so the dispatcher is created on the real main thread even when background code tries to force instantiation.
+
+The bootstrapped GameObject is a normal scene object. Add the component yourself in a bootstrap scene when you want explicit setup.
 
 ## Opting In/Out of Auto-Creation
 
-Occasionally (especially in tests) you want to control exactly when the dispatcher is created so that scenes unload cleanly and Unity does not warn about hidden objects surviving domain reloads. Use the internal switch:
-
-```csharp
-UnityMainThreadDispatcher.SetAutoCreationEnabled(false);
-// ... destroy any dispatcher instance if you want a completely clean slate ...
-UnityMainThreadDispatcher.SetAutoCreationEnabled(true);
-```
-
-- The toggle is global to the current domain; disabling it prevents the runtime/editor bootstrap hooks from creating fresh GameObjects.
-- When you re-enable auto-creation the very next call to `UnityMainThreadDispatcher.Instance` will recreate the singleton on the main thread (and Play Mode bootstrap will recreate it on the following domain reload).
-- Always destroy the existing dispatcher GameObject (`UnityMainThreadDispatcher.DestroyExistingDispatcher` or the test helper) before turning the feature back on so that stale instances are removed from `Resources.FindObjectsOfTypeAll`.
+Use `UnityMainThreadDispatcher.AutoCreationScope` to enable or disable auto-creation for a bounded block of code, especially in tests where you want scenes to unload cleanly and Unity not to warn about objects surviving domain reloads:
 
 ### AutoCreationScope (scoped toggles)
 
-`UnityMainThreadDispatcher.AutoCreationScope` wraps the toggle/cleanup pattern above in an `IDisposable` so you cannot forget to restore the previous state:
+`UnityMainThreadDispatcher.AutoCreationScope` wraps the toggle and cleanup pattern in an `IDisposable` so you cannot forget to restore the previous state:
 
 <!-- doc-sample: compiles -->
 
@@ -217,60 +190,59 @@ using UnityMainThreadDispatcher.AutoCreationScope scope =
 // Auto-creation is disabled inside the scope; manually enable or create instances as needed.
 ```
 
-- On enter, the scope captures the previous `AutoCreationEnabled` value, switches to the desired state, and optionally destroys any existing dispatcher instances.
-- On dispose, the scope restores the original toggle and (when requested) destroys any dispatcher that may have been created during the scoped work, ensuring follow-up tests inherit a clean slate.
-- Cleanup preserves loaded prefab assets and their dispatcher components. It destroys scene instances only.
+- `Disabled(...)` disables auto-creation and, by default, destroys existing dispatcher instances on enter and any dispatcher instances created inside the scope on dispose.
+- `Enabled(...)` enables auto-creation. By default it leaves existing instances in place and does not destroy instances created inside the scope on dispose. Pass `destroyExistingInstanceOnEnter` or `destroyInstancesOnDispose` when both sides need cleanup.
+- On dispose, the scope restores the previous auto-creation state and, when requested, destroys any dispatcher instances created during the scoped work so following tests inherit a clean slate.
+- `destroyImmediate: true` is recommended in Edit Mode tests; runtime code can use `false`.
+- Cleanup destroys scene instances only. It preserves loaded prefab assets and their dispatcher components.
 
 ## Test Bootstrap Workflow
 
-Two dedicated bootstraps live under `Tests/*/TestUtils` and keep dispatcher lifetimes predictable during automated suites:
-
-### Runtime / PlayMode (`Tests/Runtime/TestUtils/UnityMainThreadDispatcherTestBootstrap.cs`)
+Use `AutoCreationScope` to keep dispatcher lifetime predictable in automated suites. Create a scope in fixture setup and dispose it in teardown:
 
 ```csharp
-[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-private static void DisableAutoCreation()
+using NUnit.Framework;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public sealed class DispatcherAwareTests
 {
-    UnityMainThreadDispatcher.SetAutoCreationEnabled(false);
-    UnityMainThreadDispatcherTestHelper.DestroyDispatcherIfExists(immediate: true);
-}
-```
+    private UnityMainThreadDispatcher.AutoCreationScope _scope;
 
-- Runs before every play-mode domain reload.
-- Forces any hidden dispatcher left over from a prior scene to be `DestroyImmediate`'d so play-mode tests can opt into dispatcher usage explicitly.
-- Guarantees a clean slate for suites that create and destroy scenes repeatedly (see `CommonTestBase.BaseSetUp`).
-
-### Editor / EditMode (`Tests/Editor/TestUtils/UnityMainThreadDispatcherEditorTestBootstrap.cs`)
-
-```csharp
-[InitializeOnLoad]
-internal static class UnityMainThreadDispatcherEditorTestBootstrap
-{
-    static UnityMainThreadDispatcherEditorTestBootstrap()
+    [SetUp]
+    public void SetUp()
     {
-        UnityMainThreadDispatcher.SetAutoCreationEnabled(false);
-        // DestroyImmediate the hidden dispatcher object, if any.
+        _scope = UnityMainThreadDispatcher.AutoCreationScope.Enabled(
+            destroyExistingInstanceOnEnter: true,
+            destroyInstancesOnDispose: true,
+            destroyImmediate: true);
+    }
+
+    [TearDown]
+    public void TearDown()
+    {
+        _scope.Dispose();
+        _scope = null;
+    }
+
+    [Test]
+    public void DispatcherIsAvailableInTest()
+    {
+        UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+        Assert.That(dispatcher != null);
     }
 }
 ```
 
-- Executes once per editor domain reload (before EditMode tests run).
-- Ensures the hidden dispatcher object is removed from the hierarchy so Unity's test runner does not flag leaked objects between assemblies.
+### Re-enabling per Test
+
+Use the scope that matches what a test needs:
+
+1. `AutoCreationScope.Enabled(...)` guarantees that accessing `Instance` creates a dispatcher on the main thread for the scope's lifetime.
+2. `AutoCreationScope.Disabled(...)` lets a test verify behavior when no dispatcher exists; accessing `Instance` returns `null` unless the test creates one.
+3. Dispose the scope in teardown so the previous auto-creation state returns and no test-created dispatcher survives.
+
+For a suite-wide scope, create one scope in an NUnit `[SetUpFixture]` `[OneTimeSetUp]` and dispose it in `[OneTimeTearDown]`.
 
 <a id="testing-patterns"></a>
 
-### Re-enabling per Test
-
-The runtime and editor `CommonTestBase` fixtures demonstrate the intended per-test lifecycle via `UnityMainThreadDispatcher.AutoCreationScope`:
-
-1. At `[SetUp]` a test-owned helper composes the real scoped auto-creation and cleanup operations. Downstream fixtures can use `AutoCreationScope.Enabled(destroyExistingInstanceOnEnter: true, destroyInstancesOnDispose: true, destroyImmediate: true)` to enable access and clean up on exit.
-2. Production code can create/destroy the dispatcher freely; the scope tracks everything automatically.
-3. During every teardown stage it disposes the scope, restoring the previous auto-creation flag and destroying any dispatcher created while the test runs; no manual try/finally blocks required.
-
-Downstream packages can copy the exact pattern:
-
-1. Add a `[RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]` that disables auto-creation and destroys lingering instances.
-2. Add an `[InitializeOnLoad]` editor bootstrap that mirrors the same behavior for Edit Mode.
-3. When a single test needs to temporarily disable the dispatcher, wrap the custom logic in `using var scope = UnityMainThreadDispatcher.AutoCreationScope.Disabled(...)` so cleanup always runs.
-
-Following this workflow keeps Unity from warning about hidden GameObjects during test teardown, prevents worker threads from instantiating the dispatcher off-thread, and documents exactly when auto-creation is in effect for your package.
+Following this workflow keeps Unity from warning about leaked GameObjects during test teardown, prevents worker threads from instantiating the dispatcher off-thread, and documents exactly when auto-creation is in effect for your tests.

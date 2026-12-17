@@ -26,9 +26,6 @@
   <a href="https://openupm.com/packages/com.wallstop-studios.unity-helpers/"><img alt="OpenUPM" src="https://img.shields.io/npm/v/com.wallstop-studios.unity-helpers?label=openupm&amp;registry_uri=https://package.openupm.com" /></a>
   <a href="https://www.npmjs.com/package/com.wallstop-studios.unity-helpers"><img alt="npm version" src="https://img.shields.io/npm/v/com.wallstop-studios.unity-helpers" /></a>
   <a href="https://github.com/wallstop/unity-helpers/releases"><img alt="GitHub release version" src="https://img.shields.io/github/v/release/wallstop/unity-helpers" /></a><br/>
-  <a href="https://github.com/wallstop/unity-helpers/actions/workflows/csharpier-autofix.yml"><img alt="CSharpier" src="https://github.com/wallstop/unity-helpers/actions/workflows/csharpier-autofix.yml/badge.svg" /></a>
-  <a href="https://github.com/wallstop/unity-helpers/actions/workflows/repo-lint.yml"><img alt="Repo Lint" src="https://github.com/wallstop/unity-helpers/actions/workflows/repo-lint.yml/badge.svg" /></a>
-  <a href="https://github.com/wallstop/unity-helpers/actions/workflows/lint-doc-links.yml"><img alt="External Link Rot Sweep" src="https://github.com/wallstop/unity-helpers/actions/workflows/lint-doc-links.yml/badge.svg" /></a><br/>
   <a href="https://www.npmjs.com/package/com.wallstop-studios.unity-helpers"><img alt="npm downloads" src="https://img.shields.io/npm/dw/com.wallstop-studios.unity-helpers" /></a>
   <a href="https://github.com/wallstop/unity-helpers/releases"><img alt="GitHub downloads" src="https://img.shields.io/github/downloads/wallstop/unity-helpers/total" /></a>
 </p>
@@ -63,20 +60,6 @@ External .NET projects that compile package sources with Unity compatibility shi
 - 🌳 **Pruning** spatial queries that skip nodes outside the query region instead of scanning every element
 - 🛠️ **30+ editor tools** that automate sprite/animation workflows
 - ✅ **20,000+ tests**
-
----
-
-**🗺️ Roadmap Snapshot**: See the [Roadmap](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/roadmap.md) for prioritized details.
-
-- Inspector tooling: inline nested editors, tabbed navigation, live instrumentation, disable-if/layer attributes
-- Editor automation: Animation Creator and Sprite Sheet Animation Creator enhancements, timeline-ready Event Editor upgrades, and new automation dashboards
-- Random/statistics: CI statistical harness, automated quality reports, scenario samplers, job-safe stream schedulers
-- Spatial trees: graduate the 3D variants, add incremental updates, physics-shape parity, and streaming builders
-- UI Toolkit: control pack (dockable panes, data grids), theming samples, and performance patterns
-- Utilities: cross-system bridges plus new math/combinatorics and service-pattern helpers
-- Performance: automated benchmarks, Burst/Jobs rewrites of hot paths, and allocation analyzers
-- Attributes & tags: effect visualization tools, attribute graphs, and migration/versioning helpers
-- Relational components: cached reflection, source generators, editor-time validation, and interface-based resolution
 
 ---
 
@@ -960,7 +943,7 @@ NetworkMessage again = Serializer.Deserialize<NetworkMessage>(buffer.AsSpan(0, l
 
 - Custom converters for Unity types (Vector2/3/4, Color, GameObject, Matrix4x4, Type)
 - Protobuf (protobuf‑net) support for compact binary
-- LZMA compression utilities (see `Runtime/Utils/LZMA.cs`)
+- LZMA compression utilities
 - Type‑safe serialization and pooled buffers/writers to reduce GC
 
 [Full guide: Serialization](./docs/features/serialization/serialization.md)
@@ -1267,7 +1250,6 @@ Unity Helpers is built with performance as a top priority:
 
 - Cached delegates avoid raw `System.Reflection` dispatch on paths that create delegates; reflection fallback paths (for example field access on IL2CPP) can still dispatch per call. Benchmark results vary by operation
 - Safe for IL2CPP and AOT platforms, where expression and dynamic-IL compilation fall back to reflection
-- Run the benchmarks via **ReflectionPerformanceTests.Benchmark** (EditMode Test Runner) and commit the updated markdown section
 - [📘 Reflection Helpers Guide](./docs/features/utilities/reflection-helpers.md) and [📊 Benchmarks](./Tests/PerformanceEvidence/reflection-performance.md)
 
 **List Sorting:**
@@ -1329,18 +1311,7 @@ Unity Helpers is built with performance as a top priority:
 
 Contributions are welcome! Please feel free to submit a Pull Request.
 
-### Formatting Assistance
-
-- Dependabot PRs: Formatting fixes (CSharpier + oxfmt + markdownlint) are applied automatically by CI.
-- Contributor PRs: Opt-in formatting is available.
-  - Comment on an open PR with only `/format` (aliases: `/autofix`, `/lint-fix`). Commands mentioned in prose do not run formatting.
-    - If the PR branch is in this repo, the bot pushes a commit with fixes.
-    - If the PR is from a fork, the bot opens a formatting PR targeting the base branch.
-    - The commenter must be the PR author or a maintainer/collaborator.
-  - Or run the Actions workflow manually: Actions → "Opt-in Formatting" → Run workflow → enter the PR number. Closed or merged PRs are skipped.
-- Not everything is auto-fixable: link checks and YAML linting may still require manual changes.
-
-See more details in [CONTRIBUTING](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md).
+See the [Contributing guide](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md) for development checks, formatting, and review guidance.
 
 ---
 

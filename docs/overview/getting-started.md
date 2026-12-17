@@ -96,7 +96,7 @@ Full documentation overview (best for team leads and senior developers):
 See it working first, understand the theory later:
 
 1. Follow the [3 Quick Examples](#three-quick-examples) below
-2. Explore the Samples~ folder (see sample README files in the repo) for DI integration examples
+2. Import the package samples in Package Manager (each sample has a README) for DI integration examples
 3. Modify examples for your specific needs
 4. Read the detailed guides when you need to go deeper
 
@@ -228,7 +228,7 @@ public class Player : MonoBehaviour
   - VContainer: in `LifetimeScope.Configure`, call `builder.RegisterRelationalComponents()`.
   - Zenject/Extenject: add `RelationalComponentsInstaller` to your `SceneContext` and (optionally) enable the scene scan on initialize.
   - Reflex: attach `RelationalComponentsInstaller` alongside your `SceneScope`. The installer binds the assigner, hydrates the active scene, and can listen for additive scenes. Use `ContainerRelationalExtensions` helpers (`InjectWithRelations`, `InstantiateGameObjectWithRelations`, etc.) when spawning objects through the container.
-- Samples: See sample folders in the repository for VContainer, Zenject, and Reflex integration examples
+- Samples: Import the VContainer, Zenject, and Reflex integration samples from Package Manager
 - Full guide with scenarios and testing tips: [Dependency Injection Integrations](../features/relational-components/relational-components.md#dependency-injection-integrations)
 
 ### Example 3: Spatial Queries (Intermediate)
@@ -406,7 +406,7 @@ Pick one feature that solves your immediate problem:
 
 **DI Integration:**
 
-- VContainer Sample - VContainer integration guide (see Samples~ folder in repo)
-- Zenject Sample - Zenject integration guide (see Samples~ folder in repo)
+- VContainer Sample - VContainer integration guide (import the sample from Package Manager)
+- Zenject Sample - Zenject integration guide (import the sample from Package Manager)
 
 **Need help?** [Open an issue](https://github.com/wallstop/unity-helpers/issues) or check [Troubleshooting](../features/relational-components/relational-components.md#troubleshooting)

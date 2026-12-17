@@ -139,10 +139,8 @@ compiler; it delivers the compilation callbacks on that thread.
 
 ## Suppressing an intentional pattern
 
-Use standard C# warning suppression, `.ruleset`, or analyzer configuration. The existing test-only
-`WallstopStudios.UnityHelpers.Tests.Core.SuppressAnalyzerAttribute` also suppresses `WUH015` and
-`WUH016` on the annotated class or method. A different attribute with the same short name does not
-suppress the rules. Compiler diagnostics use the compiler's own suppression controls.
+Use standard C# warning suppression, `.ruleset`, or analyzer configuration to silence a deliberate
+pattern. For example, suppress `WUH016` around a hidden lifecycle callback:
 
 ```csharp
 #pragma warning disable WUH016
