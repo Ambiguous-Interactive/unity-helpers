@@ -1283,13 +1283,20 @@ function New-UnityEditorTestPhases {
 }
 
 function New-UnityImportArguments {
-    param([string[]]$Arguments, [string]$UnityVersion)
+    param([string[]]$Arguments, [string]$UnityVersion, [switch]$ConfigureOrBuild)
 
     # CI observed 6000.5 worker crashes during assembly reload; UUM-135237 also
-    # affects worker teardown during Editor shutdown. 6000.6 reproduces the same
-    # asset-import-worker file-lock class (issue #1452), so keep importing the same
-    # assets in-process without starting the failing worker process.
-    if ($UnityVersion -match '^6000\.(5|6)\.' -and [Array]::IndexOf($Arguments, '-refreshImportMode') -lt 0) {
+    # affects worker teardown during Editor shutdown, so 6000.5 always imports
+    # in-process. 6000.6 configure/build launches hit the same asset-import-worker
+    # file-lock class on player PDBs (issue #1452), but serializing 6000.6 test-phase
+    # imports tripped per-test timeouts and the no-output guard, so only configure and
+    # build launches use in-process importing.
+    $affected = if ($ConfigureOrBuild) {
+        $UnityVersion -match '^6000\.(5|6)\.'
+    } else {
+        $UnityVersion -match '^6000\.5\.'
+    }
+    if ($affected -and [Array]::IndexOf($Arguments, '-refreshImportMode') -lt 0) {
         return @($Arguments) + @('-refreshImportMode', 'InProcess')
     }
     return $Arguments
@@ -4128,7 +4135,7 @@ function Invoke-UnityStandaloneBuildDiagnostic {
         $observation = @{}
         $null = Invoke-UnityEditorPhase -Phase 'build-diagnostic' -RequiresUdsStartup -Action {
             Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
-                -TimeoutSeconds $TimeoutSeconds -LogPath $LogPath -Label 'Evidence-only Standalone build' -ProcessObservation $observation
+                -TimeoutSeconds $TimeoutSeconds -LogPath $LogPath -Label 'Evidence-only Standalone build' -ProcessObservation $observation -ConfigureOrBuild
         }
     }
 }
@@ -4144,10 +4151,11 @@ function Invoke-UnityObservedEditor {
         [int]$TimeoutSeconds = 0,
         [int]$StallSeconds = 0,
         [hashtable]$ProcessObservation,
-        [switch]$StopOnAssetDatabaseStartupFailure
+        [switch]$StopOnAssetDatabaseStartupFailure,
+        [switch]$ConfigureOrBuild
     )
 
-    $Arguments = @(New-UnityImportArguments -Arguments $Arguments -UnityVersion $UnityVersion)
+    $Arguments = @(New-UnityImportArguments -Arguments $Arguments -UnityVersion $UnityVersion -ConfigureOrBuild:$ConfigureOrBuild)
     if ($null -eq $ProcessObservation) { $ProcessObservation = @{} }
     $frameworkEvidence = $null
     $projectArgument = [Array]::IndexOf($Arguments, '-projectPath')
@@ -4224,7 +4232,7 @@ function Invoke-StandaloneBuildWithAssetDatabaseRecovery {
         $watch = Invoke-UnityEditorPhase -Phase 'build' -RequiresUdsStartup -Action {
             Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
                 -TimeoutSeconds $TimeoutSeconds -LogPath $LogPath -Label $Label `
-                -ProcessObservation $ProcessObservation -StopOnAssetDatabaseStartupFailure:$AllowCacheRecovery
+                -ProcessObservation $ProcessObservation -StopOnAssetDatabaseStartupFailure:$AllowCacheRecovery -ConfigureOrBuild
         }
     } catch {
         # The startup failure prevents Test Framework evidence collection.
@@ -4258,7 +4266,7 @@ function Invoke-StandaloneBuildWithAssetDatabaseRecovery {
     return Invoke-UnityEditorPhase -Phase 'build' -RequiresUdsStartup -Action {
         Invoke-UnityObservedEditor -EditorPath $EditorPath -Arguments $Arguments `
             -TimeoutSeconds $remaining -LogPath $LogPath -Label "$Label (Asset Database recovery)" `
-            -ProcessObservation $ProcessObservation -StopOnAssetDatabaseStartupFailure
+            -ProcessObservation $ProcessObservation -StopOnAssetDatabaseStartupFailure -ConfigureOrBuild
     }
 }
 
@@ -4280,7 +4288,8 @@ function Invoke-UnityEditor {
         [int]$CompletionGraceSeconds = 120,
         [int]$TimeoutSeconds = 0,
         [int]$StallSeconds = 0,
-        [hashtable]$ProcessObservation
+        [hashtable]$ProcessObservation,
+        [switch]$ConfigureOrBuild
     )
 
     $phase = Get-UnityEditorPhaseName -Arguments $Arguments
@@ -4312,7 +4321,8 @@ function Invoke-UnityEditor {
             -CompletionPattern $CompletionPattern `
             -CompletionGraceSeconds $CompletionGraceSeconds `
             -StallSeconds $StallSeconds `
-            -ProcessObservation $ProcessObservation
+            -ProcessObservation $ProcessObservation `
+            -ConfigureOrBuild:$ConfigureOrBuild
         $exitCode = $watch.ExitCode
     } else {
         Write-Host "::group::$Label"
@@ -5164,7 +5174,8 @@ function Invoke-UnityConfigurePass {
             -LogPath $LogPath `
             -TimeoutSeconds (Get-EditorTestRunTimeoutSeconds) `
             -StallSeconds (Get-EditorTestStallSeconds) `
-            -ProcessObservation $processObservation
+            -ProcessObservation $processObservation `
+            -ConfigureOrBuild
     }
 
     $firstAttemptLogPath = $null
