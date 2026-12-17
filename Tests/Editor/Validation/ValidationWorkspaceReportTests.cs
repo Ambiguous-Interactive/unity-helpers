@@ -249,6 +249,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void SuppressionRemovalPreservesUnmatchedLineEndings()
+        {
+            ValidationFinding finding = Finding(ValidationSeverity.Error);
+            const string crlf = "# comment\r\nunknown|other|field\r\n";
+            Assert.AreEqual(crlf, ValidationSuppressionFile.WithSuppression(crlf, finding, false));
+            Assert.AreEqual(
+                "unknown|other|field\n",
+                ValidationSuppressionFile.WithSuppression(
+                    "unknown|other|field\r\n" + finding.Id + "\r\n",
+                    finding,
+                    false
+                )
+            );
+            Assert.AreEqual(
+                "unknown|other|field\r",
+                ValidationSuppressionFile.WithSuppression(
+                    finding.Id + "\nunknown|other|field\r",
+                    finding,
+                    false
+                )
+            );
+        }
+
+        [Test]
+        public void SuppressionUnchangedTextAllocatesNothing()
+        {
+            ThreadAllocationCounter.IgnoreWhenUnavailable();
+            ValidationFinding finding = Finding(ValidationSeverity.Error);
+            const string absentEntry = "unknown|other|field\n";
+            string presentEntry = "# retained\n" + finding.Id + "\n";
+            Action removeMissing = () =>
+                ValidationSuppressionFile.WithSuppression(absentEntry, finding, false);
+            Action keepPresent = () =>
+                ValidationSuppressionFile.WithSuppression(presentEntry, finding, true);
+            Assert.That(ThreadAllocationCounter.MinimumAllocatedBytes(removeMissing), Is.Zero);
+            Assert.That(ThreadAllocationCounter.MinimumAllocatedBytes(keepPresent), Is.Zero);
+        }
+
+        [Test]
         public void SuppressionRemovalLeavesOtherEntriesAndTrailingNewline()
         {
             ValidationFinding finding = Finding(ValidationSeverity.Error);

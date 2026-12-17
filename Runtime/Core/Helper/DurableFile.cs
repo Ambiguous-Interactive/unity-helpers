@@ -1269,20 +1269,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         exchanged = false;
                         return false;
                     }
-                    bool exists;
-                    string current;
-                    try
+                    if (!TryReadExistingText(path, out bool exists, out string current, out error))
                     {
-                        File.GetAttributes(path);
-                        using FileStream source = OpenSourceStream(path, useAsync: false);
-                        using StreamReader reader = new(source);
-                        current = reader.ReadToEnd();
-                        exists = true;
-                    }
-                    catch (FileNotFoundException)
-                    {
-                        current = string.Empty;
-                        exists = false;
+                        exchanged = false;
+                        return false;
                     }
 
                     if (
@@ -1374,34 +1364,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     if (!TryOpenStagingOwnership(path + TemporarySuffix, out ownership, out error))
                     {
-                        deleted = false;
                         if (error is DirectoryNotFoundException)
                         {
                             error = null;
                             deleted = !expectedExists;
                             return true;
                         }
+                        deleted = false;
                         return false;
                     }
-                    bool exists;
-                    string current;
-                    try
+                    if (!TryReadExistingText(path, out bool exists, out string current, out error))
                     {
-                        File.GetAttributes(path);
-                        using FileStream source = OpenSourceStream(path, useAsync: false);
-                        using StreamReader reader = new(source);
-                        current = reader.ReadToEnd();
-                        exists = true;
-                    }
-                    catch (FileNotFoundException)
-                    {
-                        current = string.Empty;
-                        exists = false;
-                    }
-                    catch (DirectoryNotFoundException)
-                    {
-                        current = string.Empty;
-                        exists = false;
+                        deleted = false;
+                        return false;
                     }
 
                     if (
@@ -2585,6 +2560,67 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             catch (Exception failure)
             {
                 return failure;
+            }
+        }
+
+        private static bool TryReadExistingText(
+            string path,
+            out bool exists,
+            out string contents,
+            out Exception error
+        )
+        {
+            bool present;
+            try
+            {
+                FileAttributes attributes = File.GetAttributes(path);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                {
+                    exists = false;
+                    contents = string.Empty;
+                    error = new IOException($"Use the resolved file path in place of '{path}'.");
+                    return false;
+                }
+                present = true;
+            }
+            catch (FileNotFoundException)
+            {
+                exists = false;
+                contents = string.Empty;
+                error = null;
+                return true;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                exists = false;
+                contents = string.Empty;
+                error = null;
+                return true;
+            }
+            catch (Exception failure)
+            {
+                exists = false;
+                contents = string.Empty;
+                error = failure;
+                return false;
+            }
+
+            try
+            {
+                using FileStream source = OpenSourceStream(path, useAsync: false);
+                using StreamReader reader = new(source);
+                string current = reader.ReadToEnd();
+                exists = present;
+                contents = current;
+                error = null;
+                return true;
+            }
+            catch (Exception failure)
+            {
+                exists = present;
+                contents = string.Empty;
+                error = failure;
+                return false;
             }
         }
 
