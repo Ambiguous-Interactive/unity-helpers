@@ -2,17 +2,17 @@
 
 Bring structured, color-coded logs to any Unity project without sprinkling `Debug.Log` everywhere. `WallstopStudiosLogger` adds extension methods (`this.Log`, `this.LogWarn`, `this.LogError`, `this.LogDebug`) that automatically capture component metadata, thread info, timestamps, and user-defined tags rendered by `UnityLogTagFormatter`.
 
-- **Thread-safe:** Logs are marshaled back to the Unity main thread when required (via `UnityMainThreadDispatcher` / `UnityMainThreadGuard`).
+- **Thread-safe:** Logs from background workers are marshaled back to the Unity main thread when a dispatcher or Unity's captured main-thread context is available.
 - **Readable output:** Pretty mode prefixes `time|GameObject[Component]` when logging on the main thread and inserts `|thread|` only when background workers emit messages, keeping logs deterministic without extra noise.
 - **Tag formatter:** Apply rich text decorations inline (`$"{name:b,color=cyan}"`) without string concatenation. Tags deduplicate automatically and can be stacked in any order.
 
-> These helpers live in `Runtime/Core/Extension/WallstopStudiosLogger.cs` and `Runtime/Core/Helper/Logging/UnityLogTagFormatter.cs`. Tests at `Tests/Runtime/Extensions/LoggingExtensionTests.cs` demonstrate every supported scenario.
+> Supported tags and decoration APIs are listed below. The package sample demonstrates the default formatter, runtime toggles, and custom decorations.
 
 ---
 
 ## Sample Scene
 
-- Import the `Logging – Tag Formatter` package sample and open `Samples~/Logging - Tag Formatter/Scenes/LoggingDemo.unity`.
+- Import the `Logging – Tag Formatter` package sample and open `Scenes/LoggingDemo.unity`.
 - Press Play to use the on-screen toggles (global logging, component logging, pretty output) and emit Info/Warn/Error logs that showcase the decorators.
 - Review `LoggingDemoBootstrap` (decorator registration) and `LoggingDemoController` (runtime toggles + `this.Log*` usage) to copy the patterns into your project.
 
@@ -129,7 +129,7 @@ Use negative priorities for “outer” wrappers (run earlier) and higher number
 
 Additional behavior:
 
-- **Thread routing:** If a log originates off the main thread, the extension tries `UnityMainThreadDispatcher.TryDispatchToMainThread` first. If unavailable, it falls back to `UnityMainThreadGuard.TryPostToMainThread` and, if that fails, emits an “offline” log with a `[WallstopMainThreadLogger:*]` prefix.
+- **Thread routing:** A log from a background thread is dispatched to the main thread through `UnityMainThreadDispatcher` when an instance exists, then through Unity's captured main-thread context. If neither is available, the message is emitted as an “offline” log with a `[WallstopMainThreadLogger:*]` prefix.
 - **Pretty output:** Keeps logs uniform (`timestamp|GameObject[Component]|message` on the main thread, inserting `|thread|` only for worker threads). Pass `pretty: false` when emitting data the Unity console already decorates (for example, performance CSV dumps).
 - **Context awareness:** Unity context objects are forwarded to `Debug.Log*`, preserving click-to-focus navigation even when logs originate from pooled helper classes.
 - **`stackTrace: false` for a diagnostic that repeats:** Unity captures a managed stack trace for every log whose type is configured `ScriptOnly`, which is the default for all three severities. Pass `stackTrace: false` for anything logged once per object at load or once per frame; the message, its context and its click-to-focus survive. Keep the default everywhere else: a one-off error is worth a stack.
@@ -143,7 +143,7 @@ Additional behavior:
 3. **Use `stackTrace: false` for repeated diagnostics**: A message that already names its component, field and type gains nothing from a stack trace that repeats the same internal path on every call.
 4. **Use `pretty: false` for exporters**: When writing to files or parsing logs, disable prefixes to simplify downstream tooling.
 5. **Gate release builds**: If you plan to leave logging enabled in production, define `ENABLE_UBERLOGGING` (or `DEBUG_LOGGING` / `WARN_LOGGING` / `ERROR_LOGGING`) project-wide and make sure log volume is acceptable (or wrap noisy calls in your own `#define`s). Leaving them undefined costs nothing at all; the calls are not compiled.
-6. **Use the tests**: `Tests/Runtime/Extensions/LoggingExtensionTests.cs` covers every default tag and stacking scenario. Copy those patterns when adding new decorations to ensure behavior stays deterministic.
+6. **Verify custom decorations**: Cover custom tags and their priority order in a scene or test so new decorations cannot change the output of existing log calls.
 
 ---
 

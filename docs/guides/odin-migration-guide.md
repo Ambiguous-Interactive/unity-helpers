@@ -1,6 +1,6 @@
 # Odin Inspector to Unity Helpers Migration Guide
 
-A practical guide for migrating from Odin Inspector to Unity Helpers. Examples are verified against the actual source code.
+A practical guide for migrating from Odin Inspector to Unity Helpers.
 
 ---
 
@@ -80,7 +80,7 @@ exist before Apply.
 Recovery records support source and Unity text assets under `Assets`, with 16 MiB per file,
 256 MiB of combined original and replacement bytes, and 10,000 asset/metadata entries per batch.
 
-This is a **Tier C filesystem operation**: Unity Undo does not cover it. Commit or stash your work
+**Unity Undo does not cover this filesystem operation.** Commit or stash your work
 before Apply, keep the backup until the project has compiled and assets have been validated, and use
 version control for the authoritative rollback. The tool preserves each supported file's encoding,
 byte-order mark, and newline style, then refreshes the Asset Database once after a successful batch.
@@ -141,7 +141,7 @@ Editor scripts can use `OdinMigrationTool` in
   and captured live dictionaries were restored through generated writers and checked again.
   `apply.TryCancel(out failure)` requests recovery of the active operation. `RecoveryFailed`
   retains the backups and active marker for manual repair. Changes to targets, metadata, journals,
-  or the active marker prevent unsafe replacement. This Tier C operation cannot reverse arbitrary
+  or the active marker prevent unsafe replacement. This direct filesystem operation cannot reverse arbitrary
   consumer import callbacks through Unity Undo.
   Recovery records preserve full 64-bit file IDs. When the only loaded saved scene is affected,
   the coordinator keeps an empty temporary scene while compiling and restores the saved scene
@@ -175,7 +175,7 @@ Call project preview and apply methods on the Unity editor thread. They do not d
 bars or dialogs. The source-only `TryApply` does not refresh the Asset Database: call
 `UnityEditor.AssetDatabase.Refresh()` on the editor thread after a successful batch, when ready
 for Unity to import the changed sources. The menu tool performs that refresh itself.
-Programmatic writes remain Tier C operations outside Unity Undo. They do not convert Odin-owned
+Programmatic writes remain direct filesystem operations outside Unity Undo. They do not convert Odin-owned
 serialized data or establish that Odin can be removed from the project.
 
 ### Reading retained serialization nodes

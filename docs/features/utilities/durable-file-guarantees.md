@@ -17,8 +17,8 @@ storage, and publishes the staged file with a replacement primitive. It also own
 cooperating-writer lock. It does not own the destination format, the caller's schema, or writers
 that bypass its API.
 
-The design question is whether an opt-in API can give package-owned data stronger guarantees for
-one file and for a group of files while keeping existing saves and readers compatible.
+Use it for a file that must keep its previous contents if a write fails. It does not make a
+multi-file update atomic or replace your save format.
 
 ## Definitions
 
@@ -72,9 +72,9 @@ It does not provide:
 
 ## Platform matrix
 
-`Supported` means the repository exercises the behavior in its platform controls. `Best effort`
-means the API reports failure rather than claiming the guarantee, but the repository has not
-qualified every runtime and file system. `Unqualified` means the path is untested here.
+`Supported` means the behavior is verified on that platform and file system. `Best effort` means the
+API reports failure rather than claiming the guarantee, but the path is not verified on every
+runtime and file system. `Unqualified` means the path is untested.
 
 | Platform                                    | Single-file replace                                                                              | File-data barrier                                       | Directory barrier                                        | Cross-process lock              | Multi-file transaction |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | -------------------------------------------------------- | ------------------------------- | ---------------------- |

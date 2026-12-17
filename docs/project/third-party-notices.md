@@ -45,7 +45,7 @@ This package contains third-party software components governed by the license(s)
 
 ## Sorting Algorithms
 
-The following sorting algorithm implementations in `Runtime/Core/Extension/Sorting/` are adapted from or inspired by third-party sources. The authoritative per-algorithm inventory — upstream URL, pinned commit or SHA-256, license, status (`pinned`, `offline`, `unverified`, `original`, or `published`), and documented deviations — is `scripts/reference-upstreams.json`, hash-checked weekly for pinned entries by the reference-upstream-drift workflow.
+The following sorting algorithm implementations in `Runtime/Core/Extension/Sorting/` are adapted from or inspired by third-party sources.
 
 ### Pattern-Defeating QuickSort (pdqsort)
 
@@ -56,8 +56,7 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
 - Notes: This package's `PatternDefeatingQuickSort` is a pdqsort-inspired median-of-three
   introsort over `IList<T>`. It does not implement the upstream bad-partition detection,
   pattern-breaking swaps, ninther pivot, or bounded partial insertion pass. Its public name is
-  retained for compatibility; upstream parity is not claimed (see the deviations recorded in
-  `scripts/reference-upstreams.json`, issue #756). Comparison based on
+  retained for compatibility; upstream parity is not claimed. Comparison based on
   [pdqsort commit `b1ef26a`](https://github.com/orlp/pdqsort/blob/b1ef26a55cdb60d236a5cb199c4234c704f46726/pdqsort.h).
 
 ### Ska Sort
@@ -67,12 +66,11 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
 - Upstream: [GitHub repository](https://github.com/skarupke/ska_sort)
 - License: Boost Software License 1.0
 - License URL: [Boost Software License 1.0](https://www.boost.org/LICENSE_1_0.txt)
-- Notes: Upstream drift detection is pinned to
+- Notes: Adapted from
   [ska_sort.hpp at commit `2c14d4b`](https://github.com/skarupke/ska_sort/blob/2c14d4bf7b667032ed28a481065f721385e33849/ska_sort.hpp).
   The package's `SkaSort` is a three-way
   single-pivot quicksort with median-of-five pivot selection and heapsort depth fallback; it does
-  not reproduce the upstream radix/flag-sort algorithm, so parity is not claimed (see
-  `scripts/reference-upstreams.json`, issue #756).
+  not reproduce the upstream radix/flag-sort algorithm, so parity is not claimed.
 
 ### Grail Sort
 
@@ -120,11 +118,11 @@ The following sorting algorithm implementations in `Runtime/Core/Extension/Sorti
 - Author: Gary Gende
 - Upstream: [GitHub repository](https://github.com/gendeg/YamSort)
 - License: MIT License
-- Notes: Adaptation in `Runtime/Core/Extension/Sorting/IListSortYam.cs` replaces the upstream `Span`/`IComparable` surface with `IList<T>` and an explicit comparer. Upstream drift detection is pinned to commit `aa849b59618ab0c0faf090f7c93f8b248ba1d94a`; the family-wide inventory for every sort, with documented deviations per entry, is in `scripts/reference-upstreams.json` (issue #756).
+- Notes: Adaptation in `Runtime/Core/Extension/Sorting/IListSortYam.cs` replaces the upstream `Span`/`IComparable` surface with `IList<T>` and an explicit comparer. Based on upstream commit `aa849b59618ab0c0faf090f7c93f8b248ba1d94a`.
 
 ## Random Number Generators
 
-The following PRNG implementations in `Runtime/Core/Random/` are adapted from or inspired by third-party sources. The authoritative per-generator inventory — upstream URL, pinned commit or SHA-256, license, status (`pinned`, `offline`, `unverified`, `original`, or `published`), and documented deviations — is `scripts/reference-upstreams.json`, hash-checked weekly for pinned entries by the reference-upstream-drift workflow. Generators with no upstream are marked original there and, where the metadata surface exists, in `RandomGeneratorMetadata`.
+The following PRNG implementations in `Runtime/Core/Random/` are adapted from or inspired by third-party sources.
 
 ### System.Random (SystemRandom, DotNetRandom)
 
@@ -133,7 +131,7 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 - Upstream: [dotnet/runtime](https://github.com/dotnet/runtime); [System.Random API reference](https://learn.microsoft.com/en-us/dotnet/api/system.random)
 - License: MIT License
 - License URL: [MIT License](https://opensource.org/license/MIT)
-- Notes: `SystemRandom` drift detection is pinned to `Random.CompatImpl.cs` at commit `2d0ca357ce85052001d174534b74c1a30a348acf`; its seed-array initialization and internal sample match `CompatPrng` in that file, while serialization, validation, and `IRandom` surfaces are local additions. `DotNetRandom` delegates to the runtime implementation and snapshots private fields; because seeded and unseeded `System.Random` differ across Mono and modern .NET, no single file pins its behavior and it is recorded as `published` rather than pinned (issue #757).
+- Notes: `SystemRandom` is pinned to `Random.CompatImpl.cs` at commit `2d0ca357ce85052001d174534b74c1a30a348acf`; its seed-array initialization and internal sample match `CompatPrng` in that file, while serialization, validation, and `IRandom` surfaces are local additions. `DotNetRandom` delegates to the runtime implementation and snapshots private fields; seeded and unseeded `System.Random` differ across Mono and modern .NET, so its behavior is not pinned to a single file.
 
 ### UnityEngine.Random Adapter (UnityRandom)
 
@@ -141,7 +139,7 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 - Author: Unity Technologies
 - Upstream: [UnityEngine.Random scripting reference](https://docs.unity3d.com/ScriptReference/Random.html)
 - License: Proprietary (Unity Engine); the public C# reference is under the [Unity Reference Only License](https://unity3d.com/legal/licenses/Unity_Reference_Only_License)
-- Notes: Unity documents the generator as Xorshift 128 (Marsaglia 2003). The public C# reference only declares `extern` bindings to the native engine and the implementation is unpublished, so no source file can be pinned (issue #757).
+- Notes: Unity documents the generator as Xorshift 128 (Marsaglia 2003). The public C# reference only declares `extern` bindings to the native engine and the implementation is unpublished.
 
 ### PCG Random
 
@@ -164,10 +162,10 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 
 - Description: Rotate-multiply PRNG family optimized for modern CPUs.
 - Author: Mark A. Overton
-- Upstream: [Romu reference code](https://romu-random.org/code.c) (canonical, checked 2026-12-15); [archived copy](https://web.archive.org/web/20260731111623/http://www.romu-random.org/code.c); [Overton's paper](https://arxiv.org/abs/2002.11331)
+- Upstream: [Romu reference code](https://romu-random.org/code.c); [archived copy](https://web.archive.org/web/20260731111623/http://www.romu-random.org/code.c); [Overton's paper](https://arxiv.org/abs/2002.11331)
 - License: Apache License 2.0
 - License URL: [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0)
-- Notes: Canonical `code.c` carries the Apache License 2.0 notice and matches published romuDuo: two 64-bit state words, the ROMU multiplier and the `ROTL(y,36) + ROTL(y,15) - x` update. The host certificate does not match the hostname and no official source mirror exists, so the source is not pinnable by the HTTPS-only drift checker and is recorded as `published`; the archived copy is evidence only. Through 3.5.1 the update rule differed from both published romuDuo and romuDuoJr; see `RomuDuo.cs`.
+- Notes: Canonical `code.c` carries the Apache License 2.0 notice and matches published romuDuo: two 64-bit state words, the ROMU multiplier and the `ROTL(y,36) + ROTL(y,15) - x` update. No official source mirror exists; the archived copy preserves the reference. Through 3.5.1 the update rule differed from both published romuDuo and romuDuoJr; see `RomuDuo.cs`.
 
 ### SFC64
 
@@ -176,7 +174,7 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 - Upstream: [O'Neill's sfc64 reference](https://gist.github.com/imneme/f1f7821f07cf76504a97f6537c818083); distributed with the [PractRand](https://sourceforge.net/projects/pracrand/) test suite
 - License: MIT License
 - License URL: [MIT License](https://opensource.org/license/MIT)
-- Notes: Implements sfc64 with the canonical seeding (counter starts at 1, twelve warm-up draws). `NextUint` returns the upper half of the output word; see Runtime/Core/Random/Sfc64Random.cs.
+- Notes: Implements sfc64 with the canonical seeding (counter starts at 1, twelve warm-up draws). `NextUint` returns the upper half of the output word; see `Sfc64Random.cs`.
 
 ### WyRandom (wyhash)
 
@@ -185,7 +183,7 @@ The following PRNG implementations in `Runtime/Core/Random/` are adapted from or
 - Upstream: [GitHub repository](https://github.com/wangyi-fudan/wyhash)
 - License: The Unlicense (Public Domain)
 - .NET Reference: [cocowalla/wyhash-dotnet](https://github.com/cocowalla/wyhash-dotnet) (Apache License 2.0)
-- Notes: The package preserves the port's raw 64-bit draws for the same `ulong` seed. Wang Yi's wyhash 4.3 wyrand uses different constants. Upstream drift detection is pinned to the port's commit `3698f21da3a117cccfd323177138b15ae1a32dc7`; the family-wide inventory for every generator is in `scripts/reference-upstreams.json` (issue #757).
+- Notes: The package preserves the port's raw 64-bit draws for the same `ulong` seed. Wang Yi's wyhash 4.3 wyrand uses different constants. Based on the port's commit `3698f21da3a117cccfd323177138b15ae1a32dc7`.
 
 ### Will Stafford Parsons Algorithms
 
@@ -208,7 +206,7 @@ License: These implementations are used with attribution to the original author.
 - Author: Ken Perlin
 - Upstream: [Improved Noise reference implementation](https://mrl.cs.nyu.edu/~perlin/noise/)
 - License: Copyright 2002 Ken Perlin; the reference page carries a copyright notice without a license grant.
-- Notes: Implemented in `PerlinNoise.cs`, which uses a local 2D gradient variant (`hash & 7`) and adds seeded permutation shuffling, an octave wrapper, and Unity vector overloads; recorded as `published` in `scripts/reference-upstreams.json`, issue #757.
+- Notes: Implemented in `Runtime/Core/Random/PerlinNoise.cs`, which uses a local 2D gradient variant (`hash & 7`) and adds seeded permutation shuffling, an octave wrapper, and Unity vector overloads.
 
 ## Runtime Utilities
 

@@ -1,8 +1,7 @@
 # Analyzers (`WUH###`)
 
 Unity Helpers ships a Roslyn analyzer that reports footguns in code that already compiles and, for
-the most part, already works. It runs on your code as well as the package's, because the shapes it
-finds are not specific to either.
+the most part, already works.
 
 Open `Tools > Wallstop Studios > Unity Helpers > Analyzer Policies`, or select **Configure Analyzer
 Severities** in `Project Settings > Wallstop Studios > Unity Helpers`. Each diagnostic has a severity
@@ -33,81 +32,14 @@ compilation. The window reports these files as needing repair; choose **Enable A
 All** to repair the namespace while keeping other rules and includes. API writes also repair the
 namespace. Reading or refreshing a file does not change it.
 
-For package development, `npm run verify:shipped-analyzers` compares all four shipped compiler-input DLLs with fresh
-Release builds. `npm run verify:shipped-analyzers:fix` stages each replacement in a hidden directory
-before publishing it. A failed copy or replacement leaves that DLL and its importer metadata intact
-and returns failure. Earlier successful replacements in the same run remain published; retry the
-command after resolving the failure. Temporary directories are excluded from Unity imports.
+<a id="compiler-work-and-measurements"></a>
 
-## Compiler work and measurements
+## How analyzers run
 
-Compiler analysis now reuses each analyzer's immutable diagnostic catalog instead of allocating an
-array on every read. Unity random-state analysis checks candidate nested-type and alias names before
-semantic binding; ordinary identifiers no longer need a symbol lookup for that rule. Global aliases,
-file-scoped namespaces and nested-state aliases retain semantic coverage. Member-order analysis skips
-trivia traversal when a type contains no directives.
-
-WProto retains its stable sort for shallow hierarchies. Deep hierarchies use stable depth buckets and
-cache shared base depths, preserving discovery order within a level. A bounded hierarchy probe picks
-the path. Unconditional buckets were rejected: a 256-contract caller regressed even though isolated
-ordering was faster. Odin migration scans declarations without descending through method expressions,
-and avoids formatting names for unrelated attributes. The enum generator remains byte-identical to
-the baseline after its name-check candidate failed qualification.
-
-The excluded-source audit removes its LINQ queries, normalizes each subject once and streams manifest
-paths while preserving first occurrence. The former membership term was `sources × subjects`; the
-current nine subjects bound that factor, while larger sets expose the scaling problem. The accepted
-path uses a bounded scan for at most 16 subjects and hash membership above that threshold. Its nine
-required suffix anchors remain fixed. Large-set temporary storage scales with subjects, not sources.
-
-The [qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/compiler-analysis-20261114.json) and
-[3,714 raw observations](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/compiler-analysis-20261114.csv) include accepted and rejected variants,
-payload hashes, source hashes, exact generated-source digests and reproducible probe sources.
-Measurements use .NET 9 / Roslyn 5.9 on the host; they are not Unity editor or player build-time claims.
-The analysis capture has known host API gaps, so its unchanged diagnostic set is a parity control,
-not proof that those sources compile against every Unity API.
-
-| Workload                                              | Observed result                                                                                                                                                                                                 |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| All 28 analyzers, 865-source census                   | Final rerun median analysis 12.599 → 10.327 seconds; all 250 diagnostics retain the same digest. Three fresh processes per variant in ABBAAB order.                                                             |
-| 100,000 diagnostic-catalog reads per analyzer         | Exactly 91,200,000 fewer allocated bytes per complete sweep; both variants retain the same 176-byte probe residual. Separate positive-control-backed policy tests measure zero getter allocations after warmup. |
-| Audit membership, up to 16,384 sources / 512 subjects | Largest controls take about 1–3% of the former time. All measured cells stay within a 1.05 ratio. The hash path uses more temporary bytes for large slash-only subject sets; see the raw data.                  |
-| WProto ordering, 512-contract chain                   | About 0.009 of the prior expression's time, with stable ordering. Shallow ordering stays close to the original path.                                                                                            |
-| Odin generation, 16 / 64 / 256 types                  | Supported enum-key dictionaries: warm ratios 0.565 / 0.527 / 0.725, with identical fields, edits and accessors.                                                                                                 |
-| WProto generation, 16 / 64 / 256 contracts            | Rerun warm ratios 0.978 / 0.944 / 0.969; first-execution ratios 1.081 / 1.130 / 0.885. Earlier small-control regressions remain in the data.                                                                    |
-| Rejected enum name checks, 256 enums                  | About 5.5% slower warm and 31.8% slower on first execution. The original implementation and DLL are retained.                                                                                                   |
-
-Generation captures warm each corpus for at least 1.5 seconds before seven observations in each of
-three fresh processes. First-execution records follow validation of the input compilation and do not
-measure an entire build. Shared semantic binding can move between analyzer telemetry callbacks;
-per-rule timing reductions must not be read as whole-compiler savings. Earlier analysis traces that
-overlap owned builds are retained locally and excluded from these results.
-
-The rerun checks every measured result's diagnostics, tree count and sorted source digest after
-stopping the timer and allocation counter. Odin additionally requires each owner, its supported
-enum-key dictionary field, rewrite edits, and capture/restore accessors. The earlier int-key Odin
-corpus did not exercise that path; its observations remain explicitly labeled as under-covered.
-Earlier generation rounds checked counts alone and remain labeled as historical observations.
-
-The earlier analyzer median ratio was 0.949; the first review rerun observed 0.749 and the final conversion-guard rerun observes 0.820. All three
-captures remain in the data. The unchanged enum implementation also varies up to 9.8% warm and
-21.3% on first execution in the rerun. These controls expose host variation; small ratios are not
-proof of a causal improvement. Earlier WProto small-control regressions of 0.37 ms warm and 9.7%
-on first execution remain disclosed alongside the rerun's first-execution regressions. One SDK
-generated assembly-info revision changed before the rerun; its old and current hashes are recorded,
-and both payloads used the same newly frozen 865-source census.
-
-The timed payload snapshot is commit `3b733e5d`. Subsequent exceptional-dispatch corrections
-retain all 250 diagnostic identities on the same frozen corpus and the positive-backed diagnostic
-array allocation result; the timing comparison applies to the earlier snapshot. The JSON records their exact
-payload hashes and the generated SDK source snapshots needed to restore the census. All 79 teardown
-controls also pass on Roslyn 3.8.0.0, with a separate loaded-compiler identity control.
-
-Correctness qualification passes 1,388 analyzer and 2,258 WProto/Odin cases, plus 70 enum cases with
-one existing unsupported-boolean skip. Eight ordering controls cover both path boundaries, deep
-chains, branching, reversed discovery order and preservation of the input list. Native Unity
-qualification passes 25 profile and 57 analyzer-policy cases with clean raw exits and stable input
-hashes. The broader compiler/tooling work in issue #1200 remains open.
+The `WUH###` rules ship as Roslyn analyzers, so they run during Unity compilation. Standalone
+.NET projects must add `Runtime/Analyzers/WallstopStudios.UnityHelpers.Analyzers.dll` as an
+MSBuild `<Analyzer>` to run them. They do not rewrite source. A diagnostic is a warning unless
+your project or ruleset promotes it to an error.
 
 | Id                                                                       | Reports                                                                   |
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
@@ -185,15 +117,6 @@ private static readonly Func<Type, Accessors> AccessorFactory = CreateAccessors;
 return TypeAccessors.GetOrAdd(collectionType, AccessorFactory);
 ```
 
-Measured on Unity 6000.4.6f1 over 400,000 warm-cache hits, against a control that moved 30.6 MB:
-
-| factory shape                                | bytes/call |
-| -------------------------------------------- | ---------: |
-| method group                                 |  **106.3** |
-| lambda capturing a method parameter          |  **115.8** |
-| `static` lambda plus a state-taking overload |        0.0 |
-| cached `static readonly Func<...>` field     |        0.1 |
-
 ### Where it looks
 
 - `ConcurrentDictionary<K, V>.GetOrAdd` and `.AddOrUpdate`
@@ -204,14 +127,10 @@ Measured on Unity 6000.4.6f1 over 400,000 warm-cache hits, against a control tha
   `IReadOnlyDictionary`, so a plain `Dictionary<K, V>` is covered through them even though the BCL
   gives it no factory-taking member of its own.
 
-That second bullet is matched by **parameter type, not by method name**. A name list was tried first
-and was the wrong shape: it named three members and missed `TryAdd`, whose creator runs only when the
-key is absent (exactly the defect), along with three more that take an optional `Func` creator.
-Matching the delegate parameter means the next factory-taking extension is covered the day it is
-written.
-
+The extension methods are matched by **delegate parameter type, not by method name**, so
+factory-taking extensions are covered even when their creator runs only when the key is absent.
 `GetOrElse` never adds anything, but it takes the same `Func<V>` and rebuilds it on every call that
-finds the key. Same defect.
+finds the key.
 
 ### What it deliberately does not report
 
@@ -292,8 +211,7 @@ adapters remain the portable choice. A flat array plus its width and height pres
 `SerializableDictionary<string, List<Foo>>` names one collection. The second appears only when its
 backing `TValueCache[]` is substituted, two base classes further up. So the analyzer does not match
 the declaration's syntax: it asks the symbol what Unity will actually serialize, walking the
-serialized instance fields of the field's type and of theirs. That covers every adapter this package
-ships, any it adds later, and a wrapper of your own, with no list to keep in sync.
+serialized instance fields of the field's type and of theirs. That covers every adapter this package ships and a wrapper of your own, with no list to keep in sync.
 
 ### Where it looks
 
@@ -357,8 +275,8 @@ a nullable value type is what `?.` is for -- so a regex over `?.` reports mostly
 This asks the semantic model whether the operand is assignable to `UnityEngine.Object`, including
 through a generic constraint.
 
-[`Objects.NotNull`](./utilities/helper-utilities.md) and `Objects.Null` are the package's
-own tests and go through the overload.
+The package's [`Objects.NotNull`](./utilities/helper-utilities.md) and `Objects.Null` helpers go
+through the overload.
 
 ### What it deliberately does not report
 
@@ -393,8 +311,7 @@ same rule and so is a same-named type NUnit adds later.
 ### Why Unity's own `Assert` is excluded
 
 `UnityEngine.Assertions.Assert` is **already destroyed-aware**, so reporting it would be a false
-positive on correct code. Measured in a Unity 6000.4.6f1 editor against a destroyed `GameObject`,
-with `Assert.raiseExceptions = true` and an `IsNotNull((string)null)` control that did fail:
+positive on correct code. On Unity 6000.4.6f1 in an editor, the destroyed-object results are:
 
 | call on a destroyed object                           | result     |
 | ---------------------------------------------------- | ---------- |
@@ -404,8 +321,7 @@ with `Assert.raiseExceptions = true` and an `IsNotNull((string)null)` control th
 Both are the destroyed-aware answers, and both are the opposite of what the same calls answer for a
 live object. Its `IsNull<T>` / `IsNotNull<T>` forward to a `UnityEngine.Object` overload that
 compares through the `==` operator, where `NUnit.Framework.Assert.IsNull(object)` has no such
-overload and genuinely tests CLR null. This is recorded because it reads as an omission: do not add
-the `UnityEngine.Assertions` namespace back.
+overload and genuinely tests CLR null. The `UnityEngine.Assertions` namespace is therefore excluded.
 
 ## `WUH005`: `UnityEngine.Random`
 
@@ -445,11 +361,6 @@ the message is a different one: a type annotation draws nothing, so `PRNG.Instan
 What that snapshot ties you to is the engine's single generator, which is the only thing it can ever
 be resumed into. Hold a `RandomState` instead -- every `IRandom` hands one out through
 `InternalState`, the generators take one back through a constructor, and it serializes.
-
-**A second id was built for it and backed out on purpose.** Splitting the declaration off would have
-walked it out from under every `#pragma warning disable WUH005` a consumer had already written around
-a deliberate engine save and restore -- a package upgrade re-raising a warning they had answered,
-which is exactly what the `WUH###` contract forbids. Do not propose the split again.
 
 ### What it deliberately does not report
 
@@ -508,10 +419,8 @@ and `ApplyEffects` returns the list.
 "is this already running". Drop it and `StopAllCoroutines` is the sole remaining lever -- which also
 stops the coroutine doing the stopping.
 
-The rule matches on the **return type**, not on a method name. Measured in the tree this came from,
-the package's own periodic-job and delay helpers each outnumbered raw `StartCoroutine`, so a
-name-only rule saw 9 of 44 call sites. Matching `UnityEngine.Coroutine` covers
-`MonoBehaviour.StartCoroutine`, this package's `StartFunctionAsCoroutine`,
+The rule matches on the **return type**, not on a method name. Matching `UnityEngine.Coroutine`
+covers `MonoBehaviour.StartCoroutine`, this package's `StartFunctionAsCoroutine`,
 `ExecuteFunctionAfterDelay`, `ExecuteFunctionNextFrame` and `ExecuteFunctionAfterFrame`, and any
 starter of your own, with no list to keep in sync.
 
@@ -537,9 +446,9 @@ its own API reads whatever the callee left in the slot. The failure is quiet in 
 `default` struct or a `0` count is a plausible value, so the symptom is wrong behaviour rather than
 a crash.
 
-It is the mirror of the rule the package holds about writing an `out`: assign it immediately before
-each `return`, never once at the top, because an up-front assignment disables the compiler's
-definite-assignment check. Reading the `out` after `false` throws that away from the caller's side.
+Assign an `out` value immediately before each `return`, never once at the top, because an up-front
+assignment disables the compiler's definite-assignment check. Reading the `out` after `false`
+throws that guarantee away from the caller's side.
 
 ### What it deliberately does not report by default
 
@@ -609,9 +518,9 @@ declared subtype plus the null alternative; catches consume the alternatives sep
 getters, user conversions, user constructors and constructor-argument evaluation. Direct parameterless
 core exception constructions retain their known exception type.
 
-This CFG policy follows explicit throw/rethrow edges and normal continuations. A call without an
-explicit throw edge does not gain an inferred exception edge; analysis of exceptions raised inside
-called methods or getters remains outside this qualification under issue #1200.
+This analysis follows explicit throw and rethrow edges and normal continuations. A call without an
+explicit throw edge does not gain an inferred exception edge; exceptions raised inside called
+methods or getters are not inferred.
 
 The message quotes the `base` call exactly as it was written, arguments included, rather than
 reconstructing a parameterless one.
@@ -620,14 +529,13 @@ reconstructing a parameterless one.
 disposal protocol -- `Stream`, `HttpContent`, `DbConnection` -- where chaining
 `base.Dispose(disposing)` first is the documented convention rather than a mistake.
 
-No mirror rule for setup exists, here or anywhere else in the package. Ordering `Awake` and
-`OnEnable` base-first is still right; nothing checks it for you.
+There is no mirror rule for setup: ordering `Awake` and `OnEnable` base-first is still right.
 
 ## `WUH010`: a dictionary indexer read (opt-in)
 
-**This is the one member of the family that is off by default.** Reading a key you know is present
-is correct and ubiquitous, so an on-by-default rule here would bury the other eleven on your first
-build. Turn it on when you want the discipline:
+**This rule is off by default.** Reading a key you know is present is correct and ubiquitous, so an
+on-by-default rule here would bury the other rules on your first build. Turn it on when you want
+the discipline:
 
 ```xml
 <Rule Id="WUH010" Action="Warning" />
@@ -672,25 +580,6 @@ which is why it fires where it matters.
   `map[key] = map.TryGetValue(key, out int count) ? count + 1 : 1;`.
 - An indexer on a `List<T>`, an array, a `string`, a `Span<T>`, or a `SortedList`'s `Values`.
 - `match.Groups[0]`, which is an `int` index and always present.
-
-### The package holds its own production code to it
-
-`Generator~/CheckProjects.ruleset` enables `WUH010` for all **five** local check projects, where
-warnings are errors: `TypeCheck` (`Runtime/`), `EditorCheck` (`Editor/`), `TestCheck`
-(`Tests/Runtime/`), `EditorTestCheck` (`Tests/Editor/`) and `IntegrationCheck`
-(`Runtime/Integrations/`).
-
-The test trees were exempt until
-[#653](https://github.com/Ambiguous-Interactive/unity-helpers/issues/653): 286 of the 346 sites the
-rule first reported were in `Tests/`, dominated by fixtures whose subject _is_ the indexer, and
-rewriting `Assert.AreEqual(1, map["a"])` in a dictionary's own test deletes what it tests. Ten such
-fixtures now carry a file-level `#pragma warning disable WUH010` naming the subject; the rest read
-through `Tests/Core/DictionaryAssertions.ValueFor`, which fails naming the key.
-
-`Runtime/Integrations/` is the fifth and newest, added with the project that compiles it
-([#687](https://github.com/Ambiguous-Interactive/unity-helpers/issues/687)) -- until then no check
-project compiled that tree at all, so no `WUH###` rule had ever run there. It contributes zero
-`WUH010` sites.
 
 ## `WUH011`: changing a serialized string comparer after use
 
@@ -845,20 +734,11 @@ The discriminator is the sequence's **type**, which is why this cannot be a sour
 over `List<T>` and the identical loop over `IReadOnlyList<T>` are the same tokens and opposite
 answers.
 
-Turn it on with `<Rule Id="WUH013" Action="Warning" />` in `Assets/Default.ruleset`. It remains
-**off by default for consumers**. The package enables it in all five local check projects after
-[#671](https://github.com/Ambiguous-Interactive/unity-helpers/issues/671). The closing inventory
-contained 306 sites: 187 in `Editor/`, 95 in `Tests/`, and 24 in `Runtime/` (22 in integrations).
-A persistent audit found 12 additional sites in Editor files excluded from normal host compilation
-for old Unity reference gaps, with three more pool loops in `SINGLE_THREADED`, bringing the complete inventory to 321. The audit checks all ten
-excluded production files and requires a reporting control beside an unresolved API in the same
-compilation. Its separate negative control proves those sources can fail the gate.
-The custom-enumerator and cached-bound extension also covers NativeArray color scans,
-TypeCache discovery, and pooled component collection. These traversals keep their element order;
-no player throughput improvement is claimed.
-Ordinary reads now use `foreach`; mutation-sensitive loops keep indexed traversal. If a callback
-can mutate the sequence indirectly, keep the indexed loop with a narrowly scoped suppression
-that explains the callback path. Negative controls require `WUH013` to fail every check tree.
+Turn it on with `<Rule Id="WUH013" Action="Warning" />` in `Assets/Default.ruleset`.
+It remains **off by default**.
+
+If a callback can mutate the sequence indirectly, keep the indexed loop with a narrowly scoped
+suppression that explains the callback path.
 
 ## `WUH014`: a disposable `struct`'s `Dispose` that assigns
 
@@ -931,11 +811,8 @@ whoever issued it, not an assignment.
 - A scope that restores through a **captured delegate** rather than an assignment. The mechanical
   signal cannot see it; the fix is the same one.
 
-It pairs with "a disposable struct is `readonly`" rather than replacing it — the project this was
-measured on had the `readonly` half passing on all three offenders. On by default: measured across
-this package's `Runtime/`, `Editor/` and `Tests/` at **five findings in three types**, which is far
-from the "the rule is right and the shape is everywhere" bar that puts `WUH010` and `WUH013` behind
-an opt-in ([#627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/627)).
+It pairs with "a disposable struct is `readonly`" rather than replacing it: `readonly` prevents a
+copy from changing its own flag, while this rule catches restoring shared state from a copy.
 
 ## `WUH015`: an invalid Unity lifecycle signature
 
@@ -963,10 +840,9 @@ the base callback is private or comes from another assembly. Use a virtual base 
 override with an explicit base call when both implementations must run. An actual override is
 accepted; intentional hiding can be suppressed.
 
-The [Unity Method Analyzer window](./editor-tools/unity-method-analyzer.md) now presents
-these compiler diagnostics alongside the compiler's ordinary inheritance diagnostics. Its regex
-source scanner is retired. Both rules are warnings, enabled by default and suppressible through
-standard compiler controls or the package's existing test-only `SuppressAnalyzerAttribute`.
+The [Unity Method Analyzer window](./editor-tools/unity-method-analyzer.md) presents these
+compiler diagnostics alongside the compiler's ordinary inheritance diagnostics. Both rules are
+warnings, enabled by default and suppressible through standard compiler controls.
 
 ## `WUH017`: a `GetComponent` compared against null
 
@@ -1020,6 +896,8 @@ but only when the result is used. A null comparison keeps its single default rep
 call, a hierarchy search, `GetComponent(string)`, and the package's own `Helpers.GetComponent<T>` stay
 quiet. The default stays off because a one-time `Awake` cache is a common, intentional use.
 
+<a id="wuh018-implicit-string-equality-opt-in"></a>
+
 ## `WUH018`: implicit string comparison policy (opt-in)
 
 The string `==` and `!=` operators use ordinal, case-sensitive comparison. That behavior is often
@@ -1047,11 +925,6 @@ and `ToUpper()` methods when the selected overload states neither a `StringCompa
 operands, user-defined equality operators, overloads that pass a policy or culture, `char` overloads,
 or the `Invariant` methods. It is off by default because implicit equality is valid and common;
 the diagnostic is an explicit-policy audit, not a claim that one policy is wrong.
-
-The package enables this rule, together with `WUH010` and `WUH013`, in every package-owned .NET
-project. Both analyzer implementations and their tooling self-host the shipped analyzer binaries;
-the five Unity source gates cover Runtime, Editor, integrations, runtime tests, and editor tests.
-All owned code therefore enforces these shared policies while the consumer defaults remain unchanged.
 
 ## `WUH019`: repeated stable loop bound (opt-in)
 
@@ -1116,13 +989,8 @@ repair when the traversal contract permits it. A custom mutator, an alias, and a
 lambda or local function stay quiet because the analyzer cannot prove the alias is the same slot.
 A `ref` or `out` escape of the receiver is reported.
 
-The policy is off by default. Production TypeCheck, EditorCheck, and IntegrationCheck enable it
-through `Generator~/ProductionCheckProjects.ruleset`, which imports the shared policies. Test and
-tooling projects keep the shared ruleset. WUH019 promotion is limited to those production projects: explicitly listing a diagnostic in
-`WarningsAsErrors` enables it even when a shared ruleset says `None`.
-The excluded-production-source audit runs WUH013, WUH019, and WUH021 and requires a reporting
-control for each beside an unresolved API in the same compilation. Known host reference gaps
-cannot silently bypass these collection-size rules in the nine audited production sources.
+The mutable-bound review is off by default and is enabled per project with
+`unity_helpers_wuh019_mutable_bound = true`.
 
 ## `WUH020`: hard stack and queue reads
 
@@ -1229,13 +1097,8 @@ Concurrent observations can differ even without a visible mutation.
 A snapshot does not synchronize a collection. Suppress intentional repeated observations or
 repeated enumerations when one snapshot would change the intended behavior. There is no automatic code fix.
 
-This suppressible warning is off by default for consumers. Enable it with
-`<Rule Id="WUH021" Action="Warning" />` in a project ruleset. Production TypeCheck,
-EditorCheck, and IntegrationCheck enable and promote WUH021 alongside WUH019 through
-`Generator~/ProductionCheckProjects.ruleset`; tests and tooling retain the shared opt-in policy.
-Compiler controls require both production diagnostics and their absence in shared projects.
-The existing excluded-source audit also enforces WUH021 in its nine production subjects and
-requires a separate reporting control alongside known unresolved host APIs.
+This suppressible warning is off by default. Enable it with
+`<Rule Id="WUH021" Action="Warning" />` in a project ruleset.
 
 ## Turning one off
 
@@ -1273,7 +1136,7 @@ An IDE or standalone .NET build can set `dotnet_diagnostic.WUH001.severity = non
 ## Related
 
 - [Serialization diagnostics](./serialization/serialization.md): the `WPROTO###` family
-- [Reflection performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/reflection-performance.md): where these caches are used most
+- [Reflection performance benchmarks](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/reflection-performance.md)
 
 ## `WUH022`: boxing a disposable value type
 
@@ -1304,63 +1167,11 @@ its runtime copy-safe disposal guarantees when the analyzer is disabled or suppr
 value copies on assignment and boxing in its [struct specification](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/language-specification/structs),
 and analyzers can be [suppressed by consumers](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/suppress-warnings).
 
-### Why disposal bookkeeping remains at runtime
-
-The [#924 investigation](https://github.com/Ambiguous-Interactive/unity-helpers/issues/924) found
-that prohibiting source copies alone cannot preserve the current disposal contract. A single
-uncopied local can call `Dispose` twice, or call it manually before the compiler-generated disposal
-at the end of `using`. Already compiled callers do not run a new analyzer. Reflection, separately
-compiled methods, generated code, closures, generic wrappers, and aliases also prevent a local
-source warning from proving that every possible owner has surrendered its right to dispose.
-`ref struct` limits escaping and boxing, but remains a value type that can be copied; its
-[compiler restrictions](https://learn.microsoft.com/en-us/dotnet/csharp/language-reference/builtin-types/ref-struct)
-do not provide move-only ownership.
-
-The host compiler fixture [DisposalOwnershipCompilerTests](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Generator~/WallstopStudios.UnityHelpers.Analyzers.Tests/DisposalOwnershipCompilerTests.cs)
-compiles the actual shipped `SemaphoreLease` and `DisposalLease` sources at C# 9, with and without
-`SINGLE_THREADED`. Assignment, by-value calls, closure capture, static-field retention, repeated
-`Dispose`, and manual disposal inside `using` compile without either disposal analyzer reporting a
-warning. A separate positive control confirms interface boxing produces WUH022, then compiles the
-same conversion with a local warning suppression and receives no analyzer diagnostic. These tests
-pin the boundary between advisory source checks and runtime ownership; they do not measure Unity
-player timing or allocation.
-
-A C# 9 `readonly ref struct` wrapper also compiles local assignment, by-value calls, repeated
-`Dispose`, and manual disposal inside `using` in both threading modes. The wrapper contains the
-actual shipped semaphore lease; it restricts heap escape but still copies ownership. These eight
-compiler controls show why a stack-only public lease cannot replace the runtime generation check.
-Changing the public lease itself to a ref struct would also break its existing asynchronous and
-interface-based APIs.
-
-The runtime sweep identified `DisposableScope`, `DisposableScope<TPrevious>`, `SemaphoreLease`,
-`PooledResource<T>`, and `PooledArray<T>` using shared `(slot, generation)` disposal leases.
-`RestorableGlobal<T>` and editor global scopes use owner-issued borrow identifiers, which also
-protect nested and out-of-order restoration. `PartitionPooled` deliberately keeps copies of the
-consumer's lease so enumeration cleanup returns outstanding partitions without returning a live
-renter's reused buffer. These are existing runtime behaviors that a blanket copy ban would forbid.
-
-Removing a generation check from a shared disposal handle would require a separate ownership
-contract enforced across every caller, including repeated disposal and all escapes. A suppressible
-allocation analyzer cannot supply that contract. WUH022 instead removes an observable, avoidable allocation at the source
-boundary while retaining stale-generation rejection, exactly one concurrent disposal winner,
-warmed acquisition behavior, and safe copies. This investigation reports compiler conversion
-evidence and ownership behavior, without claiming measured player allocation or timing improvements.
-
-A private operation can instead keep the entire lifetime inside its own body without issuing a
-handle. The four numeric `WallMath.Mean` list paths use internal `SystemArrayPool<T>`
-private-owner rent/return helpers, backed by the same `ArrayPool<T>.Shared`, and return in `finally`.
-Only the initialized logical prefix is read;
-accumulation order, validation, source contents, and numeric clearing behavior stay unchanged.
-Tests that observe slot generations verify that these paths do not acquire or claim disposal leases. This boundary does not rely on an analyzer and does not weaken public lease guarantees.
-It demonstrates removal of lease work, not a measured timing improvement; it does not extend to
-buffers that escape or whose disposal is shared with consumers.
-
-The same internal helpers centralize existing private cache and serializer array rentals without
-changing their lifetimes, clearing flags, or failure behavior. Serializer owner leases still use
-their existing runtime checks; storing an array in its private owner does not issue another lease.
-
-See [using pooled resources safely](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/ownership-audit.md) for lease lifetimes, safe returned results
-and the choice between an array lease and a synchronous borrowed buffer.
+The runtime disposal types still track ownership and reject stale copies. Intentional interface
+boundaries where boxing is part of the API, such as a non-generic `IEnumerator.Current`, can use a
+narrow suppression. See [using pooled resources safely](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/ownership-audit.md)
+for lease lifetimes, safe returned results and the choice between an array lease and a synchronous
+borrowed buffer.
 
 ## `WUH023`: public struct equality (opt-in)
 
@@ -1376,15 +1187,12 @@ structs are excluded.
 ```
 
 Use **Tools > Wallstop Studios > Unity Helpers > Analyzer Policies** to configure the warning,
-or add this rule to your analyzer ruleset. The package enables it in its production compile gates.
+or add this rule to your analyzer ruleset.
 
-Package value records, configurations, surrogates, scopes, and enumerators provide typed equality
-and matching object equality and hashes. Existing custom contracts keep their equality rules.
-New implementations compare stored fields with their default typed comparers: strings use ordinal
-value equality, floating point values use `Equals` (including NaN and signed zero), and arrays and
-ordinary collections retain reference equality. Scope equality compares immutable lease identity;
-comparison and hashing do not claim a lease, dispose a resource, or inspect mutable disposal state.
-Enumerator equality compares stored state and does not advance either enumerator.
+Implementations should compare stored fields with their default typed comparers: strings use
+ordinal value equality, floating-point values use `Equals` (including NaN and signed zero), and
+arrays and ordinary collections retain reference equality. Store immutable equality state and avoid
+advancing or mutating resources during equality or hashing.
 
 Typed equality avoids boxing the containing struct at generic equality call sites. A stored type
 whose own default comparer uses object equality can still box internally. This warning checks the
@@ -1443,11 +1251,11 @@ inside the Unity Helpers analyzer group in `Assets/Default.ruleset`:
 <Rule Id="WUH025" Action="Error" />
 ```
 
-The default is a suppressible warning. Package-owned compiler checks promote it to an error.
-Generic fields whose concrete element type is not yet known still require runtime validation.
-All interface contracts remain supported, including interfaces that also implement enumeration;
-a component can implement these interfaces. The analyzer does not infer collection storage from
-an interface name. Runtime guards remain necessary for older compiled assemblies and reflection.
+The default is a suppressible warning. Generic fields whose concrete element type is not yet known
+still require runtime validation. All interface contracts remain supported, including interfaces that
+also implement enumeration; a component can implement these interfaces. The analyzer does not infer
+collection storage from an interface name. Runtime guards remain necessary for older compiled
+assemblies and reflection.
 
 ## `WUH028`: fresh pooled collection clears
 
@@ -1479,10 +1287,9 @@ using body, is reported. The rule does not infer emptiness across intervening op
 alias assignments, helper calls or control flow. Keep clears that reset a collection after use,
 clear caller-owned collections, or implement the return callback of a custom pool.
 
-`WUH028` is a suppressible warning by default. Package compiler checks promote it to an error;
-the excluded-editor-source audit includes a reporting control. The Analyzer Policy window
-provides compiled examples and the usual severity controls. The warning makes no claim about
-performance margins for a caller's workload.
+`WUH028` is a suppressible warning by default. The Analyzer Policy window provides compiled examples
+and the usual severity controls. The warning makes no claim about performance margins for a
+caller's workload.
 
 ## `WUH029`: member declaration order (opt-in)
 
@@ -1492,7 +1299,7 @@ Enable this consumer rule through the Analyzer Policies window or a ruleset entr
 <Rule Id="WUH029" Action="Warning" />
 ```
 
-It reports the package's member ordering in each class, struct, interface or record declaration:
+It reports member ordering in each class, struct, interface or record declaration:
 constants, events, delegates, static properties, static fields, properties, fields, constructors,
 static methods and methods. Within a tier, order public, protected, internal and private declarations;
 declarations with no explicit access modifier follow them. Nested classes, structs, interfaces,
@@ -1500,17 +1307,13 @@ records and enums belong after ordinary members. Nested delegates retain their d
 Partial declarations are checked independently.
 
 The analyzer checks the active compilation. Separate conditional branches retain separate member
-ordering; directives wholly inside a method do not reset the surrounding order. Repository CI also
-retains its source gate, which checks inactive conditional branches.
+ordering; directives wholly inside a method do not reset the surrounding order.
 
 This is a suppressible warning and is off by default. It reports order without rewriting source.
 Review static initializer dependencies and conditional compilation before moving any declaration;
 changing textual initialization order can change program behavior.
 
-The Analyzer Policy search exposes the new opt-in rule. These real offscreen Unity
-6000.6.7f1 Editor captures use the same light skin and query before and after adding
-the catalog entry; neither capture writes a project ruleset. Both native capture
-cases pass without render errors.
+The Analyzer Policy search exposes the opt-in rule:
 
 | Before                                                                                | After                                                                                |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -1544,8 +1347,7 @@ later positional arguments, and changes to overload selection are excluded. Late
 arguments retain their parameter bindings. Properties and constructors are outside this rule's scope. Keep explicit
 operation labels and member names used as data; they serve a different contract.
 
-The diagnostic is a suppressible warning by default. The package promotes it to an
-error in its own check projects. The Analyzer Policy window includes compiled
+The diagnostic is a suppressible warning by default. The Analyzer Policy window includes compiled
 before-and-after examples.
 
 ## `WUH026`: boolean bitwise operators
@@ -1604,10 +1406,7 @@ This is separate from `WUH018`, which covers string equality operators. Both are
 off by default for consumers. Explicit arguments are accepted as the caller's
 policy, including values selected at runtime.
 
-The real Analyzer Policy UI exposes the opt-in string rule. Both native Unity
-6000.6.7 light-skin captures pass without render errors or ruleset writes; the
-[qualification record](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/analyzer-policy-string-policy-20261114.json) retains the
-fixture, controller, image/source hashes and process receipts.
+The Analyzer Policy search exposes the opt-in string rule:
 
 | Before                                                                           | After                                                                        |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |

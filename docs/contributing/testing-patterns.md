@@ -318,7 +318,7 @@ public void GetGameObjectHandlesDestroyedComponent()
 
 ### Real Example: UnityExtensionsBasicTests.cs
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/Extensions/UnityExtensionsBasicTests.cs`:
+From `Tests/Runtime/Extensions/UnityExtensionsBasicTests.cs`:
 
 ```csharp
 [Test]
@@ -341,7 +341,7 @@ This test verifies that `GetCenter()` falls back to the GameObject's transform p
 
 ### Real Example: ObjectHelperTests.cs
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/Helper/ObjectHelperTests.cs`:
+From `Tests/Runtime/Helper/ObjectHelperTests.cs`:
 
 ```csharp
 [UnityTest]
@@ -404,7 +404,7 @@ public void DrawerHandlesDestroyedSerializedObjectTarget()
 
 ### Real Example: ScriptableSingletonSerializationTests.cs
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Editor/CustomDrawers/ScriptableSingletonSerializationTests.cs`:
+From `Tests/Editor/CustomDrawers/ScriptableSingletonSerializationTests.cs`:
 
 ```csharp
 [Test]
@@ -421,7 +421,7 @@ public void IsScriptableSingletonTypeWithDestroyedObjectReturnsFalse()
 
 ### Real Example: WButtonRenderingTests.cs
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Editor/Utils/WButton/WButtonRenderingTests.cs`:
+From `Tests/Editor/Utils/WButton/WButtonRenderingTests.cs`:
 
 ```csharp
 [Test]
@@ -476,7 +476,7 @@ public void ProcessNullInputReturnsDefault()
 
 ### Real Example: ObjectHelperTests.cs
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/Helper/ObjectHelperTests.cs`:
+From `Tests/Runtime/Helper/ObjectHelperTests.cs`:
 
 ```csharp
 [UnityTest]
@@ -590,7 +590,7 @@ public void HasFlagNoAllocWithInvalidEnumValue()
 
 ### Real Example: EnumExtensionTests.cs
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/Extensions/EnumExtensionTests.cs`:
+From `Tests/Runtime/Extensions/EnumExtensionTests.cs`:
 
 ```csharp
 [Test]
@@ -724,7 +724,7 @@ public void ProcessHandlesEdgeCases(int[] input, int expected)
 
 ### Real Example: SerializerAdditionalTests.cs
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/Serialization/SerializerAdditionalTests.cs`:
+From `Tests/Runtime/Serialization/SerializerAdditionalTests.cs`:
 
 ```csharp
 [Test]
@@ -884,7 +884,7 @@ public void ConcurrentSetsDoNotCorruptCache()
 
 ### Pattern: Mixed Read/Write Operations
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/DataStructures/CacheTests.cs`:
+From `Tests/Runtime/DataStructures/CacheTests.cs`:
 
 ```csharp
 #if !SINGLE_THREADED
@@ -942,7 +942,7 @@ public void ConcurrentSetsAndGetsDoNotCorruptCache()
 
 ### Pattern: Rapid Allocation/Deallocation
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/Utils/BuffersTests.cs`:
+From `Tests/Runtime/Utils/BuffersTests.cs`:
 
 ```csharp
 #if !SINGLE_THREADED
@@ -1024,7 +1024,7 @@ public void SortEmptyCollection()
 
 ### Real Example: Spatial Tree with Zero Elements
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/DataStructures/QuadTree2DTests.cs`:
+From `Tests/Runtime/DataStructures/QuadTree2DTests.cs`:
 
 ```csharp
 [Test]
@@ -1068,7 +1068,7 @@ public void IndexerThrowsOnInvalidIndex()
 
 ### Real Example: CyclicBufferTests.cs
 
-From `/workspaces/com.wallstop-studios.unity-helpers/Tests/Runtime/DataStructures/CyclicBufferTests.cs`:
+From `Tests/Runtime/DataStructures/CyclicBufferTests.cs`:
 
 ```csharp
 [Test]
@@ -1243,5 +1243,11 @@ Testing "impossible" states is essential for dependable production code. These t
 4. **Build confidence** that defensive code works
 
 When adding new features, always ask: "What happens if this input is destroyed, null, invalid, or corrupted?" Then write tests to answer that question.
+
+## Maintain shipped analyzer and bundled assembly artifacts
+
+For package development, `npm run verify:shipped-analyzers` compares all four shipped compiler-input DLLs with fresh Release builds. `npm run verify:shipped-analyzers:fix` stages each replacement in a hidden directory before publishing it. A failed copy or replacement leaves that DLL and its importer metadata intact and returns failure. Earlier successful replacements in the same run remain published; retry the command after resolving the failure. Temporary directories are excluded from Unity imports.
+
+If you maintain the package's bundled assemblies, use the [dependency rebuild instructions](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md#rebuild-bundled-serialization-dependencies). The four BCL assemblies under `Runtime/Binaries/` use official NuGet versions and provenance recorded in the bundled BCL inventory.
 
 For more information on contributing to Unity Helpers, see the [Contributing guide](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md).

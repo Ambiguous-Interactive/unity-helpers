@@ -165,8 +165,8 @@ no period. Four `Excellent` ratings in this roster come from repositories that a
 quoted period with no source is exactly the failure this column is meant to avoid.
 
 Each generator declares its own value through `[RandomGeneratorMetadata(period: "...")]`, readable
-at run time as `RandomGeneratorMetadataRegistry.Snapshot(type).Period`. A contract test fails the
-build if a generator declares none, or if this table and the annotation disagree.
+at run time as `RandomGeneratorMetadataRegistry.Snapshot(type).Period`. The package
+validates this table against those annotations and requires every generator to declare metadata.
 
 Both `**` generators are rated `Excellent`: the scrambler leaves no weak output bit, so unlike the
 `+` scramblers they are safe for `NextBool` and low-bit masks.

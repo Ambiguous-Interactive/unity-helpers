@@ -1225,7 +1225,7 @@ void UpdateEffectTooltip(EffectType effectType)
 
 **Integration with Unity Helpers' Built-in Enum Utilities:**
 
-This package already includes high-performance `EnumDisplayNameAttribute` and `ToCachedName()` extensions (see `EnumExtensions.cs:437-478`). You can use these for better performance:
+Unity Helpers includes `EnumDisplayNameAttribute` and `ToCachedName()` extensions for cached enum labels. You can use these for better performance:
 
 ```csharp
 using WallstopStudios.UnityHelpers.Core.Attributes;

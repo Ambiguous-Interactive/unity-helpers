@@ -2107,13 +2107,6 @@ before the extracted texture is returned, so it matches the sprite as drawn. Tig
 pixels, because the actual transform cannot be determined. Disable tight packing on an atlas used for
 extraction.
 
-Native atlas probes on 2026-11-09 verified 30 packed,
-unrotated sprites against independent source-pixel gradients on Unity 6000.6.7f1. Rotation was
-enabled, but the packer used separate pages and produced no rotated sprites. The flip and half-turn
-paths are covered by native metadata fixtures that transform the source pixels and confirm the
-extraction restores them. The probe sources, results and process logs remain in ignored local
-storage.
-
 `ExtractSpriteRect` copies the sprite's `textureRect` region from its source sheet, so it reads a
 sprite out of a larger sheet without touching the sheet itself. The sheet must be readable, and a
 rect that leaves the sheet is reported as a logged null rather than an out-of-range read.
