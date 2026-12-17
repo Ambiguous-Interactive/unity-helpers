@@ -92,7 +92,7 @@ foreach ($version in @('2021.3.45f1', '6000.5.2f1', '6000.6.0f1')) {
         $arguments = @(New-UnityEditorPhaseArguments -Arguments @('-runTests', '-projectPath', 'owned project') `
             -TestCategory $category -TestFilter 'Owned.Fixture' -UnityVersion $version)
         $position = [Array]::IndexOf($arguments, '-refreshImportMode')
-        $expectedOverride = $version -ceq '6000.5.2f1'
+        $expectedOverride = $version -ceq '6000.5.2f1' -or $version -ceq '6000.6.0f1'
         if (($position -ge 0) -ne $expectedOverride) { throw 'Import-mode override escaped the affected version.' }
         if ($expectedOverride -and $arguments[$position + 1] -cne 'InProcess') { throw 'Affected phase lost in-process importing.' }
         if ($arguments[2] -cne 'owned project' -or $arguments[-1] -cne 'Owned.Fixture') { throw 'Import override changed existing arguments.' }
@@ -116,7 +116,7 @@ foreach ($UnityVersion in @('2021.3.45f1', '2022.3.45f1', '6000.5.2f1', '6000.6.
         Invoke-Expression $importAssignment.Extent.Text
         Invoke-Expression $importAssignment.Extent.Text
         $position = [Array]::IndexOf($Arguments, '-refreshImportMode')
-        $affected = $UnityVersion -ceq '6000.5.2f1'
+        $affected = $UnityVersion -ceq '6000.5.2f1' -or $UnityVersion -ceq '6000.6.0f1'
         if (($position -ge 0) -ne $affected -or $Arguments.Count -ne $(if ($affected) { 6 } else { 4 })) {
             throw 'Configure/build launch lost its version-scoped, idempotent import policy.'
         }

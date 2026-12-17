@@ -1286,9 +1286,10 @@ function New-UnityImportArguments {
     param([string[]]$Arguments, [string]$UnityVersion)
 
     # CI observed 6000.5 worker crashes during assembly reload; UUM-135237 also
-    # affects worker teardown during Editor shutdown.
-    # Keep importing the same assets, without starting the failing worker process.
-    if ($UnityVersion -match '^6000\.5\.' -and [Array]::IndexOf($Arguments, '-refreshImportMode') -lt 0) {
+    # affects worker teardown during Editor shutdown. 6000.6 reproduces the same
+    # asset-import-worker file-lock class (issue #1452), so keep importing the same
+    # assets in-process without starting the failing worker process.
+    if ($UnityVersion -match '^6000\.(5|6)\.' -and [Array]::IndexOf($Arguments, '-refreshImportMode') -lt 0) {
         return @($Arguments) + @('-refreshImportMode', 'InProcess')
     }
     return $Arguments
