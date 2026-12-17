@@ -861,6 +861,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.IsFalse(rendered, "Nothing renderable means no schema.");
             Assert.IsTrue(schema == null);
         }
+
+        [Test]
+        public void ContractMembershipRemainsNonInherited()
+        {
+            bool rendered = WProtoSchemaText.TryWriteSchema(
+                new[] { typeof(SchemaOptedOutDerivative) },
+                null,
+                null,
+                out string schema,
+                out IReadOnlyList<string> diagnostics
+            );
+
+            Assert.IsFalse(
+                rendered,
+                "WProtoContract is non-inherited; a derived opted-out type is not a contract."
+            );
+            Assert.IsTrue(schema == null);
+            Assert.IsEmpty(diagnostics);
+        }
     }
 
     [WProtoContract]
@@ -1068,6 +1087,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [WProtoMember(2)]
         public string BaseName;
     }
+
+    [WProtoNotSerialized]
+    public sealed class SchemaOptedOutDerivative : SchemaSelfDeclaredRoot { }
 
     [WProtoContract]
     [WProtoSubtype(typeof(SchemaSelfDeclaredRoot), 7)]
