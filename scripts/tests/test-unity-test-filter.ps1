@@ -99,10 +99,52 @@ foreach ($version in @('2021.3.45f1', '6000.5.2f1', '6000.6.0f1', '6000.6.7f1'))
     }
 }
 
+foreach ($functionName in @('Invoke-UnityObservedEditor', 'Invoke-UnityEditor')) {
+    $function = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq $functionName
+        }, $true)
+    $parameterNames = @($function.Body.ParamBlock.Parameters | ForEach-Object {
+            $_.Name.VariablePath.UserPath
+        })
+    if ($parameterNames -notcontains 'ConfigureOrBuild') {
+        throw "$functionName must accept configure/build launch classification."
+    }
+}
 $observedEditor = $ast.Find({
         param($node)
         $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-UnityObservedEditor'
     }, $true)
+$invokeEditor = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -eq 'Invoke-UnityEditor'
+    }, $true)
+if (-not $invokeEditor.Extent.Text.Contains('-ConfigureOrBuild:$ConfigureOrBuild')) {
+    throw 'Invoke-UnityEditor must forward configure/build classification to the observed launcher.'
+}
+foreach ($callerName in @(
+        'Invoke-UnityConfigurePass',
+        'Invoke-UnityStandaloneBuildDiagnostic',
+        'Invoke-StandaloneBuildWithAssetDatabaseRecovery'
+    )) {
+    $caller = $ast.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+            $node.Name -eq $callerName
+        }, $true)
+    if (-not $caller.Extent.Text.Contains('-ConfigureOrBuild')) {
+        throw "$callerName must classify its configure/build launch."
+    }
+}
+$testPhaseRetry = $ast.Find({
+        param($node)
+        $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+        $node.Name -eq 'Invoke-UnityEditorTestsWithPackageManagerRetry'
+    }, $true)
+if ($testPhaseRetry.Extent.Text.Contains('-ConfigureOrBuild')) {
+    throw 'EditMode/PlayMode test launches must not be classified as configure/build.'
+}
 $importAssignment = $observedEditor.Body.Find({
         param($node)
         $node -is [System.Management.Automation.Language.AssignmentStatementAst] -and
@@ -111,17 +153,23 @@ $importAssignment = $observedEditor.Body.Find({
     }, $true)
 if ($null -eq $importAssignment) { throw 'Observed editor launch must apply the import policy.' }
 foreach ($UnityVersion in @('2021.3.45f1', '2022.3.45f1', '6000.5.2f1', '6000.6.0f1', '6000.6.7f1')) {
-    foreach ($operation in @('-executeMethod', '-runTests')) {
-        $Arguments = @('-projectPath', 'owned project', $operation, 'Owned.Method')
-        Invoke-Expression $importAssignment.Extent.Text
-        Invoke-Expression $importAssignment.Extent.Text
-        $position = [Array]::IndexOf($Arguments, '-refreshImportMode')
-        $affected = $UnityVersion -in @('6000.5.2f1', '6000.6.0f1', '6000.6.7f1')
-        if (($position -ge 0) -ne $affected -or $Arguments.Count -ne $(if ($affected) { 6 } else { 4 })) {
-            throw 'Configure/build launch lost its version-scoped, idempotent import policy.'
+    foreach ($ConfigureOrBuild in @($false, $true)) {
+        foreach ($operation in @('-executeMethod', '-runTests')) {
+            $Arguments = @('-projectPath', 'owned project', $operation, 'Owned.Method')
+            Invoke-Expression $importAssignment.Extent.Text
+            Invoke-Expression $importAssignment.Extent.Text
+            $position = [Array]::IndexOf($Arguments, '-refreshImportMode')
+            $affected = if ($ConfigureOrBuild) {
+                $UnityVersion -in @('6000.5.2f1', '6000.6.0f1', '6000.6.7f1')
+            } else {
+                $UnityVersion -ceq '6000.5.2f1'
+            }
+            if (($position -ge 0) -ne $affected -or $Arguments.Count -ne $(if ($affected) { 6 } else { 4 })) {
+                throw 'Launch lost its version-and-phase-scoped, idempotent import policy.'
+            }
+            if ($affected -and $Arguments[$position + 1] -cne 'InProcess') { throw 'Affected launch must import in-process.' }
+            if ($Arguments[1] -cne 'owned project' -or $Arguments[3] -cne 'Owned.Method') { throw 'Import policy changed the launch selection.' }
         }
-        if ($affected -and $Arguments[$position + 1] -cne 'InProcess') { throw 'Affected launch must import in-process.' }
-        if ($Arguments[1] -cne 'owned project' -or $Arguments[3] -cne 'Owned.Method') { throw 'Import policy changed the launch selection.' }
     }
 }
 
