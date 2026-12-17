@@ -230,6 +230,202 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void SuppressionRemovalOfMissingEntryPreservesText()
+        {
+            ValidationFinding finding = Finding(ValidationSeverity.Error);
+            const string original = "unknown|other|field";
+            Assert.AreEqual(
+                original,
+                ValidationSuppressionFile.WithSuppression(original, finding, false)
+            );
+            Assert.AreEqual(
+                string.Empty,
+                ValidationSuppressionFile.WithSuppression(string.Empty, finding, false)
+            );
+            Assert.AreEqual(
+                string.Empty,
+                ValidationSuppressionFile.WithSuppression(finding.Id + "\n", finding, false)
+            );
+        }
+
+        [Test]
+        public void SuppressionRemovalPreservesUnmatchedLineEndings()
+        {
+            ValidationFinding finding = Finding(ValidationSeverity.Error);
+            const string crlf = "# comment\r\nunknown|other|field\r\n";
+            Assert.AreEqual(crlf, ValidationSuppressionFile.WithSuppression(crlf, finding, false));
+            Assert.AreEqual(
+                "unknown|other|field\r\n",
+                ValidationSuppressionFile.WithSuppression(
+                    "unknown|other|field\r\n" + finding.Id + "\r\n",
+                    finding,
+                    false
+                )
+            );
+            Assert.AreEqual(
+                "unknown|other|field\r",
+                ValidationSuppressionFile.WithSuppression(
+                    finding.Id + "\nunknown|other|field\r",
+                    finding,
+                    false
+                )
+            );
+        }
+
+        [Test]
+        public void SuppressionUnchangedTextAllocatesNothing()
+        {
+            ThreadAllocationCounter.IgnoreWhenUnavailable();
+            ValidationFinding finding = Finding(ValidationSeverity.Error);
+            const string absentEntry = "unknown|other|field\n";
+            string presentEntry = "# retained\n" + finding.Id + "\n";
+            Action removeMissing = () =>
+                ValidationSuppressionFile.WithSuppression(absentEntry, finding, false);
+            Action keepPresent = () =>
+                ValidationSuppressionFile.WithSuppression(presentEntry, finding, true);
+            Assert.That(ThreadAllocationCounter.MinimumAllocatedBytes(removeMissing), Is.Zero);
+            Assert.That(ThreadAllocationCounter.MinimumAllocatedBytes(keepPresent), Is.Zero);
+        }
+
+        [Test]
+        public void SuppressionRemovalLeavesOtherEntriesAndTrailingNewline()
+        {
+            ValidationFinding finding = Finding(ValidationSeverity.Error);
+            string original = "unknown|other|field\n" + finding.Id + "\n";
+            Assert.AreEqual(
+                "unknown|other|field\n",
+                ValidationSuppressionFile.WithSuppression(original, finding, false)
+            );
+            Assert.AreEqual(
+                "unknown|other|field\n",
+                ValidationSuppressionFile.WithSuppression(
+                    "unknown|other|field\n" + finding.Id,
+                    finding,
+                    false
+                )
+            );
+        }
+
+        [Test]
+        public void SuppressionChangeFromAbsentFileUndoesByRemovingFile()
+        {
+            string directory = Path.Combine(
+                Application.temporaryCachePath,
+                nameof(SuppressionChangeFromAbsentFileUndoesByRemovingFile)
+                    + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "ValidationSuppressions.txt");
+            try
+            {
+                ValidationFinding finding = Finding(ValidationSeverity.Error);
+                Assert.IsFalse(File.Exists(path));
+                Assert.IsTrue(
+                    ValidationSuppressionFile.TryChange(
+                        path,
+                        finding.Id,
+                        finding,
+                        true,
+                        out Func<string> undo,
+                        out string failure
+                    ),
+                    failure
+                );
+                Assert.IsTrue(File.Exists(path));
+                Assert.IsTrue(undo != null);
+                Assert.IsTrue(undo() == null);
+                Assert.IsFalse(File.Exists(path));
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public void SuppressionChangeFromAbsentFileRejectsStaleUndo()
+        {
+            string directory = Path.Combine(
+                Application.temporaryCachePath,
+                nameof(SuppressionChangeFromAbsentFileRejectsStaleUndo)
+                    + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "ValidationSuppressions.txt");
+            try
+            {
+                ValidationFinding finding = Finding(ValidationSeverity.Error);
+                Assert.IsTrue(
+                    ValidationSuppressionFile.TryChange(
+                        path,
+                        finding.Id,
+                        finding,
+                        true,
+                        out Func<string> undo,
+                        out string failure
+                    ),
+                    failure
+                );
+                Assert.IsTrue(undo != null);
+                File.WriteAllText(path, "newer-content\n");
+                Assert.IsTrue(undo() != null);
+                Assert.AreEqual("newer-content\n", File.ReadAllText(path));
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
+        public void SuppressionRemovalOnAbsentFileLeavesAbsentAndPreservesExistingFile()
+        {
+            string directory = Path.Combine(
+                Application.temporaryCachePath,
+                nameof(SuppressionRemovalOnAbsentFileLeavesAbsentAndPreservesExistingFile)
+                    + Guid.NewGuid().ToString("N")
+            );
+            Directory.CreateDirectory(directory);
+            string path = Path.Combine(directory, "ValidationSuppressions.txt");
+            try
+            {
+                ValidationFinding finding = Finding(ValidationSeverity.Error);
+                Assert.IsTrue(
+                    ValidationSuppressionFile.TryChange(
+                        path,
+                        finding.Id,
+                        null,
+                        false,
+                        out Func<string> undo,
+                        out string failure
+                    ),
+                    failure
+                );
+                Assert.IsTrue(undo == null);
+                Assert.IsFalse(File.Exists(path));
+
+                File.WriteAllText(path, "unknown|other|field");
+                Assert.IsTrue(
+                    ValidationSuppressionFile.TryChange(
+                        path,
+                        finding.Id,
+                        null,
+                        false,
+                        out undo,
+                        out failure
+                    ),
+                    failure
+                );
+                Assert.IsTrue(undo == null);
+                Assert.AreEqual("unknown|other|field", File.ReadAllText(path));
+            }
+            finally
+            {
+                Directory.Delete(directory, recursive: true);
+            }
+        }
+
+        [Test]
         public void SuppressionCompareThenReplacePreservesBothWritersAndRejectsObservedStaleUndo()
         {
             string path = Path.Combine(

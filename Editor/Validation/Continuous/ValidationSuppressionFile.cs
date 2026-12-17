@@ -82,7 +82,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 return false;
             }
 
-            undo = () => UndoChange(path, updated, previous);
+            undo = () =>
+                TryUndoChange(path, previousExists, updated, previous, out string undoFailure)
+                    ? null
+                    : undoFailure;
             failure = null;
             return true;
         }
@@ -94,53 +97,163 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
         )
         {
             string text = original ?? string.Empty;
-            ValidationSuppressions existing = ValidationSuppressions.Parse(text);
-            if (suppress)
+            if (!suppress)
             {
-                return existing.IsSuppressed(in finding)
-                    ? text
-                    : text
-                        + (text.EndsWith("\n", StringComparison.Ordinal) ? string.Empty : "\n")
-                        + ValidationSuppressions.Render(new[] { finding });
+                return WithoutSuppression(text, finding.Id);
             }
-            return WithoutSuppression(text, finding.Id);
+            if (ContainsSuppression(text, finding.Id))
+            {
+                return text;
+            }
+            return text
+                + (text.EndsWith("\n", StringComparison.Ordinal) ? string.Empty : "\n")
+                + ValidationSuppressions.Render(new[] { finding });
+        }
+
+        private static bool ContainsSuppression(string text, string id)
+        {
+            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(id))
+            {
+                return false;
+            }
+
+            ReadOnlySpan<char> remaining = text.AsSpan();
+            ReadOnlySpan<char> idSpan = id.AsSpan();
+            while (!remaining.IsEmpty)
+            {
+                int newline = remaining.IndexOf('\n');
+                ReadOnlySpan<char> line = newline < 0 ? remaining : remaining.Slice(0, newline);
+                remaining = newline < 0 ? ReadOnlySpan<char>.Empty : remaining.Slice(newline + 1);
+                if (0 <= newline && !line.IsEmpty && line[line.Length - 1] == '\r')
+                {
+                    line = line.Slice(0, line.Length - 1);
+                }
+                ReadOnlySpan<char> trimmed = line.Trim();
+                if (
+                    trimmed.IsEmpty
+                    || trimmed[0] == '#'
+                    || !trimmed.Equals(idSpan, StringComparison.Ordinal)
+                )
+                {
+                    continue;
+                }
+                return true;
+            }
+            return false;
         }
 
         private static string WithoutSuppression(string text, string id)
         {
-            using PooledResource<StringBuilder> remainingLease = Buffers.StringBuilder.Get(
-                out StringBuilder remaining
-            );
-            foreach (string line in text.Replace("\r\n", "\n").Split('\n'))
+            if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(id))
             {
-                if (!string.Equals(line.Trim(), id, StringComparison.Ordinal))
+                return text ?? string.Empty;
+            }
+
+            ReadOnlySpan<char> textSpan = text.AsSpan();
+            ReadOnlySpan<char> idSpan = id.AsSpan();
+            bool removed = false;
+            ReadOnlySpan<char> scan = textSpan;
+            while (!scan.IsEmpty)
+            {
+                int newline = scan.IndexOf('\n');
+                ReadOnlySpan<char> line = newline < 0 ? scan : scan.Slice(0, newline);
+                scan = newline < 0 ? ReadOnlySpan<char>.Empty : scan.Slice(newline + 1);
+                if (0 <= newline && !line.IsEmpty && line[line.Length - 1] == '\r')
                 {
-                    remaining.Append(line).Append('\n');
+                    line = line.Slice(0, line.Length - 1);
+                }
+                if (line.Trim().Equals(idSpan, StringComparison.Ordinal))
+                {
+                    removed = true;
+                    break;
                 }
             }
-            return remaining.ToString();
+            if (!removed)
+            {
+                return text;
+            }
+
+            using PooledResource<StringBuilder> remainingLease = Buffers.StringBuilder.Get(
+                out StringBuilder remainingText
+            );
+            ReadOnlySpan<char> remaining = textSpan;
+            while (!remaining.IsEmpty)
+            {
+                int newline = remaining.IndexOf('\n');
+                ReadOnlySpan<char> line = newline < 0 ? remaining : remaining.Slice(0, newline);
+                bool hasNewline = 0 <= newline;
+                bool carriageReturn = hasNewline && !line.IsEmpty && line[line.Length - 1] == '\r';
+                remaining = hasNewline ? remaining.Slice(newline + 1) : ReadOnlySpan<char>.Empty;
+                if (carriageReturn)
+                {
+                    line = line.Slice(0, line.Length - 1);
+                }
+                if (!line.Trim().Equals(idSpan, StringComparison.Ordinal))
+                {
+                    remainingText.Append(line);
+                    if (hasNewline)
+                    {
+                        if (carriageReturn)
+                        {
+                            remainingText.Append('\r');
+                        }
+                        remainingText.Append('\n');
+                    }
+                }
+            }
+            return remainingText.ToString();
         }
 
-        private static string UndoChange(string path, string updated, string previous)
+        private static bool TryUndoChange(
+            string path,
+            bool previousExists,
+            string updated,
+            string previous,
+            out string failure
+        )
         {
-            if (
-                !DurableFile.TryCompareThenReplaceAllText(
-                    path,
-                    true,
-                    updated,
-                    previous,
-                    out bool undone,
-                    out Exception undoError
-                )
-            )
+            bool undone;
+            Exception undoError;
+            if (previousExists)
             {
-                return "Could not undo suppression: " + undoError.Message;
+                if (
+                    !DurableFile.TryCompareThenReplaceAllText(
+                        path,
+                        true,
+                        updated,
+                        previous,
+                        out undone,
+                        out undoError
+                    )
+                )
+                {
+                    failure = "Could not undo suppression: " + undoError.Message;
+                    return false;
+                }
+            }
+            else
+            {
+                if (
+                    !DurableFile.TryCompareThenDeleteAllText(
+                        path,
+                        true,
+                        updated,
+                        out undone,
+                        out undoError
+                    )
+                )
+                {
+                    failure = "Could not undo suppression: " + undoError.Message;
+                    return false;
+                }
             }
             if (!undone)
             {
-                return ConflictMessage;
+                failure = ConflictMessage;
+                return false;
             }
-            return null;
+            failure = null;
+            return true;
         }
     }
 #endif
