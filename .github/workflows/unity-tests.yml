@@ -130,9 +130,9 @@ permissions:
 # evidence, releases the organization lock, and requires confirmed cleanup before the job ends.
 concurrency:
   group: >-
-    unity-tests-${{ github.event_name == 'push' && github.sha || github.event.pull_request.number ||
-    github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' &&
-    format('-native-readback-{0}', github.run_id) || '' }}
+    unity-tests-${{ github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' &&
+    format('native-readback-{0}-{1}', github.ref, github.run_id) || github.event_name == 'push' &&
+    github.sha || github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -553,9 +553,9 @@ jobs:
     timeout-minutes: 3
     concurrency:
       group: >-
-        ${{ github.workflow }}-runner-preflight-${{ github.event_name == 'push' && github.sha ||
-        github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '' &&
-        format('-native-readback-{0}', github.run_id) || '' }}
+        ${{ github.workflow }}-runner-preflight-${{ github.event_name == 'workflow_dispatch' &&
+        inputs.native-readback-run-id != '' && format('native-readback-{0}-{1}', github.ref,
+        github.run_id) || github.event_name == 'push' && github.sha || github.ref }}
       cancel-in-progress: true
     steps:
       - name: Require the original runner for historical readback

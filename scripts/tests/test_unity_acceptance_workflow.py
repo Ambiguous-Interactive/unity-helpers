@@ -774,9 +774,14 @@ def test_wproto_only_workflow_controls() -> None:
     for mode in ("EDITMODE", "PLAYMODE"):
         for stage in ("RUN", "VERIFY", "REDACT", "UPLOAD"):
             assert re.search(rf'^          {mode}_{stage}: "skipped"$', only_gate, re.MULTILINE)
-    for stage in ("RUN", "VERIFY", "REDACT", "UPLOAD"):
+    for stage, step_id in (
+        ("RUN", "run_proto_only"),
+        ("VERIFY", "verify_proto_only"),
+        ("REDACT", "redact_proto_only"),
+        ("UPLOAD", "upload_proto_only"),
+    ):
         assert re.search(
-            rf"^          STANDALONE_{stage}: \$\{{\{{ steps\.\w+_proto_only\.outcome \}}\}}$",
+            rf"^          STANDALONE_{stage}: \$\{{\{{ steps\.{step_id}\.outcome \}}\}}$",
             only_gate,
             re.MULTILINE,
         )
@@ -894,9 +899,13 @@ def test_historical_readback_controls() -> None:
     assert ordinary_group == "unity-tests-refs/heads/feature"
     group_inputs["native-readback-run-id"] = "39132725629"
     first_readback_group = render_group(concurrency_group, group_context)
-    assert first_readback_group != ordinary_group
+    assert first_readback_group == "unity-tests-native-readback-refs/heads/feature-100"
     cast("dict[str, object]", group_context["github"])["run_id"] = "101"
-    assert render_group(concurrency_group, group_context) != first_readback_group
+    assert (
+        render_group(concurrency_group, group_context)
+        == "unity-tests-native-readback-refs/heads/feature-101"
+    )
+    assert first_readback_group != ordinary_group
     historical_steps = split_steps(historical_job)
 
     def historical_step(name: str) -> str:
@@ -1030,7 +1039,10 @@ def test_historical_readback_controls() -> None:
     normal_preflight_group = render_group(preflight_group, preflight_context)
     assert normal_preflight_group == "Unity Tests-runner-preflight-refs/heads/feature"
     cast("dict[str, object]", preflight_context["inputs"])["native-readback-run-id"] = "39132725629"
-    assert render_group(preflight_group, preflight_context) != normal_preflight_group
+    assert (
+        render_group(preflight_group, preflight_context)
+        == "Unity Tests-runner-preflight-native-readback-refs/heads/feature-101"
+    )
     for event in ("push", "pull_request", "workflow_dispatch"):
         for request in ("", "39132725629"):
             context = {
@@ -1044,25 +1056,61 @@ def test_historical_readback_controls() -> None:
                 },
                 "inputs": {"native-readback-run-id": request},
             }
-            suffix = (
-                "-native-readback-456" if event == "workflow_dispatch" and request != "" else ""
+            readback = event == "workflow_dispatch" and request != ""
+            base = (
+                "source-sha"
+                if event == "push"
+                else "42"
+                if event == "pull_request"
+                else "refs/heads/feature"
             )
+            preflight_base = "source-sha" if event == "push" else "refs/heads/feature"
             assert render_group(concurrency_group, context) == (
-                "unity-tests-"
-                + (
-                    "source-sha"
-                    if event == "push"
-                    else "42"
-                    if event == "pull_request"
-                    else "refs/heads/feature"
-                )
-                + suffix
+                "unity-tests-native-readback-refs/heads/feature-456"
+                if readback
+                else "unity-tests-" + base
             )
             assert render_group(preflight_group, context) == (
-                "Unity Tests-runner-preflight-"
-                + ("source-sha" if event == "push" else "refs/heads/feature")
-                + suffix
+                "Unity Tests-runner-preflight-native-readback-refs/heads/feature-456"
+                if readback
+                else "Unity Tests-runner-preflight-" + preflight_base
             )
+    readback_context: dict[str, object] = {
+        "github": {
+            "event_name": "workflow_dispatch",
+            "workflow": "Unity Tests",
+            "sha": "source-sha",
+            "ref": "refs/heads/feature",
+            "run_id": "456",
+            "event": {"pull_request": {}},
+        },
+        "inputs": {"native-readback-run-id": "39132725629"},
+    }
+    collision_context: dict[str, object] = {
+        "github": {
+            "event_name": "workflow_dispatch",
+            "workflow": "Unity Tests",
+            "sha": "source-sha",
+            "ref": "refs/heads/feature-native-readback-456",
+            "run_id": "456",
+            "event": {"pull_request": {}},
+        },
+        "inputs": {"native-readback-run-id": ""},
+    }
+    readback_top = render_group(concurrency_group, readback_context)
+    readback_preflight = render_group(preflight_group, readback_context)
+    assert readback_top == "unity-tests-native-readback-refs/heads/feature-456"
+    assert (
+        readback_preflight == "Unity Tests-runner-preflight-native-readback-refs/heads/feature-456"
+    )
+    collision_top = render_group(concurrency_group, collision_context)
+    collision_preflight = render_group(preflight_group, collision_context)
+    assert collision_top == "unity-tests-refs/heads/feature-native-readback-456"
+    assert (
+        collision_preflight == "Unity Tests-runner-preflight-refs/heads/feature-native-readback-456"
+    )
+    assert collision_top != readback_top
+    assert collision_preflight != readback_preflight
     assert re.search(r"continue-on-error:", historical_job) is None
     for name, input_id, build in (
         ("Read historical acceptance process evidence", "readback_acceptance_input", False),
@@ -1157,41 +1205,49 @@ def test_native_build_diagnostic_controls() -> None:
                         for cancelled in (False, True):
                             for acquired in ("false", "true"):
                                 for standalone in ("skipped", "failure", "success"):
-                                    for setup in ("skipped", "failure", "success"):
-                                        context: dict[str, object] = {
-                                            "github": {"event_name": event},
-                                            "inputs": {
-                                                "native-diagnostics": requested,
-                                                "test-mode": mode,
-                                                "acceptance": acceptance,
-                                            },
-                                            "matrix": {"unity-version": version},
-                                            "cancelled": cancelled,
-                                            "steps": {
-                                                "unity_lock": {"outputs": {"acquired": acquired}},
-                                                "run_standalone": {"outcome": standalone},
-                                                "native_build_python": {"outcome": setup},
-                                                "acceptance_node": {"outcome": setup},
-                                            },
-                                        }
-                                        selected = (
-                                            event == "workflow_dispatch"
-                                            and requested is True
-                                            and mode == "standalone"
-                                            and acceptance == "none"
-                                            and version == "6000.6.0f1"
-                                            and not cancelled
-                                            and acquired == "true"
-                                            and standalone == "success"
-                                        )
-                                        assert truthy(python_when(context)) == selected, (
-                                            f"Python build setup predicate: {json_text(context)}"
-                                        )
-                                        assert truthy(capture_when(context)) == (
-                                            selected and setup == "success"
-                                        ), f"Capture build predicate: {json_text(context)}"
-                                        native_build_controls += 2
-    assert native_build_controls == 31104
+                                    for python_setup in ("skipped", "failure", "success"):
+                                        for node_setup in ("skipped", "failure", "success"):
+                                            context: dict[str, object] = {
+                                                "github": {"event_name": event},
+                                                "inputs": {
+                                                    "native-diagnostics": requested,
+                                                    "test-mode": mode,
+                                                    "acceptance": acceptance,
+                                                },
+                                                "matrix": {"unity-version": version},
+                                                "cancelled": cancelled,
+                                                "steps": {
+                                                    "unity_lock": {
+                                                        "outputs": {"acquired": acquired}
+                                                    },
+                                                    "run_standalone": {"outcome": standalone},
+                                                    "native_build_python": {
+                                                        "outcome": python_setup
+                                                    },
+                                                    "acceptance_node": {"outcome": node_setup},
+                                                },
+                                            }
+                                            selected = (
+                                                event == "workflow_dispatch"
+                                                and requested is True
+                                                and mode == "standalone"
+                                                and acceptance == "none"
+                                                and version == "6000.6.0f1"
+                                                and not cancelled
+                                                and acquired == "true"
+                                                and standalone == "success"
+                                            )
+                                            assert truthy(python_when(context)) == selected, (
+                                                f"Python build setup predicate: "
+                                                f"{json_text(context)}"
+                                            )
+                                            assert truthy(capture_when(context)) == (
+                                                selected
+                                                and python_setup == "success"
+                                                and node_setup == "success"
+                                            ), f"Capture build predicate: {json_text(context)}"
+                                            native_build_controls += 2
+    assert native_build_controls == 93312
     print(
         f"{native_build_controls} build-only native diagnostic predicate and wiring controls "
         "passed."
@@ -1480,6 +1536,9 @@ def test_historical_aggregate_controls() -> None:
             if split_aggregate
             else [("", "", "", True, True)]
         )
+        env_without_unity_skipped = {
+            key: value for key, value in os.environ.items() if key != "UNITY_SKIPPED"
+        }
         lane_match = re.search(
             r"^          LANE_SELECTED: >-\n((?: {12}[^\n]+\n)+)", block, re.MULTILINE
         )
@@ -1500,34 +1559,38 @@ def test_historical_aggregate_controls() -> None:
             for fork, dependabot in ((False, False), (True, False), (False, True)):
                 for preflight in outcomes:
                     for licensed in outcomes:
-                        accepted = (
-                            preflight == "skipped" and licensed == "skipped"
-                            if fork or dependabot
-                            else preflight == "success"
-                            and licensed == ("success" if expected_selection else "skipped")
-                        )
-                        result = subprocess.run(
-                            [bash, "-c", program],
-                            env={
-                                **os.environ,
-                                "FORK_PR": js_bool(fork),
-                                "DEPENDABOT_PR": js_bool(dependabot),
-                                "RUNNER_PREFLIGHT_RESULT": preflight,
-                                "UNITY_TESTS_RESULT": licensed,
-                                "LANE_SELECTED": js_bool(lane_selected),
-                            },
-                            capture_output=True,
-                            text=True,
-                            check=False,
-                            timeout=20,
-                        )
-                        assert (result.returncode == 0) == accepted, (
-                            f"{name}: "
-                            f"{json.dumps({'event': event, 'request': request, 'combined': combined, 'fork': fork, 'dependabot': dependabot, 'preflight': preflight, 'licensed': licensed})}: "
-                            f"{result.stderr}"
-                        )
-                        historical_aggregate_controls += 1
-    assert historical_aggregate_controls == 432
+                        for unity_skipped in (False, True):
+                            if fork or dependabot:
+                                accepted = preflight == "skipped" and licensed == "skipped"
+                            elif unity_skipped and not split_aggregate:
+                                accepted = preflight == "success" and licensed == "skipped"
+                            else:
+                                accepted = preflight == "success" and licensed == (
+                                    "success" if expected_selection else "skipped"
+                                )
+                            result = subprocess.run(
+                                [bash, "-c", program],
+                                env={
+                                    **env_without_unity_skipped,
+                                    "FORK_PR": js_bool(fork),
+                                    "DEPENDABOT_PR": js_bool(dependabot),
+                                    "RUNNER_PREFLIGHT_RESULT": preflight,
+                                    "UNITY_TESTS_RESULT": licensed,
+                                    "LANE_SELECTED": js_bool(lane_selected),
+                                    "UNITY_SKIPPED": js_bool(unity_skipped),
+                                },
+                                capture_output=True,
+                                text=True,
+                                check=False,
+                                timeout=20,
+                            )
+                            assert (result.returncode == 0) == accepted, (
+                                f"{name}: "
+                                f"{json.dumps({'event': event, 'request': request, 'combined': combined, 'fork': fork, 'dependabot': dependabot, 'preflight': preflight, 'licensed': licensed, 'unity_skipped': unity_skipped})}: "
+                                f"{result.stderr}"
+                            )
+                            historical_aggregate_controls += 1
+    assert historical_aggregate_controls == 816
     print(
         f"{historical_aggregate_controls} diagnostic exclusion and executed qualification "
         "result controls passed."

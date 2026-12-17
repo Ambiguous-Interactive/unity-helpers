@@ -101,6 +101,11 @@ def test_no_run_cancels_an_active_licensed_run() -> None:
         pytest.param("github.missing == ''", True, id="missing-compared-with-empty-string"),
         pytest.param("null == ''", True, id="null-compared-with-empty-string"),
         pytest.param("github.missing != ''", False, id="missing-not-equal-empty-string"),
+        pytest.param("null == ' 0 '", True, id="null-compared-with-padded-zero"),
+        pytest.param("null == '\t0\n'", True, id="null-compared-with-whitespace-zero"),
+        pytest.param("null == ' 1 '", False, id="null-compared-with-padded-one"),
+        pytest.param("null == '  '", True, id="null-compared-with-whitespace-only"),
+        pytest.param("toJSON(null)", "null", id="to-json-null"),
         pytest.param("always()", True, id="always"),
     ],
 )
@@ -137,6 +142,39 @@ def test_evaluator_status_helpers_read_context(
     assert evaluate(expression, context) == expected
 
 
+def test_evaluator_short_circuits_unselected_operands() -> None:
+    assert (
+        evaluate(
+            "github.event_name != 'pull_request' || "
+            "contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')",
+            {"github": {"event_name": "push"}},
+        )
+        is True
+    )
+    assert evaluate("false && fromJSON('[not json')", {}) is False
+    assert evaluate("true || fromJSON('[not json')", {}) is True
+    assert evaluate("true || startsWith(false, 'f')", {}) is True
+    assert evaluate("'left' || fromJSON('[not json')", {}) == "left"
+    assert evaluate("'' && fromJSON('[not json')", {}) == ""
+    assert evaluate("true || github.object", {"github": {"object": {"a": 1}}}) is True
+    for expression in (
+        "true && fromJSON('[not json')",
+        "false || fromJSON('[not json')",
+        "false || startsWith(false, 'f')",
+        "false || github.object",
+    ):
+        with pytest.raises(ValueError, match=r"."):
+            evaluate(expression, {"github": {"object": {"a": 1}}})
+    for expression in (
+        "true || toJSON(,)",
+        "true || startsWith('a')",
+        "true || unknown()",
+        "false && (",
+    ):
+        with pytest.raises(ValueError, match=r"."):
+            evaluate(expression, {})
+
+
 @pytest.mark.parametrize(
     "value",
     [
@@ -158,6 +196,7 @@ def test_evaluator_does_not_coerce_unicode_digits_to_zero(value: str) -> None:
         "fromJSON('[1]')",
         "fromJSON('[null]')",
         "toJSON()",
+        "toJSON(,)",
         "always('x')",
         "cancelled(true)",
         "success('yes')",

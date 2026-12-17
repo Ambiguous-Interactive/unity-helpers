@@ -6,9 +6,9 @@ value against a non-numeric string), `!`, `&&`, `||`, parentheses, and the `star
 `contains`, `format`, `fromJSON`, `toJSON`, `always`, `cancelled`, `success` and `failure`
 functions. Semantics follow
 https://docs.github.com/actions/reference/workflows-and-actions/expressions: `&&` and `||`
-return an operand, string comparison and `startsWith` ignore case, and a missing property is
-null. Anything else raises ValueError, so a test can never pass on an expression it did not
-understand.
+short-circuit and return an operand, string comparison and `startsWith` ignore case, and a
+missing property is null. Anything else raises ValueError, so a test can never pass on an
+expression it did not understand.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ Value = str | bool | int | None | tuple[str, ...]
 LEXEME = re.compile(r"\s*(?:('(?:[^']|'')*')|(&&|\|\||==|!=|[!(),])|(-?[0-9]+)|([A-Za-z_][\w.-]*))")
 JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
 INTEGER = re.compile(r"-?[0-9]+")
+CONTEXT_PATH = re.compile(r"[A-Za-z_][\w.-]*")
 
 
 def split_lexemes(expression: str) -> list[str]:
@@ -47,13 +48,13 @@ def truthy(value: Value) -> bool:
 
 
 def equals_missing_string(value: str) -> bool:
-    # GitHub coerces null to 0 and a string to its JSON number value or NaN.
-    # Empty string is the documented exception and converts to 0.
-    if value == "":
+    # GitHub trims strings and coerces them to a JSON number or NaN; empty is 0.
+    trimmed = value.strip()
+    if trimmed == "":
         return True
-    if JSON_NUMBER.fullmatch(value) is None:
+    if JSON_NUMBER.fullmatch(trimmed) is None:
         return False
-    return float(value) == 0
+    return float(trimmed) == 0
 
 
 def equal(left: Value, right: Value) -> bool:
@@ -105,58 +106,71 @@ class Parser:
         return lexeme
 
     def parse(self) -> Value:
-        value = self.disjunction()
+        value = self.disjunction(True)
         if self.peek() is not None:
             raise ValueError(f"Unexpected trailing lexeme {self.peek()!r}.")
         return value
 
-    def disjunction(self) -> Value:
-        value = self.conjunction()
+    def disjunction(self, evaluate: bool = True) -> Value:
+        value = self.conjunction(evaluate)
         while self.peek() == "||":
             self.take()
-            right = self.conjunction()
-            value = value if truthy(value) else right
-        return value
+            if evaluate and truthy(value):
+                self.conjunction(False)
+            else:
+                right = self.conjunction(evaluate)
+                if evaluate:
+                    value = value if truthy(value) else right
+        return value if evaluate else None
 
-    def conjunction(self) -> Value:
-        value = self.comparison()
+    def conjunction(self, evaluate: bool = True) -> Value:
+        value = self.comparison(evaluate)
         while self.peek() == "&&":
             self.take()
-            right = self.comparison()
-            value = right if truthy(value) else value
-        return value
+            if evaluate and not truthy(value):
+                self.comparison(False)
+            else:
+                right = self.comparison(evaluate)
+                if evaluate:
+                    value = right if truthy(value) else value
+        return value if evaluate else None
 
-    def comparison(self) -> Value:
-        value = self.unary()
+    def comparison(self, evaluate: bool = True) -> Value:
+        value = self.unary(evaluate)
         while self.peek() in ("==", "!="):
             operator = self.take()
-            same = equal(value, self.unary())
-            value = same if operator == "==" else not same
-        return value
+            right = self.unary(evaluate)
+            if evaluate:
+                same = equal(value, right)
+                value = same if operator == "==" else not same
+        return value if evaluate else None
 
-    def unary(self) -> Value:
+    def unary(self, evaluate: bool = True) -> Value:
         if self.peek() == "!":
             self.take()
-            return not truthy(self.unary())
-        return self.primary()
+            operand = self.unary(evaluate)
+            return not truthy(operand) if evaluate else None
+        return self.primary(evaluate)
 
-    def primary(self) -> Value:
+    def primary(self, evaluate: bool = True) -> Value:
         lexeme = self.take()
         if lexeme == "(":
-            value = self.disjunction()
+            value = self.disjunction(evaluate)
             self.take(")")
-            return value
+            return value if evaluate else None
         if lexeme.startswith("'"):
-            return lexeme[1:-1].replace("''", "'")
+            return lexeme[1:-1].replace("''", "'") if evaluate else None
         if lexeme in ("true", "false"):
-            return lexeme == "true"
+            return (lexeme == "true") if evaluate else None
         if lexeme == "null":
             return None
         if INTEGER.fullmatch(lexeme):
-            return int(lexeme)
+            return int(lexeme) if evaluate else None
+        if CONTEXT_PATH.fullmatch(lexeme) is None:
+            raise ValueError(f"Unsupported expression text: {lexeme!r}")
         if self.peek() == "(":
-            return self.call(lexeme)
-        return self.lookup(lexeme)
+            return self.call(lexeme, evaluate)
+        return self.lookup(lexeme) if evaluate else None
 
     def status(self, name: str) -> bool:
         value: object = self.context.get(name, False)
@@ -166,23 +180,38 @@ class Parser:
             return True
         raise ValueError(f"Context status {name} is not a boolean.")
 
-    def call(self, name: str) -> Value:
+    @staticmethod
+    def require_arity(name: str, actual: int, expected: int) -> None:
+        if actual != expected:
+            raise ValueError(f"Unsupported function {name} with {actual} argument(s).")
+
+    def call(self, name: str, evaluate: bool = True) -> Value:
         self.take("(")
         arguments: list[Value] = []
         if self.peek() != ")":
-            arguments.append(self.disjunction())
+            arguments.append(self.disjunction(evaluate))
             while self.peek() == ",":
                 self.take()
-                arguments.append(self.disjunction())
+                arguments.append(self.disjunction(evaluate))
         self.take(")")
-        if name == "startsWith" and len(arguments) == 2:
+        if name == "startsWith":
+            self.require_arity(name, len(arguments), 2)
+            if not evaluate:
+                return None
             return text(arguments[0]).casefold().startswith(text(arguments[1]).casefold())
-        if name == "contains" and len(arguments) == 2:
+        if name == "contains":
+            self.require_arity(name, len(arguments), 2)
+            if not evaluate:
+                return None
             item = text(arguments[1]).casefold()
             if isinstance(arguments[0], tuple):
                 return any(element.casefold() == item for element in arguments[0])
             return item in text(arguments[0]).casefold()
-        if name == "format" and len(arguments) >= 1:
+        if name == "format":
+            if len(arguments) < 1:
+                raise ValueError(f"Unsupported function {name} with {len(arguments)} argument(s).")
+            if not evaluate:
+                return None
             template = text(arguments[0])
             if "{{" in template or "}}" in template:
                 raise ValueError("Unsupported escaped braces in format().")
@@ -192,21 +221,29 @@ class Parser:
             if "{" in remainder or "}" in remainder or any(i >= len(values) for i in placeholders):
                 raise ValueError(f"Unsupported format string {template!r}.")
             return re.sub(r"\{(\d+)\}", lambda match: values[int(match[1])], template)
-        if name == "fromJSON" and len(arguments) == 1:
+        if name == "fromJSON":
+            self.require_arity(name, len(arguments), 1)
+            if not evaluate:
+                return None
             raw = text(arguments[0])
             try:
                 payload: object = json.loads(raw)
             except json.JSONDecodeError as error:
                 raise ValueError(f"Unsupported fromJSON text {raw!r}.") from error
             return json_to_value(payload)
-        if name == "toJSON" and len(arguments) == 1:
+        if name == "toJSON":
+            self.require_arity(name, len(arguments), 1)
+            if not evaluate:
+                return None
             argument = arguments[0]
             encoded: object = list(argument) if isinstance(argument, tuple) else argument
             return json.dumps(encoded, ensure_ascii=False, separators=(",", ":"))
-        if name == "always" and not arguments:
-            return True
-        if name in ("cancelled", "success", "failure") and not arguments:
-            return self.status(name)
+        if name == "always":
+            self.require_arity(name, len(arguments), 0)
+            return True if evaluate else None
+        if name in ("cancelled", "success", "failure"):
+            self.require_arity(name, len(arguments), 0)
+            return self.status(name) if evaluate else None
         raise ValueError(f"Unsupported function {name} with {len(arguments)} argument(s).")
 
     def lookup(self, path: str) -> Value:
