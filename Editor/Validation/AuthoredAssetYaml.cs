@@ -437,8 +437,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     continue;
                 }
                 scalarIndent = -1;
+                ReadOnlySpan<char> lineSpan = line.AsSpan();
                 bool marker =
-                    line[indent] == '-' && (line.Length == indent + 1 || line[indent + 1] == ' ');
+                    lineSpan[indent] == '-'
+                    && (lineSpan.Length == indent + 1 || lineSpan[indent + 1] == ' ');
                 int contentColumn = indent;
                 if (marker)
                 {
@@ -446,19 +448,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     {
                         ++count;
                     }
-                    contentColumn = Math.Min(indent + ColumnStep, line.Length);
+                    contentColumn = Math.Min(indent + ColumnStep, lineSpan.Length);
                 }
-                if (line.IndexOf('|') < 0 && line.IndexOf('>') < 0)
+                if (lineSpan.IndexOf('|') < 0 && lineSpan.IndexOf('>') < 0)
                 {
                     continue;
                 }
-                string content = line.Substring(contentColumn).Trim();
+                ReadOnlySpan<char> content = lineSpan.Slice(contentColumn).Trim();
                 if (marker && IsBlockScalarIndicator(content))
                 {
                     scalarIndent = indent;
                 }
                 else if (
-                    TrySplitEntry(content, out _, out string value) && IsBlockScalarIndicator(value)
+                    TrySplitEntry(content, out _, out ReadOnlySpan<char> value)
+                    && IsBlockScalarIndicator(value)
                 )
                 {
                     scalarIndent = contentColumn;
@@ -627,14 +630,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             {
                 return string.Empty;
             }
-            string content = line.Trim();
-            if (content.Length == 1 && content[0] == '-')
+            ReadOnlySpan<char> content = KeyOf(line.AsSpan());
+            if (content.IsEmpty)
             {
                 return string.Empty;
             }
-            return content.StartsWith("- ", StringComparison.Ordinal)
-                ? content.Substring(ColumnStep).Trim()
-                : content;
+            return content.Length == line.Length ? line : content.ToString();
         }
 
         /// <summary>Reads the first direct field of a Unity document, without matching nested names.</summary>
@@ -968,6 +969,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             return JoinDirectChildValues(document.Entries, parent);
         }
 
+        internal static ReadOnlySpan<char> KeyOf(ReadOnlySpan<char> line)
+        {
+            ReadOnlySpan<char> content = line.Trim();
+            if (content.Length == 1 && content[0] == '-')
+            {
+                return ReadOnlySpan<char>.Empty;
+            }
+            return ColumnStep <= content.Length && content[0] == '-' && content[1] == ' '
+                ? content.Slice(ColumnStep).Trim()
+                : content;
+        }
+
         internal static bool TryGetOnlyDirectField(
             AuthoredAssetDocument document,
             string field,
@@ -985,43 +998,73 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
         internal static bool TrySplitEntry(string content, out string key, out string inlineValue)
         {
-            if (string.IsNullOrWhiteSpace(content))
+            if (content == null)
             {
                 key = null;
                 inlineValue = string.Empty;
                 return false;
             }
 
+            if (
+                !TrySplitEntry(
+                    content.AsSpan(),
+                    out ReadOnlySpan<char> keySpan,
+                    out ReadOnlySpan<char> inlineValueSpan
+                )
+            )
+            {
+                key = null;
+                inlineValue = string.Empty;
+                return false;
+            }
+
+            key = keySpan.ToString();
+            inlineValue = inlineValueSpan.ToString();
+            return true;
+        }
+
+        internal static bool TrySplitEntry(
+            ReadOnlySpan<char> content,
+            out ReadOnlySpan<char> key,
+            out ReadOnlySpan<char> inlineValue
+        )
+        {
+            if (content.IsEmpty)
+            {
+                key = ReadOnlySpan<char>.Empty;
+                inlineValue = ReadOnlySpan<char>.Empty;
+                return false;
+            }
+
+            int contentLength = content.Length;
             char quote = content[0];
             if (quote == '\'' || quote == '"')
             {
-                int quotedContentLength = content.Length;
                 int closingQuote = 1;
-                while (closingQuote < quotedContentLength && IsKeyCharacter(content[closingQuote]))
+                while (closingQuote < contentLength && IsKeyCharacter(content[closingQuote]))
                 {
                     ++closingQuote;
                 }
 
                 if (
                     closingQuote <= 1
-                    || quotedContentLength <= closingQuote + 1
+                    || contentLength <= closingQuote + 1
                     || content[closingQuote] != quote
                     || content[closingQuote + 1] != ':'
-                    || (closingQuote + 2 < quotedContentLength && content[closingQuote + 2] != ' ')
+                    || (closingQuote + 2 < contentLength && content[closingQuote + 2] != ' ')
                 )
                 {
-                    key = null;
-                    inlineValue = string.Empty;
+                    key = ReadOnlySpan<char>.Empty;
+                    inlineValue = ReadOnlySpan<char>.Empty;
                     return false;
                 }
 
-                key = content.Substring(1, closingQuote - 1);
-                inlineValue = content.Substring(closingQuote + 2).Trim();
+                key = content.Slice(1, closingQuote - 1);
+                inlineValue = content.Slice(closingQuote + 2).Trim();
                 return true;
             }
 
             int separator = -1;
-            int contentLength = content.Length;
             for (int index = 0; index < contentLength; ++index)
             {
                 char character = content[index];
@@ -1038,21 +1081,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
                 if (!IsKeyCharacter(character))
                 {
-                    key = null;
-                    inlineValue = string.Empty;
+                    key = ReadOnlySpan<char>.Empty;
+                    inlineValue = ReadOnlySpan<char>.Empty;
                     return false;
                 }
             }
 
             if (separator <= 0)
             {
-                key = null;
-                inlineValue = string.Empty;
+                key = ReadOnlySpan<char>.Empty;
+                inlineValue = ReadOnlySpan<char>.Empty;
                 return false;
             }
 
-            key = content.Substring(0, separator);
-            inlineValue = content.Substring(separator + 1).Trim();
+            key = content.Slice(0, separator);
+            inlineValue = content.Slice(separator + 1).Trim();
             return true;
         }
 
@@ -1157,7 +1200,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             out bool hasFileId
         )
         {
-            if (string.IsNullOrWhiteSpace(value))
+            if (value == null)
             {
                 fileId = 0;
                 guid = null;
@@ -1165,46 +1208,64 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
 
-            int length = value.Length;
-            int trimStart = 0;
-            while (trimStart < length && char.IsWhiteSpace(value[trimStart]))
-            {
-                ++trimStart;
-            }
-
-            int trimEnd = length;
-            while (trimStart < trimEnd && char.IsWhiteSpace(value[trimEnd - 1]))
-            {
-                --trimEnd;
-            }
-
-            int trimmedLength = trimEnd - trimStart;
-            if (trimmedLength < 2 || value[trimStart] != '{' || value[trimEnd - 1] != '}')
+            if (
+                !TryParseObjectReference(
+                    value.AsSpan(),
+                    out fileId,
+                    out ReadOnlySpan<char> guidSpan,
+                    out bool hasGuid,
+                    out hasFileId
+                )
+            )
             {
                 fileId = 0;
                 guid = null;
+                hasFileId = false;
+                return false;
+            }
+
+            guid = hasGuid ? guidSpan.ToString() : null;
+            return true;
+        }
+
+        private static bool TryParseObjectReference(
+            ReadOnlySpan<char> value,
+            out long fileId,
+            out ReadOnlySpan<char> guid,
+            out bool hasGuid,
+            out bool hasFileId
+        )
+        {
+            ReadOnlySpan<char> trimmed = value.Trim();
+            int trimmedLength = trimmed.Length;
+            if (trimmedLength < 2 || trimmed[0] != '{' || trimmed[trimmedLength - 1] != '}')
+            {
+                fileId = 0;
+                guid = ReadOnlySpan<char>.Empty;
+                hasGuid = false;
                 hasFileId = false;
                 return false;
             }
 
             long readFileId = 0;
-            string readGuid = null;
+            ReadOnlySpan<char> readGuid = ReadOnlySpan<char>.Empty;
+            bool readHasGuid = false;
             bool readHasFileId = false;
             bool sawFileId = false;
             bool sawGuid = false;
-            int bodyStart = trimStart + 1;
-            int bodyEnd = trimEnd - 1;
+            int bodyStart = 1;
+            int bodyEnd = trimmedLength - 1;
             int partStart = bodyStart;
             while (partStart < bodyEnd)
             {
                 int partEnd = partStart;
-                while (partEnd < bodyEnd && value[partEnd] != ',')
+                while (partEnd < bodyEnd && trimmed[partEnd] != ',')
                 {
                     ++partEnd;
                 }
 
                 int separator = partStart;
-                while (separator < partEnd && value[separator] != ':')
+                while (separator < partEnd && trimmed[separator] != ':')
                 {
                     ++separator;
                 }
@@ -1212,41 +1273,42 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 if (separator < partEnd)
                 {
                     int keyStart = partStart;
-                    while (keyStart < separator && char.IsWhiteSpace(value[keyStart]))
+                    while (keyStart < separator && char.IsWhiteSpace(trimmed[keyStart]))
                     {
                         ++keyStart;
                     }
 
                     int keyEnd = separator;
-                    while (keyStart < keyEnd && char.IsWhiteSpace(value[keyEnd - 1]))
+                    while (keyStart < keyEnd && char.IsWhiteSpace(trimmed[keyEnd - 1]))
                     {
                         --keyEnd;
                     }
 
                     int entryStart = separator + 1;
-                    while (entryStart < partEnd && char.IsWhiteSpace(value[entryStart]))
+                    while (entryStart < partEnd && char.IsWhiteSpace(trimmed[entryStart]))
                     {
                         ++entryStart;
                     }
 
                     int entryEnd = partEnd;
-                    while (entryStart < entryEnd && char.IsWhiteSpace(value[entryEnd - 1]))
+                    while (entryStart < entryEnd && char.IsWhiteSpace(trimmed[entryEnd - 1]))
                     {
                         --entryEnd;
                     }
 
-                    ReadOnlySpan<char> key = value.AsSpan(keyStart, keyEnd - keyStart);
+                    ReadOnlySpan<char> key = trimmed.Slice(keyStart, keyEnd - keyStart);
                     if (key.SequenceEqual(FileIdKey.AsSpan()))
                     {
                         if (sawFileId)
                         {
                             fileId = 0;
-                            guid = null;
+                            guid = ReadOnlySpan<char>.Empty;
+                            hasGuid = false;
                             hasFileId = false;
                             return false;
                         }
                         sawFileId = true;
-                        ReadOnlySpan<char> entry = value.AsSpan(entryStart, entryEnd - entryStart);
+                        ReadOnlySpan<char> entry = trimmed.Slice(entryStart, entryEnd - entryStart);
                         if (
                             long.TryParse(
                                 entry,
@@ -1265,12 +1327,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                         if (sawGuid)
                         {
                             fileId = 0;
-                            guid = null;
+                            guid = ReadOnlySpan<char>.Empty;
+                            hasGuid = false;
                             hasFileId = false;
                             return false;
                         }
                         sawGuid = true;
-                        readGuid = value.Substring(entryStart, entryEnd - entryStart);
+                        readGuid = trimmed.Slice(entryStart, entryEnd - entryStart);
+                        readHasGuid = true;
                     }
                 }
 
@@ -1279,6 +1343,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
             fileId = readFileId;
             guid = readGuid;
+            hasGuid = readHasGuid;
             hasFileId = readHasFileId;
             return true;
         }
@@ -1368,14 +1433,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     blockScalarIndent = -1;
                 }
 
-                string content = line.Substring(indent);
-                if (content.StartsWith("#", StringComparison.Ordinal))
+                ReadOnlySpan<char> content = line.AsSpan(indent);
+                if (0 < content.Length && content[0] == '#')
                 {
                     continue;
                 }
                 bool sequenceItem =
-                    content.StartsWith("- ", StringComparison.Ordinal)
-                    || string.Equals(content, "-", StringComparison.Ordinal);
+                    (2 <= content.Length && content[0] == '-' && content[1] == ' ')
+                    || (content.Length == 1 && content[0] == '-');
                 while (0 < sequenceIndents.Count)
                 {
                     int sequenceIndex = sequenceIndents.Count - 1;
@@ -1395,31 +1460,37 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     sequenceIndents.Add(indent);
                     ++sequenceDepth;
                 }
-                if (content.StartsWith("- ", StringComparison.Ordinal))
+                if (2 <= content.Length && content[0] == '-' && content[1] == ' ')
                 {
                     indent += 2;
-                    content = content.Substring(2);
+                    content = content.Slice(2);
                 }
-                else if (string.Equals(content, "-", StringComparison.Ordinal))
+                else if (content.Length == 1 && content[0] == '-')
                 {
                     continue;
                 }
 
-                if (!TrySplitEntry(content, out string key, out string inlineValue))
+                if (
+                    !TrySplitEntry(
+                        content,
+                        out ReadOnlySpan<char> key,
+                        out ReadOnlySpan<char> inlineValue
+                    )
+                )
                 {
                     continue;
                 }
 
                 if (indent <= 0 && rootKey == null)
                 {
-                    rootKey = key;
+                    rootKey = key.ToString();
                     continue;
                 }
 
                 entries.Add(
                     new AuthoredAssetEntry(
-                        key,
-                        inlineValue,
+                        key.ToString(),
+                        inlineValue.ToString(),
                         indent,
                         index + 1,
                         FindEntryEnd(lines, index, bodyEnd, indent) + 1,
@@ -1470,8 +1541,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 bool continues =
                     indent < lineIndent
                     || (
-                        lineIndent == indent
-                        && line.Substring(lineIndent).StartsWith("-", StringComparison.Ordinal)
+                        lineIndent == indent && lineIndent < line.Length && line[lineIndent] == '-'
                     );
 
                 if (!continues)
@@ -1485,9 +1555,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             return index;
         }
 
-        private static bool IsBlockScalarIndicator(string inlineValue)
+        private static bool IsBlockScalarIndicator(ReadOnlySpan<char> inlineValue)
         {
-            if (string.IsNullOrWhiteSpace(inlineValue))
+            if (inlineValue.IsEmpty)
             {
                 return false;
             }

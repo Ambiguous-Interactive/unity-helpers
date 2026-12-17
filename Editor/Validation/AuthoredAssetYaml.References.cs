@@ -74,17 +74,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 reference = null;
                 return false;
             }
-            string content = KeyOf(line);
-            if (!content.StartsWith("{", StringComparison.Ordinal))
+
+            ReadOnlySpan<char> content = KeyOf(line.AsSpan());
+
+            if (content.IsEmpty || content[0] != '{')
             {
-                if (!TrySplitEntry(content, out string _, out string inlineValue))
+                if (!TrySplitEntry(content, out _, out ReadOnlySpan<char> inlineValue))
                 {
                     reference = null;
                     return false;
                 }
                 content = inlineValue;
             }
-            if (!content.StartsWith("{", StringComparison.Ordinal))
+            if (content.IsEmpty || content[0] != '{')
             {
                 reference = null;
                 return false;
@@ -95,22 +97,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 reference = null;
                 return false;
             }
-            string suffix = content.Substring(close + 1).TrimStart();
-            if (suffix.Length != 0 && suffix[0] != '#')
+            ReadOnlySpan<char> suffix = content.Slice(close + 1).TrimStart();
+            if (!suffix.IsEmpty && suffix[0] != '#')
             {
                 reference = null;
                 return false;
             }
-            string candidate = content.Substring(0, close + 1);
+            ReadOnlySpan<char> candidate = content.Slice(0, close + 1);
             if (
-                !TryParseObjectReference(candidate, out long _, out string _, out bool hasFileId)
-                || !hasFileId
+                !TryParseObjectReference(
+                    candidate,
+                    out long _,
+                    out ReadOnlySpan<char> _,
+                    out bool _,
+                    out bool hasFileId
+                ) || !hasFileId
             )
             {
                 reference = null;
                 return false;
             }
-            reference = candidate;
+            reference = candidate.Length == line.Length ? line : candidate.ToString();
             return true;
         }
 
