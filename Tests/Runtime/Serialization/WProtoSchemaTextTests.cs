@@ -880,6 +880,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.IsTrue(schema == null);
             Assert.IsEmpty(diagnostics);
         }
+
+        [WProtoNotSerialized]
+        private sealed class SchemaOptedOutDerivative : SchemaSelfDeclaredRoot { }
     }
 
     [WProtoContract]
@@ -1087,9 +1090,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [WProtoMember(2)]
         public string BaseName;
     }
-
-    [WProtoNotSerialized]
-    public sealed class SchemaOptedOutDerivative : SchemaSelfDeclaredRoot { }
 
     [WProtoContract]
     [WProtoSubtype(typeof(SchemaSelfDeclaredRoot), 7)]
