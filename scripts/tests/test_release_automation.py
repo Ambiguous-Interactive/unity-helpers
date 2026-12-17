@@ -529,6 +529,40 @@ def test_native_export_rejects_selected_modes_job_without_export_step() -> None:
         release.require_native_export(REPOSITORY, SHA, request)
 
 
+def test_native_export_ignores_skipped_steps_on_other_selected_mode_legs() -> None:
+    run = release.record(FIXTURE["nativeRun"])
+    job = release.record(FIXTURE["nativeJob"])
+    release_steps = cast("list[object]", job.get("steps") or [])
+    skipped_steps = [
+        {**release.record(step), "status": "completed", "conclusion": "skipped"}
+        if release.field(step, "name") == "Export Unity package smoke artifact"
+        else step
+        for step in release_steps
+    ]
+    release_job = {**job, "name": "Unity 6000.6.0f1 (selected modes)"}
+    other_jobs = [
+        {
+            **job,
+            "name": f"Unity {version} (selected modes)",
+            "steps": skipped_steps,
+        }
+        for version in ("2021.3.45f1", "2022.3.45f1", "6000.5.2f1")
+    ]
+
+    def request(endpoint: str) -> object:
+        return (
+            {"workflow_runs": [run]}
+            if "/workflows/" in endpoint
+            else {"jobs": [*other_jobs, release_job]}
+        )
+
+    assert release.require_native_export(REPOSITORY, SHA, request) == {
+        "runId": run["id"],
+        "jobId": job["id"],
+        "sourceSha": SHA,
+    }
+
+
 @pytest.mark.parametrize("value", ["", "short", "A" * 40, SHA + "\n"])
 def test_invalid_source_refused_before_request(value: str) -> None:
     def request(endpoint: str) -> object:
