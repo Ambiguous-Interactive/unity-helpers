@@ -1236,15 +1236,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             out bool hasFileId
         )
         {
-            fileId = 0;
-            guid = ReadOnlySpan<char>.Empty;
-            hasGuid = false;
-            hasFileId = false;
-
             ReadOnlySpan<char> trimmed = value.Trim();
             int trimmedLength = trimmed.Length;
             if (trimmedLength < 2 || trimmed[0] != '{' || trimmed[trimmedLength - 1] != '}')
             {
+                fileId = 0;
+                guid = ReadOnlySpan<char>.Empty;
+                hasGuid = false;
+                hasFileId = false;
                 return false;
             }
 
@@ -1302,6 +1301,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     {
                         if (sawFileId)
                         {
+                            fileId = 0;
+                            guid = ReadOnlySpan<char>.Empty;
+                            hasGuid = false;
+                            hasFileId = false;
                             return false;
                         }
                         sawFileId = true;
@@ -1323,6 +1326,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     {
                         if (sawGuid)
                         {
+                            fileId = 0;
+                            guid = ReadOnlySpan<char>.Empty;
+                            hasGuid = false;
+                            hasFileId = false;
                             return false;
                         }
                         sawGuid = true;
