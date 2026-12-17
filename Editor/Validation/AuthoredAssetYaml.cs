@@ -454,7 +454,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 {
                     continue;
                 }
-                ReadOnlySpan<char> content = TrimWhitespace(lineSpan.Slice(contentColumn));
+                ReadOnlySpan<char> content = lineSpan.Slice(contentColumn).Trim();
                 if (marker && IsBlockScalarIndicator(content))
                 {
                     scalarIndent = indent;
@@ -630,13 +630,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             {
                 return string.Empty;
             }
-            string content = line.Trim();
-            if (content.Length == 1 && content[0] == '-')
+            ReadOnlySpan<char> content = KeyOf(line.AsSpan());
+            if (content.IsEmpty)
             {
                 return string.Empty;
             }
-            return content.StartsWith("- ", StringComparison.Ordinal)
-                ? content.Substring(ColumnStep).Trim()
+            return content.Length == line.Length ? line : content.ToString();
+        }
+
+        internal static ReadOnlySpan<char> KeyOf(ReadOnlySpan<char> line)
+        {
+            ReadOnlySpan<char> content = line.Trim();
+            if (content.Length == 1 && content[0] == '-')
+            {
+                return ReadOnlySpan<char>.Empty;
+            }
+            return content.Length >= ColumnStep && content[0] == '-' && content[1] == ' '
+                ? content.Slice(ColumnStep).Trim()
                 : content;
         }
 
@@ -1050,7 +1060,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 }
 
                 key = content.Slice(1, closingQuote - 1);
-                inlineValue = TrimWhitespace(content.Slice(closingQuote + 2));
+                inlineValue = content.Slice(closingQuote + 2).Trim();
                 return true;
             }
 
@@ -1085,7 +1095,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             }
 
             key = content.Slice(0, separator);
-            inlineValue = TrimWhitespace(content.Slice(separator + 1));
+            inlineValue = content.Slice(separator + 1).Trim();
             return true;
         }
 
@@ -1130,35 +1140,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             }
 
             return index;
-        }
-
-        private static ReadOnlySpan<char> TrimWhitespace(ReadOnlySpan<char> value)
-        {
-            int start = 0;
-            int end = value.Length;
-            while (start < end && char.IsWhiteSpace(value[start]))
-            {
-                ++start;
-            }
-
-            while (start < end && char.IsWhiteSpace(value[end - 1]))
-            {
-                --end;
-            }
-
-            return value.Slice(start, end - start);
-        }
-
-        private static ReadOnlySpan<char> TrimStartWhitespace(ReadOnlySpan<char> value)
-        {
-            int start = 0;
-            int end = value.Length;
-            while (start < end && char.IsWhiteSpace(value[start]))
-            {
-                ++start;
-            }
-
-            return value.Slice(start);
         }
 
         private static bool CanReadBlock(IReadOnlyList<string> lines, AuthoredAssetEntry entry)
@@ -1260,7 +1241,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             hasGuid = false;
             hasFileId = false;
 
-            ReadOnlySpan<char> trimmed = TrimWhitespace(value);
+            ReadOnlySpan<char> trimmed = value.Trim();
             int trimmedLength = trimmed.Length;
             if (trimmedLength < 2 || trimmed[0] != '{' || trimmed[trimmedLength - 1] != '}')
             {

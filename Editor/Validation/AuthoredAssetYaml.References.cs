@@ -75,17 +75,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
 
-            ReadOnlySpan<char> content = TrimWhitespace(line.AsSpan());
-            if (content.Length == 1 && content[0] == '-')
-            {
-                reference = null;
-                return false;
-            }
-
-            if (content.Length >= 2 && content[0] == '-' && content[1] == ' ')
-            {
-                content = TrimWhitespace(content.Slice(ColumnStep));
-            }
+            ReadOnlySpan<char> content = KeyOf(line.AsSpan());
 
             if (content.IsEmpty || content[0] != '{')
             {
@@ -107,7 +97,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 reference = null;
                 return false;
             }
-            ReadOnlySpan<char> suffix = TrimStartWhitespace(content.Slice(close + 1));
+            ReadOnlySpan<char> suffix = content.Slice(close + 1).TrimStart();
             if (!suffix.IsEmpty && suffix[0] != '#')
             {
                 reference = null;
