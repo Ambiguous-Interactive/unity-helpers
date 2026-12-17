@@ -532,3 +532,12 @@ Preserve supported public APIs and editor versions.
 The selector timings above predate the later bridge-framing and caller-output restoration fixes.
 The [portability qualification](./python-tooling-portability-qualification.json) records those
 corrections; the corrected source was not timed again.
+
+## CI feedback cohort refresh (2026-12-17)
+
+The [2026-12-17 cohort](./ci-feedback-cohort-20261217.json) samples 60 recent distinct
+revision heads: 27 green, 20 failed, 13 superseded. Push-to-green median is 728 s
+(p95 2949 s); selected-modes execution median is 398 s (p95 801 s), with queue median
+101 s (p95 1771 s). The push-to-required-green median still misses the 300 s budget,
+and selected-modes p95 misses the 480 s target, though the selected-modes median is
+below 8 minutes. Per-revision outcomes and raw timings are retained in the JSON.
