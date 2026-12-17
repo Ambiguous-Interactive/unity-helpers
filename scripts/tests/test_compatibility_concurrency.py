@@ -98,6 +98,9 @@ def test_no_run_cancels_an_active_licensed_run() -> None:
             "github.missing == 'true'", False, id="missing-compared-with-non-numeric-string"
         ),
         pytest.param("github.missing == '0'", True, id="missing-compared-with-numeric-zero"),
+        pytest.param("github.missing == ''", True, id="missing-compared-with-empty-string"),
+        pytest.param("null == ''", True, id="null-compared-with-empty-string"),
+        pytest.param("github.missing != ''", False, id="missing-not-equal-empty-string"),
         pytest.param("always()", True, id="always"),
     ],
 )

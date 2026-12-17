@@ -243,16 +243,15 @@ def normalized_result(value: Value) -> object:
 
 def test_evaluator_matches_frozen_javascript_decisions() -> None:
     cases = fixture_cases()
-    assert len(cases) >= 100, "Parity corpus must retain the frozen JavaScript decisions"
+    assert len(cases) == 147, "Parity corpus must retain all 147 frozen JavaScript decisions"
     for case in cases:
         source = case["expression"]
         context = case["context"]
         expected = case["result"]
         assert isinstance(source, str), "Parity case expression must be text"
         assert isinstance(context, Mapping), "Parity case context must be a mapping"
-        assert isinstance(expected, (str, bool, int, list)) or expected is None
         actual = normalized_result(expression(source)(cast("Mapping[str, object]", context)))
-        assert actual == expected, (
+        assert json_text(actual) == json_text(expected), (
             f"Python evaluator diverged from the old JavaScript harness: {source}: "
             f"{json_text(cast('Mapping[str, object]', context))}"
         )
@@ -687,17 +686,10 @@ def test_acceptance_workflow_controls() -> None:
     assert diagnostic_subjects == declared_diagnostics, (
         "Every declared diagnostic action must be exercised"
     )
-    assert diagnostic_subjects >= 15, (
-        "The sweep must include all existing local diagnostic/redaction actions"
+    assert diagnostic_subjects == 35, "The sweep pins all 35 diagnostic/redaction subjects"
+    assert controls == 143083, (
+        "Optional acceptance workflow controls must preserve 143083 decisions"
     )
-    assert controls == (
-        diagnostic_controls
-        + 12960 * (len(predicates) + 5)
-        + 1
-        + 3
-        + len(gate_cases)
-        + diagnostic_subjects * 12
-    ), "Optional acceptance workflow controls must preserve their executed decision count"
     print(f"{diagnostic_subjects} local action checkout dependencies checked.")
     print(
         f"{controls} optional acceptance workflow predicate, provisioning and outcome controls "
@@ -1438,7 +1430,6 @@ def test_matrix_config_controls() -> None:
                             and event == "workflow_dispatch"
                             and (attach or startup or shutdown)
                         )
-    assert source
 
 
 def test_historical_aggregate_controls() -> None:

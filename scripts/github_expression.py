@@ -48,6 +48,9 @@ def truthy(value: Value) -> bool:
 
 def equals_missing_string(value: str) -> bool:
     # GitHub coerces null to 0 and a string to its JSON number value or NaN.
+    # Empty string is the documented exception and converts to 0.
+    if value == "":
+        return True
     if JSON_NUMBER.fullmatch(value) is None:
         return False
     return float(value) == 0
