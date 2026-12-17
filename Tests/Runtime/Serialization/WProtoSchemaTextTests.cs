@@ -880,9 +880,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.IsTrue(schema == null);
             Assert.IsEmpty(diagnostics);
         }
-
-        [WProtoNotSerialized]
-        private sealed class SchemaOptedOutDerivative : SchemaSelfDeclaredRoot { }
     }
 
     [WProtoContract]

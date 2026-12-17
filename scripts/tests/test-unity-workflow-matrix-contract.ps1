@@ -1400,8 +1400,7 @@ $runCiTestsClearsStaleCompilationCache = (
     $runCiTestsContent.Contains('.unity-helpers-repo-root.txt') -and
     $runCiTestsContent.Contains('.unity-helpers-source-inventory.txt') -and
     $runCiTestsContent.Contains('unity-compilation-inventory-v3') -and
-    $runCiTestsContent.Contains('Test-UnityCompilationCacheOutputsNewerThanFile') -and
-    $runCiTestsContent.Contains('Adopted compilation cache outputs produced after the legacy source-inventory marker') -and
+    -not $runCiTestsContent.Contains('Adopted compilation cache outputs') -and
     $runCiTestsContent.Contains('Runtime/Analyzers/WallstopStudios.UnityHelpers.Analyzers.dll') -and
     $runCiTestsContent.Contains('Runtime/Analyzers/WallstopStudios.UnityHelpers.Proto.Generator.dll') -and
     $runCiTestsContent.Contains('Get-FileHash -LiteralPath $fullPath -Algorithm SHA256') -and
@@ -1425,7 +1424,6 @@ try {
             'Get-UnityCompilationCacheRepoRootComparison',
             'Get-UnityCompilationSourceInventory',
             'Write-UnityCompilationSourceInventoryMarker',
-            'Test-UnityCompilationCacheOutputsNewerThanFile',
             'Test-UnityCompilationCacheRepoRootMatch',
             'Clear-StaleUnityCompilationCache'
         )) {
@@ -1685,8 +1683,10 @@ function Test-UnityCompilationCacheBehavior {
             return 'a changed inventory after a failed attempt must invalidate compilation outputs while preserving PackageCache'
         }
 
-        # Legacy v2 markers from interrupted DAD runs predate cache outputs created by that failed
-        # attempt. Adopt those newer outputs once and upgrade the marker to v3.
+        # A legacy v2 marker from an interrupted run may have mismatching inventory and
+        # newer cache outputs. Timestamps do not identify which checkout produced them, so
+        # the first v3 upgrade must still clear, write the attempted v3 inventory, and then
+        # preserve outputs created by that same attempted inventory on retry.
         $legacyFixture = New-UnityCompilationCacheFixture `
             -MarkerValue (Get-NormalizedContractRoot -Path $matchingMarkerRoot) `
             -SourceMarkerValue 'unity-compilation-inventory-v2'
@@ -1698,9 +1698,16 @@ function Test-UnityCompilationCacheBehavior {
         Clear-StaleUnityCompilationCache -Project $legacyFixture.Project -RepoRoot $matchingMarkerRoot
         $legacyInventory = Get-UnityCompilationSourceInventory -RepoRoot $matchingMarkerRoot
         $storedLegacyInventory = (Get-Content -LiteralPath $legacyFixture.SourceMarkerPath -Raw).Trim()
-        if (-not (Test-CompilationCacheSentinelsPresent -Fixture $legacyFixture) -or
+        if (-not (Test-CompilationCacheDirsAbsent -Fixture $legacyFixture) -or
+            -not (Test-Path -LiteralPath $legacyFixture.PackageCacheSentinel -PathType Leaf) -or
             $storedLegacyInventory -cne $legacyInventory) {
-            return 'a legacy v2 marker with newer partial cache outputs must be adopted and upgraded without clearing'
+            return 'a mismatching legacy v2 marker must clear newer cache outputs and record the attempted v3 inventory even when timestamps are newer'
+        }
+        New-Item -ItemType Directory -Force -Path (Join-Path $legacyFixture.Library 'Bee') | Out-Null
+        Set-Content -LiteralPath (Join-Path $legacyFixture.Library 'Bee/partial.txt') -Value 'partial' -Encoding utf8
+        Clear-StaleUnityCompilationCache -Project $legacyFixture.Project -RepoRoot $matchingMarkerRoot
+        if (-not (Test-Path -LiteralPath (Join-Path $legacyFixture.Library 'Bee/partial.txt') -PathType Leaf)) {
+            return 'a retry with the same attempted v3 inventory must preserve partial cache outputs after the legacy upgrade'
         }
 
         Write-UnityCompilationSourceInventoryMarker `

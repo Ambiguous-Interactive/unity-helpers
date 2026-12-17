@@ -810,33 +810,6 @@ function Write-UnityCompilationSourceInventoryMarker {
     Write-Host "Wrote source-inventory marker: $sourceMarkerPath"
 }
 
-function Test-UnityCompilationCacheOutputsNewerThanFile {
-    param(
-        [Parameter(Mandatory = $true)][string]$LibraryPath,
-        [Parameter(Mandatory = $true)][string]$MarkerPath
-    )
-
-    if (-not (Test-Path -LiteralPath $MarkerPath -PathType Leaf)) {
-        return $false
-    }
-    $markerTime = (Get-Item -LiteralPath $MarkerPath -Force).LastWriteTimeUtc
-    foreach ($relativePath in @(
-            'Bee',
-            'ScriptAssemblies',
-            'PlayerScriptAssemblies',
-            'Il2cppBuildCache'
-        )) {
-        $path = Join-Path $LibraryPath $relativePath
-        if (
-            (Test-Path -LiteralPath $path) -and
-            ((Get-Item -LiteralPath $path -Force).LastWriteTimeUtc -gt $markerTime)
-        ) {
-            return $true
-        }
-    }
-    return $false
-}
-
 function Clear-StaleUnityCompilationCache {
     param(
         [Parameter(Mandatory = $true)][string]$Project,
@@ -895,20 +868,6 @@ function Clear-StaleUnityCompilationCache {
             Set-Content -LiteralPath $sourceMarkerPath -Value $currentSourceInventory -Encoding utf8
             Write-Host 'Upgraded source-inventory marker to v3 without clearing matching caches.'
         }
-        return
-    }
-    if (
-        -not $Force -and
-        $repoRootMatches -and
-        $null -ne $previousSourceInventory -and
-        $previousSourceInventory.StartsWith(
-            'unity-compilation-inventory-v2',
-            [System.StringComparison]::Ordinal
-        ) -and
-        (Test-UnityCompilationCacheOutputsNewerThanFile -LibraryPath $libraryPath -MarkerPath $sourceMarkerPath)
-    ) {
-        Set-Content -LiteralPath $sourceMarkerPath -Value $currentSourceInventory -Encoding utf8
-        Write-Host 'Adopted compilation cache outputs produced after the legacy source-inventory marker.'
         return
     }
 
