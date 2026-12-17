@@ -75,6 +75,48 @@ def test_no_run_cancels_an_active_licensed_run() -> None:
         pytest.param("contains(github.files, 'package')", False, id="contains-list-exact"),
         pytest.param("contains('package.json', 'AGE.j')", True, id="contains-substring"),
         pytest.param("!github.empty", False, id="empty-array-is-true"),
+        pytest.param(
+            'fromJSON(\'["editmode","standalone"]\')',
+            ("editmode", "standalone"),
+            id="from-json-list",
+        ),
+        pytest.param("fromJSON('[]')", (), id="from-json-empty-list"),
+        pytest.param(
+            "contains(fromJSON('[\"editmode\"]'), 'EDITMODE')", True, id="from-json-contains"
+        ),
+        pytest.param("toJSON('source-runner')", '"source-runner"', id="to-json-string"),
+        pytest.param("toJSON(github.files)", '["package.json"]', id="to-json-list"),
+        pytest.param(
+            "fromJSON(format('[\"Windows\",{0}]', toJSON('source-runner')))",
+            ("Windows", "source-runner"),
+            id="from-json-composes-with-format",
+        ),
+        pytest.param("1 == 1", True, id="integer-equality"),
+        pytest.param("150 && 1 || 120", 1, id="integer-operands"),
+        pytest.param("false && 150 || 120", 120, id="integer-fallback"),
+        pytest.param(
+            "github.missing == 'true'", False, id="missing-compared-with-non-numeric-string"
+        ),
+        pytest.param("github.missing == '0'", True, id="missing-compared-with-numeric-zero"),
+        pytest.param("github.missing == ''", True, id="missing-compared-with-empty-string"),
+        pytest.param("null == ''", True, id="null-compared-with-empty-string"),
+        pytest.param("github.missing != ''", False, id="missing-not-equal-empty-string"),
+        pytest.param("null == ' 0 '", True, id="null-compared-with-padded-zero"),
+        pytest.param("null == '\t0\n'", True, id="null-compared-with-whitespace-zero"),
+        pytest.param("null == ' 1 '", False, id="null-compared-with-padded-one"),
+        pytest.param("null == '  '", True, id="null-compared-with-whitespace-only"),
+        pytest.param("null == '+0'", True, id="null-compared-with-plus-zero"),
+        pytest.param("null == '00'", True, id="null-compared-with-leading-zero"),
+        pytest.param("null == '0x0'", True, id="null-compared-with-hex-zero"),
+        pytest.param("null == '0o0'", True, id="null-compared-with-octal-zero"),
+        pytest.param("null == '.0'", True, id="null-compared-with-leading-decimal-zero"),
+        pytest.param("null == '+1'", False, id="null-compared-with-plus-one"),
+        pytest.param("null == '01'", False, id="null-compared-with-leading-zero-one"),
+        pytest.param("null == '0x1'", False, id="null-compared-with-hex-one"),
+        pytest.param("null == '0o1'", False, id="null-compared-with-octal-one"),
+        pytest.param("9007199254740991 == 9007199254740991", True, id="max-safe-integer"),
+        pytest.param("toJSON(null)", "null", id="to-json-null"),
+        pytest.param("always()", True, id="always"),
     ],
 )
 def test_evaluator_follows_github_semantics(expression: str, expected: object) -> None:
@@ -82,15 +124,118 @@ def test_evaluator_follows_github_semantics(expression: str, expected: object) -
 
 
 @pytest.mark.parametrize(
+    ("expression", "context", "expected"),
+    [
+        pytest.param("cancelled()", {"cancelled": True}, True, id="cancelled-true"),
+        pytest.param("cancelled()", {"cancelled": False}, False, id="cancelled-false"),
+        pytest.param("cancelled()", {}, False, id="cancelled-missing"),
+        pytest.param("success()", {"success": True}, True, id="success-true"),
+        pytest.param("failure()", {"failure": True}, True, id="failure-true"),
+        pytest.param("failure()", {"failure": False}, False, id="failure-false"),
+        pytest.param(
+            "!cancelled() && success()",
+            {"cancelled": False, "success": True},
+            True,
+            id="status-composition",
+        ),
+        pytest.param(
+            "format('{0}', github.event_name)",
+            {"github": {"event_name": "push"}},
+            "push",
+            id="format-context",
+        ),
+    ],
+)
+def test_evaluator_status_helpers_read_context(
+    expression: str, context: dict[str, object], expected: object
+) -> None:
+    assert evaluate(expression, context) == expected
+
+
+def test_evaluator_short_circuits_unselected_operands() -> None:
+    assert (
+        evaluate(
+            "github.event_name != 'pull_request' || "
+            "contains(fromJSON(needs.matrix-config.outputs.test-modes), 'editmode')",
+            {"github": {"event_name": "push"}},
+        )
+        is True
+    )
+    assert evaluate("false && fromJSON('[not json')", {}) is False
+    assert evaluate("true || fromJSON('[not json')", {}) is True
+    assert evaluate("true || startsWith(false, 'f')", {}) is True
+    assert evaluate("'left' || fromJSON('[not json')", {}) == "left"
+    assert evaluate("'' && fromJSON('[not json')", {}) == ""
+    assert evaluate("true || github.object", {"github": {"object": {"a": 1}}}) is True
+    for expression in (
+        "true && fromJSON('[not json')",
+        "false || fromJSON('[not json')",
+        "false || startsWith(false, 'f')",
+        "false || github.object",
+    ):
+        with pytest.raises(ValueError, match=r"."):
+            evaluate(expression, {"github": {"object": {"a": 1}}})
+    for expression in (
+        "true || toJSON(,)",
+        "true || startsWith('a')",
+        "true || unknown()",
+        "false && (",
+    ):
+        with pytest.raises(ValueError, match=r"."):
+            evaluate(expression, {})
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(chr(0x0661), id="arabic-indic-one"),
+        pytest.param(chr(0x0660), id="arabic-indic-zero"),
+        pytest.param(chr(0xFF11) + chr(0xFF12) + chr(0xFF13), id="fullwidth-digits"),
+    ],
+)
+def test_evaluator_does_not_coerce_unicode_digits_to_zero(value: str) -> None:
+    assert evaluate("github.value == null", {"github": {"value": value}}) is False
+    assert evaluate("github.value != null", {"github": {"value": value}}) is True
+
+
+@pytest.mark.parametrize(
+    ("expression", "context"),
+    [
+        pytest.param("9007199254740992 == 9007199254740992", {}, id="unsafe-literal"),
+        pytest.param("-9007199254740992", {}, id="unsafe-negative-literal"),
+        pytest.param("fromJSON('9007199254740992')", {}, id="unsafe-from-json"),
+        pytest.param(
+            "github.value == null",
+            {"github": {"value": 9007199254740992}},
+            id="unsafe-context-integer",
+        ),
+    ],
+)
+def test_evaluator_rejects_unsafe_integer_precision(
+    expression: str, context: dict[str, object]
+) -> None:
+    with pytest.raises(ValueError, match=r"."):
+        evaluate(expression, context)
+
+
+@pytest.mark.parametrize(
     "expression",
     [
-        "fromJSON('[]')",
-        "1 == 1",
+        "fromJSON('[')",
+        "fromJSON('{\"a\":1}')",
+        "fromJSON('[1]')",
+        "fromJSON('[null]')",
+        "toJSON()",
+        "toJSON(,)",
+        "always('x')",
+        "cancelled(true)",
+        "success('yes')",
+        "1.5 == 1.5",
         "'a' <= 'b'",
         "('a'",
         "github.sha github.sha",
         "github.missing == false",
-        "'' == github.missing",
+        "false == github.missing",
         "format('{0}', false)",
         "startsWith(false, 'f')",
         "format('{{0}}', 'x')",

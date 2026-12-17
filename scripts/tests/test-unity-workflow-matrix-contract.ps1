@@ -4098,7 +4098,7 @@ $foldedWorkflowGroups = [regex]::Matches($workflowContent,
 $foldedWorkflowGroup = if ($foldedWorkflowGroups.Count -eq 1) {
     ($foldedWorkflowGroups[0].Groups['body'].Value -replace '(?:^|\r?\n)    ', ' ').Trim()
 } else { '' }
-$cancelsSupersededLicensedRuns = $foldedWorkflowGroup -ceq 'unity-tests-${{ github.event_name == ''push'' && github.sha || github.event.pull_request.number || github.ref }}${{ github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && format(''-native-readback-{0}'', github.run_id) || '''' }}'
+$cancelsSupersededLicensedRuns = $foldedWorkflowGroup -ceq 'unity-tests-${{ github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && format(''native-readback-{0}-{1}'', github.ref, github.run_id) || github.event_name == ''push'' && github.sha || github.event.pull_request.number || github.ref }}'
 if (-not $cancelsSupersededLicensedRuns) {
     Write-Host "::error file=.github/workflows/unity-tests.yml::Unity Tests must retain pushed-commit validation while canceling superseded pull request revisions."
     $failed = $true
