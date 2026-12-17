@@ -105,6 +105,16 @@ def test_no_run_cancels_an_active_licensed_run() -> None:
         pytest.param("null == '\t0\n'", True, id="null-compared-with-whitespace-zero"),
         pytest.param("null == ' 1 '", False, id="null-compared-with-padded-one"),
         pytest.param("null == '  '", True, id="null-compared-with-whitespace-only"),
+        pytest.param("null == '+0'", True, id="null-compared-with-plus-zero"),
+        pytest.param("null == '00'", True, id="null-compared-with-leading-zero"),
+        pytest.param("null == '0x0'", True, id="null-compared-with-hex-zero"),
+        pytest.param("null == '0o0'", True, id="null-compared-with-octal-zero"),
+        pytest.param("null == '.0'", True, id="null-compared-with-leading-decimal-zero"),
+        pytest.param("null == '+1'", False, id="null-compared-with-plus-one"),
+        pytest.param("null == '01'", False, id="null-compared-with-leading-zero-one"),
+        pytest.param("null == '0x1'", False, id="null-compared-with-hex-one"),
+        pytest.param("null == '0o1'", False, id="null-compared-with-octal-one"),
+        pytest.param("9007199254740991 == 9007199254740991", True, id="max-safe-integer"),
         pytest.param("toJSON(null)", "null", id="to-json-null"),
         pytest.param("always()", True, id="always"),
     ],
@@ -186,6 +196,26 @@ def test_evaluator_short_circuits_unselected_operands() -> None:
 def test_evaluator_does_not_coerce_unicode_digits_to_zero(value: str) -> None:
     assert evaluate("github.value == null", {"github": {"value": value}}) is False
     assert evaluate("github.value != null", {"github": {"value": value}}) is True
+
+
+@pytest.mark.parametrize(
+    ("expression", "context"),
+    [
+        pytest.param("9007199254740992 == 9007199254740992", {}, id="unsafe-literal"),
+        pytest.param("-9007199254740992", {}, id="unsafe-negative-literal"),
+        pytest.param("fromJSON('9007199254740992')", {}, id="unsafe-from-json"),
+        pytest.param(
+            "github.value == null",
+            {"github": {"value": 9007199254740992}},
+            id="unsafe-context-integer",
+        ),
+    ],
+)
+def test_evaluator_rejects_unsafe_integer_precision(
+    expression: str, context: dict[str, object]
+) -> None:
+    with pytest.raises(ValueError, match=r"."):
+        evaluate(expression, context)
 
 
 @pytest.mark.parametrize(

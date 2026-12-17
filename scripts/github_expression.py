@@ -20,9 +20,10 @@ from typing import TypeGuard, cast
 
 Value = str | bool | int | None | tuple[str, ...]
 LEXEME = re.compile(r"\s*(?:('(?:[^']|'')*')|(&&|\|\||==|!=|[!(),])|(-?[0-9]+)|([A-Za-z_][\w.-]*))")
-JSON_NUMBER = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?")
+ACTIONS_NUMBER = re.compile(r"[+-]?(?:(?:[0-9]+(?:\.[0-9]*)?)|(?:\.[0-9]+))(?:[eE][+-]?[0-9]+)?")
 INTEGER = re.compile(r"-?[0-9]+")
 CONTEXT_PATH = re.compile(r"[A-Za-z_][\w.-]*")
+MAX_SAFE_INTEGER = (1 << 53) - 1
 
 
 def split_lexemes(expression: str) -> list[str]:
@@ -48,13 +49,21 @@ def truthy(value: Value) -> bool:
 
 
 def equals_missing_string(value: str) -> bool:
-    # GitHub trims strings and coerces them to a JSON number or NaN; empty is 0.
+    # GitHub trims strings and coerces them to a number or NaN; empty is 0.
     trimmed = value.strip()
     if trimmed == "":
         return True
-    if JSON_NUMBER.fullmatch(trimmed) is None:
-        return False
-    return float(trimmed) == 0
+    if ACTIONS_NUMBER.fullmatch(trimmed) is not None:
+        return float(trimmed) == 0
+    if trimmed.startswith("0x") and len(trimmed) > 2:
+        digits = trimmed[2:]
+        if all(character in "0123456789abcdefABCDEF" for character in digits):
+            return all(character == "0" for character in digits)
+    if trimmed.startswith("0o") and len(trimmed) > 2:
+        digits = trimmed[2:]
+        if all("0" <= character <= "7" for character in digits):
+            return all(character == "0" for character in digits)
+    return False
 
 
 def equal(left: Value, right: Value) -> bool:
@@ -78,9 +87,17 @@ def text(value: Value) -> str:
     return value
 
 
+def validate_integer(value: int) -> int:
+    if value < -MAX_SAFE_INTEGER or value > MAX_SAFE_INTEGER:
+        raise ValueError(f"Unsupported integer outside exact range: {value!r}.")
+    return value
+
+
 def json_to_value(payload: object) -> Value:
-    if payload is None or isinstance(payload, (str, bool, int)):
+    if payload is None or isinstance(payload, (str, bool)):
         return payload
+    if isinstance(payload, int):
+        return validate_integer(payload)
     if isinstance(payload, list):
         values = cast("list[object]", payload)
         if not all(isinstance(value, str) for value in values):
@@ -165,7 +182,7 @@ class Parser:
         if lexeme == "null":
             return None
         if INTEGER.fullmatch(lexeme):
-            return int(lexeme) if evaluate else None
+            return validate_integer(int(lexeme)) if evaluate else None
         if CONTEXT_PATH.fullmatch(lexeme) is None:
             raise ValueError(f"Unsupported expression text: {lexeme!r}")
         if self.peek() == "(":
@@ -250,8 +267,10 @@ class Parser:
         current: object = self.context
         for part in path.split("."):
             current = current.get(part) if is_mapping(current) else None
-        if current is None or isinstance(current, (str, bool, int)):
+        if current is None or isinstance(current, (str, bool)):
             return current
+        if isinstance(current, int):
+            return validate_integer(current)
         if isinstance(current, (list, tuple)) and all(
             isinstance(element, str) for element in cast("list[object]", current)
         ):
