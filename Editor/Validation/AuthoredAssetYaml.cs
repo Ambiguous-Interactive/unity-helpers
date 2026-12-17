@@ -43,6 +43,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <summary>The number of spaces Unity uses for one mapping level.</summary>
         public const int ColumnStep = 2;
 
+        private const string FileIdKey = "fileID";
+        private const string GuidKey = "guid";
+
         /// <summary>The extensions Unity writes authored objects into.</summary>
         public static readonly IReadOnlyList<string> AuthoredExtensions = new[]
         {
@@ -1162,9 +1165,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
 
-            string trimmed = value.Trim();
-            int trimmedLength = trimmed.Length;
-            if (trimmedLength < 2 || trimmed[0] != '{' || trimmed[trimmedLength - 1] != '}')
+            int length = value.Length;
+            int trimStart = 0;
+            while (trimStart < length && char.IsWhiteSpace(value[trimStart]))
+            {
+                ++trimStart;
+            }
+
+            int trimEnd = length;
+            while (trimStart < trimEnd && char.IsWhiteSpace(value[trimEnd - 1]))
+            {
+                --trimEnd;
+            }
+
+            int trimmedLength = trimEnd - trimStart;
+            if (trimmedLength < 2 || value[trimStart] != '{' || value[trimEnd - 1] != '}')
             {
                 fileId = 0;
                 guid = null;
@@ -1177,52 +1192,89 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             bool readHasFileId = false;
             bool sawFileId = false;
             bool sawGuid = false;
-            string body = trimmed.Substring(1, trimmed.Length - 2);
-            foreach (string part in body.Split(','))
+            int bodyStart = trimStart + 1;
+            int bodyEnd = trimEnd - 1;
+            int partStart = bodyStart;
+            while (partStart < bodyEnd)
             {
-                int separator = part.IndexOf(':');
-                if (separator < 0)
+                int partEnd = partStart;
+                while (partEnd < bodyEnd && value[partEnd] != ',')
                 {
-                    continue;
+                    ++partEnd;
                 }
 
-                string key = part.Substring(0, separator).Trim();
-                string entry = part.Substring(separator + 1).Trim();
-                if (string.Equals(key, "fileID", StringComparison.Ordinal))
+                int separator = partStart;
+                while (separator < partEnd && value[separator] != ':')
                 {
-                    if (sawFileId)
+                    ++separator;
+                }
+
+                if (separator < partEnd)
+                {
+                    int keyStart = partStart;
+                    while (keyStart < separator && char.IsWhiteSpace(value[keyStart]))
                     {
-                        fileId = 0;
-                        guid = null;
-                        hasFileId = false;
-                        return false;
+                        ++keyStart;
                     }
-                    sawFileId = true;
-                    if (
-                        long.TryParse(
-                            entry,
-                            NumberStyles.Integer,
-                            CultureInfo.InvariantCulture,
-                            out long parsedFileId
+
+                    int keyEnd = separator;
+                    while (keyStart < keyEnd && char.IsWhiteSpace(value[keyEnd - 1]))
+                    {
+                        --keyEnd;
+                    }
+
+                    int entryStart = separator + 1;
+                    while (entryStart < partEnd && char.IsWhiteSpace(value[entryStart]))
+                    {
+                        ++entryStart;
+                    }
+
+                    int entryEnd = partEnd;
+                    while (entryStart < entryEnd && char.IsWhiteSpace(value[entryEnd - 1]))
+                    {
+                        --entryEnd;
+                    }
+
+                    ReadOnlySpan<char> key = value.AsSpan(keyStart, keyEnd - keyStart);
+                    if (key.SequenceEqual(FileIdKey.AsSpan()))
+                    {
+                        if (sawFileId)
+                        {
+                            fileId = 0;
+                            guid = null;
+                            hasFileId = false;
+                            return false;
+                        }
+                        sawFileId = true;
+                        ReadOnlySpan<char> entry = value.AsSpan(entryStart, entryEnd - entryStart);
+                        if (
+                            long.TryParse(
+                                entry,
+                                NumberStyles.Integer,
+                                CultureInfo.InvariantCulture,
+                                out long parsedFileId
+                            )
                         )
-                    )
+                        {
+                            readFileId = parsedFileId;
+                            readHasFileId = true;
+                        }
+                    }
+                    else if (key.SequenceEqual(GuidKey.AsSpan()))
                     {
-                        readFileId = parsedFileId;
-                        readHasFileId = true;
+                        if (sawGuid)
+                        {
+                            fileId = 0;
+                            guid = null;
+                            hasFileId = false;
+                            return false;
+                        }
+                        sawGuid = true;
+                        readGuid = value.Substring(entryStart, entryEnd - entryStart);
                     }
                 }
-                else if (string.Equals(key, "guid", StringComparison.Ordinal))
-                {
-                    if (sawGuid)
-                    {
-                        fileId = 0;
-                        guid = null;
-                        hasFileId = false;
-                        return false;
-                    }
-                    sawGuid = true;
-                    readGuid = entry;
-                }
+
+                partStart = partEnd + 1;
             }
 
             fileId = readFileId;
