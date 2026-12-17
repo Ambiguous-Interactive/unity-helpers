@@ -255,7 +255,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             const string crlf = "# comment\r\nunknown|other|field\r\n";
             Assert.AreEqual(crlf, ValidationSuppressionFile.WithSuppression(crlf, finding, false));
             Assert.AreEqual(
-                "unknown|other|field\n",
+                "unknown|other|field\r\n",
                 ValidationSuppressionFile.WithSuppression(
                     "unknown|other|field\r\n" + finding.Id + "\r\n",
                     finding,

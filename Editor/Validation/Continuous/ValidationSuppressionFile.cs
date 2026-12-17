@@ -182,8 +182,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 int newline = remaining.IndexOf('\n');
                 ReadOnlySpan<char> line = newline < 0 ? remaining : remaining.Slice(0, newline);
                 bool hasNewline = 0 <= newline;
+                bool carriageReturn = hasNewline && !line.IsEmpty && line[line.Length - 1] == '\r';
                 remaining = hasNewline ? remaining.Slice(newline + 1) : ReadOnlySpan<char>.Empty;
-                if (hasNewline && !line.IsEmpty && line[line.Length - 1] == '\r')
+                if (carriageReturn)
                 {
                     line = line.Slice(0, line.Length - 1);
                 }
@@ -192,6 +193,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     remainingText.Append(line);
                     if (hasNewline)
                     {
+                        if (carriageReturn)
+                        {
+                            remainingText.Append('\r');
+                        }
                         remainingText.Append('\n');
                     }
                 }
