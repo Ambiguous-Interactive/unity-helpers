@@ -2621,6 +2621,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 error = null;
                 return true;
             }
+            catch (FileNotFoundException)
+            {
+                exists = false;
+                contents = string.Empty;
+                error = null;
+                return true;
+            }
             catch (Exception failure)
             {
                 exists = present;
