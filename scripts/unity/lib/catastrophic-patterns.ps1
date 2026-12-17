@@ -29,7 +29,7 @@ function Get-NativeReportSummary {
     try {
         $nativeReader = [IO.File]::OpenRead($LogPath)
         $scriptsRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-        $output = @(& uv run --project (Join-Path $scriptsRoot 'python~') --locked python (Join-Path $scriptsRoot 'unity/native_report_summary.py') "--log-path=$LogPath")
+        $output = @(& uv run --project (Join-Path $scriptsRoot 'python~') --locked --no-dev python (Join-Path $scriptsRoot 'unity/native_report_summary.py') "--log-path=$LogPath")
         if ($global:LASTEXITCODE -ne 0) { throw 'Native report scanner failed.' }
         $value = ($output -join "`n") | ConvertFrom-Json -AsHashtable -ErrorAction Stop
         if ($value -isnot [Collections.IDictionary] -or $value.Count -ne 6 -or

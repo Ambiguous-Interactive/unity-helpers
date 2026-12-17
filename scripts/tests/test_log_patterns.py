@@ -126,6 +126,15 @@ def test_partial_read_failure_retains_delivered_observations(
     assert value["UnknownNativeConditionLines"] == [2]
 
 
+def test_native_pattern_helper_runs_without_dev_dependencies() -> None:
+    source = (REPOSITORY / "scripts/unity/lib/catastrophic-patterns.ps1").read_text(
+        encoding="utf-8"
+    )
+    commands = [line for line in source.splitlines() if "uv run" in line]
+    assert commands, "pattern helper must invoke the locked Python module"
+    assert all("--locked --no-dev" in command for command in commands)
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX file permission fixture")
 def test_unreadable_log_is_reported(tmp_path: Path) -> None:
     path = tmp_path / "denied.log"
