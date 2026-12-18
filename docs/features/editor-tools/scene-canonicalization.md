@@ -7,7 +7,7 @@ serialized values produce the same bytes. Use it after your generator saves its 
 The editor API lives in `WallstopStudios.UnityHelpers.Editor.Utils`, in the runtime
 assembly. Runtime asmdefs can call it inside `#if UNITY_EDITOR` without referencing
 the editor assembly. The type is absent from player builds. Existing compiled
-editor callers resolve through a type forwarder; the namespace and methods are unchanged.
+editor callers keep resolving through the same namespace and methods.
 
 ```csharp
 using System;
@@ -91,5 +91,4 @@ version control. Reopen loaded scenes after an explicit rewrite. The automatic
 hook is intended for generated output that is closed when imported.
 
 Both entry-point names remain available. Existing ordinary structural keys retain
-the same hashes; repeated prefab identities are disambiguated. The package
-carries its shuffled-scene, idempotence, content and reference tests.
+the same hashes; repeated prefab identities are disambiguated.

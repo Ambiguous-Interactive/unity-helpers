@@ -506,7 +506,7 @@ public class Enemy : MonoBehaviour
 - **Safe fallback** - Gracefully degrades to standard behavior if DI binding is missing
 - **Risk-free adoption** - Use incrementally, mix DI and non-DI components freely
 
-The shared assigner and the Zenject and VContainer scene entry points preserve their injected constructors for IL2CPP players, including builds with High managed stripping. The built-in registrations need no additional linker roots for these constructors ([#916](https://github.com/wallstop/unity-helpers/issues/916)).
+The shared assigner and the Zenject and VContainer scene entry points preserve their injected constructors for IL2CPP players, including builds with High managed stripping. The built-in registrations need no additional linker roots for these constructors.
 
 ### Supported Packages (Auto-detected)
 
@@ -527,7 +527,7 @@ If you import Zenject/VContainer/Reflex as source code, .unitypackage, or raw DL
    - `ZENJECT_PRESENT` - When using Zenject/Extenject
    - `VCONTAINER_PRESENT` - When using VContainer
    - `REFLEX_PRESENT` - When using Reflex
-3. Unity will recompile and the integration assemblies under `Runtime/Integrations/*` will activate automatically
+3. Unity will recompile and the optional DI integrations activate automatically
 
 ### VContainer at a Glance
 

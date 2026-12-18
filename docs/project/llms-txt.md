@@ -34,8 +34,8 @@ unreleased features; use the release tag matching your installed package when th
 
 Package contributors should also read the [contribution guide](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/contributing.md) and
 [repository agent guidelines](https://github.com/wallstop/unity-helpers/blob/main/.llm/context.md).
-Those describe this repository's development checks. You do not need its coding-agent setup,
-runner credentials or test harness to consume Unity Helpers in a game.
+Those describe this repository's development checks and are not needed to consume Unity Helpers
+in a game.
 
 ## Related
 

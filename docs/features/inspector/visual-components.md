@@ -142,8 +142,8 @@ and renderer mask interaction can still prevent a particular pixel from being af
 Use `AnimatedSpriteFrames` from `WallstopStudios.UnityHelpers.Editor.Sprites` when an editor tool
 must inspect more than a renderer's currently assigned sprite. The type is in the runtime
 assembly behind `#if UNITY_EDITOR`, so runtime asmdefs can call it inside that guard
-without an editor-assembly reference. Player builds omit it. The editor assembly
-forwards existing compiled references.
+without an editor-assembly reference. Player builds omit it. Existing compiled
+editor references keep resolving.
 
 Available queries:
 
