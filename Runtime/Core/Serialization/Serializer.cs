@@ -314,7 +314,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     /// </example>
     public static class Serializer
     {
-        private const int MaxCustomJsonWriterOptionShapes = 4;
+        internal const int MaxCustomJsonWriterOptionShapes = 4;
+
+        internal static readonly ConcurrentDictionary<
+            (bool Indented, JavaScriptEncoder Encoder),
+            Utils.WallstopGenericPool<Utf8JsonWriter>
+        > CustomJsonWriterPools = new();
 
         // Small payloads use protobuf-net buffer access; larger reads avoid repeated stream allocation.
 #if !WALLSTOP_PROTO_ONLY
@@ -386,10 +391,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
         private static readonly Utils.WallstopGenericPool<Utf8JsonWriter> JsonWriterPool =
             CreateJsonWriterPool(indented: false, encoder: null);
-        private static readonly ConcurrentDictionary<
-            (bool Indented, JavaScriptEncoder Encoder),
-            Utils.WallstopGenericPool<Utf8JsonWriter>
-        > CustomJsonWriterPools = new();
         private static readonly Action<Utf8JsonWriter> DisposeJsonWriterLease = DisposeJsonWriter;
 
         /// <summary>
@@ -2857,6 +2858,47 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return JsonDeserializeUtf8Slice<T>(seg.Array, seg.Count);
         }
 
+        internal static Utils.PooledResource<Utf8JsonWriter> RentJsonWriter(
+            bool indented,
+            JavaScriptEncoder encoder,
+            out Utf8JsonWriter writer
+        )
+        {
+            if (!indented && encoder == null)
+            {
+                return JsonWriterPool.Get(out writer);
+            }
+
+            (bool Indented, JavaScriptEncoder Encoder) shape = (indented, encoder);
+            if (
+                !CustomJsonWriterPools.TryGetValue(
+                    shape,
+                    out Utils.WallstopGenericPool<Utf8JsonWriter> pool
+                )
+            )
+            {
+                lock (CustomJsonWriterPools)
+                {
+                    if (!CustomJsonWriterPools.TryGetValue(shape, out pool))
+                    {
+                        if (CustomJsonWriterPools.Count < MaxCustomJsonWriterOptionShapes)
+                        {
+                            pool = CreateJsonWriterPool(indented, encoder);
+                            CustomJsonWriterPools.TryAdd(shape, pool);
+                        }
+                    }
+                }
+            }
+
+            if (pool != null)
+            {
+                return pool.Get(out writer);
+            }
+
+            writer = CreateJsonWriter(indented, encoder);
+            return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
+        }
+
 #if WALLSTOP_PROTO || WALLSTOP_PROTO_ONLY
         private static bool TrySerializeGenerated<T>(
             T input,
@@ -3660,47 +3702,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 },
                 onDisposal: writer => writer.Dispose()
             );
-        }
-
-        private static Utils.PooledResource<Utf8JsonWriter> RentJsonWriter(
-            bool indented,
-            JavaScriptEncoder encoder,
-            out Utf8JsonWriter writer
-        )
-        {
-            if (!indented && encoder == null)
-            {
-                return JsonWriterPool.Get(out writer);
-            }
-
-            (bool Indented, JavaScriptEncoder Encoder) shape = (indented, encoder);
-            if (
-                !CustomJsonWriterPools.TryGetValue(
-                    shape,
-                    out Utils.WallstopGenericPool<Utf8JsonWriter> pool
-                )
-            )
-            {
-                lock (CustomJsonWriterPools)
-                {
-                    if (!CustomJsonWriterPools.TryGetValue(shape, out pool))
-                    {
-                        if (CustomJsonWriterPools.Count < MaxCustomJsonWriterOptionShapes)
-                        {
-                            pool = CreateJsonWriterPool(indented, encoder);
-                            CustomJsonWriterPools.TryAdd(shape, pool);
-                        }
-                    }
-                }
-            }
-
-            if (pool != null)
-            {
-                return pool.Get(out writer);
-            }
-
-            writer = CreateJsonWriter(indented, encoder);
-            return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
         }
 
         private static void DisposeJsonWriter(Utf8JsonWriter writer)

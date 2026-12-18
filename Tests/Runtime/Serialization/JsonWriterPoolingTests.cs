@@ -17,7 +17,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
-    [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
     public sealed class JsonWriterPoolingTests
     {
         private static readonly byte[] FirstNormalBytes = Encoding.UTF8.GetBytes(
@@ -42,6 +41,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         public void RepeatedSerializationAcrossAllJsonWriterOverloadsIsByteStable()
         {
             Payload first = new Payload
@@ -126,6 +126,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         public void ConverterFailureReturnsWriterAndLeavesCallerBufferUntouched()
         {
             ThrowingPayload throwing = new ThrowingPayload { Name = "bad" };
@@ -199,6 +200,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
 #if !SINGLE_THREADED
         [Test]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         public void ConcurrentSerializationReturnsIndependentBytesAndRecoversAfterFailure()
         {
             const int workerCount = 4;
