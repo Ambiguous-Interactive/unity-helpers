@@ -203,7 +203,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils
                 }
             }
             string yaml = builder.ToString();
-            string canonical = SceneCanonicalizer.CanonicalizeYaml(yaml);
+            Assert.That(
+                SceneCanonicalizer.TryCanonicalizeYaml(
+                    yaml,
+                    out string canonical,
+                    out Exception error
+                ),
+                Is.True,
+                error?.ToString()
+            );
             Assert.That(SceneCanonicalizer.CanonicalizeYaml(canonical), Is.EqualTo(canonical));
             Assert.That(Regex.Matches(canonical, @"(?m)^--- !u!").Count, Is.EqualTo(count * 2));
             Assert.That(canonical, Does.Contain("m_Name: Node"));
@@ -278,6 +286,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils
             );
             string canonical = SceneCanonicalizer.CanonicalizeYaml(yaml);
             Assert.That(SceneCanonicalizer.CanonicalizeYaml(twin), Is.EqualTo(canonical));
+            Assert.That(SceneCanonicalizer.CanonicalizeYaml(canonical), Is.EqualTo(canonical));
+        }
+
+        [Test]
+        public void AddedObjectScanStopsAtNextSiblingField()
+        {
+            const string yaml =
+                "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n"
+                + "--- !u!1001 &1\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_AddedGameObjects:\n    - targetCorrespondingSourceObject: {fileID: 4000, guid: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 5}\n    - targetCorrespondingSourceObject: {fileID: 4000, guid: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, type: 3}\n      insertIndex: -1\n      addedObject: {fileID: 6}\n    m_AddedComponents: []\n    addedObject: {fileID: 6}\n  m_SourcePrefab: {fileID: 100100000, guid: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, type: 3}\n"
+                + "--- !u!4 &4 stripped\nTransform:\n  m_CorrespondingSourceObject: {fileID: 4000, guid: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, type: 3}\n  m_PrefabInstance: {fileID: 1}\n"
+                + "--- !u!1001 &2\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 4}\n  m_SourcePrefab: {fileID: 100100000, guid: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, type: 3}\n"
+                + "--- !u!1001 &3\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 4}\n  m_SourcePrefab: {fileID: 100100000, guid: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, type: 3}\n"
+                + "--- !u!4 &5 stripped\nTransform:\n  m_CorrespondingSourceObject: {fileID: 5000, guid: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, type: 3}\n  m_PrefabInstance: {fileID: 2}\n"
+                + "--- !u!4 &6 stripped\nTransform:\n  m_CorrespondingSourceObject: {fileID: 5000, guid: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, type: 3}\n  m_PrefabInstance: {fileID: 3}\n"
+                + "--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n  - {fileID: 1}\n";
+            Assert.That(
+                SceneCanonicalizer.TryCanonicalizeYaml(
+                    yaml,
+                    out string canonical,
+                    out Exception error
+                ),
+                Is.True,
+                error?.ToString()
+            );
+            Assert.That(canonical, Does.Contain("--- !u!4 &2070977598 stripped"));
+            Assert.That(canonical, Does.Contain("addedObject: {fileID: 2070977598}"));
             Assert.That(SceneCanonicalizer.CanonicalizeYaml(canonical), Is.EqualTo(canonical));
         }
 

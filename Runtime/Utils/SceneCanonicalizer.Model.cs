@@ -374,12 +374,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             {
                                 return;
                             }
-                            listIndent = start;
+                            listIndent = start - lineStart;
                         }
                         lineStart = lineEnd + 1;
                         continue;
                     }
-                    if (start <= listIndent && text[start] != '-')
+                    if (start - lineStart <= listIndent && text[start] != '-')
                     {
                         break;
                     }
