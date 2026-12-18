@@ -399,11 +399,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return string.Empty;
             }
 
-            if (length == 1)
-            {
-                return char.ToLowerInvariant(stringBuilder[0]).ToString();
-            }
-
             int writeIndex = 0;
             for (int readIndex = 0; readIndex < length; ++readIndex)
             {

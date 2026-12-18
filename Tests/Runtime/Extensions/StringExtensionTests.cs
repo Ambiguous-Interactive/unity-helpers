@@ -2820,9 +2820,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Test]
         public void ToCamelCaseReturnsEmptyWhenOnlyCombiningDotsRemain()
         {
+            Assert.AreEqual(string.Empty, "\u0307".ToCamelCase());
+            Assert.AreEqual(string.Empty, "_\u0307_".ToCamelCase());
             Assert.AreEqual(string.Empty, "\u0307\u0307".ToCamelCase());
             Assert.AreEqual(string.Empty, "\u0307\u0307\u0307".ToCamelCase());
             Assert.AreEqual(string.Empty, "_\u0307_\u0307_".ToCamelCase());
+            Assert.AreEqual("a", "a".ToCamelCase());
         }
 
         [Test]
