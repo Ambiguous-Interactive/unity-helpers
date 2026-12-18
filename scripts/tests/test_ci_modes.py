@@ -63,6 +63,11 @@ if TYPE_CHECKING:
 PROFILES = {name: f"Subject.{name}" for name in ("editmode", "playmode", "standalone")}
 
 
+@pytest.fixture(autouse=True)
+def isolated_powershell_startup_cache(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "powershell-startup-cache"))
+
+
 @pytest.mark.parametrize("encoded", ["", "!", "A", "AA==", "a" * 32769, "YQ==", "ANg="])
 def test_private_desktop_refuses_malformed_or_oversized_payloads(encoded: str) -> None:
     with pytest.raises(ValueError, match="Worker payload"):

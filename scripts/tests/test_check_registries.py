@@ -62,6 +62,15 @@ def test_direct_selection_retains_every_check_and_policy(
         assert after.run == expected
 
 
+def test_unity_mode_coordinator_bounds_pytest_workers_for_local_and_ci() -> None:
+    scripts = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]
+    assert scripts["test:unity-modes"] == (
+        "uv run --project scripts/python~ --locked --group parallel-tests pytest "
+        "-n 4 --max-worker-restart=0 scripts/tests/test_ci_modes.py "
+        "scripts/tests/test_editmode_shards.py -q"
+    )
+
+
 def test_hooks_precede_shared_checks_and_retain_exclusion_policy() -> None:
     checks = checks_for("contracts", include_hooks=True)
     assert checks == [*load_checks("hooks"), *load_checks("contracts")]
@@ -513,6 +522,9 @@ def test_required_lint_check_waits_for_every_shard(
     checks = next(step for step in shards["steps"] if step.get("id") == "checks")
     assert 'lint --direct --ci --shard "$LINT_SHARD"' in checks["run"]
     assert checks["env"]["LINT_SHARD"] == "${{ matrix.shard }}/${{ strategy.job-total }}"
+    assert checks["env"]["PYTEST_ADDOPTS"] == (
+        "${{ matrix.shard == 0 && '-n 4 --max-worker-restart=0' || '' }}"
+    )
     assert "if" not in shards["steps"][-1]
     assert shards["steps"][-1]["with"]["if-no-files-found"] == "error"
 
