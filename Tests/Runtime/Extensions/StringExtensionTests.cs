@@ -2780,5 +2780,88 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             );
             Assert.AreEqual("Hello World", "HELLO-WORLD".ToCase(StringCase.TitleCase));
         }
+
+        [Test]
+        public void ToTitleCaseCollapsesUnicodeWhitespaceAndTrimsEdgeSpaces()
+        {
+            Assert.AreEqual(
+                "\u00A0Hello\u2003World\u3000",
+                "\u00A0hello\u2003world\u3000".ToTitleCase()
+            );
+            Assert.AreEqual(
+                "Hello World",
+                "\u00A0hello\u2003world\u3000".ToTitleCase(preserveSeparators: false)
+            );
+            Assert.AreEqual(
+                "Hello World",
+                "  hello   world  ".ToTitleCase(preserveSeparators: false)
+            );
+            Assert.AreEqual("Hello", "hello_".ToTitleCase(preserveSeparators: false));
+            Assert.AreEqual("Hello", "___hello___".ToTitleCase(preserveSeparators: false));
+        }
+
+        [Test]
+        public void ToTitleCaseWithoutPreservingSeparatorsKeepsPunctuationTokens()
+        {
+            Assert.AreEqual("A_'_B", "a_'_b".ToTitleCase());
+            Assert.AreEqual("A ' B", "a_'_b".ToTitleCase(preserveSeparators: false));
+            Assert.AreEqual("'", "'".ToTitleCase());
+            Assert.AreEqual("'", "'".ToTitleCase(preserveSeparators: false));
+        }
+
+        [Test]
+        public void ToCamelCaseRemovesCombiningDotsBeforeLowercasingFirstCharacter()
+        {
+            Assert.AreEqual("a", "\u0307\u0307a".ToCamelCase());
+            Assert.AreEqual("\u0307\u0307a", "\u0307\u0307a".ToPascalCase());
+            Assert.AreEqual("\u0307\u0307a", "\u0307\u0307a".ToSnakeCase());
+        }
+
+        [Test]
+        public void ToCamelCaseReturnsEmptyWhenOnlyCombiningDotsRemain()
+        {
+            Assert.AreEqual(string.Empty, "\u0307".ToCamelCase());
+            Assert.AreEqual(string.Empty, "_\u0307_".ToCamelCase());
+            Assert.AreEqual(string.Empty, "\u0307\u0307".ToCamelCase());
+            Assert.AreEqual(string.Empty, "\u0307\u0307\u0307".ToCamelCase());
+            Assert.AreEqual(string.Empty, "_\u0307_\u0307_".ToCamelCase());
+            Assert.AreEqual("a", "a".ToCamelCase());
+        }
+
+        [Test]
+        public void CaseConversionsSkipApostropheOnlyWords()
+        {
+            Assert.AreEqual(string.Empty, "'".ToPascalCase());
+            Assert.AreEqual(string.Empty, "'".ToCamelCase());
+            Assert.AreEqual(string.Empty, "'".ToSnakeCase());
+            Assert.AreEqual(string.Empty, "'".ToKebabCase());
+            Assert.AreEqual("AB", "a_'b".ToPascalCase());
+            Assert.AreEqual("aB", "a_'b".ToCamelCase());
+            Assert.AreEqual("a_b", "a_'b".ToSnakeCase());
+            Assert.AreEqual("a-b", "a_'b".ToKebabCase());
+        }
+
+        [Test]
+        public void CaseConversionsStayInvariantUnderTurkishCulture()
+        {
+            System.Globalization.CultureInfo original = System
+                .Threading
+                .Thread
+                .CurrentThread
+                .CurrentCulture;
+            try
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture =
+                    new System.Globalization.CultureInfo("tr-TR");
+                Assert.AreEqual("istanbulCity", "\u0130STANBUL_city".ToCamelCase());
+                Assert.AreEqual("test_value", "TEST_VALUE".ToSnakeCase());
+                Assert.AreEqual("test-value", "TEST_VALUE".ToKebabCase());
+                Assert.AreEqual("Test Value", "test_value".ToTitleCase(preserveSeparators: false));
+            }
+            finally
+            {
+                System.Threading.Thread.CurrentThread.CurrentCulture = original;
+            }
+        }
     }
 }

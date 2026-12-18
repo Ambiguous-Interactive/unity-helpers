@@ -60,6 +60,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     {
         private const char CombiningDotAbove = '\u0307';
         private const char CapitalIWithDot = '\u0130';
+        private const int MaxInitialTokenCapacity = 64;
 
         private const char SlugSeparator = '-';
 
@@ -235,7 +236,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return string.Empty;
             }
 
-            List<CaseToken> tokens = TokenizeForCase(value);
+            using PooledResource<List<CaseToken>> tokensBuffer = Buffers<CaseToken>.GetList(
+                Math.Min(value.Length, MaxInitialTokenCapacity),
+                out List<CaseToken> tokens
+            );
+            TokenizeForCase(value, tokens);
             if (tokens.Count == 0)
             {
                 return string.Empty;
@@ -254,8 +259,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     continue;
                 }
 
-                string sanitized = SanitizeWord(token.Value, removeStripChars: true);
-                if (string.IsNullOrEmpty(sanitized))
+                ReadOnlySpan<char> word = value.AsSpan(token.Start, token.Length);
+                if (!TryFindFirstSanitizedCharacter(word, out int firstCharacterIndex))
                 {
                     continue;
                 }
@@ -265,7 +270,12 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     _ = stringBuilder.Append(separator);
                 }
 
-                AppendWordWithCasing(stringBuilder, sanitized, uppercaseFirstLetter: true);
+                AppendSanitizedWordWithCasing(
+                    stringBuilder,
+                    word,
+                    firstCharacterIndex,
+                    uppercaseFirstLetter: true
+                );
                 isFirstWord = false;
             }
 
@@ -347,30 +357,77 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return value;
             }
 
-            string pascalCase = value.ToPascalCase();
-            if (pascalCase.Length == 0)
+            using PooledResource<List<CaseToken>> tokensBuffer = Buffers<CaseToken>.GetList(
+                Math.Min(value.Length, MaxInitialTokenCapacity),
+                out List<CaseToken> tokens
+            );
+            TokenizeForCase(value, tokens);
+            if (tokens.Count == 0)
             {
                 return string.Empty;
             }
 
-            if (pascalCase.Length == 1)
-            {
-                return char.ToLowerInvariant(pascalCase[0]).ToString();
-            }
-
-            pascalCase = RemoveCombiningDotAboveIfPresent(pascalCase);
             using PooledResource<StringBuilder> stringBuilderBuffer = Buffers.GetStringBuilder(
                 value.Length,
                 out StringBuilder stringBuilder
             );
-            _ = stringBuilder.Append(char.ToLowerInvariant(pascalCase[0]));
 
-            int pascalCaseLength = pascalCase.Length;
-            for (int i = 1; i < pascalCaseLength; ++i)
+            foreach (CaseToken token in tokens)
             {
-                _ = stringBuilder.Append(pascalCase[i]);
+                if (token.Kind != CaseTokenKind.Word)
+                {
+                    continue;
+                }
+
+                ReadOnlySpan<char> word = value.AsSpan(token.Start, token.Length);
+                if (!TryFindFirstSanitizedCharacter(word, out int firstCharacterIndex))
+                {
+                    continue;
+                }
+
+                AppendSanitizedWordWithCasing(
+                    stringBuilder,
+                    word,
+                    firstCharacterIndex,
+                    uppercaseFirstLetter: true
+                );
             }
 
+            int length = stringBuilder.Length;
+            if (length == 0)
+            {
+                return string.Empty;
+            }
+
+            int writeIndex = 0;
+            for (int readIndex = 0; readIndex < length; ++readIndex)
+            {
+                char current = stringBuilder[readIndex];
+                if (current == CombiningDotAbove)
+                {
+                    continue;
+                }
+
+                if (current == CapitalIWithDot)
+                {
+                    current = char.ToLowerInvariant('I');
+                }
+
+                if (writeIndex == 0)
+                {
+                    current = char.ToLowerInvariant(current);
+                }
+
+                stringBuilder[writeIndex] = current;
+                ++writeIndex;
+            }
+
+            if (writeIndex == 0)
+            {
+                return string.Empty;
+            }
+
+            stringBuilder.Length = writeIndex;
             return stringBuilder.ToString();
         }
 
@@ -899,108 +956,81 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
         }
 
-        private static List<CaseToken> TokenizeForCase(string value)
+        private static void TokenizeForCase(string value, List<CaseToken> tokens)
         {
-            List<CaseToken> tokens = new();
+            tokens.Clear();
             if (string.IsNullOrEmpty(value))
             {
-                return tokens;
+                return;
             }
-
-            using PooledResource<StringBuilder> bufferResource = Buffers.GetStringBuilder(
-                value.Length,
-                out StringBuilder buffer
-            );
 
             CaseTokenKind? currentKind = null;
             CharacterCategory lastCategory = CharacterCategory.None;
-
+            int tokenStart = 0;
             int valueLength = value.Length;
             for (int i = 0; i < valueLength; ++i)
             {
                 char current = value[i];
                 bool isSeparator = WordSeparators.Contains(current) || char.IsWhiteSpace(current);
-
                 if (isSeparator)
                 {
-                    if (currentKind == CaseTokenKind.Word && 0 < buffer.Length)
+                    if (currentKind == CaseTokenKind.Word && tokenStart < i)
                     {
-                        tokens.Add(CreateWordToken(buffer.ToString()));
-                        buffer.Clear();
+                        tokens.Add(CreateWordToken(value, tokenStart, i - tokenStart));
                     }
 
                     if (currentKind != CaseTokenKind.Separator)
                     {
-                        if (currentKind == CaseTokenKind.Separator && 0 < buffer.Length)
-                        {
-                            tokens.Add(
-                                new CaseToken(
-                                    CaseTokenKind.Separator,
-                                    buffer.ToString(),
-                                    false,
-                                    false,
-                                    false
-                                )
-                            );
-                            buffer.Clear();
-                        }
-
                         currentKind = CaseTokenKind.Separator;
-                        buffer.Clear();
+                        tokenStart = i;
                     }
 
-                    _ = buffer.Append(current);
                     lastCategory = CharacterCategory.None;
                     continue;
                 }
 
                 CharacterCategory category = CategorizeChar(current);
-
-                if (currentKind == CaseTokenKind.Separator && 0 < buffer.Length)
+                if (currentKind == CaseTokenKind.Separator && tokenStart < i)
                 {
                     tokens.Add(
-                        new CaseToken(
-                            CaseTokenKind.Separator,
-                            buffer.ToString(),
-                            false,
-                            false,
-                            false
-                        )
+                        new CaseToken(CaseTokenKind.Separator, tokenStart, i - tokenStart, false)
                     );
-                    buffer.Clear();
                 }
 
                 if (currentKind != CaseTokenKind.Word)
                 {
                     currentKind = CaseTokenKind.Word;
+                    tokenStart = i;
                     lastCategory = CharacterCategory.None;
                 }
-                else if (ShouldStartNewWord(category, lastCategory, value, i) && 0 < buffer.Length)
+                else if (ShouldStartNewWord(category, lastCategory, value, i) && tokenStart < i)
                 {
-                    tokens.Add(CreateWordToken(buffer.ToString()));
-                    buffer.Clear();
+                    tokens.Add(CreateWordToken(value, tokenStart, i - tokenStart));
+                    tokenStart = i;
                     lastCategory = CharacterCategory.None;
                 }
 
-                _ = buffer.Append(current);
                 if (category != CharacterCategory.Other)
                 {
                     lastCategory = category;
                 }
             }
 
-            if (currentKind == CaseTokenKind.Separator && 0 < buffer.Length)
+            if (currentKind == CaseTokenKind.Separator && tokenStart < valueLength)
             {
                 tokens.Add(
-                    new CaseToken(CaseTokenKind.Separator, buffer.ToString(), false, false, false)
+                    new CaseToken(
+                        CaseTokenKind.Separator,
+                        tokenStart,
+                        valueLength - tokenStart,
+                        false
+                    )
                 );
             }
-            else if (currentKind == CaseTokenKind.Word && 0 < buffer.Length)
+            else if (currentKind == CaseTokenKind.Word && tokenStart < valueLength)
             {
-                tokens.Add(CreateWordToken(buffer.ToString()));
+                tokens.Add(CreateWordToken(value, tokenStart, valueLength - tokenStart));
             }
-
-            return tokens;
         }
 
         private static CharacterCategory CategorizeChar(char value)
@@ -1074,97 +1104,116 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return false;
         }
 
-        private static CaseToken CreateWordToken(string value)
+        private static CaseToken CreateWordToken(string value, int start, int length)
         {
-            bool hasLetter = false;
-            bool hasDigit = false;
             bool hasUppercase = false;
-
-            int valueLength = value.Length;
-            for (int i = 0; i < valueLength; ++i)
+            int end = start + length;
+            for (int i = start; i < end; ++i)
             {
-                char c = value[i];
-                if (char.IsDigit(c))
+                char current = value[i];
+                if (char.IsLetter(current) && char.IsUpper(current))
                 {
-                    hasDigit = true;
-                }
-                else if (char.IsLetter(c))
-                {
-                    hasLetter = true;
-                    if (char.IsUpper(c))
-                    {
-                        hasUppercase = true;
-                    }
-                }
-            }
-
-            return new CaseToken(CaseTokenKind.Word, value, hasLetter, hasDigit, hasUppercase);
-        }
-
-        private static string SanitizeWord(string value, bool removeStripChars)
-        {
-            if (string.IsNullOrEmpty(value) || !removeStripChars)
-            {
-                return value;
-            }
-
-            bool needsSanitization = false;
-            int valueLength = value.Length;
-            for (int i = 0; i < valueLength; ++i)
-            {
-                if (CharsToStrip.Contains(value[i]))
-                {
-                    needsSanitization = true;
+                    hasUppercase = true;
                     break;
                 }
             }
 
-            if (!needsSanitization)
-            {
-                return value;
-            }
+            return new CaseToken(CaseTokenKind.Word, start, length, hasUppercase);
+        }
 
+        private static string SanitizeWord(ReadOnlySpan<char> value)
+        {
             using PooledResource<StringBuilder> builderResource = Buffers.GetStringBuilder(
                 value.Length,
                 out StringBuilder builder
             );
 
-            for (int i = 0; i < valueLength; ++i)
+            foreach (char current in value)
             {
-                char c = value[i];
-                if (!CharsToStrip.Contains(c))
+                if (!CharsToStrip.Contains(current))
                 {
-                    _ = builder.Append(c);
+                    _ = builder.Append(current);
                 }
             }
 
             return builder.ToString();
         }
 
-        private static void AppendWordWithCasing(
+        private static bool TryFindFirstSanitizedCharacter(ReadOnlySpan<char> value, out int index)
+        {
+            int valueLength = value.Length;
+            for (int i = 0; i < valueLength; ++i)
+            {
+                if (!CharsToStrip.Contains(value[i]))
+                {
+                    index = i;
+                    return true;
+                }
+            }
+
+            index = -1;
+            return false;
+        }
+
+        private static bool ContainsSurrogate(ReadOnlySpan<char> value, int startIndex)
+        {
+            ReadOnlySpan<char> remaining = value.Slice(startIndex);
+            foreach (char current in remaining)
+            {
+                if (char.IsSurrogate(current))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static void AppendSanitizedWordWithCasing(
             StringBuilder builder,
-            string word,
+            ReadOnlySpan<char> word,
+            int firstCharacterIndex,
             bool uppercaseFirstLetter
         )
         {
-            if (string.IsNullOrEmpty(word))
+            char firstCharacter = word[firstCharacterIndex];
+            _ = builder.Append(
+                uppercaseFirstLetter
+                    ? char.ToUpperInvariant(firstCharacter)
+                    : char.ToLowerInvariant(firstCharacter)
+            );
+
+            ReadOnlySpan<char> remaining = word.Slice(firstCharacterIndex + 1);
+            foreach (char current in remaining)
             {
+                if (CharsToStrip.Contains(current))
+                {
+                    continue;
+                }
+
+                _ = builder.Append(char.ToLowerInvariant(current));
+            }
+        }
+
+        private static void AppendSanitizedLowerInvariant(
+            StringBuilder builder,
+            ReadOnlySpan<char> word,
+            int firstCharacterIndex
+        )
+        {
+            if (!ContainsSurrogate(word, firstCharacterIndex))
+            {
+                AppendSanitizedWordWithCasing(
+                    builder,
+                    word,
+                    firstCharacterIndex,
+                    uppercaseFirstLetter: false
+                );
                 return;
             }
 
-            char firstChar = word[0];
-            _ = builder.Append(
-                uppercaseFirstLetter
-                    ? char.ToUpperInvariant(firstChar)
-                    : char.ToLowerInvariant(firstChar)
-            );
-
-            int wordLength = word.Length;
-            for (int i = 1; i < wordLength; ++i)
-            {
-                char c = word[i];
-                _ = builder.Append(char.ToLowerInvariant(c));
-            }
+            string sanitized = SanitizeWord(word);
+            _ = builder.Append(sanitized.ToLowerInvariant());
         }
 
         /// <summary>
@@ -1240,7 +1289,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return string.Empty;
             }
 
-            List<CaseToken> tokens = TokenizeForCase(value);
+            using PooledResource<List<CaseToken>> tokensBuffer = Buffers<CaseToken>.GetList(
+                Math.Min(value.Length, MaxInitialTokenCapacity),
+                out List<CaseToken> tokens
+            );
+            TokenizeForCase(value, tokens);
             if (tokens.Count == 0)
             {
                 return string.Empty;
@@ -1270,8 +1323,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     continue;
                 }
 
-                string sanitized = SanitizeWord(token.Value, removeStripChars: true);
-                if (string.IsNullOrEmpty(sanitized))
+                ReadOnlySpan<char> sanitized = value.AsSpan(token.Start, token.Length);
+                if (!TryFindFirstSanitizedCharacter(sanitized, out int firstCharacterIndex))
                 {
                     continue;
                 }
@@ -1279,21 +1332,26 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 bool isNumeric = true;
                 bool hasLetter = false;
                 int sanitizedLength = sanitized.Length;
-                for (int j = 0; j < sanitizedLength; ++j)
+                for (int j = firstCharacterIndex; j < sanitizedLength; ++j)
                 {
-                    char c = sanitized[j];
-                    if (!char.IsDigit(c))
+                    char current = sanitized[j];
+                    if (CharsToStrip.Contains(current))
+                    {
+                        continue;
+                    }
+
+                    if (!char.IsDigit(current))
                     {
                         isNumeric = false;
                     }
 
-                    if (char.IsLetter(c))
+                    if (char.IsLetter(current))
                     {
                         hasLetter = true;
                     }
                 }
 
-                bool startsWithDigit = char.IsDigit(sanitized[0]);
+                bool startsWithDigit = char.IsDigit(sanitized[firstCharacterIndex]);
                 bool tokenHasUppercase = token.HasUppercase;
 
                 bool nextWordHasUppercase = false;
@@ -1306,11 +1364,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         continue;
                     }
 
-                    string lookaheadSanitized = SanitizeWord(
-                        lookaheadToken.Value,
-                        removeStripChars: true
+                    ReadOnlySpan<char> lookaheadSanitized = value.AsSpan(
+                        lookaheadToken.Start,
+                        lookaheadToken.Length
                     );
-                    if (string.IsNullOrEmpty(lookaheadSanitized))
+                    if (!TryFindFirstSanitizedCharacter(lookaheadSanitized, out _))
                     {
                         continue;
                     }
@@ -1344,7 +1402,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     }
                 }
 
-                _ = stringBuilder.Append(sanitized.ToLowerInvariant());
+                AppendSanitizedLowerInvariant(stringBuilder, sanitized, firstCharacterIndex);
                 previousWasWord = true;
                 previousWasNumeric = isNumeric;
                 previousHadUppercase = tokenHasUppercase;
@@ -1389,117 +1447,78 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return false;
         }
 
-        private static void AppendTitleCasedWord(StringBuilder builder, string word)
+        private static void AppendTitleCasedWord(StringBuilder builder, ReadOnlySpan<char> word)
         {
-            if (string.IsNullOrEmpty(word))
+            if (word.IsEmpty)
             {
                 return;
             }
 
             bool firstLetterHandled = false;
-            int wordLength = word.Length;
-            for (int i = 0; i < wordLength; ++i)
+            foreach (char current in word)
             {
-                char c = word[i];
-                if (!firstLetterHandled && char.IsLetter(c))
+                if (!firstLetterHandled && char.IsLetter(current))
                 {
-                    _ = builder.Append(char.ToUpperInvariant(c));
+                    _ = builder.Append(char.ToUpperInvariant(current));
                     firstLetterHandled = true;
                 }
-                else if (!firstLetterHandled && char.IsDigit(c))
+                else if (!firstLetterHandled && char.IsDigit(current))
                 {
-                    _ = builder.Append(c);
+                    _ = builder.Append(current);
                 }
                 else if (!firstLetterHandled)
                 {
-                    _ = builder.Append(c);
+                    _ = builder.Append(current);
                 }
-                else if (char.IsLetter(c))
+                else if (char.IsLetter(current))
                 {
-                    _ = builder.Append(char.ToLowerInvariant(c));
+                    _ = builder.Append(char.ToLowerInvariant(current));
                 }
                 else
                 {
-                    _ = builder.Append(c);
+                    _ = builder.Append(current);
                 }
             }
         }
 
-        private static void AppendLowerInvariant(StringBuilder builder, string value)
+        private static void AppendLowerInvariant(StringBuilder builder, ReadOnlySpan<char> value)
         {
-            if (string.IsNullOrEmpty(value))
+            if (value.IsEmpty)
             {
                 return;
             }
 
-            int valueLength = value.Length;
-            for (int i = 0; i < valueLength; ++i)
+            foreach (char current in value)
             {
-                char c = value[i];
-                _ = builder.Append(char.IsLetter(c) ? char.ToLowerInvariant(c) : c);
+                _ = builder.Append(
+                    char.IsLetter(current) ? char.ToLowerInvariant(current) : current
+                );
             }
         }
 
-        private static bool IsAllUppercaseLetters(string value)
+        private static bool IsAllUppercaseLetters(ReadOnlySpan<char> value)
         {
-            if (string.IsNullOrEmpty(value))
+            if (value.IsEmpty)
             {
                 return false;
             }
 
             bool foundLetter = false;
-            int valueLength = value.Length;
-            for (int i = 0; i < valueLength; ++i)
+            foreach (char current in value)
             {
-                char c = value[i];
-                if (!char.IsLetter(c))
+                if (!char.IsLetter(current))
                 {
                     continue;
                 }
 
                 foundLetter = true;
-                if (!char.IsUpper(c))
+                if (!char.IsUpper(current))
                 {
                     return false;
                 }
             }
 
             return foundLetter;
-        }
-
-        private static string CollapseSpaces(string value)
-        {
-            if (string.IsNullOrEmpty(value))
-            {
-                return string.Empty;
-            }
-
-            using PooledResource<StringBuilder> builderResource = Buffers.GetStringBuilder(
-                value.Length,
-                out StringBuilder builder
-            );
-
-            bool previousWasSpace = false;
-            int valueLength = value.Length;
-            for (int i = 0; i < valueLength; ++i)
-            {
-                char c = value[i];
-                if (char.IsWhiteSpace(c))
-                {
-                    if (!previousWasSpace)
-                    {
-                        _ = builder.Append(' ');
-                        previousWasSpace = true;
-                    }
-                }
-                else
-                {
-                    _ = builder.Append(c);
-                    previousWasSpace = false;
-                }
-            }
-
-            return builder.ToString().Trim();
         }
 
         private static string ToTitleCaseInternal(string value, bool preserveSeparators)
@@ -1509,7 +1528,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return string.Empty;
             }
 
-            List<CaseToken> tokens = TokenizeForCase(value);
+            using PooledResource<List<CaseToken>> tokensBuffer = Buffers<CaseToken>.GetList(
+                Math.Min(value.Length, MaxInitialTokenCapacity),
+                out List<CaseToken> tokens
+            );
+            TokenizeForCase(value, tokens);
             if (tokens.Count == 0)
             {
                 return string.Empty;
@@ -1524,6 +1547,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
             CaseTokenKind? previousTokenKind = null;
             int previousWordLength = 0;
+            bool pendingSpace = false;
 
             foreach (CaseToken token in tokens)
             {
@@ -1531,11 +1555,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 {
                     if (preserveSeparators)
                     {
-                        _ = stringBuilder.Append(token.Value);
+                        _ = stringBuilder.Append(value, token.Start, token.Length);
                     }
-                    else if (0 < stringBuilder.Length && stringBuilder[^1] != ' ')
+                    else if (0 < stringBuilder.Length)
                     {
-                        _ = stringBuilder.Append(' ');
+                        pendingSpace = true;
                     }
 
                     previousTokenKind = CaseTokenKind.Separator;
@@ -1543,8 +1567,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     continue;
                 }
 
-                string sanitized = SanitizeWord(token.Value, removeStripChars: false);
-                if (string.IsNullOrEmpty(sanitized))
+                ReadOnlySpan<char> sanitized = value.AsSpan(token.Start, token.Length);
+                if (sanitized.IsEmpty)
                 {
                     previousTokenKind = CaseTokenKind.Word;
                     continue;
@@ -1567,14 +1591,16 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                             _ = stringBuilder.Append(' ');
                         }
                     }
-                    else if (
-                        shouldInsertSpace
-                        && 0 < stringBuilder.Length
-                        && stringBuilder[^1] != ' '
-                    )
+                    else if (shouldInsertSpace && 0 < stringBuilder.Length)
                     {
-                        _ = stringBuilder.Append(' ');
+                        pendingSpace = true;
                     }
+                }
+
+                if (!preserveSeparators && pendingSpace)
+                {
+                    _ = stringBuilder.Append(' ');
+                    pendingSpace = false;
                 }
 
                 if (treatAsContinuation)
@@ -1591,9 +1617,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 previousTokenKind = CaseTokenKind.Word;
             }
 
-            if (!preserveSeparators)
+            if (stringBuilder.Length == 0)
             {
-                return CollapseSpaces(stringBuilder.ToString());
+                return string.Empty;
             }
 
             return stringBuilder.ToString();
@@ -1881,28 +1907,17 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         {
             public CaseTokenKind Kind { get; }
 
-            public string Value { get; }
+            public int Start { get; }
 
-            public bool HasLetter { get; }
-
-            public bool HasDigit { get; }
+            public int Length { get; }
 
             public bool HasUppercase { get; }
 
-            public bool IsNumeric => !HasLetter && HasDigit;
-
-            public CaseToken(
-                CaseTokenKind kind,
-                string value,
-                bool hasLetter,
-                bool hasDigit,
-                bool hasUppercase
-            )
+            public CaseToken(CaseTokenKind kind, int start, int length, bool hasUppercase)
             {
                 Kind = kind;
-                Value = value;
-                HasLetter = hasLetter;
-                HasDigit = hasDigit;
+                Start = start;
+                Length = length;
                 HasUppercase = hasUppercase;
             }
         }
