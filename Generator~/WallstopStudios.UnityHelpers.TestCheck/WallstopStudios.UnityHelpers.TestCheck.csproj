@@ -113,15 +113,12 @@
       <HintPath>$(RepoRoot)/Runtime/Binaries/System.Text.Json.dll</HintPath>
     </Reference>
     <!--
-      RUNTIME-ONLY, and switchable for that reason. No test asmdef declares these two, so nothing
-      in `Tests/**` may bind them; `Runtime/**` needs both and its asmdef auto-references them.
-      JavaScriptEncoder through JsonEncodedText.Encode's optional parameter in the JsonConverters;
-      IAsyncDisposable in Serializer.cs.
+      `System.Text.Encodings.Web` is bound by Tests/Runtime/Serialization/JsonWriterPoolContractTests.cs
+      (JavaScriptEncoder), and its asmdef declares the DLL, so this project must always reference it.
+      `Microsoft.Bcl.AsyncInterfaces` stays RUNTIME-ONLY: no test asmdef declares it, so nothing in
+      `Tests/**` may bind it; `Runtime/**` needs it for IAsyncDisposable in Serializer.cs.
     -->
-    <Reference
-      Include="System.Text.Encodings.Web"
-      Condition="'$(WallstopRuntimeOnlyReferences)' == 'true'"
-    >
+    <Reference Include="System.Text.Encodings.Web">
       <HintPath>$(RepoRoot)/Runtime/Binaries/System.Text.Encodings.Web.dll</HintPath>
     </Reference>
     <Reference
