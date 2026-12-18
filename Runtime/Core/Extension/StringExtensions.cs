@@ -429,9 +429,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
             if (writeIndex == 0)
             {
-                // Preserve the prior index failure when compression leaves no character.
-                string compressed = RemoveCombiningDotAboveIfPresent(stringBuilder.ToString());
-                return char.ToLowerInvariant(compressed[0]).ToString();
+                return string.Empty;
             }
 
             stringBuilder.Length = writeIndex;
