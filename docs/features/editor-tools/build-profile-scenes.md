@@ -46,7 +46,7 @@ error. A failed batch can have updated earlier profiles; inspect the error and
 retry after correcting it.
 
 Assigning `EditorBuildSettings.globalScenes` from a script does not raise Unity's
-`sceneListChanged` event in the qualified Unity 6000.6.7 Editor. Call
+`sceneListChanged` event in Unity 6000.6.7. Call
 `TrySynchronize` explicitly after that assignment. Normal scene-list edits that
 raise the event use the automatic path.
 
@@ -58,7 +58,7 @@ manual reversal.
 
 ## Settings comparison
 
-These native Unity 6000.6.7 light-skin captures show the settings panel before and
+These Unity 6000.6.7 light-skin captures show the settings panel before and
 after adding the Build Profiles group.
 
 | Before                                                                                         | After                                                                                       |

@@ -75,7 +75,7 @@ A `MonoBehaviour` or `ScriptableObject` reaches a scene, a prefab or an asset th
 door: the `MonoScript` Unity builds for the file that declares it. **Unity picks the class for a
 file by name and falls back silently when nothing matches**, so a file declaring two types can bind
 the wrong one — and the type you care about then has no door at all. It still compiles, and
-`AddComponent<T>()` still constructs it, so every behavioral test passes. The gap appears only when
+`AddComponent<T>()` still constructs it, so nothing fails in code. The gap appears only when
 somebody tries to author the thing, where it reads as "the component will not drag onto the prefab".
 
 Two rules, and neither is redundant:
@@ -450,5 +450,5 @@ An unknown GUID remains the label; a blank input returns an empty string. `Asset
 `SceneExtensions`, `AssetExtensions`, and `AllExtensions` expose the authored file groups.
 Pass a group directly to `EnumerateAuthoredAssets` to select those files.
 `MonoBehaviourType`, `TransformType`, and `RectTransformType` name their serialized document roots.
-For a type's script GUID, continue to use `MonoScriptIndex.TryGetScriptGuid`; production code
-should not depend on a test assertion to require that a script exists.
+For a type's script GUID, continue to use `MonoScriptIndex.TryGetScriptGuid`; callers that require
+the script to exist should check the result rather than expect these reads to throw.

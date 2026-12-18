@@ -86,7 +86,6 @@ allocation behavior or availability of background threads.
 - [Changelog](https://github.com/wallstop/unity-helpers/blob/main/CHANGELOG.md): Version history and release notes
 - [Contributing](https://github.com/wallstop/unity-helpers/blob/main/Tests/InternalDocs/contributing.md): Contribution guidelines
 - [License](https://github.com/wallstop/unity-helpers/blob/main/LICENSE): MIT License
-- [Roadmap](https://github.com/wallstop/unity-helpers/blob/main/Tests/InternalDocs/roadmap.md): Planned features and improvements
 
 ## Optional
 

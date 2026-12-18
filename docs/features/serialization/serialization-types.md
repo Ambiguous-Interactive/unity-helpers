@@ -363,7 +363,7 @@ SerializableDictionary<string, List<SerializableDictionary<int, float>>> curvesB
 
 **The depth limit is Unity's, not this package's.** Unity stops descending after a fixed number of
 nesting levels and warns rather than saving the remainder, and each dictionary in a chain costs
-roughly two of those levels. Three dictionaries deep is covered by tests; arbitrarily deep recursion
+roughly two of those levels. Three dictionaries deep works; arbitrarily deep recursion
 is not something a wrapper can rescue, so if you find yourself approaching it, flatten the data:
 a composite key is usually the answer:
 

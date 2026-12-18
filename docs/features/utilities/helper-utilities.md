@@ -2457,8 +2457,8 @@ zero, and negative or NaN statistics return `false`. Both numerical paths have a
 convergence limit and fail with `false` and zero output if convergence cannot be established.
 Extremely small probabilities can underflow to zero; ordinary small tails are evaluated directly
 rather than by subtracting a cumulative probability from one. The method allocates no scratch
-buffer. Reference tests cover finite exponential sums for even degrees, independently evaluated
-small tails, and high-precision density quadrature at `int.MaxValue` degrees of freedom.
+buffer. Results agree with finite exponential sums for even degrees of freedom and with
+high-precision density quadrature at `int.MaxValue` degrees of freedom.
 
 <!-- doc-sample: compiles -->
 

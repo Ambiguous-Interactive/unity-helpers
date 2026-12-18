@@ -498,11 +498,11 @@ walk, since they cache references to the integer indexing arrays.
 ### Iteration measurements and costs
 
 The extra index array speeds up iteration but adds memory and construction cost. Choose this map
-for repeated lookup and iteration only after measuring your own workload. The recorded
-measurements are in the [iteration](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/intmap-iteration-evidence.json),
+for repeated lookup and iteration only after measuring your own workload. See the
+[iteration](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/intmap-iteration-evidence.json),
 [pre-sized construction and refill](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/intmap-growth-evidence.json),
 [consumer replay](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/intmap-consumer-evidence.json) and
-[sparse clear](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/relational-collection-evidence.json) evidence records.
+[sparse clear](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/relational-collection-evidence.json) measurements.
 
 ### Capacity and key limits
 

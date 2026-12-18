@@ -10,7 +10,7 @@ This is especially useful for CI/CD pipelines where you need a machine-readable 
 
 Install Unity Test Framework (`com.unity.test-framework`) through Package Manager to use the exporter. Without that package, the exporter menus are unavailable and its settings show the dependency requirement. Unity Helpers imports without the test framework; installing it restores the exporter and preserves its saved settings.
 
-Unity detects the installed test framework through the editor assembly’s Version Define. You do not add a scripting symbol. The setting controls callback registration after compilation; switching it off cannot replace missing Test Runner APIs during compilation.
+Unity detects the installed test framework automatically; you do not add a scripting symbol. The setting controls callback registration after compilation; switching it off cannot replace missing Test Runner APIs during compilation.
 
 The Failed Tests Exporter is **disabled by default**. To enable it:
 
@@ -83,23 +83,10 @@ Stack Trace:
 
 ## API Reference
 
-> **Note:** The `FailedTestsExporter` class and its nested `FailedTestInfo` struct are `internal` and primarily intended for use within the Unity Helpers assembly. External consumers interact with this feature through the menu items and the settings UI described above.
+<a id="failedtestsexporter"></a>
+<a id="failedtestinfo"></a>
 
-### FailedTestsExporter
-
-| Member        | Type                            | Description                                                           |
-| ------------- | ------------------------------- | --------------------------------------------------------------------- |
-| `Instance`    | `FailedTestsExporter`           | Static reference to the active exporter instance (null when disabled) |
-| `Failures`    | `IReadOnlyList<FailedTestInfo>` | Read-only list of captured test failures                              |
-| `IsEnabled()` | `bool`                          | Whether the exporter is enabled in Unity Helpers settings             |
-
-### FailedTestInfo
-
-| Field        | Type     | Description                       |
-| ------------ | -------- | --------------------------------- |
-| `name`       | `string` | Fully qualified test name         |
-| `message`    | `string` | Failure message (or empty string) |
-| `stackTrace` | `string` | Stack trace (or empty string)     |
+`FailedTestsExporter` and `FailedTestInfo` are internal to Unity Helpers and are not available to consumer assemblies. Use the menu items, settings and exported text file format described above; those are the consumer-facing interface.
 
 ## See Also
 

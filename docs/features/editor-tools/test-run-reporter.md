@@ -93,7 +93,7 @@ The whole file is rewritten, so this line replaces the running marker in place.
 #### `ASSEMBLY`, one per test assembly
 
 ```text
-ASSEMBLY name=WallstopStudios.UnityHelpers.Tests.Editor.dll pass=100 fail=1 skip=0 inconclusive=0 seconds=30.100 built=2026-09-02T09:58:11.000Z freshness=current
+ASSEMBLY name=MyGame.Tests.Editor.dll pass=100 fail=1 skip=0 inconclusive=0 seconds=30.100 built=2026-09-02T09:58:11.000Z freshness=current
 ```
 
 One line per direct child of the result tree's root, in the order the test runner reported them.
@@ -110,7 +110,7 @@ One line per direct child of the result tree's root, in the order the test runne
 #### `FAILURE`, one per failing test case
 
 ```text
-FAILURE assembly=WallstopStudios.UnityHelpers.Tests.Editor.dll name=Ns.Fixture.Case location=/repo/Tests/Editor/Fixture.cs:42 message=Expected:\sTrue\r\n\s\sBut\swas:\s\sFalse
+FAILURE assembly=MyGame.Tests.Editor.dll name=MyGame.Tests.PlayerTests.CanJump location=/project/Assets/Tests/Editor/PlayerTests.cs:42 message=Expected:\sTrue\r\n\s\sBut\swas:\s\sFalse
 ```
 
 - `assembly` — the assembly the failure belongs to.

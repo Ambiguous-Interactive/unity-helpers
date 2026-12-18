@@ -698,10 +698,10 @@ PoolPurgeSettings.Configure<byte[]>(o =>
 
 ## Renting an Array
 
-Source-based builds can include `Runtime/Utils/SystemArrayPool.cs`, `PooledArray.cs`
-and `PooledArrayClearPolicy.cs` separately from the coroutine buffer declarations.
-These types keep the same namespace, API and disposal behavior in either layout. They
-need their ordinary helper dependencies; this is not a complete standalone core source set.
+Source-based builds can include `SystemArrayPool<T>`, `PooledArray<T>`, and their clear-policy
+support separately from the coroutine buffer declarations. The types keep the same namespace,
+API and disposal behavior in either layout. They need their ordinary helper dependencies; this
+is not a complete standalone core source set.
 
 `SystemArrayPool<T>.Get` rents from the process-wide `ArrayPool<T>.Shared`. Two consequences follow,
 and they pull in opposite directions.
