@@ -19,8 +19,8 @@ name: Repo Lint
 #
 # The coordinator and memory safety tests now have dedicated shards to reduce contention.
 # Each shard uses the same hosted runner class and retains its normal check selection.
-# Shard 0 runs the coordinator with four bounded pytest workers; test:unity-modes keeps the
-# same local bound and disables worker restarts so a crashed worker fails the check.
+# Shard 0 runs the coordinator through `test:unity-modes`, which pins four bounded pytest workers
+# and disables worker restarts so a crashed worker fails the check for local and CI runs.
 #
 # Deliberately NOT folded in:
 #   * LLM Instructions Lint runs the skills-index generator on Windows as well, to catch a
@@ -133,8 +133,6 @@ jobs:
         env:
           AGENT_CHECK_BASE: ${{ github.event.pull_request.base.sha }}
           LINT_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-          # Shard 0 runs only the coordinator tests. A crashed worker must fail the check.
-          PYTEST_ADDOPTS: ${{ matrix.shard == 0 && '-n 4 --max-worker-restart=0' || '' }}
         run: uv run --project scripts/python~ --locked --no-dev python scripts/check_registries.py lint --direct --ci --shard "$LINT_SHARD"
 
       - name: Report memory safety findings

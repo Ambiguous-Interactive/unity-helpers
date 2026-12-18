@@ -522,9 +522,6 @@ def test_required_lint_check_waits_for_every_shard(
     checks = next(step for step in shards["steps"] if step.get("id") == "checks")
     assert 'lint --direct --ci --shard "$LINT_SHARD"' in checks["run"]
     assert checks["env"]["LINT_SHARD"] == "${{ matrix.shard }}/${{ strategy.job-total }}"
-    assert checks["env"]["PYTEST_ADDOPTS"] == (
-        "${{ matrix.shard == 0 && '-n 4 --max-worker-restart=0' || '' }}"
-    )
     assert "if" not in shards["steps"][-1]
     assert shards["steps"][-1]["with"]["if-no-files-found"] == "error"
 
