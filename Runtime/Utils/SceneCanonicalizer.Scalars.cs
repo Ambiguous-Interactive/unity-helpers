@@ -4,21 +4,26 @@
 namespace WallstopStudios.UnityHelpers.Editor.Utils
 {
 #if UNITY_EDITOR
+    using System;
+
     public static partial class SceneCanonicalizer
     {
-        private static bool[] FindScalarCharacters(string text)
+        private static void FindScalarCharacters(ReadOnlySpan<char> text, bool[] protectedText)
         {
-            bool[] protectedText = new bool[text.Length];
             char quote = '\0';
             int blockIndent = -1;
             int flowDepth = 0;
             int lineStart = 0;
             while (lineStart < text.Length)
             {
-                int lineEnd = text.IndexOf('\n', lineStart);
+                int lineEnd = text.Slice(lineStart).IndexOf('\n');
                 if (lineEnd < 0)
                 {
                     lineEnd = text.Length;
+                }
+                else
+                {
+                    lineEnd += lineStart;
                 }
                 int contentStart = lineStart;
                 while (contentStart < lineEnd && text[contentStart] == ' ')
@@ -135,10 +140,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 }
                 lineStart = lineEnd + 1;
             }
-            return protectedText;
         }
 
-        private static int FindFieldValueStart(string text, int contentStart, int lineEnd)
+        private static int FindFieldValueStart(
+            ReadOnlySpan<char> text,
+            int contentStart,
+            int lineEnd
+        )
         {
             int start = contentStart;
             if (
@@ -166,7 +174,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             {
                 return start;
             }
-            int colon = text.IndexOf(':', start, lineEnd - start);
+            int colon = text.Slice(start, lineEnd - start).IndexOf(':');
+            if (0 <= colon)
+            {
+                colon += start;
+            }
             if (
                 colon < 0
                 || (colon + 1 < lineEnd && text[colon + 1] != ' ' && text[colon + 1] != '\r')

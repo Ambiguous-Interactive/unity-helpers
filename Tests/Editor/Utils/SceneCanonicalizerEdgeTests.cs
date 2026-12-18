@@ -16,6 +16,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils
     {
         private const string Scene =
             "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!1 &11\nGameObject:\n  m_Component:\n  - component: {fileID: 12}\n  m_Name: Root\n--- !u!4 &12\nTransform:\n  m_GameObject: {fileID: 11}\n  m_Father: {fileID: 0}\n  m_Children: []\n--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n  - {fileID: 12}\n";
+        private const string NoReferenceScene =
+            "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!29 &7\nOcclusionCullingSettings:\n  m_ObjectHideFlags: 0\n--- !u!104 &8\nRenderSettings:\n  m_Fog: 0\n--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots: []\n";
+        private const string NoReferenceCanonical =
+            "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n--- !u!104 &595006927\nRenderSettings:\n  m_Fog: 0\n--- !u!29 &1339369829\nOcclusionCullingSettings:\n  m_ObjectHideFlags: 0\n--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots: []\n";
+        private const string UnicodeScene =
+            "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n"
+            + "--- !u!1 &11\nGameObject:\n  m_Component:\n  - component: {fileID: 12}\n  m_Name: Caf\u00E9 \uD83C\uDF43\n"
+            + "--- !u!4 &12\nTransform:\n  m_GameObject: {fileID: 11}\n  m_Father: {fileID: 0}\n  m_Children: []\n"
+            + "--- !u!1 &13\nGameObject:\n  m_Component:\n  - component: {fileID: 14}\n  m_Name: Caf\u00E9 \uD83C\uDF43 2\n"
+            + "--- !u!4 &14\nTransform:\n  m_GameObject: {fileID: 13}\n  m_Father: {fileID: 0}\n  m_Children: []\n"
+            + "--- !u!1001 &20\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n    m_Note: R\u00E9sum\u00E9 \uD800\n  m_SourcePrefab: {fileID: 100100000, guid: dd44dd44dd44dd44dd44dd44dd44dd44, type: 3}\n"
+            + "--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots:\n  - {fileID: 12}\n  - {fileID: 14}\n  - {fileID: 20}\n";
 
         [TestCase(null)]
         [TestCase("")]
@@ -94,6 +106,108 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils
             Assert.That(canonical, Does.Contain("&9223372036854775807\nSceneRoots:"));
             Assert.That(canonical, Does.Contain(fields));
             Assert.That(canonical, Does.Not.Contain("m_GameObject: {fileID: 11}"));
+        }
+
+        [Test]
+        public void DocumentsWithoutLocalReferencesRewriteAnchorsAndStayIdempotent()
+        {
+            string canonical = SceneCanonicalizer.CanonicalizeYaml(NoReferenceScene);
+            Assert.That(canonical, Is.EqualTo(NoReferenceCanonical));
+            Assert.That(SceneCanonicalizer.CanonicalizeYaml(canonical), Is.EqualTo(canonical));
+        }
+
+        [Test]
+        public void NoReferenceDocumentsPreserveCrlfWithoutAppendingFinalNewline()
+        {
+            string crlf = NoReferenceScene.Replace("\n", "\r\n");
+            string input = crlf.Substring(0, crlf.Length - 2);
+            string expected = NoReferenceCanonical.Replace("\n", "\r\n");
+            expected = expected.Substring(0, expected.Length - 2);
+            string canonical = SceneCanonicalizer.CanonicalizeYaml(input);
+            Assert.That(canonical, Is.EqualTo(expected));
+            Assert.That(SceneCanonicalizer.CanonicalizeYaml(canonical), Is.EqualTo(canonical));
+        }
+
+        [Test]
+        public void UnicodeAndUnpairedSurrogateContentKeepStableHashes()
+        {
+            string canonical = SceneCanonicalizer.CanonicalizeYaml(UnicodeScene);
+            Assert.That(
+                canonical,
+                Does.Contain(
+                    "--- !u!1 &460706983\nGameObject:\n  m_Component:\n  - component: {fileID: 1090088111}\n  m_Name: Caf\u00E9 \uD83C\uDF43\n"
+                )
+            );
+            Assert.That(
+                canonical,
+                Does.Contain(
+                    "--- !u!1 &982320662\nGameObject:\n  m_Component:\n  - component: {fileID: 775398110}\n  m_Name: Caf\u00E9 \uD83C\uDF43 2\n"
+                )
+            );
+            Assert.That(
+                canonical,
+                Does.Contain(
+                    "--- !u!4 &775398110\nTransform:\n  m_GameObject: {fileID: 982320662}\n  m_Father: {fileID: 0}\n  m_Children: []\n"
+                )
+            );
+            Assert.That(
+                canonical,
+                Does.Contain(
+                    "--- !u!4 &1090088111\nTransform:\n  m_GameObject: {fileID: 460706983}\n  m_Father: {fileID: 0}\n  m_Children: []\n"
+                )
+            );
+            Assert.That(
+                canonical,
+                Does.Contain(
+                    "--- !u!1001 &1372997187\nPrefabInstance:\n  m_Modification:\n    m_TransformParent: {fileID: 0}\n    m_Modifications: []\n    m_RemovedComponents: []\n    m_Note: R\u00E9sum\u00E9 \uD800\n"
+                )
+            );
+            Assert.That(
+                canonical,
+                Does.Contain(
+                    "  m_Roots:\n  - {fileID: 1090088111}\n  - {fileID: 775398110}\n  - {fileID: 1372997187}\n"
+                )
+            );
+            Assert.That(SceneCanonicalizer.CanonicalizeYaml(canonical), Is.EqualTo(canonical));
+        }
+
+        [Test]
+        public void NestedHierarchyPathsCanonicalizeAndStayIdempotent()
+        {
+            const int count = 128;
+            StringBuilder builder = new();
+            for (int index = 1; index <= count; ++index)
+            {
+                int transform = count + index;
+                int parent = index == count ? 0 : count + index + 1;
+                int child = index == 1 ? 0 : count + index - 1;
+                builder
+                    .Append("--- !u!1 &")
+                    .Append(index)
+                    .Append("\nGameObject:\n  m_Component:\n  - component: {fileID: ")
+                    .Append(transform)
+                    .Append("}\n  m_Name: Node\n--- !u!4 &")
+                    .Append(transform)
+                    .Append("\nTransform:\n  m_GameObject: {fileID: ")
+                    .Append(index)
+                    .Append("}\n  m_Father: {fileID: ")
+                    .Append(parent)
+                    .Append("}\n");
+                if (child == 0)
+                {
+                    builder.Append("  m_Children: []\n");
+                }
+                else
+                {
+                    builder.Append("  m_Children:\n  - {fileID: ").Append(child).Append("}\n");
+                }
+            }
+            string yaml = builder.ToString();
+            string canonical = SceneCanonicalizer.CanonicalizeYaml(yaml);
+            Assert.That(SceneCanonicalizer.CanonicalizeYaml(canonical), Is.EqualTo(canonical));
+            Assert.That(Regex.Matches(canonical, @"(?m)^--- !u!").Count, Is.EqualTo(count * 2));
+            Assert.That(canonical, Does.Contain("m_Name: Node"));
+            Assert.That(canonical, Does.Contain("m_Father: {fileID: 0}"));
         }
 
         [TestCase("Toss 'em")]
