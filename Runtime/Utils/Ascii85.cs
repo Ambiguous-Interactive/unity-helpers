@@ -4,7 +4,6 @@
 namespace WallstopStudios.UnityHelpers.Utils
 {
     using System;
-    using System.Collections.Generic;
     using System.Text;
     using System.Threading;
 
@@ -21,7 +20,6 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private static readonly ThreadLocal<byte[]> ChunkCache = new(() => new byte[4]);
         private static readonly ThreadLocal<char[]> EncodedCache = new(() => new char[5]);
-        private static readonly ThreadLocal<List<byte>> ByteListCache = new(() => new List<byte>());
 
         private static readonly uint[] Pow85 = { 85 * 85 * 85 * 85, 85 * 85 * 85, 85 * 85, 85, 1 };
 
@@ -89,31 +87,88 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// Decodes Ascii85 <paramref name="encoded"/> text back into its binary representation.
         /// </summary>
         /// <param name="encoded">Ascii85 encoded text. Blank strings yield an empty byte array.</param>
-        /// <returns>The decoded byte array. Returns an empty array when the input is null or empty.</returns>
+        /// <returns>The decoded byte array. Returns an empty array when the input is null or empty, or cannot be decoded.</returns>
         public static byte[] Decode(string encoded)
         {
-            if (string.IsNullOrEmpty(encoded))
+            if (!TryDecode(encoded, out byte[] decoded))
             {
                 return Array.Empty<byte>();
             }
+            return decoded;
+        }
 
-            encoded = encoded.Replace("z", "!!!!!");
+        /// <summary>
+        /// Attempts to decode Ascii85 <paramref name="encoded"/> text back into its binary
+        /// representation without throwing for oversized or malformed lengths.
+        /// </summary>
+        /// <param name="encoded">Ascii85 encoded text. Blank strings succeed with an empty byte array.</param>
+        /// <param name="decoded">
+        /// The decoded byte array, or an empty array when the input is null, empty, or exceeds the
+        /// supported decoded length.
+        /// </param>
+        /// <returns>
+        /// <c>true</c> when the input is null, empty, or successfully decoded; <c>false</c> when
+        /// the expanded length exceeds <see cref="int.MaxValue"/>.
+        /// </returns>
+        public static bool TryDecode(string encoded, out byte[] decoded)
+        {
+            if (string.IsNullOrEmpty(encoded))
+            {
+                decoded = Array.Empty<byte>();
+                return true;
+            }
 
-            List<byte> result = ByteListCache.Value;
-            result.Clear();
+            int encodedLength = encoded.Length;
+            long expandedLength = 0;
+            for (int i = 0; i < encodedLength; ++i)
+            {
+                expandedLength += encoded[i] == 'z' ? 5 : 1;
+            }
+            if (int.MaxValue < expandedLength)
+            {
+                decoded = Array.Empty<byte>();
+                return false;
+            }
+            int logicalLength = (int)expandedLength;
+            int outputLength = logicalLength / 5 * 4;
+            int remainder = logicalLength % 5;
+            if (1 < remainder)
+            {
+                outputLength += remainder - 1;
+            }
+
+            byte[] result = new byte[outputLength];
+            int sourceIndex = 0;
+            int repeatZ = 0;
+            int outputIndex = 0;
             int index = 0;
             char[] chunk = EncodedCache.Value;
             byte[] decodedBytes = ChunkCache.Value;
-            int encodedLength = encoded.Length;
-            while (index < encodedLength)
+            while (index < logicalLength)
             {
                 Array.Fill(chunk, (char)117);
                 int chunkLen = 0;
 
-                for (int i = 0; i < 5 && index < encodedLength; ++i)
+                for (int i = 0; i < 5 && index < logicalLength; ++i)
                 {
-                    chunk[i] = encoded[index++];
+                    char character;
+                    if (0 < repeatZ)
+                    {
+                        character = '!';
+                        --repeatZ;
+                    }
+                    else
+                    {
+                        character = encoded[sourceIndex++];
+                        if (character == 'z')
+                        {
+                            character = '!';
+                            repeatZ = 4;
+                        }
+                    }
+                    chunk[i] = character;
                     ++chunkLen;
+                    ++index;
                 }
 
                 uint val = 0;
@@ -127,12 +182,14 @@ namespace WallstopStudios.UnityHelpers.Utils
                 decodedBytes[2] = (byte)(val >> 8);
                 decodedBytes[3] = (byte)val;
 
-                for (int i = 0; i < chunkLen - 1; ++i)
+                int bytesToWrite = chunkLen - 1;
+                for (int i = 0; i < bytesToWrite; ++i)
                 {
-                    result.Add(decodedBytes[i]);
+                    result[outputIndex++] = decodedBytes[i];
                 }
             }
-            return result.ToArray();
+            decoded = result;
+            return true;
         }
     }
 }

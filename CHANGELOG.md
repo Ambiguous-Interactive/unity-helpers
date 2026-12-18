@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `Ascii85.TryDecode` to report oversized decoded input without throwing ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Add `ReflectionHelpers.GetPropertiesWithAttributeEnumerable`, a struct-enumerable attributed-property query that avoids the yield state-machine allocation ([#847](https://github.com/Ambiguous-Interactive/unity-helpers/issues/847)).
 - Add `ElapsedTime.HasElapsed` to check an inclusive wait against caller-supplied `double`, `float` or integer clock samples without rounding or overflow error ([#1418](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1418)).
 - Add an MSBuild import for external compatibility projects that compile Unity Helpers sources with their own shims ([#1130](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1130)).
@@ -91,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Change `SceneCanonicalizer` to reuse pooled scratch collections and avoid per-document, per-line and per-reference allocations while preserving canonical output and identifiers ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change pool type resolution to avoid per-search and per-argument string allocations and open-generic argument arrays ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change string case conversions to avoid per-token and intermediate string allocations while preserving output ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
+- Change `Ascii85.Decode` to reduce allocations when decoding zero shorthand ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change eligible owned whole-image sprite snapshots that preserve source alpha to read RGBA32 and ARGB32 textures faster; crops and borrowed views remain unchanged ([#1556](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1556)).
 - Change `Helpers.HasEnoughTimePassed` to the exact, inclusive elapsed check, so large `Time.time` values no longer round a wait. Zero or negative delays now defer one frame, and `ExecuteOverTime` with zero duration runs its first action immediately ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
 - Change `ExecuteTrackedAfterDelay` with a zero delay to resume on the next frame even while scaled time is frozen ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).

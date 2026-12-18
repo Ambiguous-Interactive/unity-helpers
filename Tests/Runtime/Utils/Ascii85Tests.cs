@@ -58,5 +58,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             byte[] decoded = Ascii85.Decode("!!!!!");
             Assert.AreEqual(new byte[] { 0, 0, 0, 0 }, decoded);
         }
+
+        [Test]
+        public void DecodeHandlesZeroShorthandAcrossChunkBoundaries()
+        {
+            byte[] decoded = Ascii85.Decode("!!z");
+            Assert.AreEqual(new byte[5], decoded);
+        }
+
+        [Test]
+        public void TryDecodeReportsSuccessForValidAndEmptyInput()
+        {
+            Assert.IsTrue(Ascii85.TryDecode("!!z", out byte[] decoded));
+            Assert.AreEqual(new byte[5], decoded);
+            Assert.IsTrue(Ascii85.TryDecode(null, out byte[] empty));
+            Assert.AreEqual(Array.Empty<byte>(), empty);
+        }
     }
 }
