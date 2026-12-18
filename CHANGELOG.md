@@ -89,6 +89,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Change authored asset reference parsing to avoid per-reference substring and split allocations ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change authored asset YAML entry scanning to avoid per-line string allocations ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change `SceneCanonicalizer` to avoid per-document, per-line and per-reference string allocations while preserving canonical output and identifiers ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
+- Change pool type resolution to avoid per-search and per-argument string allocations ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change eligible owned whole-image sprite snapshots that preserve source alpha to read RGBA32 and ARGB32 textures faster; crops and borrowed views remain unchanged ([#1556](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1556)).
 - Change `Helpers.HasEnoughTimePassed` to the exact, inclusive elapsed check, so large `Time.time` values no longer round a wait. Zero or negative delays now defer one frame, and `ExecuteOverTime` with zero duration runs its first action immediately ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).
 - Change `ExecuteTrackedAfterDelay` with a zero delay to resume on the next frame even while scaled time is frozen ([#1451](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1451)).

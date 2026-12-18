@@ -47,6 +47,11 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </remarks>
         public const int DefaultMaxCachedTypeNames = 512;
 
+        private const string SystemNamespace = "System";
+        private const string SystemCollectionsGenericNamespace = "System.Collections.Generic";
+        private const string SystemCollectionsNamespace = "System.Collections";
+        private const string UnityEngineNamespace = "UnityEngine";
+
         /// <summary>
         /// Gets or sets how many distinct type-name spellings the resolver retains. A value of 0 or
         /// less removes the bound.
@@ -150,12 +155,22 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </remarks>
         public static Type ResolveType(string typeName)
         {
-            if (string.IsNullOrWhiteSpace(typeName))
+            if (typeName == null || typeName.Length == 0)
             {
                 return null;
             }
 
-            string trimmed = typeName.Trim();
+            string trimmed = typeName;
+            if (char.IsWhiteSpace(typeName[0]) || char.IsWhiteSpace(typeName[typeName.Length - 1]))
+            {
+                ReadOnlySpan<char> trimmedSpan = TrimWhitespace(typeName.AsSpan());
+                if (trimmedSpan.IsEmpty)
+                {
+                    return null;
+                }
+
+                trimmed = trimmedSpan.ToString();
+            }
 
             if (SimplifiedTypeNameCache.TryGet(trimmed, out Type cached))
             {
@@ -474,25 +489,27 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return type.Name;
             }
 
+            string name = type.Name;
+            int backtickIndex = name.IndexOf('`');
+            int nameLength = 0 <= backtickIndex ? backtickIndex : name.Length;
+            Type[] args = type.GetGenericArguments();
+
             if (type.IsGenericTypeDefinition)
             {
-                string name = type.Name;
-                int backtickIndex = name.IndexOf('`');
-                if (0 <= backtickIndex)
-                {
-                    name = name.Substring(0, backtickIndex);
-                }
-
-                Type[] args = type.GetGenericArguments();
                 if (args.Length == 1)
                 {
-                    return $"{name}<>";
+                    using PooledResource<StringBuilder> singleLease = Buffers.StringBuilder.Get(
+                        out StringBuilder singleBuilder
+                    );
+                    singleBuilder.Append(name, 0, nameLength);
+                    singleBuilder.Append("<>");
+                    return singleBuilder.ToString();
                 }
 
                 using PooledResource<StringBuilder> sbLease = Buffers.StringBuilder.Get(
                     out StringBuilder sb
                 );
-                sb.Append(name);
+                sb.Append(name, 0, nameLength);
                 sb.Append('<');
                 int argsLength = args.Length;
                 for (int i = 1; i < argsLength; ++i)
@@ -505,18 +522,10 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             else
             {
-                string name = type.Name;
-                int backtickIndex = name.IndexOf('`');
-                if (0 <= backtickIndex)
-                {
-                    name = name.Substring(0, backtickIndex);
-                }
-
-                Type[] args = type.GetGenericArguments();
                 using PooledResource<StringBuilder> sbLease = Buffers.StringBuilder.Get(
                     out StringBuilder sb
                 );
-                sb.Append(name);
+                sb.Append(name, 0, nameLength);
                 sb.Append('<');
                 int argsLength2 = args.Length;
                 for (int i = 0; i < argsLength2; ++i)
@@ -585,9 +594,9 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return aliasType;
             }
 
-            if (typeName.Contains("<"))
+            if (0 <= typeName.IndexOf('<'))
             {
-                Type simplified = ParseSimplifiedGeneric(typeName);
+                Type simplified = ParseSimplifiedGeneric(typeName.AsSpan());
                 cacheResult = true;
                 return simplified;
             }
@@ -604,7 +613,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             return searched;
         }
 
-        private static Type ParseSimplifiedGeneric(string typeName)
+        private static Type ParseSimplifiedGeneric(ReadOnlySpan<char> typeName)
         {
             int angleBracketIndex = typeName.IndexOf('<');
             if (angleBracketIndex < 0)
@@ -612,8 +621,10 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return null;
             }
 
-            string genericTypeName = typeName.Substring(0, angleBracketIndex).Trim();
-            string argsSection = typeName.Substring(
+            ReadOnlySpan<char> genericTypeName = TrimWhitespace(
+                typeName.Slice(0, angleBracketIndex)
+            );
+            ReadOnlySpan<char> argsSection = typeName.Slice(
                 angleBracketIndex + 1,
                 typeName.Length - angleBracketIndex - 2
             );
@@ -655,18 +666,16 @@ namespace WallstopStudios.UnityHelpers.Utils
             return TryMakeGenericType(genericDef, typeArgs);
         }
 
-        private static bool IsOpenGenericArgs(string argsSection)
+        private static bool IsOpenGenericArgs(ReadOnlySpan<char> argsSection)
         {
-            string trimmed = argsSection.Trim();
-            if (string.IsNullOrWhiteSpace(trimmed))
+            ReadOnlySpan<char> trimmed = TrimWhitespace(argsSection);
+            if (trimmed.IsEmpty)
             {
                 return true;
             }
 
-            int trimmedLength = trimmed.Length;
-            for (int i = 0; i < trimmedLength; ++i)
+            foreach (char c in trimmed)
             {
-                char c = trimmed[i];
                 if (c != ',' && !char.IsWhiteSpace(c))
                 {
                     return false;
@@ -676,18 +685,17 @@ namespace WallstopStudios.UnityHelpers.Utils
             return true;
         }
 
-        private static int CountOpenGenericArgs(string argsSection)
+        private static int CountOpenGenericArgs(ReadOnlySpan<char> argsSection)
         {
-            if (string.IsNullOrWhiteSpace(argsSection.Trim()))
+            if (TrimWhitespace(argsSection).IsEmpty)
             {
                 return 1;
             }
 
             int count = 1;
-            int argsSectionLength = argsSection.Length;
-            for (int i = 0; i < argsSectionLength; ++i)
+            foreach (char c in argsSection)
             {
-                if (argsSection[i] == ',')
+                if (c == ',')
                 {
                     ++count;
                 }
@@ -696,18 +704,16 @@ namespace WallstopStudios.UnityHelpers.Utils
             return count;
         }
 
-        private static Type ResolveOpenGenericType(string typeName, int arity)
+        private static Type ResolveOpenGenericType(ReadOnlySpan<char> typeName, int arity)
         {
-            if (CommonGenericTypes.TryGetValue(typeName, out Type commonType))
+            Type commonType = FindCommonGenericType(typeName);
+            if (commonType != null && commonType.GetGenericArguments().Length == arity)
             {
-                Type[] genericArgs = commonType.GetGenericArguments();
-                if (genericArgs.Length == arity)
-                {
-                    return commonType;
-                }
+                return commonType;
             }
 
-            string clrName = $"{typeName}`{arity}";
+            string typeNameString = typeName.ToString();
+            string clrName = $"{typeNameString}`{arity}";
 
             Type resolved = TryGetType(clrName);
             if (resolved != null)
@@ -718,7 +724,20 @@ namespace WallstopStudios.UnityHelpers.Utils
             return ResolveBySearchingAssemblies(clrName);
         }
 
-        private static void ParseGenericArguments(string argsSection, List<string> args)
+        private static Type FindCommonGenericType(ReadOnlySpan<char> typeName)
+        {
+            foreach (KeyValuePair<string, Type> entry in CommonGenericTypes)
+            {
+                if (typeName.SequenceEqual(entry.Key.AsSpan()))
+                {
+                    return entry.Value;
+                }
+            }
+
+            return null;
+        }
+
+        private static void ParseGenericArguments(ReadOnlySpan<char> argsSection, List<string> args)
         {
             int depth = 0;
             int start = 0;
@@ -737,44 +756,75 @@ namespace WallstopStudios.UnityHelpers.Utils
                 }
                 else if (c == ',' && depth == 0)
                 {
-                    string arg = argsSection.Substring(start, i - start).Trim();
-                    if (!string.IsNullOrWhiteSpace(arg))
+                    ReadOnlySpan<char> arg = TrimWhitespace(argsSection.Slice(start, i - start));
+                    if (!arg.IsEmpty)
                     {
-                        args.Add(arg);
+                        args.Add(arg.ToString());
                     }
 
                     start = i + 1;
                 }
             }
 
-            if (start < argsSection.Length)
+            if (start < argsSectionLength)
             {
-                string arg = argsSection.Substring(start).Trim();
-                if (!string.IsNullOrWhiteSpace(arg))
+                ReadOnlySpan<char> arg = TrimWhitespace(argsSection.Slice(start));
+                if (!arg.IsEmpty)
                 {
-                    args.Add(arg);
+                    args.Add(arg.ToString());
                 }
             }
         }
 
+        private static ReadOnlySpan<char> TrimWhitespace(ReadOnlySpan<char> value)
+        {
+            int start = 0;
+            int end = value.Length;
+            while (start < end && char.IsWhiteSpace(value[start]))
+            {
+                ++start;
+            }
+
+            while (start < end && char.IsWhiteSpace(value[end - 1]))
+            {
+                --end;
+            }
+
+            return value.Slice(start, end - start);
+        }
+
         private static Type ResolveBySearchingAssemblies(string typeName)
         {
-            string[] commonNamespaces =
+            string systemName = string.Concat(SystemNamespace, ".", typeName);
+            Type resolved = TryGetType(systemName);
+            if (resolved != null)
             {
-                "System",
-                "System.Collections.Generic",
-                "System.Collections",
-                "UnityEngine",
-            };
+                return resolved;
+            }
 
-            foreach (string ns in commonNamespaces)
+            string collectionsGenericName = string.Concat(
+                SystemCollectionsGenericNamespace,
+                ".",
+                typeName
+            );
+            resolved = TryGetType(collectionsGenericName);
+            if (resolved != null)
             {
-                string fullName = $"{ns}.{typeName}";
-                Type resolved = TryGetType(fullName);
-                if (resolved != null)
-                {
-                    return resolved;
-                }
+                return resolved;
+            }
+
+            string collectionsName = string.Concat(SystemCollectionsNamespace, ".", typeName);
+            resolved = TryGetType(collectionsName);
+            if (resolved != null)
+            {
+                return resolved;
+            }
+
+            string unityEngineName = string.Concat(UnityEngineNamespace, ".", typeName);
+            resolved = TryGetType(unityEngineName);
+            if (resolved != null)
+            {
+                return resolved;
             }
 
 #if UNITY_6000_6_OR_NEWER
@@ -793,14 +843,28 @@ namespace WallstopStudios.UnityHelpers.Utils
                         return type;
                     }
 
-                    foreach (string ns in commonNamespaces)
+                    type = assembly.GetType(systemName, throwOnError: false);
+                    if (type != null)
                     {
-                        string fullName = $"{ns}.{typeName}";
-                        type = assembly.GetType(fullName, throwOnError: false);
-                        if (type != null)
-                        {
-                            return type;
-                        }
+                        return type;
+                    }
+
+                    type = assembly.GetType(collectionsGenericName, throwOnError: false);
+                    if (type != null)
+                    {
+                        return type;
+                    }
+
+                    type = assembly.GetType(collectionsName, throwOnError: false);
+                    if (type != null)
+                    {
+                        return type;
+                    }
+
+                    type = assembly.GetType(unityEngineName, throwOnError: false);
+                    if (type != null)
+                    {
+                        return type;
                     }
                 }
                 catch { }
