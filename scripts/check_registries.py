@@ -19,13 +19,35 @@ Registry = Literal["lint", "contracts"]
 ROOT = Path(__file__).resolve().parents[1]
 NPM_COMMAND = re.compile(r"npm run ([\w:.-]+)", re.ASCII)
 
-# Run the two longest independent checks on separate hosted runners.
+# Lint shard 0 runs only the two-worker coordinator check; the memory-safety
+# checks stay on shard 1 so its SARIF report steps remain paired.
 LINT_CHECK_SHARD = {
     "unity-mode-coordinator": 0,
     "bundled-assemblies": 1,
     "unsafe-code": 1,
     "unsafe-code-test": 1,
 }
+
+# Rounded durations from a full local lint:repo run; new or short checks get four seconds.
+LINT_CHECK_SECONDS = {
+    "unsafe-code-test": 169,
+    "csharp-naming-test": 58,
+    "process-watchdog": 54,
+    "csharp-naming": 45,
+    "unsafe-code": 32,
+    "native-fault-capture": 26,
+    "license-years": 21,
+    "lint-error-codes-test": 15,
+    "spelling": 15,
+    "devcontainer-urls": 11,
+    "unity-configure-upm-retry": 8,
+    "catastrophic-pattern-sync": 8,
+    "npm-package": 6,
+    "enum-generator": 6,
+    "shipped-analyzers": 6,
+    "unity-license-activation-retry": 5,
+}
+DEFAULT_LINT_CHECK_SECONDS = 4
 
 # Rounded median job timings from four full hosted runs. New or short checks get six seconds.
 CONTRACT_CHECK_SECONDS = {
@@ -61,6 +83,33 @@ CONTRACT_CHECK_SECONDS = {
     "project-workspace": 20,
     "npm-package-changelog": 20,
 }
+
+
+def lint_shard(checks: list[Check], index: int, total: int) -> list[Check]:
+    """Keep the coordinator and safety checks pinned; balance the rest across shards 1 and 2."""
+    assignment: dict[str, int] = {}
+    loads = [0] * (total - 1)
+    work: list[Check] = []
+    for check in checks:
+        pinned = LINT_CHECK_SHARD.get(check.id)
+        if pinned is not None:
+            assignment[check.id] = pinned
+            if pinned > 0:
+                loads[pinned - 1] += LINT_CHECK_SECONDS.get(check.id, DEFAULT_LINT_CHECK_SECONDS)
+        else:
+            work.append(check)
+    ranked = sorted(
+        work,
+        key=lambda check: (
+            -LINT_CHECK_SECONDS.get(check.id, DEFAULT_LINT_CHECK_SECONDS),
+            check.id,
+        ),
+    )
+    for check in ranked:
+        lightest = loads.index(min(loads))
+        assignment[check.id] = lightest + 1
+        loads[lightest] += LINT_CHECK_SECONDS.get(check.id, DEFAULT_LINT_CHECK_SECONDS)
+    return [check for check in checks if assignment.get(check.id) == index]
 
 
 def contract_shard(checks: list[Check], index: int, total: int) -> list[Check]:
@@ -315,9 +364,7 @@ def main(argv: list[str] | None = None) -> int:
             if registry == "contracts":
                 checks = contract_shard(checks, *shard)
             else:
-                checks = [
-                    check for check in checks if LINT_CHECK_SHARD.get(check.id, 2) == shard[0]
-                ]
+                checks = lint_shard(checks, *shard)
             if not checks:
                 if "--list" not in options:
                     print(f"{label} shard {shard[0]}/{shard[1]} has no selected checks.")

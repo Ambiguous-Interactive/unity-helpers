@@ -15,7 +15,15 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_runner
-from check_registries import ROOT, checks_for, load_checks, main
+from check_registries import (
+    DEFAULT_LINT_CHECK_SECONDS,
+    LINT_CHECK_SECONDS,
+    ROOT,
+    checks_for,
+    lint_shard,
+    load_checks,
+    main,
+)
 
 
 def write_registry(root: Path, name: str, checks: object) -> None:
@@ -180,7 +188,10 @@ def test_affected_selection_keeps_dependencies_and_unclassified_checks(
     ("identifier", "owned"),
     [
         ("unsafe-code-test", "scripts/lint-unsafe-code.js"),
-        ("unsafe-code-test", "Generator~/WallstopStudios.UnityHelpers.SyntaxPolicy/Program.cs"),
+        (
+            "unsafe-code-test",
+            "Generator~/WallstopStudios.UnityHelpers.SyntaxPolicy/Program.cs",
+        ),
         ("unity-mode-coordinator", "scripts/unity/run_ci_modes.py"),
         ("unity-mode-coordinator", "scripts/tests/test_editmode_shards.py"),
     ],
@@ -199,7 +210,11 @@ def test_expensive_tooling_controls_follow_their_implementation_inputs(
 
 
 @pytest.mark.parametrize(
-    "file", [".github/workflows/build-publish-devcontainer.yml", ".devcontainer/devcontainer.json"]
+    "file",
+    [
+        ".github/workflows/build-publish-devcontainer.yml",
+        ".devcontainer/devcontainer.json",
+    ],
 )
 def test_developer_configuration_inputs_keep_their_ci_gate(file: str) -> None:
     from check_registries import affected_checks
@@ -230,10 +245,26 @@ def test_developer_configuration_inputs_keep_their_ci_gate(file: str) -> None:
             ("wproto-corpus",),
         ),
         ("contracts", "Tests/Runtime/SingletonTests.cs", ("sync-script-contracts",)),
-        ("contracts", "Runtime/WallstopStudios.UnityHelpers.asmdef", ("sync-script-contracts",)),
-        ("lint", ".oxfmtrc.json", ("format-md", "format-json", "format-js", "format-yaml")),
-        ("lint", ".oxfmtrc.jsonc", ("format-md", "format-json", "format-js", "format-yaml")),
-        ("lint", "oxfmt.config.ts", ("format-md", "format-json", "format-js", "format-yaml")),
+        (
+            "contracts",
+            "Runtime/WallstopStudios.UnityHelpers.asmdef",
+            ("sync-script-contracts",),
+        ),
+        (
+            "lint",
+            ".oxfmtrc.json",
+            ("format-md", "format-json", "format-js", "format-yaml"),
+        ),
+        (
+            "lint",
+            ".oxfmtrc.jsonc",
+            ("format-md", "format-json", "format-js", "format-yaml"),
+        ),
+        (
+            "lint",
+            "oxfmt.config.ts",
+            ("format-md", "format-json", "format-js", "format-yaml"),
+        ),
         ("lint", "Runtime/Assembly.asmdef", ("format-json",)),
         ("lint", "Runtime/Assembly.asmref", ("format-json",)),
         ("lint", "Runtime/settings.jsonc", ("format-json",)),
@@ -294,9 +325,19 @@ def test_focused_selection_shares_patterns_and_dependencies(pattern: str) -> Non
     assert affected_checks(checks, ["unknown.config"], direct_inputs_only=True) == []
 
 
-def test_focused_ids_cli_returns_owned_controls(capsys: pytest.CaptureFixture[str]) -> None:
+def test_focused_ids_cli_returns_owned_controls(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     assert (
-        main(["contracts", "--focused-ids", "--files", "docs/features/serialization/guide.md"]) == 0
+        main(
+            [
+                "contracts",
+                "--focused-ids",
+                "--files",
+                "docs/features/serialization/guide.md",
+            ]
+        )
+        == 0
     )
     assert "wproto-annotations" in json.loads(capsys.readouterr().out)
     assert main(["contracts", "--focused-ids"]) == 1
@@ -368,7 +409,11 @@ def test_affected_cli_delegates_base_inventory_to_shared_planner(
 
 @pytest.mark.parametrize(
     "arguments",
-    [["lint", "--base"], ["lint", "--files"], ["lint", "--base", "main", "--files", "docs/a.md"]],
+    [
+        ["lint", "--base"],
+        ["lint", "--files"],
+        ["lint", "--base", "main", "--files", "docs/a.md"],
+    ],
 )
 def test_affected_cli_refuses_ambiguous_or_empty_inventory(
     arguments: list[str], monkeypatch: pytest.MonkeyPatch
@@ -377,7 +422,9 @@ def test_affected_cli_refuses_ambiguous_or_empty_inventory(
     assert main(arguments) == 1
 
 
-def test_known_documentation_without_relevant_suites_is_inapplicable(tmp_path: Path) -> None:
+def test_known_documentation_without_relevant_suites_is_inapplicable(
+    tmp_path: Path,
+) -> None:
     from check_registries import affected_checks
 
     write_registry(tmp_path, "contracts", [entry("tool") | {"inputs": ["scripts/**"]}])
@@ -466,7 +513,12 @@ def test_malformed_contract_shard_fails_closed(
 
 @pytest.mark.parametrize(
     "changed_path",
-    [None, "scripts/check_registries.py", "Runtime/Utils/RuntimeSingleton.cs", "README.md"],
+    [
+        None,
+        "scripts/check_registries.py",
+        "Runtime/Utils/RuntimeSingleton.cs",
+        "README.md",
+    ],
 )
 def test_lint_shards_preserve_ci_selection_and_report_dependencies(
     changed_path: str | None,
@@ -493,10 +545,46 @@ def test_lint_shards_preserve_ci_selection_and_report_dependencies(
         shards.append(capsys.readouterr().out.splitlines())
     assert sorted(identifier for shard in shards for identifier in shard) == sorted(original)
     assert shards[0] == (["unity-mode-coordinator"] if "unity-mode-coordinator" in original else [])
+    pinned = {"unsafe-code", "unsafe-code-test", "bundled-assemblies"}
     assert {"unsafe-code", "bundled-assemblies"} <= set(shards[1])
-    assert set(shards[1]) <= {"unsafe-code", "unsafe-code-test", "bundled-assemblies"}
+    assert not (pinned & set(shards[2]))
     assert main([*args, "--shard", "0/4"]) == 1
     assert "shard" in capsys.readouterr().err
+
+
+def test_lint_shards_balance_work_across_runner_shards() -> None:
+    from check_runner import Check
+
+    checks = load_checks("lint")
+    shards = [lint_shard(checks, index, 3) for index in range(3)]
+    assert sorted(check.id for shard in shards for check in shard) == sorted(
+        check.id for check in checks
+    )
+    assert [check.id for check in shards[0]] == ["unity-mode-coordinator"]
+    pinned = {"unsafe-code", "unsafe-code-test", "bundled-assemblies"}
+    assert pinned <= {check.id for check in shards[1]}
+    assert not (pinned & {check.id for check in shards[2]})
+
+    def load(shard: list[Check]) -> int:
+        return sum(LINT_CHECK_SECONDS.get(check.id, DEFAULT_LINT_CHECK_SECONDS) for check in shard)
+
+    assert abs(load(shards[1]) - load(shards[2])) <= 60
+
+
+def test_repo_lint_shard_zero_skips_unused_setup() -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/repo-lint.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["repo-lint"]["steps"]
+    for name in (
+        "Setup Node.js (cached)",
+        "Setup Node.js (no cache)",
+        "Install dependencies",
+        "Setup .NET for semantic safety checks",
+        "Require the installed .NET SDK",
+    ):
+        step = next(step for step in steps if step.get("name") == name)
+        assert "matrix.shard != 0" in str(step.get("if", ""))
 
 
 @pytest.mark.parametrize(

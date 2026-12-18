@@ -66,7 +66,7 @@ jobs:
       # package-lock.json is GITIGNORED here, so `cache: npm` on its own fails the job outright with
       # "Dependencies lock file is not found". Same split as local-gates.yml, for the same reason.
       - name: Setup Node.js (cached)
-        if: ${{ hashFiles('package-lock.json') != '' }}
+        if: ${{ matrix.shard != 0 && hashFiles('package-lock.json') != '' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "22"
@@ -74,12 +74,13 @@ jobs:
           cache-dependency-path: package-lock.json
 
       - name: Setup Node.js (no cache)
-        if: ${{ hashFiles('package-lock.json') == '' }}
+        if: ${{ matrix.shard != 0 && hashFiles('package-lock.json') == '' }}
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: "22"
 
       - name: Install dependencies
+        if: ${{ matrix.shard != 0 }}
         run: |
           if [ -f package-lock.json ]; then
             npm ci
@@ -92,6 +93,7 @@ jobs:
 
       - name: Setup .NET for semantic safety checks
         id: dotnet
+        if: ${{ matrix.shard != 0 }}
         uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/unity-helpers-dotnet
@@ -100,6 +102,7 @@ jobs:
 
       - name: Require the installed .NET SDK
         shell: bash
+        if: ${{ matrix.shard != 0 }}
         env:
           EXPECTED_DOTNET_SDK: ${{ steps.dotnet.outputs.dotnet-version }}
         run: |
