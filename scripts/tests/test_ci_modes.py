@@ -61,6 +61,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 PROFILES = {name: f"Subject.{name}" for name in ("editmode", "playmode", "standalone")}
+DEFAULT_CONTROL_HOLD_MILLISECONDS = 1000
+SHORT_CONTROL_HOLD_MILLISECONDS = 200
 
 
 @pytest.mark.parametrize("encoded", ["", "!", "A", "AA==", "a" * 32769, "YQ==", "ANg="])
@@ -110,7 +112,9 @@ def test_editmode_shards_partition_every_assembly_and_keep_isolation_complete(
 def test_real_shard_worker_is_required_for_editmode_outcome(
     tmp_path: Path, failed: bool, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    modes, preparation, environment, shell = make_control(tmp_path)
+    modes, preparation, environment, shell = make_control(
+        tmp_path, hold_milliseconds=SHORT_CONTROL_HOLD_MILLISECONDS
+    )
     runner = Path(environment["UH_MODE_RUNNER"])
     script = runner.read_text(encoding="utf-8")
     script = script.replace(
@@ -265,7 +269,9 @@ def test_selection_limits_and_order() -> None:
 
 
 def make_control(
-    tmp_path: Path, unity_version: str = "6000.6.0f1"
+    tmp_path: Path,
+    unity_version: str = "6000.6.0f1",
+    hold_milliseconds: int = DEFAULT_CONTROL_HOLD_MILLISECONDS,
 ) -> tuple[list[Mode], Mode, dict[str, str], str]:
     shell = shutil.which("pwsh")
     assert shell is not None
@@ -312,7 +318,8 @@ def make_control(
         }
         # Stay running briefly after the gate releases, so concurrent workers genuinely
         # overlap now that exits are stamped promptly during startup barriers.
-        Start-Sleep -Seconds 1
+        $holdMilliseconds = if ($env:CONTROL_HOLD_MILLISECONDS) { [int]$env:CONTROL_HOLD_MILLISECONDS } else { 1000 }
+        Start-Sleep -Milliseconds $holdMilliseconds
         if ($env:CONTROL_HANG -eq $TestMode) {
             $start = [Diagnostics.ProcessStartInfo]::new($env:CONTROL_PYTHON)
             $start.UseShellExecute = $false
@@ -378,6 +385,7 @@ def make_control(
         CONTROL_PYTHON=sys.executable,
         CONTROL_SLEEPER=str(sleeper),
         CONTROL_MODE_COUNT="3",
+        CONTROL_HOLD_MILLISECONDS=str(hold_milliseconds),
     )
     modes = [
         Mode(
@@ -552,7 +560,9 @@ def test_editor_halves_require_both_and_publish_fixture_evidence(
 def test_isolated_evidence_cannot_be_missing_or_replace_existing_results(
     tmp_path: Path, damage: str, part: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    modes, preparation, environment, shell = make_control(tmp_path)
+    modes, preparation, environment, shell = make_control(
+        tmp_path, hold_milliseconds=SHORT_CONTROL_HOLD_MILLISECONDS
+    )
     isolated = Mode(
         "editmode_isolated",
         {
@@ -593,7 +603,9 @@ def test_isolated_evidence_cannot_be_missing_or_replace_existing_results(
 def test_failed_isolated_worker_is_named_before_outcomes_and_publishes_its_evidence(
     tmp_path: Path, exit_code: int, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    modes, preparation, environment, shell = make_control(tmp_path)
+    modes, preparation, environment, shell = make_control(
+        tmp_path, hold_milliseconds=SHORT_CONTROL_HOLD_MILLISECONDS
+    )
     isolated = Mode(
         "editmode_isolated",
         {
@@ -698,7 +710,9 @@ def test_failed_initialization_retains_diagnostics_without_launching_workers(
 def test_timeout_kills_and_reaps_owned_workers(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    modes, preparation, environment, shell = make_control(tmp_path)
+    modes, preparation, environment, shell = make_control(
+        tmp_path, hold_milliseconds=SHORT_CONTROL_HOLD_MILLISECONDS
+    )
     environment["CONTROL_HANG"] = "playmode"
     project = tmp_path / "owned-generated-project"
     project.mkdir()
@@ -719,7 +733,8 @@ def test_timeout_kills_and_reaps_owned_workers(
             private=tmp_path,
             shell=shell,
             environment=environment,
-            timeout=15,
+            # Seven serialized PowerShell starts still leave startup margin on a slow runner.
+            timeout=10,
             receipt=tmp_path / "receipt.json",
             output=None,
         )
@@ -3919,7 +3934,9 @@ def test_reporting_fault_never_hides_receipt_outputs_or_outcomes(
         raise UnicodeEncodeError("ascii", "\u00e9", 0, 1, "controlled refusal")
 
     monkeypatch.setattr(run_ci_modes, "write_failed_worker_reports", refuse)
-    modes, preparation, environment, shell = make_control(tmp_path)
+    modes, preparation, environment, shell = make_control(
+        tmp_path, hold_milliseconds=SHORT_CONTROL_HOLD_MILLISECONDS
+    )
     environment["CONTROL_FAIL"] = "playmode"
     output = tmp_path / "github-output"
     success = run(
@@ -4299,7 +4316,12 @@ def test_unknown_source_paths_are_preserved(tmp_path: Path, damage: str) -> None
 def test_complete_cli_preserves_equivalent_isolated_mode_groups(
     tmp_path: Path, combined: bool, failed: bool
 ) -> None:
-    _modes, _preparation, environment, _shell = make_control(tmp_path)
+    _modes, _preparation, environment, _shell = make_control(
+        tmp_path,
+        hold_milliseconds=(
+            DEFAULT_CONTROL_HOLD_MILLISECONDS if combined else SHORT_CONTROL_HOLD_MILLISECONDS
+        ),
+    )
     repository = tmp_path / "repository"
     seed_repository(repository)
     runner = repository / "scripts/unity/run-ci-tests.ps1"
