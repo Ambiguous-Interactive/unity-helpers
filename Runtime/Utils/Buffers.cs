@@ -195,11 +195,19 @@ namespace WallstopStudios.UnityHelpers.Utils
         )
         {
             PooledResource<StringBuilder> pooled = StringBuilder.Get(out builder);
-            if (builder.Capacity < capacity)
+            try
             {
-                builder.Capacity = capacity;
+                if (builder.Capacity < capacity)
+                {
+                    builder.Capacity = capacity;
+                }
+                return pooled;
             }
-            return pooled;
+            catch
+            {
+                pooled.Dispose();
+                throw;
+            }
         }
 
         /// <summary>
@@ -677,11 +685,19 @@ namespace WallstopStudios.UnityHelpers.Utils
         public static PooledResource<List<T>> GetList(int capacity, out List<T> list)
         {
             PooledResource<List<T>> pooled = List.Get(out list);
-            if (list.Capacity < capacity)
+            try
             {
-                list.Capacity = capacity;
+                if (list.Capacity < capacity)
+                {
+                    list.Capacity = capacity;
+                }
+                return pooled;
             }
-            return pooled;
+            catch
+            {
+                pooled.Dispose();
+                throw;
+            }
         }
     }
 

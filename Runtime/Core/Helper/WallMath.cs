@@ -1655,13 +1655,21 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             PooledResource<List<T>> lease = Buffers<T>.GetList(count, out sorted);
-            for (int i = 0; i < count; ++i)
+            try
             {
-                sorted.Add(values[i]);
-            }
+                for (int i = 0; i < count; ++i)
+                {
+                    sorted.Add(values[i]);
+                }
 
-            sorted.Sort();
-            return lease;
+                sorted.Sort();
+                return lease;
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
         }
 
         private static double InterpolatePercentile<T>(List<T> sorted, double percentile)

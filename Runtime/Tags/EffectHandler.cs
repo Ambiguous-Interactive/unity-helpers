@@ -1188,12 +1188,20 @@ namespace WallstopStudios.UnityHelpers.Tags
             PooledResource<List<AttributesComponent>> lease = Buffers<AttributesComponent>.List.Get(
                 out attributes
             );
-            if (_attributes != null)
+            try
             {
-                attributes.AddRange(_attributes);
-            }
+                if (_attributes != null)
+                {
+                    attributes.AddRange(_attributes);
+                }
 
-            return lease;
+                return lease;
+            }
+            catch
+            {
+                lease.Dispose();
+                throw;
+            }
         }
 
         // Remove attributes before tags so cosmetic callbacks can inspect the remaining tags.

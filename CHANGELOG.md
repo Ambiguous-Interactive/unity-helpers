@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix pooled `StringBuilder`, `List<T>` and effect attribute snapshot buffers leaking when a rental throws.
 - Fix `Partition` rejecting a non-positive size only when enumerated; it now throws immediately ([#1377](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1377)).
 - Fix generic `SparseSet<T>` removing the wrong element and refusing additions after removals below capacity; removed slots are now reused ([#633](https://github.com/Ambiguous-Interactive/unity-helpers/issues/633), [#817](https://github.com/Ambiguous-Interactive/unity-helpers/issues/817)).
 - Fix validation suppression Undo leaving an empty file where none existed, and removing a missing entry rewriting or creating the file ([#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
