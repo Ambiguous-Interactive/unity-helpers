@@ -24,6 +24,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             private readonly Dictionary<long, int> _prefabSiblingIndex;
             private readonly Dictionary<long, string> _nameByGameObject;
             private readonly Dictionary<long, List<long>> _componentsByGameObject;
+            private readonly Dictionary<long, string> _hierarchyPathByGameObject;
 
             internal SceneModel(List<SceneDocument> documents, Dictionary<long, SceneDocument> byId)
             {
@@ -35,15 +36,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 _prefabSiblingIndex = new Dictionary<long, int>();
                 _nameByGameObject = new Dictionary<long, string>(documents.Count);
                 _componentsByGameObject = new Dictionary<long, List<long>>(documents.Count);
+                _hierarchyPathByGameObject = new Dictionary<long, string>(documents.Count);
 
                 foreach (SceneDocument document in documents)
                 {
                     if (document._classId == GameObjectClassId)
                     {
-                        string name = FindFieldValue(document._lines, FieldName);
-                        _nameByGameObject[document._fileId] = name ?? string.Empty;
+                        _nameByGameObject[document._fileId] = FindFieldValue(document, FieldName)
+                            .ToString();
                         _componentsByGameObject[document._fileId] = ParseRefListItems(
-                            document._lines,
+                            document,
                             FieldComponent,
                             ComponentItemPrefix
                         );
@@ -64,7 +66,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         }
                         if (
                             int.TryParse(
-                                FindFieldValue(document._lines, FieldRootOrder),
+                                FindFieldValue(document, FieldRootOrder),
                                 NumberStyles.Integer,
                                 CultureInfo.InvariantCulture,
                                 out int rootOrder
@@ -75,11 +77,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             RecordPrefabSiblingIndex(document._fileId, rootOrder);
                         }
                         _father[document._fileId] = ParseFileIdFromRef(
-                            FindFieldValue(document._lines, FieldFather)
+                            FindFieldValue(document, FieldFather)
                         );
 
                         List<long> children = ParseRefListItems(
-                            document._lines,
+                            document,
                             FieldChildren,
                             ChildItemPrefix
                         );
@@ -89,11 +91,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             RecordPrefabSiblingIndex(children[i], i);
                         }
                     }
-                    List<long> roots = ParseRefListItems(
-                        document._lines,
-                        FieldRoots,
-                        ChildItemPrefix
-                    );
+                    List<long> roots = ParseRefListItems(document, FieldRoots, ChildItemPrefix);
                     for (int i = 0; i < roots.Count; ++i)
                     {
                         _rootIndex[roots[i]] = i;
@@ -108,6 +106,31 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     }
                 }
                 ValidateHierarchy(documents);
+            }
+
+            private static void AppendEscapedHierarchyName(StringBuilder builder, string name)
+            {
+                int length = name.Length;
+                for (int i = 0; i < length; ++i)
+                {
+                    char character = name[i];
+                    if (character == '\\')
+                    {
+                        builder.Append("\\\\");
+                    }
+                    else if (character == '/')
+                    {
+                        builder.Append("\\/");
+                    }
+                    else if (character == '#')
+                    {
+                        builder.Append("\\#");
+                    }
+                    else
+                    {
+                        builder.Append(character);
+                    }
+                }
             }
 
             internal SceneDocument Find(long id)
@@ -143,13 +166,47 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             internal string HierarchyPath(long gameObjectId)
             {
+                string cached;
+                if (_hierarchyPathByGameObject.TryGetValue(gameObjectId, out cached))
+                {
+                    return cached;
+                }
+
+                string path = BuildHierarchyPath(gameObjectId);
+                _hierarchyPathByGameObject[gameObjectId] = path;
+                return path;
+            }
+
+            internal string StrippedHierarchyPath(SceneDocument document)
+            {
+                ReadOnlySpan<char> source = FindFieldValue(
+                    document,
+                    FieldCorrespondingSourceObject
+                );
+                long ownerId = ParseFileIdFromRef(FindFieldValue(document, FieldPrefabInstance));
+                SceneDocument owner = Find(ownerId);
+                string ownerKey =
+                    owner == null ? string.Empty : BuildPrefabInstanceKey(owner, this);
+                return KeyStrippedSource
+                    + ParseFileIdFromRef(source).ToString(CultureInfo.InvariantCulture)
+                    + KeyClassSeparator
+                    + ExtractGuid(source)
+                    + KeyClassSeparator
+                    + ownerKey
+                    + KeyOrdinalSeparator
+                    + PrefabSiblingIndex(ownerId).ToString(CultureInfo.InvariantCulture);
+            }
+
+            private string BuildHierarchyPath(long gameObjectId)
+            {
                 long current;
                 if (!_transformByGameObject.TryGetValue(gameObjectId, out current))
                 {
                     return string.Empty;
                 }
 
-                List<string> segments = new List<string>();
+                List<long> chain = new List<long>();
+                string topSegment = null;
                 int guard = 0;
                 while (current != 0)
                 {
@@ -165,19 +222,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     {
                         break;
                     }
-
-                    string name;
-                    if (!_nameByGameObject.TryGetValue(info._gameObjectId, out name))
-                    {
-                        name = string.Empty;
-                    }
-
-                    segments.Add(
-                        name.Replace("\\", "\\\\").Replace("/", "\\/").Replace("#", "\\#")
-                            + KeyOrdinalSeparator
-                            + SiblingIndex(current).ToString(CultureInfo.InvariantCulture)
-                    );
-
+                    chain.Add(current);
                     if (!_father.TryGetValue(current, out long father) || father == 0)
                     {
                         break;
@@ -187,19 +232,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     bool haveNext = _byId.TryGetValue(father, out next);
                     if (haveNext && next._stripped)
                     {
-                        segments.Add(StrippedHierarchyPath(next));
+                        topSegment = StrippedHierarchyPath(next);
                         break;
                     }
                     if (!haveNext || !IsTransform(next._classId))
                     {
                         long source = haveNext
                             ? ParseFileIdFromRef(
-                                FindFieldValue(next._lines, FieldCorrespondingSourceObject)
+                                FindFieldValue(next, FieldCorrespondingSourceObject)
                             )
                             : father;
-                        segments.Add(
-                            KeyStrippedSource + source.ToString(CultureInfo.InvariantCulture)
-                        );
+                        topSegment =
+                            KeyStrippedSource + source.ToString(CultureInfo.InvariantCulture);
                         break;
                     }
 
@@ -207,36 +251,35 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 }
 
                 StringBuilder builder = new StringBuilder();
-                for (int i = segments.Count - 1; 0 <= i; --i)
+                if (topSegment != null)
                 {
+                    builder.Append(topSegment);
+                }
+                for (int i = chain.Count - 1; 0 <= i; --i)
+                {
+                    long transformId = chain[i];
+                    SceneDocument info;
+                    if (!_byId.TryGetValue(transformId, out info))
+                    {
+                        continue;
+                    }
+                    string name;
+                    if (!_nameByGameObject.TryGetValue(info._gameObjectId, out name))
+                    {
+                        name = string.Empty;
+                    }
                     if (0 < builder.Length)
                     {
                         builder.Append('/');
                     }
-
-                    builder.Append(segments[i]);
+                    AppendEscapedHierarchyName(builder, name);
+                    builder.Append(KeyOrdinalSeparator);
+                    builder.Append(
+                        SiblingIndex(transformId).ToString(CultureInfo.InvariantCulture)
+                    );
                 }
 
                 return builder.ToString();
-            }
-
-            internal string StrippedHierarchyPath(SceneDocument document)
-            {
-                string source = FindFieldValue(document._lines, FieldCorrespondingSourceObject);
-                long ownerId = ParseFileIdFromRef(
-                    FindFieldValue(document._lines, FieldPrefabInstance)
-                );
-                SceneDocument owner = Find(ownerId);
-                string ownerKey =
-                    owner == null ? string.Empty : BuildPrefabInstanceKey(owner, this);
-                return KeyStrippedSource
-                    + ParseFileIdFromRef(source).ToString(CultureInfo.InvariantCulture)
-                    + KeyClassSeparator
-                    + ExtractGuid(source)
-                    + KeyClassSeparator
-                    + ownerKey
-                    + KeyOrdinalSeparator
-                    + PrefabSiblingIndex(ownerId).ToString(CultureInfo.InvariantCulture);
             }
 
             private void ValidateHierarchy(List<SceneDocument> documents)
@@ -247,19 +290,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     long parent = 0;
                     if (document._stripped)
                     {
-                        parent = ParseFileIdFromRef(
-                            FindFieldValue(document._lines, FieldPrefabInstance)
-                        );
+                        parent = ParseFileIdFromRef(FindFieldValue(document, FieldPrefabInstance));
                     }
                     else if (document._classId == PrefabInstanceClassId)
                     {
-                        parent = ParseFileIdFromRef(
-                            FindFieldValue(document._lines, FieldTransformParent)
-                        );
+                        parent = ParseFileIdFromRef(FindFieldValue(document, FieldTransformParent));
                     }
                     else if (IsTransform(document._classId))
                     {
-                        parent = ParseFileIdFromRef(FindFieldValue(document._lines, FieldFather));
+                        parent = ParseFileIdFromRef(FindFieldValue(document, FieldFather));
                     }
                     if (parent != 0)
                     {
@@ -307,41 +346,51 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             {
                 int listIndent = -1;
                 int ordinal = 0;
-                foreach (string line in document._lines)
+                ReadOnlySpan<char> text = document._source.AsSpan(
+                    document._start,
+                    document._length
+                );
+                int lineStart = 0;
+                while (lineStart < text.Length)
                 {
-                    int length = line.Length;
-                    int start = 0;
-                    while (start < length && line[start] == ' ')
+                    int lineEnd = FindLineEnd(text, lineStart);
+                    int contentEnd = TrimLineEnd(text, lineStart, lineEnd);
+                    int start = SkipLeadingSpaces(text, lineStart, contentEnd);
+                    if (start == contentEnd)
                     {
-                        ++start;
-                    }
-                    if (start == length)
-                    {
+                        lineStart = lineEnd + 1;
                         continue;
                     }
                     if (listIndent < 0)
                     {
-                        if (MatchesFieldName(line, start, FieldAddedGameObjects))
+                        if (MatchesFieldName(text, start, contentEnd, FieldAddedGameObjects))
                         {
-                            string value = line.Substring(start + FieldAddedGameObjects.Length + 1)
-                                .Trim();
-                            if (string.Equals(value, EmptyList, StringComparison.Ordinal))
+                            int after = start + FieldAddedGameObjects.Length + 1;
+                            ReadOnlySpan<char> value =
+                                after < contentEnd
+                                    ? text.Slice(after, contentEnd - after).Trim()
+                                    : ReadOnlySpan<char>.Empty;
+                            if (value.SequenceEqual(EmptyList.AsSpan()))
                             {
                                 return;
                             }
-                            listIndent = start;
+                            listIndent = start - lineStart;
                         }
+                        lineStart = lineEnd + 1;
                         continue;
                     }
-                    if (start <= listIndent && line[start] != '-')
+                    if (start - lineStart <= listIndent && text[start] != '-')
                     {
                         break;
                     }
-                    if (MatchesFieldName(line, start, FieldAddedObject))
+                    if (MatchesFieldName(text, start, contentEnd, FieldAddedObject))
                     {
-                        long referenceId = ParseFileIdFromRef(
-                            line.Substring(start + FieldAddedObject.Length + 1)
-                        );
+                        int after = start + FieldAddedObject.Length + 1;
+                        ReadOnlySpan<char> reference =
+                            after < contentEnd
+                                ? text.Slice(after, contentEnd - after)
+                                : ReadOnlySpan<char>.Empty;
+                        long referenceId = ParseFileIdFromRef(reference);
                         if (referenceId != 0)
                         {
                             long transformId = _transformByGameObject.TryGetValue(
@@ -355,6 +404,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         }
                         ++ordinal;
                     }
+                    lineStart = lineEnd + 1;
                 }
             }
 
@@ -367,7 +417,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 long prefabId =
                     document._classId == PrefabInstanceClassId
                         ? referenceId
-                        : ParseFileIdFromRef(FindFieldValue(document._lines, FieldPrefabInstance));
+                        : ParseFileIdFromRef(FindFieldValue(document, FieldPrefabInstance));
                 if (prefabId != 0)
                 {
                     _prefabSiblingIndex[prefabId] = index;

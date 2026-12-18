@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
     using System.Text;
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>Canonicalizes Unity text scenes and prefabs using structural object identities.</summary>
     /// <remarks>Generated IDs preserve legacy prefab sibling order, skip Unity-reserved values and leave external references unchanged. Available in the runtime assembly only while UNITY_EDITOR is defined.</remarks>
@@ -67,6 +68,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         private const ulong FnvPrime = 0x100000001b3UL;
 
         private static readonly long[] ReservedFileIds = { 0, 1, 3 };
+        private static readonly List<long> EmptyReferences = new List<long>(0);
 
         /// <summary>Canonicalizes a saved scene or prefab, returning true only when the file changes.</summary>
         /// <remarks>File replacement is outside Unity Undo. Reopen loaded assets after rewriting their identifiers.</remarks>
@@ -173,29 +175,25 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 return yaml;
             }
 
-            List<int> starts = FindDocumentStarts(yaml);
-            if (starts.Count == 0)
+            int firstStart = FindDocumentStart(yaml, out int documentCount);
+            if (firstStart < 0)
             {
                 throw new InvalidDataException("The input contains no Unity YAML documents.");
             }
 
-            string header = yaml.Substring(0, starts[0]);
             bool trailingNewline = yaml.EndsWith("\n", StringComparison.Ordinal);
             string newline = yaml.Contains("\r\n") ? "\r\n" : "\n";
-            List<SceneDocument> documents = new List<SceneDocument>(starts.Count);
+            List<SceneDocument> documents = new List<SceneDocument>(documentCount);
             Dictionary<long, SceneDocument> byId = new Dictionary<long, SceneDocument>(
-                starts.Count
+                documentCount
             );
-            for (int i = 0; i < starts.Count; ++i)
+            int start = firstStart;
+            while (0 <= start)
             {
-                int start = starts[i];
-                int end = i + 1 < starts.Count ? starts[i + 1] : yaml.Length;
-                string text = yaml.Substring(start, end - start);
-                if (!text.EndsWith("\n", StringComparison.Ordinal))
-                {
-                    text += newline;
-                }
-                SceneDocument document = ParseDocument(text);
+                int next = FindNextDocumentStart(yaml, start);
+                int end = next < 0 ? yaml.Length : next;
+                bool appendNewline = end <= start || yaml[end - 1] != '\n';
+                SceneDocument document = ParseDocument(yaml, start, end, appendNewline);
                 documents.Add(document);
                 if (document._fileId == 0 || !byId.TryAdd(document._fileId, document))
                 {
@@ -203,11 +201,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         "Unity document anchors must be unique and nonzero."
                     );
                 }
+                start = next;
             }
 
             SceneModel model = new SceneModel(documents, byId);
             HashSet<long> reservedReferences = new();
-            AssignKeys(documents, model, reservedReferences);
+            AssignKeys(documents, model, reservedReferences, newline);
             foreach (SceneDocument document in documents)
             {
                 reservedReferences.Remove(document._fileId);
@@ -222,11 +221,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             documents.Sort(static (left, right) => CompareByNewFileId(left, right));
 
-            StringBuilder builder = new StringBuilder(yaml.Length + 16);
-            builder.Append(header);
+            StringBuilder builder = new StringBuilder(yaml.Length + documentCount * 16 + 16);
+            builder.Append(yaml, 0, firstStart);
             foreach (SceneDocument document in documents)
             {
-                builder.Append(RewriteDocument(document, remap));
+                AppendDocumentContent(
+                    builder,
+                    document,
+                    document._newFileId.ToString(CultureInfo.InvariantCulture),
+                    false,
+                    remap,
+                    null,
+                    document._appendNewline ? newline : null
+                );
             }
 
             if (!trailingNewline)
@@ -236,14 +243,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             return builder.ToString();
         }
 
-        private static List<int> FindDocumentStarts(string yaml)
+        private static int FindDocumentStart(string yaml, out int count)
         {
-            List<int> starts = new List<int>();
-            if (yaml.StartsWith(DocumentMarker, StringComparison.Ordinal))
-            {
-                starts.Add(0);
-            }
-
+            bool startsWithMarker = yaml.StartsWith(DocumentMarker, StringComparison.Ordinal);
+            int firstStart = startsWithMarker ? 0 : -1;
+            int documentCount = startsWithMarker ? 1 : 0;
             int index = 0;
             while (true)
             {
@@ -252,21 +256,44 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 {
                     break;
                 }
-
-                starts.Add(found + 1);
+                if (firstStart < 0)
+                {
+                    firstStart = found + 1;
+                }
+                ++documentCount;
                 index = found + 1;
             }
-
-            return starts;
+            count = documentCount;
+            return firstStart;
         }
 
-        private static SceneDocument ParseDocument(string text)
+        private static int FindNextDocumentStart(string yaml, int searchStart)
+        {
+            int found = yaml.IndexOf(NewlineDocumentMarker, searchStart, StringComparison.Ordinal);
+            return found < 0 ? -1 : found + 1;
+        }
+
+        private static SceneDocument ParseDocument(
+            string yaml,
+            int start,
+            int end,
+            bool appendNewline
+        )
         {
             SceneDocument document = new SceneDocument();
-            document._text = text;
+            document._source = yaml;
+            document._start = start;
+            document._length = end - start;
+            document._appendNewline = appendNewline;
+            ReadOnlySpan<char> text = yaml.AsSpan(start, end - start);
 
             int lineEnd = text.IndexOf('\n');
-            string first = (lineEnd < 0 ? text : text.Substring(0, lineEnd)).TrimEnd('\r');
+            int firstEnd = lineEnd < 0 ? text.Length : lineEnd;
+            while (0 < firstEnd && text[firstEnd - 1] == '\r')
+            {
+                --firstEnd;
+            }
+            ReadOnlySpan<char> first = text.Slice(0, firstEnd);
 
             int pointer = DocumentMarker.Length;
             int classStart = pointer;
@@ -276,16 +303,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             }
 
             document._classId = int.Parse(
-                first.Substring(classStart, pointer - classStart),
+                first.Slice(classStart, pointer - classStart),
+                NumberStyles.Integer,
                 CultureInfo.InvariantCulture
             );
 
-            int ampersand = first.IndexOf('&', pointer);
-            int fileIdStart = ampersand + 1;
+            int ampersand = first.Slice(pointer).IndexOf('&');
             if (ampersand < 0)
             {
                 throw new InvalidDataException("A Unity document anchor is required.");
             }
+            ampersand += pointer;
+            int fileIdStart = ampersand + 1;
             pointer = fileIdStart;
             if (pointer < first.Length && first[pointer] == '-')
             {
@@ -297,35 +326,30 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             }
 
             document._fileId = long.Parse(
-                first.Substring(fileIdStart, pointer - fileIdStart),
+                first.Slice(fileIdStart, pointer - fileIdStart),
+                NumberStyles.Integer,
                 CultureInfo.InvariantCulture
             );
-            string suffix = first.Substring(pointer);
-            if (
-                !string.IsNullOrEmpty(suffix)
-                && !string.Equals(suffix, StrippedSuffix, StringComparison.Ordinal)
-            )
+            ReadOnlySpan<char> suffix = first.Slice(pointer);
+            if (!suffix.IsEmpty && !suffix.SequenceEqual(StrippedSuffix.AsSpan()))
             {
                 throw new InvalidDataException("Unsupported Unity document header.");
             }
-            document._stripped =
-                0 <= first.IndexOf(StrippedSuffix, pointer, StringComparison.Ordinal);
-            document._lines = SplitLines(text);
-            document._gameObjectId = ParseFileIdFromRef(
-                FindFieldValue(document._lines, FieldGameObject)
-            );
+            document._stripped = !suffix.IsEmpty;
+            document._gameObjectId = ParseFileIdFromRef(FindFieldValue(document, FieldGameObject));
             return document;
         }
 
         private static void AssignKeys(
             List<SceneDocument> documents,
             SceneModel model,
-            HashSet<long> localIds
+            HashSet<long> localIds,
+            string newline
         )
         {
             foreach (SceneDocument document in documents)
             {
-                document._normalized = NormalizeBody(document._text, localIds);
+                document._normalized = NormalizeBody(document, localIds, newline);
             }
             Dictionary<string, int> prefabKeyCounts = new(StringComparer.Ordinal);
             Dictionary<string, int> strippedKeyCounts = new(StringComparer.Ordinal);
@@ -365,9 +389,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     && 1 < strippedCount
                 )
                 {
-                    string source = FindFieldValue(document._lines, FieldCorrespondingSourceObject);
+                    ReadOnlySpan<char> source = FindFieldValue(
+                        document,
+                        FieldCorrespondingSourceObject
+                    );
                     long ownerId = ParseFileIdFromRef(
-                        FindFieldValue(document._lines, FieldPrefabInstance)
+                        FindFieldValue(document, FieldPrefabInstance)
                     );
                     SceneDocument owner = model.Find(ownerId);
                     document._key +=
@@ -384,7 +411,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             if (document._stripped)
             {
                 long source = ParseFileIdFromRef(
-                    FindFieldValue(document._lines, FieldCorrespondingSourceObject)
+                    FindFieldValue(document, FieldCorrespondingSourceObject)
                 );
                 return KeyStripped + source.ToString(CultureInfo.InvariantCulture);
             }
@@ -417,7 +444,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         private static string BuildPrefabInstanceKey(SceneDocument document, SceneModel model)
         {
             long transformParent = ParseFileIdFromRef(
-                FindFieldValue(document._lines, FieldTransformParent)
+                FindFieldValue(document, FieldTransformParent)
             );
             string parentPath = string.Empty;
             if (transformParent != 0)
@@ -431,7 +458,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 }
             }
 
-            string guid = ExtractGuid(FindFieldValue(document._lines, FieldSourcePrefab));
+            string guid = ExtractGuid(FindFieldValue(document, FieldSourcePrefab));
             string signature = FnvHash(document._normalized)
                 .ToString("x", CultureInfo.InvariantCulture);
             return KeyPrefabInstance
@@ -465,15 +492,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
         private static void AssignNewFileIds(List<SceneDocument> documents, HashSet<long> reserved)
         {
-            List<SceneDocument> ordered = new List<SceneDocument>(documents);
-            ordered.Sort(static (left, right) => CompareByKeyThenNormalized(left, right));
+            documents.Sort(static (left, right) => CompareByKeyThenNormalized(left, right));
 
             HashSet<long> used = reserved;
             foreach (long identifier in ReservedFileIds)
             {
                 used.Add(identifier);
             }
-            foreach (SceneDocument document in ordered)
+            foreach (SceneDocument document in documents)
             {
                 if (document._fileId == SceneRootsSentinelFileId)
                 {
@@ -482,7 +508,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 }
             }
 
-            foreach (SceneDocument document in ordered)
+            foreach (SceneDocument document in documents)
             {
                 if (document._fileId == SceneRootsSentinelFileId)
                 {
@@ -503,94 +529,180 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             }
         }
 
-        private static string RewriteDocument(SceneDocument document, Dictionary<long, long> remap)
-        {
-            string withAnchor = ReplaceAnchorId(
-                document._text,
-                document._newFileId.ToString(CultureInfo.InvariantCulture)
-            );
-            return TransformLocalRefs(withAnchor, remap, false);
-        }
-
-        private static string NormalizeBody(string text, HashSet<long> localIds)
-        {
-            string withAnchor = ReplaceAnchorId(text, AnchorToken);
-            return TransformLocalRefs(withAnchor, null, true, localIds);
-        }
-
-        private static string ReplaceAnchorId(string text, string replacement)
-        {
-            int ampersand = text.IndexOf('&');
-            if (ampersand < 0)
-            {
-                return text;
-            }
-
-            int start = ampersand + 1;
-            int end = start;
-            if (end < text.Length && text[end] == '-')
-            {
-                ++end;
-            }
-
-            while (end < text.Length && IsAsciiDigit(text[end]))
-            {
-                ++end;
-            }
-
-            return text.Substring(0, start) + replacement + text.Substring(end);
-        }
-
-        private static string TransformLocalRefs(
-            string text,
-            Dictionary<long, long> remap,
-            bool tokenize,
-            HashSet<long> localIds = null
+        private static string NormalizeBody(
+            SceneDocument document,
+            HashSet<long> localIds,
+            string newline
         )
         {
-            bool[] protectedText = FindScalarCharacters(text);
-            int index = text.IndexOf(LocalRefPrefix, StringComparison.Ordinal);
-            if (index < 0)
+            StringBuilder builder = new StringBuilder(
+                document._length + AnchorToken.Length + newline.Length + 16
+            );
+            AppendDocumentContent(
+                builder,
+                document,
+                AnchorToken,
+                true,
+                null,
+                localIds,
+                document._appendNewline ? newline : null
+            );
+            return builder.ToString();
+        }
+
+        private static void AppendDocumentContent(
+            StringBuilder builder,
+            SceneDocument document,
+            string anchorReplacement,
+            bool tokenize,
+            Dictionary<long, long> remap,
+            HashSet<long> localIds,
+            string trailingNewline
+        )
+        {
+            string source = document._source;
+            int start = document._start;
+            int length = document._length;
+            int documentEnd = start + length;
+            ReadOnlySpan<char> text = source.AsSpan(start, length);
+            int anchor = text.IndexOf('&');
+            int prefixEnd = -1;
+            int suffixStart = -1;
+            if (0 <= anchor)
             {
-                return text;
+                prefixEnd = start + anchor + 1;
+                int pointer = anchor + 1;
+                if (pointer < length && text[pointer] == '-')
+                {
+                    ++pointer;
+                }
+                while (pointer < length && IsAsciiDigit(text[pointer]))
+                {
+                    ++pointer;
+                }
+                suffixStart = start + pointer;
             }
 
-            StringBuilder builder = new StringBuilder(text.Length + 8);
-            int cursor = 0;
+            bool hasLocalRefs =
+                0 <= text.IndexOf(LocalRefPrefix.AsSpan(), StringComparison.Ordinal);
+            if (!hasLocalRefs)
+            {
+                if (prefixEnd < 0)
+                {
+                    builder.Append(source, start, length);
+                }
+                else
+                {
+                    builder.Append(source, start, prefixEnd - start);
+                    builder.Append(anchorReplacement);
+                    builder.Append(source, suffixStart, documentEnd - suffixStart);
+                }
+                if (trailingNewline != null)
+                {
+                    builder.Append(trailingNewline);
+                }
+                return;
+            }
+
+            using PooledArray<bool> protectedLease = SystemArrayPool<bool>.Get(
+                length,
+                true,
+                out bool[] protectedText
+            );
+            FindScalarCharacters(text, protectedText);
+            if (prefixEnd < 0)
+            {
+                AppendTransformedRange(
+                    builder,
+                    source,
+                    start,
+                    documentEnd,
+                    protectedText,
+                    start,
+                    remap,
+                    tokenize,
+                    localIds
+                );
+            }
+            else
+            {
+                AppendTransformedRange(
+                    builder,
+                    source,
+                    start,
+                    prefixEnd,
+                    protectedText,
+                    start,
+                    remap,
+                    tokenize,
+                    localIds
+                );
+                builder.Append(anchorReplacement);
+                AppendTransformedRange(
+                    builder,
+                    source,
+                    suffixStart,
+                    documentEnd,
+                    protectedText,
+                    start,
+                    remap,
+                    tokenize,
+                    localIds
+                );
+            }
+            if (trailingNewline != null)
+            {
+                builder.Append(trailingNewline);
+            }
+        }
+
+        private static void AppendTransformedRange(
+            StringBuilder builder,
+            string source,
+            int start,
+            int end,
+            bool[] protectedText,
+            int protectedBase,
+            Dictionary<long, long> remap,
+            bool tokenize,
+            HashSet<long> localIds
+        )
+        {
+            int cursor = start;
+            int index = FindLocalReference(source, cursor, end);
             while (0 <= index)
             {
-                builder.Append(text, cursor, index - cursor);
-
+                builder.Append(source, cursor, index - cursor);
                 int numberStart = index + LocalRefPrefix.Length;
                 int pointer = numberStart;
-                if (pointer < text.Length && text[pointer] == '-')
+                if (pointer < end && source[pointer] == '-')
                 {
                     ++pointer;
                 }
-
                 int digitsStart = pointer;
-                while (pointer < text.Length && IsAsciiDigit(text[pointer]))
+                while (pointer < end && IsAsciiDigit(source[pointer]))
                 {
                     ++pointer;
                 }
-
                 bool hasDigits = digitsStart < pointer;
                 bool isLocal =
-                    !protectedText[index]
+                    !protectedText[index - protectedBase]
                     && hasDigits
-                    && pointer < text.Length
-                    && text[pointer] == '}';
+                    && pointer < end
+                    && source[pointer] == '}';
                 if (isLocal)
                 {
-                    if (localIds != null)
-                    {
-                        localIds.Add(
-                            long.Parse(
-                                text.Substring(numberStart, pointer - numberStart),
+                    long original =
+                        localIds != null || !tokenize
+                            ? long.Parse(
+                                source.AsSpan(numberStart, pointer - numberStart),
                                 NumberStyles.AllowLeadingSign,
                                 CultureInfo.InvariantCulture
                             )
-                        );
+                            : 0;
+                    if (localIds != null)
+                    {
+                        localIds.Add(original);
                     }
                     if (tokenize)
                     {
@@ -598,11 +710,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     }
                     else
                     {
-                        long original = long.Parse(
-                            text.Substring(numberStart, pointer - numberStart),
-                            NumberStyles.AllowLeadingSign,
-                            CultureInfo.InvariantCulture
-                        );
                         long mapped;
                         if (remap != null && remap.TryGetValue(original, out mapped))
                         {
@@ -615,11 +722,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         {
                             builder
                                 .Append(LocalRefPrefix)
-                                .Append(text, numberStart, pointer - numberStart)
+                                .Append(source, numberStart, pointer - numberStart)
                                 .Append('}');
                         }
                     }
-
                     cursor = pointer + 1;
                 }
                 else
@@ -627,140 +733,160 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     builder.Append(LocalRefPrefix);
                     cursor = numberStart;
                 }
-
-                index = text.IndexOf(LocalRefPrefix, cursor, StringComparison.Ordinal);
+                index = FindLocalReference(source, cursor, end);
             }
-
-            builder.Append(text, cursor, text.Length - cursor);
-            return builder.ToString();
+            builder.Append(source, cursor, end - cursor);
         }
 
-        private static string[] SplitLines(string text)
+        private static int FindLocalReference(string source, int start, int end)
         {
-            string[] lines = text.Split('\n');
-            for (int i = 0, lineCount = lines.Length; i < lineCount; ++i)
+            if (end <= start)
             {
-                lines[i] = lines[i].TrimEnd('\r');
+                return -1;
             }
-
-            return lines;
+            return source.IndexOf(LocalRefPrefix, start, end - start, StringComparison.Ordinal);
         }
 
-        private static string FindFieldValue(string[] lines, string name)
+        private static int FindLineEnd(ReadOnlySpan<char> text, int lineStart)
         {
-            foreach (string line in lines)
-            {
-                int start = 0;
-                while (start < line.Length && line[start] == ' ')
-                {
-                    ++start;
-                }
-
-                if (!MatchesFieldName(line, start, name))
-                {
-                    continue;
-                }
-
-                int after = start + name.Length + 1;
-                if (line.Length <= after)
-                {
-                    return string.Empty;
-                }
-
-                if (line[after] == ' ')
-                {
-                    return line.Substring(after + 1);
-                }
-            }
-
-            return null;
+            int newline = text.Slice(lineStart).IndexOf('\n');
+            return newline < 0 ? text.Length : lineStart + newline;
         }
 
-        private static bool MatchesFieldName(string line, int start, string name)
+        private static int TrimLineEnd(ReadOnlySpan<char> text, int lineStart, int lineEnd)
+        {
+            while (lineStart < lineEnd && text[lineEnd - 1] == '\r')
+            {
+                --lineEnd;
+            }
+            return lineEnd;
+        }
+
+        private static int SkipLeadingSpaces(ReadOnlySpan<char> text, int lineStart, int lineEnd)
+        {
+            int start = lineStart;
+            while (start < lineEnd && text[start] == ' ')
+            {
+                ++start;
+            }
+            return start;
+        }
+
+        private static ReadOnlySpan<char> FindFieldValue(SceneDocument document, string name)
+        {
+            ReadOnlySpan<char> text = document._source.AsSpan(document._start, document._length);
+            int lineStart = 0;
+            while (lineStart < text.Length)
+            {
+                int lineEnd = FindLineEnd(text, lineStart);
+                int contentEnd = TrimLineEnd(text, lineStart, lineEnd);
+                int start = SkipLeadingSpaces(text, lineStart, contentEnd);
+                if (MatchesFieldName(text, start, contentEnd, name))
+                {
+                    int after = start + name.Length + 1;
+                    if (contentEnd <= after)
+                    {
+                        return ReadOnlySpan<char>.Empty;
+                    }
+                    if (text[after] == ' ')
+                    {
+                        return text.Slice(after + 1, contentEnd - after - 1);
+                    }
+                }
+                lineStart = lineEnd + 1;
+            }
+            return ReadOnlySpan<char>.Empty;
+        }
+
+        private static bool MatchesFieldName(
+            ReadOnlySpan<char> text,
+            int start,
+            int contentEnd,
+            string name
+        )
         {
             int length = name.Length;
-            if (line.Length < start + length + 1)
+            if (contentEnd < start + length + 1)
             {
                 return false;
             }
-
-            if (string.CompareOrdinal(line, start, name, 0, length) != 0)
+            if (!text.Slice(start, length).SequenceEqual(name.AsSpan()))
             {
                 return false;
             }
-
-            return line[start + length] == ':';
+            return text[start + length] == ':';
         }
 
         private static List<long> ParseRefListItems(
-            string[] lines,
+            SceneDocument document,
             string listName,
             string itemPrefix
         )
         {
-            List<long> items = new List<long>();
-            int listLine = -1;
-            for (int i = 0, lineCount = lines.Length; i < lineCount; ++i)
+            List<long> items = null;
+            ReadOnlySpan<char> text = document._source.AsSpan(document._start, document._length);
+            int lineStart = 0;
+            int itemStart = -1;
+            while (lineStart < text.Length)
             {
-                string line = lines[i];
-                int start = 0;
-                while (start < line.Length && line[start] == ' ')
-                {
-                    ++start;
-                }
-
-                if (MatchesFieldName(line, start, listName))
+                int lineEnd = FindLineEnd(text, lineStart);
+                int contentEnd = TrimLineEnd(text, lineStart, lineEnd);
+                int start = SkipLeadingSpaces(text, lineStart, contentEnd);
+                if (MatchesFieldName(text, start, contentEnd, listName))
                 {
                     int after = start + listName.Length + 1;
-                    string remainder =
-                        after < line.Length ? line.Substring(after).Trim() : string.Empty;
-                    if (string.Equals(remainder, EmptyList, StringComparison.Ordinal))
+                    ReadOnlySpan<char> remainder =
+                        after < contentEnd
+                            ? text.Slice(after, contentEnd - after).Trim()
+                            : ReadOnlySpan<char>.Empty;
+                    if (remainder.SequenceEqual(EmptyList.AsSpan()))
                     {
-                        return items;
+                        return EmptyReferences;
                     }
-
-                    listLine = i;
+                    itemStart = lineEnd + 1;
                     break;
                 }
+                lineStart = lineEnd + 1;
             }
 
-            if (listLine < 0)
+            if (itemStart < 0)
             {
-                return items;
+                return EmptyReferences;
             }
 
             int itemPrefixLength = itemPrefix.Length;
-            for (int i = listLine + 1, lineCount = lines.Length; i < lineCount; ++i)
+            lineStart = itemStart;
+            while (lineStart < text.Length)
             {
-                string line = lines[i];
-                int start = 0;
-                while (start < line.Length && line[start] == ' ')
-                {
-                    ++start;
-                }
-
+                int lineEnd = FindLineEnd(text, lineStart);
+                int contentEnd = TrimLineEnd(text, lineStart, lineEnd);
+                int start = SkipLeadingSpaces(text, lineStart, contentEnd);
                 if (
-                    line.Length < start + itemPrefixLength
-                    || string.CompareOrdinal(line, start, itemPrefix, 0, itemPrefixLength) != 0
+                    contentEnd - start < itemPrefixLength
+                    || !text.Slice(start, itemPrefixLength).SequenceEqual(itemPrefix.AsSpan())
                 )
                 {
                     break;
                 }
-
-                items.Add(ParseFileIdFromRef(line.Substring(start)));
+                if (items == null)
+                {
+                    items = new List<long>();
+                }
+                items.Add(ParseFileIdFromRef(text.Slice(start, contentEnd - start)));
+                lineStart = lineEnd + 1;
             }
 
-            return items;
+            return items ?? EmptyReferences;
         }
 
-        private static long ParseFileIdFromRef(string value)
+        private static long ParseFileIdFromRef(ReadOnlySpan<char> value)
         {
-            if (string.IsNullOrEmpty(value))
+            if (value.IsEmpty)
             {
                 return 0;
             }
 
-            int label = value.IndexOf(FileIdLabel, StringComparison.Ordinal);
+            int label = value.IndexOf(FileIdLabel.AsSpan(), StringComparison.Ordinal);
             if (label < 0)
             {
                 return 0;
@@ -786,20 +912,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             int numberStart = negative ? digitsStart - 1 : digitsStart;
             return long.Parse(
-                value.Substring(numberStart, pointer - numberStart),
+                value.Slice(numberStart, pointer - numberStart),
                 NumberStyles.AllowLeadingSign,
                 CultureInfo.InvariantCulture
             );
         }
 
-        private static string ExtractGuid(string value)
+        private static string ExtractGuid(ReadOnlySpan<char> value)
         {
-            if (string.IsNullOrEmpty(value))
+            if (value.IsEmpty)
             {
                 return string.Empty;
             }
 
-            int label = value.IndexOf(GuidLabel, StringComparison.Ordinal);
+            int label = value.IndexOf(GuidLabel.AsSpan(), StringComparison.Ordinal);
             if (label < 0)
             {
                 return string.Empty;
@@ -812,7 +938,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 ++end;
             }
 
-            return value.Substring(start, end - start);
+            return value.Slice(start, end - start).ToString();
         }
 
         private static long BaseFileId(string key)
@@ -823,14 +949,55 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
         private static ulong FnvHash(string value)
         {
-            byte[] bytes = Encoding.UTF8.GetBytes(value);
             ulong hash = FnvOffsetBasis;
-            foreach (byte octet in bytes)
+            int length = value.Length;
+            for (int index = 0; index < length; ++index)
             {
-                hash ^= octet;
-                hash *= FnvPrime;
+                char character = value[index];
+                if (character < 0x80)
+                {
+                    hash = AppendFnvByte(hash, (byte)character);
+                }
+                else if (character < 0x800)
+                {
+                    hash = AppendFnvByte(hash, (byte)(0xC0 | (character >> 6)));
+                    hash = AppendFnvByte(hash, (byte)(0x80 | (character & 0x3F)));
+                }
+                else if (
+                    char.IsHighSurrogate(character)
+                    && index + 1 < length
+                    && char.IsLowSurrogate(value[index + 1])
+                )
+                {
+                    int codePoint =
+                        0x10000 + ((character - 0xD800) << 10) + (value[index + 1] - 0xDC00);
+                    hash = AppendFnvByte(hash, (byte)(0xF0 | (codePoint >> 18)));
+                    hash = AppendFnvByte(hash, (byte)(0x80 | ((codePoint >> 12) & 0x3F)));
+                    hash = AppendFnvByte(hash, (byte)(0x80 | ((codePoint >> 6) & 0x3F)));
+                    hash = AppendFnvByte(hash, (byte)(0x80 | (codePoint & 0x3F)));
+                    ++index;
+                }
+                else if (char.IsSurrogate(character))
+                {
+                    hash = AppendFnvByte(hash, 0xEF);
+                    hash = AppendFnvByte(hash, 0xBF);
+                    hash = AppendFnvByte(hash, 0xBD);
+                }
+                else
+                {
+                    hash = AppendFnvByte(hash, (byte)(0xE0 | (character >> 12)));
+                    hash = AppendFnvByte(hash, (byte)(0x80 | ((character >> 6) & 0x3F)));
+                    hash = AppendFnvByte(hash, (byte)(0x80 | (character & 0x3F)));
+                }
             }
 
+            return hash;
+        }
+
+        private static ulong AppendFnvByte(ulong hash, byte octet)
+        {
+            hash ^= octet;
+            hash *= FnvPrime;
             return hash;
         }
 

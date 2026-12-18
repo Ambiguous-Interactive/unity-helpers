@@ -343,7 +343,7 @@
   },
   {
     "path": "Runtime/Utils/SceneCanonicalizer.cs",
-    "sites": ["suffix", "value", "value", "yaml"],
+    "sites": ["yaml"],
     "category": "formatting",
     "reason": "YAML fragments and values are formatted text where whitespace is data."
   },

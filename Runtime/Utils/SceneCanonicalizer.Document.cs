@@ -16,8 +16,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             internal int _classId;
             internal long _fileId;
             internal bool _stripped;
-            internal string _text;
-            internal string[] _lines;
+            internal string _source;
+            internal int _start;
+            internal int _length;
+            internal bool _appendNewline;
             internal long _gameObjectId;
             internal string _key;
             internal string _normalized;
