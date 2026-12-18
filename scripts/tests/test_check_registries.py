@@ -16,10 +16,11 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_runner
 from check_registries import (
-    DEFAULT_LINT_CHECK_SECONDS,
-    LINT_CHECK_SECONDS,
+    LINT_CHECK_SHARD,
+    LINT_SHARD_JOBS,
     ROOT,
     checks_for,
+    lint_check_seconds,
     lint_shard,
     load_checks,
     main,
@@ -565,10 +566,28 @@ def test_lint_shards_balance_work_across_runner_shards() -> None:
     assert pinned <= {check.id for check in shards[1]}
     assert not (pinned & {check.id for check in shards[2]})
 
-    def load(shard: list[Check]) -> int:
-        return sum(LINT_CHECK_SECONDS.get(check.id, DEFAULT_LINT_CHECK_SECONDS) for check in shard)
+    def makespan(shard: list[Check]) -> int:
+        workers = [0] * LINT_SHARD_JOBS
+        for check in shard:
+            worker = workers.index(min(workers))
+            workers[worker] += lint_check_seconds(check.id)
+        return max(workers)
 
-    assert abs(load(shards[1]) - load(shards[2])) <= 60
+    old_shard1 = [check for check in checks if LINT_CHECK_SHARD.get(check.id, 2) == 1]
+    old_shard2 = [check for check in checks if LINT_CHECK_SHARD.get(check.id, 2) == 2]
+    old_makespan = max(makespan(old_shard1), makespan(old_shard2))
+    new_makespan = max(makespan(shards[1]), makespan(shards[2]))
+    assert new_makespan <= old_makespan
+    assert makespan(shards[2]) <= makespan(old_shard2)
+
+    unpinned = [
+        check for check in checks if check.id not in pinned and check.id != "unity-mode-coordinator"
+    ]
+    balanced = [lint_shard(unpinned, index, 3) for index in range(3)]
+    assert balanced[0] == []
+    assert balanced[1]
+    assert balanced[2]
+    assert max(makespan(balanced[1]), makespan(balanced[2])) < makespan(unpinned)
 
 
 def test_repo_lint_shard_zero_skips_unused_setup() -> None:

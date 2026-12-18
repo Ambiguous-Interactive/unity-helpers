@@ -28,6 +28,9 @@ LINT_CHECK_SHARD = {
     "unsafe-code-test": 1,
 }
 
+# GitHub-hosted ubuntu runners run the default four check workers concurrently.
+LINT_SHARD_JOBS = 4
+
 # Rounded durations from a full local lint:repo run; new or short checks get four seconds.
 LINT_CHECK_SECONDS = {
     "unsafe-code-test": 169,
@@ -48,6 +51,11 @@ LINT_CHECK_SECONDS = {
     "unity-license-activation-retry": 5,
 }
 DEFAULT_LINT_CHECK_SECONDS = 4
+
+
+def lint_check_seconds(check_id: str) -> int:
+    return LINT_CHECK_SECONDS.get(check_id, DEFAULT_LINT_CHECK_SECONDS)
+
 
 # Rounded median job timings from four full hosted runs. New or short checks get six seconds.
 CONTRACT_CHECK_SECONDS = {
@@ -86,30 +94,36 @@ CONTRACT_CHECK_SECONDS = {
 
 
 def lint_shard(checks: list[Check], index: int, total: int) -> list[Check]:
-    """Keep the coordinator and safety checks pinned; balance the rest across shards 1 and 2."""
+    """Pin coordinator/safety checks and balance four-worker makespans across shards 1 and 2."""
+    worker_loads = [[0] * LINT_SHARD_JOBS for _ in range(total - 1)]
     assignment: dict[str, int] = {}
-    loads = [0] * (total - 1)
     work: list[Check] = []
     for check in checks:
         pinned = LINT_CHECK_SHARD.get(check.id)
-        if pinned is not None:
-            assignment[check.id] = pinned
-            if pinned > 0:
-                loads[pinned - 1] += LINT_CHECK_SECONDS.get(check.id, DEFAULT_LINT_CHECK_SECONDS)
-        else:
+        if pinned is None:
             work.append(check)
-    ranked = sorted(
-        work,
-        key=lambda check: (
-            -LINT_CHECK_SECONDS.get(check.id, DEFAULT_LINT_CHECK_SECONDS),
-            check.id,
-        ),
-    )
+            continue
+        assignment[check.id] = pinned
+        if pinned > 0:
+            loads = worker_loads[pinned - 1]
+            worker = loads.index(min(loads))
+            loads[worker] += lint_check_seconds(check.id)
+    ranked = sorted(work, key=lambda check: (-lint_check_seconds(check.id), check.id))
     for check in ranked:
-        lightest = loads.index(min(loads))
-        assignment[check.id] = lightest + 1
-        loads[lightest] += LINT_CHECK_SECONDS.get(check.id, DEFAULT_LINT_CHECK_SECONDS)
-    return [check for check in checks if assignment.get(check.id) == index]
+        best_shard = 1
+        best_worker = 0
+        best_load = worker_loads[0][0]
+        for shard_offset, loads in enumerate(worker_loads):
+            for worker, load in enumerate(loads):
+                if load < best_load:
+                    best_shard = shard_offset + 1
+                    best_worker = worker
+                    best_load = load
+        worker_loads[best_shard - 1][best_worker] += lint_check_seconds(check.id)
+        assignment[check.id] = best_shard
+    selected = [check for check in checks if assignment.get(check.id) == index]
+    selected.sort(key=lambda check: (-lint_check_seconds(check.id), check.id))
+    return selected
 
 
 def contract_shard(checks: list[Check], index: int, total: int) -> list[Check]:
