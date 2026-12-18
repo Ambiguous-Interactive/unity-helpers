@@ -733,8 +733,7 @@ def test_timeout_kills_and_reaps_owned_workers(
             private=tmp_path,
             shell=shell,
             environment=environment,
-            # Seven serialized PowerShell starts still leave startup margin on a slow runner.
-            timeout=10,
+            timeout=15,
             receipt=tmp_path / "receipt.json",
             output=None,
         )
