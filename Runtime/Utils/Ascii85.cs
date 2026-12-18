@@ -4,7 +4,6 @@
 namespace WallstopStudios.UnityHelpers.Utils
 {
     using System;
-    using System.Collections.Generic;
     using System.Text;
     using System.Threading;
 
@@ -21,7 +20,6 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private static readonly ThreadLocal<byte[]> ChunkCache = new(() => new byte[4]);
         private static readonly ThreadLocal<char[]> EncodedCache = new(() => new char[5]);
-        private static readonly ThreadLocal<List<byte>> ByteListCache = new(() => new List<byte>());
 
         private static readonly uint[] Pow85 = { 85 * 85 * 85 * 85, 85 * 85 * 85, 85 * 85, 85, 1 };
 
@@ -97,23 +95,58 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return Array.Empty<byte>();
             }
 
-            encoded = encoded.Replace("z", "!!!!!");
+            int encodedLength = encoded.Length;
+            long expandedLength = 0;
+            for (int i = 0; i < encodedLength; ++i)
+            {
+                expandedLength += encoded[i] == 'z' ? 5 : 1;
+            }
+            if (int.MaxValue < expandedLength)
+            {
+                throw new OutOfMemoryException(
+                    "Decoded Ascii85 input exceeds the supported length."
+                );
+            }
+            int logicalLength = (int)expandedLength;
+            int outputLength = logicalLength / 5 * 4;
+            int remainder = logicalLength % 5;
+            if (1 < remainder)
+            {
+                outputLength += remainder - 1;
+            }
 
-            List<byte> result = ByteListCache.Value;
-            result.Clear();
+            byte[] result = new byte[outputLength];
+            int sourceIndex = 0;
+            int repeatZ = 0;
+            int outputIndex = 0;
             int index = 0;
             char[] chunk = EncodedCache.Value;
             byte[] decodedBytes = ChunkCache.Value;
-            int encodedLength = encoded.Length;
-            while (index < encodedLength)
+            while (index < logicalLength)
             {
                 Array.Fill(chunk, (char)117);
                 int chunkLen = 0;
 
-                for (int i = 0; i < 5 && index < encodedLength; ++i)
+                for (int i = 0; i < 5 && index < logicalLength; ++i)
                 {
-                    chunk[i] = encoded[index++];
+                    char character;
+                    if (0 < repeatZ)
+                    {
+                        character = '!';
+                        --repeatZ;
+                    }
+                    else
+                    {
+                        character = encoded[sourceIndex++];
+                        if (character == 'z')
+                        {
+                            character = '!';
+                            repeatZ = 4;
+                        }
+                    }
+                    chunk[i] = character;
                     ++chunkLen;
+                    ++index;
                 }
 
                 uint val = 0;
@@ -127,12 +160,13 @@ namespace WallstopStudios.UnityHelpers.Utils
                 decodedBytes[2] = (byte)(val >> 8);
                 decodedBytes[3] = (byte)val;
 
-                for (int i = 0; i < chunkLen - 1; ++i)
+                int bytesToWrite = chunkLen - 1;
+                for (int i = 0; i < bytesToWrite; ++i)
                 {
-                    result.Add(decodedBytes[i]);
+                    result[outputIndex++] = decodedBytes[i];
                 }
             }
-            return result.ToArray();
+            return result;
         }
     }
 }
