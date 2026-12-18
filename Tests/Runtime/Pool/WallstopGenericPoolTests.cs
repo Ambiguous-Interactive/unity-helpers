@@ -2764,10 +2764,63 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             typeof(List<>),
             TestName = "Resolve.FullyQualifiedListOpen"
         )]
+        [TestCase("  List<int>  ", typeof(List<int>), TestName = "Resolve.PaddedListInt")]
+        [TestCase(
+            "List< List< int > >",
+            typeof(List<List<int>>),
+            TestName = "Resolve.PaddedNestedList"
+        )]
+        [TestCase(
+            "Dictionary< string , List< int > >",
+            typeof(Dictionary<string, List<int>>),
+            TestName = "Resolve.PaddedDictionaryStringListInt"
+        )]
+        [TestCase("List< >", typeof(List<>), TestName = "Resolve.PaddedOpenList")]
+        [TestCase(
+            "Dictionary< , >",
+            typeof(Dictionary<,>),
+            TestName = "Resolve.PaddedOpenDictionary"
+        )]
         public void GenericMatchingResolveTypeResolvesCorrectly(string typeName, Type expectedType)
         {
             Type resolved = PoolTypeResolver.ResolveType(typeName);
             Assert.AreEqual(expectedType, resolved);
+        }
+
+        [Test]
+        public void GenericMatchingResolveTypeRepeatedUnresolvedNameReturnsNullWithoutCachingMiss()
+        {
+            PoolTypeResolver.ClearCache();
+            try
+            {
+                Assert.IsTrue(PoolTypeResolver.ResolveType("Missing.PoolTypeResolverType") == null);
+                Assert.IsTrue(PoolTypeResolver.ResolveType("Missing.PoolTypeResolverType") == null);
+                Assert.AreEqual(0, PoolTypeResolver.SimplifiedTypeNameCache.Count);
+            }
+            finally
+            {
+                PoolTypeResolver.ClearCache();
+            }
+        }
+
+        [Test]
+        [TestCase("Random", typeof(Random), TestName = "Resolve.Order.SystemRandomFirst")]
+        [TestCase("List<INT>", typeof(List<int>), TestName = "Resolve.Casing.AliasArgument")]
+        [TestCase("list<int>", null, TestName = "Resolve.Casing.GenericNameOrdinal")]
+        public void GenericMatchingResolveTypePreservesLookupOrderAndCasing(
+            string typeName,
+            Type expectedType
+        )
+        {
+            PoolTypeResolver.ClearCache();
+            try
+            {
+                Assert.AreEqual(expectedType, PoolTypeResolver.ResolveType(typeName));
+            }
+            finally
+            {
+                PoolTypeResolver.ClearCache();
+            }
         }
 
         [Test]
