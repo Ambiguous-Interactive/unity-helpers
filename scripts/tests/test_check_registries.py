@@ -26,6 +26,8 @@ from check_registries import (
     main,
 )
 
+COORDINATOR_CHECKS = tuple(f"unity-mode-coordinator-{index}" for index in range(3))
+
 
 def write_registry(root: Path, name: str, checks: object) -> None:
     destination = root / "scripts" / f"{name}-checks.json"
@@ -78,6 +80,73 @@ def test_unity_mode_coordinator_bounds_pytest_workers_for_local_and_ci() -> None
         "-n 2 --max-worker-restart=0 scripts/tests/test_ci_modes.py "
         "scripts/tests/test_editmode_shards.py -q"
     )
+    checks = {check.id: check for check in load_checks("lint")}
+    for index, identifier in enumerate(COORDINATOR_CHECKS):
+        assert checks[identifier].run == (
+            "uv run --project scripts/python~ --locked --group parallel-tests pytest "
+            "-n 2 --max-worker-restart=0 scripts/tests/test_ci_modes.py "
+            f"scripts/tests/test_editmode_shards.py --coordinator-shard {index}/3 -q"
+        )
+
+
+def collect_coordinator_nodes(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "--collect-only",
+            "-q",
+            "scripts/tests/test_ci_modes.py",
+            "scripts/tests/test_editmode_shards.py",
+            *arguments,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+
+
+def collected_coordinator_nodes(result: subprocess.CompletedProcess[str]) -> list[str]:
+    assert result.returncode == 0, result.stderr
+    return [
+        line.strip()
+        for line in result.stdout.splitlines()
+        if line.startswith(
+            (
+                "scripts/tests/test_ci_modes.py::",
+                "scripts/tests/test_editmode_shards.py::",
+            )
+        )
+    ]
+
+
+def test_coordinator_shards_partition_full_collection_disjointly() -> None:
+    unsharded = collected_coordinator_nodes(collect_coordinator_nodes())
+    assert unsharded
+    shards = [
+        collected_coordinator_nodes(collect_coordinator_nodes("--coordinator-shard", f"{index}/3"))
+        for index in range(3)
+    ]
+    expected = sorted(unsharded)
+    for index, nodes in enumerate(shards):
+        assert nodes == expected[index::3]
+    flattened = [node for nodes in shards for node in nodes]
+    assert sorted(flattened) == expected
+    assert len(flattened) == len(set(flattened)) == len(expected)
+    sizes = [len(nodes) for nodes in shards]
+    assert max(sizes) - min(sizes) <= 1
+
+
+@pytest.mark.parametrize("value", ["", "1", "one/three", "3/3", "0/0", "1/2/3"])
+def test_invalid_coordinator_shard_option_fails_closed(value: str) -> None:
+    result = collect_coordinator_nodes("--coordinator-shard", value)
+    output = result.stdout + result.stderr
+    assert result.returncode == 4, output
+    assert "--coordinator-shard" in output
+    assert "INDEX/TOTAL" in output
 
 
 def test_hooks_precede_shared_checks_and_retain_exclusion_policy() -> None:
@@ -186,28 +255,30 @@ def test_affected_selection_keeps_dependencies_and_unclassified_checks(
 
 
 @pytest.mark.parametrize(
-    ("identifier", "owned"),
+    ("owned", "identifiers"),
     [
-        ("unsafe-code-test", "scripts/lint-unsafe-code.js"),
+        ("scripts/lint-unsafe-code.js", ("unsafe-code-test",)),
         (
-            "unsafe-code-test",
             "Generator~/WallstopStudios.UnityHelpers.SyntaxPolicy/Program.cs",
+            ("unsafe-code-test",),
         ),
-        ("unity-mode-coordinator", "scripts/unity/run_ci_modes.py"),
-        ("unity-mode-coordinator", "scripts/tests/test_editmode_shards.py"),
+        ("scripts/unity/run_ci_modes.py", COORDINATOR_CHECKS),
+        ("scripts/tests/test_editmode_shards.py", COORDINATOR_CHECKS),
+        ("scripts/tests/test_ci_modes.py", COORDINATOR_CHECKS),
+        ("scripts/tests/conftest.py", COORDINATOR_CHECKS),
     ],
 )
 def test_expensive_tooling_controls_follow_their_implementation_inputs(
-    identifier: str, owned: str
+    owned: str, identifiers: tuple[str, ...]
 ) -> None:
     from check_registries import affected_checks
 
     checks = load_checks("lint")
-    assert identifier not in {
-        check.id for check in affected_checks(checks, ["scripts/run-oxfmt.js"])
-    }
+    excluded = {check.id for check in affected_checks(checks, ["scripts/run-oxfmt.js"])}
+    assert set(identifiers).isdisjoint(excluded)
     for file in (owned, "package.json", "scripts/git-staging-helpers.ps1"):
-        assert identifier in {check.id for check in affected_checks(checks, [file])}
+        selected = {check.id for check in affected_checks(checks, [file])}
+        assert set(identifiers) <= selected
 
 
 @pytest.mark.parametrize(
@@ -545,7 +616,13 @@ def test_lint_shards_preserve_ci_selection_and_report_dependencies(
         assert main([*args, "--shard", f"{index}/3"]) == 0
         shards.append(capsys.readouterr().out.splitlines())
     assert sorted(identifier for shard in shards for identifier in shard) == sorted(original)
-    assert shards[0] == (["unity-mode-coordinator"] if "unity-mode-coordinator" in original else [])
+    coordinator = set(COORDINATOR_CHECKS)
+    assert shards[0] == ([COORDINATOR_CHECKS[0]] if COORDINATOR_CHECKS[0] in original else [])
+    if coordinator <= original:
+        for index, shard in enumerate(shards):
+            assert COORDINATOR_CHECKS[index] in shard
+    else:
+        assert coordinator.isdisjoint(original)
     pinned = {"unsafe-code", "unsafe-code-test", "bundled-assemblies"}
     assert {"unsafe-code", "bundled-assemblies"} <= set(shards[1])
     assert not (pinned & set(shards[2]))
@@ -561,7 +638,10 @@ def test_lint_shards_balance_work_across_runner_shards() -> None:
     assert sorted(check.id for shard in shards for check in shard) == sorted(
         check.id for check in checks
     )
-    assert [check.id for check in shards[0]] == ["unity-mode-coordinator"]
+    assert [check.id for check in shards[0]] == [COORDINATOR_CHECKS[0]]
+    for index, identifier in enumerate(COORDINATOR_CHECKS):
+        assert LINT_CHECK_SHARD[identifier] == index
+        assert [check.id for check in shards[index] if check.id == identifier] == [identifier]
     pinned = {"unsafe-code", "unsafe-code-test", "bundled-assemblies"}
     assert pinned <= {check.id for check in shards[1]}
     assert not (pinned & {check.id for check in shards[2]})
@@ -581,7 +661,9 @@ def test_lint_shards_balance_work_across_runner_shards() -> None:
     assert makespan(shards[2]) <= makespan(old_shard2)
 
     unpinned = [
-        check for check in checks if check.id not in pinned and check.id != "unity-mode-coordinator"
+        check
+        for check in checks
+        if check.id not in pinned and check.id not in set(COORDINATOR_CHECKS)
     ]
     balanced = [lint_shard(unpinned, index, 3) for index in range(3)]
     assert balanced[0] == []
