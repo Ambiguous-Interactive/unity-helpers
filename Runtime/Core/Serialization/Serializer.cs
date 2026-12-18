@@ -316,15 +316,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     {
         internal const int MaxCustomJsonWriterOptionShapes = 4;
 
+        // Small payloads use protobuf-net buffer access; larger reads avoid repeated stream allocation.
+#if !WALLSTOP_PROTO_ONLY
+        private const int ProtobufMemoryStreamThreshold = 4096;
+#endif
+
         internal static readonly ConcurrentDictionary<
             (bool Indented, JavaScriptEncoder Encoder),
             Utils.WallstopGenericPool<Utf8JsonWriter>
         > CustomJsonWriterPools = new();
 
-        // Small payloads use protobuf-net buffer access; larger reads avoid repeated stream allocation.
 #if !WALLSTOP_PROTO_ONLY
-        private const int ProtobufMemoryStreamThreshold = 4096;
-
         internal static readonly ConcurrentDictionary<Type, Type> ProtobufRootCache = new();
         internal static readonly ConcurrentDictionary<Type, Type> ExplicitProtobufRootCache = new();
 

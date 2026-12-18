@@ -37,6 +37,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             return buffer.WrittenSpan.ToArray();
         }
 
+        private static string IndentedObject(string property, string value)
+        {
+            return "{"
+                + Environment.NewLine
+                + "  \""
+                + property
+                + "\": "
+                + value
+                + Environment.NewLine
+                + "}";
+        }
+
         private static void AssertJson(byte[] bytes, string expected)
         {
             Assert.That(Encoding.UTF8.GetString(bytes), Is.EqualTo(expected));
@@ -75,14 +87,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         public void RentJsonWriterHonorsShapeOutputAndBoundsPools()
         {
             AssertJson(WriteObject(false, null, "é"), "{\"Name\":\"\\u00E9\"}");
-            AssertJson(WriteObject(true, null, "é"), "{\n  \"Name\": \"\\u00E9\"\n}");
+            AssertJson(WriteObject(true, null, "é"), IndentedObject("Name", "\"\\u00E9\""));
             AssertJson(
                 WriteObject(false, JavaScriptEncoder.UnsafeRelaxedJsonEscaping, "é"),
                 "{\"Name\":\"é\"}"
             );
             AssertJson(
                 WriteObject(true, JavaScriptEncoder.UnsafeRelaxedJsonEscaping, "é"),
-                "{\n  \"Name\": \"é\"\n}"
+                IndentedObject("Name", "\"é\"")
             );
             AssertJson(
                 WriteObject(false, JavaScriptEncoder.Default, "é"),
@@ -90,7 +102,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             AssertJson(
                 WriteObject(true, JavaScriptEncoder.Default, "é"),
-                "{\n  \"Name\": \"\\u00E9\"\n}"
+                IndentedObject("Name", "\"\\u00E9\"")
             );
             Assert.That(
                 Serializer.CustomJsonWriterPools.Count,
@@ -105,7 +117,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             AssertFailureReturnsWriter(
                 true,
                 JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-                "{\n  \"Name\": \"ok\"\n}"
+                IndentedObject("Name", "\"ok\"")
             );
         }
 
@@ -122,7 +134,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     payload,
                     new JsonSerializerOptions { WriteIndented = true }
                 ),
-                Is.EqualTo("{\n  \"Id\": 17,\n  \"Name\": \"\\u00E9\"\n}")
+                Is.EqualTo(
+                    "{"
+                        + Environment.NewLine
+                        + "  \"Id\": 17,"
+                        + Environment.NewLine
+                        + "  \"Name\": \"\\u00E9\""
+                        + Environment.NewLine
+                        + "}"
+                )
             );
             Assert.That(
                 Serializer.JsonStringify(
@@ -168,7 +188,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                             string value =
                                 "value-" + iteration.ToString(CultureInfo.InvariantCulture);
                             string expected = indented
-                                ? "{\n  \"Name\": \"" + value + "\"\n}"
+                                ? "{"
+                                    + Environment.NewLine
+                                    + "  \"Name\": \""
+                                    + value
+                                    + "\""
+                                    + Environment.NewLine
+                                    + "}"
                                 : "{\"Name\":\"" + value + "\"}";
                             if (
                                 !string.Equals(
