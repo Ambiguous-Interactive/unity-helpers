@@ -218,6 +218,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils
             Assert.That(canonical, Does.Contain("m_Father: {fileID: 0}"));
         }
 
+        [Test]
+        public void ComponentMissingFromOwnerListKeepsLegacyOrdinal()
+        {
+            const string yaml =
+                "%YAML 1.1\n%TAG !u! tag:unity3d.com,2011:\n"
+                + "--- !u!1 &11\nGameObject:\n  m_Name: Root\n  m_Component:\n  - component: {fileID: 13}\n"
+                + "--- !u!114 &12\nMonoBehaviour:\n  m_GameObject: {fileID: 11}\n  _value: 1\n"
+                + "--- !u!114 &13\nMonoBehaviour:\n  m_GameObject: {fileID: 11}\n  _value: 2\n"
+                + "--- !u!1660057539 &9223372036854775807\nSceneRoots:\n  m_Roots: []\n";
+            string canonical = SceneCanonicalizer.CanonicalizeYaml(yaml);
+            Assert.That(
+                canonical,
+                Does.Contain(
+                    "--- !u!114 &1525438484\nMonoBehaviour:\n  m_GameObject: {fileID: 404263619}\n  _value: 2\n"
+                )
+            );
+            Assert.That(
+                canonical,
+                Does.Contain(
+                    "--- !u!114 &1525438919\nMonoBehaviour:\n  m_GameObject: {fileID: 404263619}\n  _value: 1\n"
+                )
+            );
+            Assert.That(SceneCanonicalizer.CanonicalizeYaml(canonical), Is.EqualTo(canonical));
+        }
+
         [TestCase("Toss 'em")]
         [TestCase("say \"hello")]
         [TestCase("hello | world")]

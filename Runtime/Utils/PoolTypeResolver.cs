@@ -492,11 +492,11 @@ namespace WallstopStudios.UnityHelpers.Utils
             string name = type.Name;
             int backtickIndex = name.IndexOf('`');
             int nameLength = 0 <= backtickIndex ? backtickIndex : name.Length;
-            Type[] args = type.GetGenericArguments();
 
             if (type.IsGenericTypeDefinition)
             {
-                if (args.Length == 1)
+                int genericParameterCount = GetGenericDefinitionParameterCount(type);
+                if (genericParameterCount == 1)
                 {
                     using PooledResource<StringBuilder> singleLease = Buffers.StringBuilder.Get(
                         out StringBuilder singleBuilder
@@ -511,8 +511,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 );
                 sb.Append(name, 0, nameLength);
                 sb.Append('<');
-                int argsLength = args.Length;
-                for (int i = 1; i < argsLength; ++i)
+                for (int i = 1; i < genericParameterCount; ++i)
                 {
                     sb.Append(',');
                 }
@@ -522,13 +521,14 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             else
             {
+                Type[] args = type.GetGenericArguments();
                 using PooledResource<StringBuilder> sbLease = Buffers.StringBuilder.Get(
                     out StringBuilder sb
                 );
                 sb.Append(name, 0, nameLength);
                 sb.Append('<');
-                int argsLength2 = args.Length;
-                for (int i = 0; i < argsLength2; ++i)
+                int argsLength = args.Length;
+                for (int i = 0; i < argsLength; ++i)
                 {
                     if (0 < i)
                     {
@@ -541,6 +541,54 @@ namespace WallstopStudios.UnityHelpers.Utils
                 sb.Append('>');
                 return sb.ToString();
             }
+        }
+
+        private static int GetGenericDefinitionParameterCount(Type type)
+        {
+            if (type.Assembly.IsDynamic)
+            {
+                return type.GetGenericArguments().Length;
+            }
+
+            int total = 0;
+            for (Type current = type; current != null; current = current.DeclaringType)
+            {
+                string name = current.Name;
+                int backtickIndex = name.IndexOf('`');
+                if (backtickIndex < 0)
+                {
+                    continue;
+                }
+
+                int count = 0;
+                bool hasDigit = false;
+                int nameLength = name.Length;
+                for (int i = backtickIndex + 1; i < nameLength; ++i)
+                {
+                    char character = name[i];
+                    if (character < '0' || '9' < character)
+                    {
+                        break;
+                    }
+
+                    int digit = character - '0';
+                    if ((int.MaxValue - digit) / 10 < count)
+                    {
+                        return type.GetGenericArguments().Length;
+                    }
+                    hasDigit = true;
+                    count = count * 10 + digit;
+                }
+
+                if (!hasDigit || int.MaxValue - count < total)
+                {
+                    return type.GetGenericArguments().Length;
+                }
+
+                total += count;
+            }
+
+            return total;
         }
 
         private static bool ContainsOpenTypeArguments(Type type)
@@ -707,7 +755,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static Type ResolveOpenGenericType(ReadOnlySpan<char> typeName, int arity)
         {
             Type commonType = FindCommonGenericType(typeName);
-            if (commonType != null && commonType.GetGenericArguments().Length == arity)
+            if (commonType != null && GetGenericDefinitionParameterCount(commonType) == arity)
             {
                 return commonType;
             }

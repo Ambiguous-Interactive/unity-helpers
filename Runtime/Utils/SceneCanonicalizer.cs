@@ -68,7 +68,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         private const ulong FnvPrime = 0x100000001b3UL;
 
         private static readonly long[] ReservedFileIds = { 0, 1, 3 };
-        private static readonly List<long> EmptyReferences = new List<long>(0);
+        private static readonly UTF8Encoding Utf8WithPreamble = new(true, true);
+        private static readonly UTF8Encoding Utf8WithoutPreamble = new(false, true);
 
         /// <summary>Canonicalizes a saved scene or prefab, returning true only when the file changes.</summary>
         /// <remarks>File replacement is outside Unity Undo. Reopen loaded assets after rewriting their identifiers.</remarks>
@@ -95,7 +96,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     && originalBytes[0] == 0xef
                     && originalBytes[1] == 0xbb
                     && originalBytes[2] == 0xbf;
-                UTF8Encoding encoding = new(hasPreamble, true);
+                UTF8Encoding encoding = hasPreamble ? Utf8WithPreamble : Utf8WithoutPreamble;
                 int offset = hasPreamble ? 3 : 0;
                 string original = encoding.GetString(
                     originalBytes,
@@ -183,10 +184,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             bool trailingNewline = yaml.EndsWith("\n", StringComparison.Ordinal);
             string newline = yaml.Contains("\r\n") ? "\r\n" : "\n";
-            List<SceneDocument> documents = new List<SceneDocument>(documentCount);
-            Dictionary<long, SceneDocument> byId = new Dictionary<long, SceneDocument>(
-                documentCount
-            );
+            using PooledResource<List<SceneDocument>> documentsLease =
+                Buffers<SceneDocument>.GetList(documentCount, out List<SceneDocument> documents);
+            using PooledResource<Dictionary<long, SceneDocument>> byIdLease = DictionaryBuffer<
+                long,
+                SceneDocument
+            >.Dictionary.Get(out Dictionary<long, SceneDocument> byId);
+            byId.EnsureCapacity(documentCount);
             int start = firstStart;
             while (0 <= start)
             {
@@ -204,8 +208,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 start = next;
             }
 
-            SceneModel model = new SceneModel(documents, byId);
-            HashSet<long> reservedReferences = new();
+            using PooledResource<Dictionary<long, long>> transformLease = DictionaryBuffer<
+                long,
+                long
+            >.Dictionary.Get(out Dictionary<long, long> transformByGameObject);
+            using PooledResource<Dictionary<long, int>> prefabLease = DictionaryBuffer<
+                long,
+                int
+            >.Dictionary.Get(out Dictionary<long, int> prefabSiblingIndex);
+            SceneModel model = new SceneModel(
+                documents,
+                byId,
+                transformByGameObject,
+                prefabSiblingIndex
+            );
+            using PooledResource<HashSet<long>> reservedLease = Buffers<long>.HashSet.Get(
+                out HashSet<long> reservedReferences
+            );
+            reservedReferences.EnsureCapacity(documentCount);
             AssignKeys(documents, model, reservedReferences, newline);
             foreach (SceneDocument document in documents)
             {
@@ -213,7 +233,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             }
             AssignNewFileIds(documents, reservedReferences);
 
-            Dictionary<long, long> remap = new Dictionary<long, long>(documents.Count);
+            using PooledResource<Dictionary<long, long>> remapLease = DictionaryBuffer<
+                long,
+                long
+            >.Dictionary.Get(out Dictionary<long, long> remap);
+            remap.EnsureCapacity(documents.Count);
             foreach (SceneDocument document in documents)
             {
                 remap[document._fileId] = document._newFileId;
@@ -221,7 +245,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             documents.Sort(static (left, right) => CompareByNewFileId(left, right));
 
-            StringBuilder builder = new StringBuilder(yaml.Length + documentCount * 16 + 16);
+            using PooledResource<StringBuilder> builderLease = Buffers.StringBuilder.Get(
+                out StringBuilder builder
+            );
+            builder.EnsureCapacity(yaml.Length + documentCount * 16 + 16);
             builder.Append(yaml, 0, firstStart);
             foreach (SceneDocument document in documents)
             {
@@ -347,12 +374,28 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             string newline
         )
         {
+            using PooledResource<StringBuilder> normalizedLease = Buffers.StringBuilder.Get(
+                out StringBuilder normalizedBuilder
+            );
             foreach (SceneDocument document in documents)
             {
-                document._normalized = NormalizeBody(document, localIds, newline);
+                document._normalized = NormalizeBody(
+                    document,
+                    localIds,
+                    newline,
+                    normalizedBuilder
+                );
             }
-            Dictionary<string, int> prefabKeyCounts = new(StringComparer.Ordinal);
-            Dictionary<string, int> strippedKeyCounts = new(StringComparer.Ordinal);
+            using PooledResource<Dictionary<string, int>> prefabCountsLease = DictionaryBuffer<
+                string,
+                int
+            >.Dictionary.Get(out Dictionary<string, int> prefabKeyCounts);
+            using PooledResource<Dictionary<string, int>> strippedCountsLease = DictionaryBuffer<
+                string,
+                int
+            >.Dictionary.Get(out Dictionary<string, int> strippedKeyCounts);
+            prefabKeyCounts.EnsureCapacity(documents.Count);
+            strippedKeyCounts.EnsureCapacity(documents.Count);
             foreach (SceneDocument document in documents)
             {
                 document._key = BuildKey(document, model);
@@ -429,13 +472,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             if (document._gameObjectId != 0)
             {
-                int ordinal = ComponentOrdinal(document, model);
                 return KeyComponent
                     + model.HierarchyPath(document._gameObjectId)
                     + KeyClassSeparator
                     + document._classId.ToString(CultureInfo.InvariantCulture)
                     + KeyOrdinalSeparator
-                    + ordinal.ToString(CultureInfo.InvariantCulture);
+                    + document._componentOrdinal.ToString(CultureInfo.InvariantCulture);
             }
 
             return KeySingleton + document._classId.ToString(CultureInfo.InvariantCulture);
@@ -467,27 +509,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 + guid
                 + KeyClassSeparator
                 + signature;
-        }
-
-        private static int ComponentOrdinal(SceneDocument document, SceneModel model)
-        {
-            List<long> components = model.Components(document._gameObjectId);
-            int ordinal = 0;
-            foreach (long componentId in components)
-            {
-                if (componentId == document._fileId)
-                {
-                    break;
-                }
-
-                SceneDocument sibling = model.Find(componentId);
-                if (sibling != null && sibling._classId == document._classId)
-                {
-                    ++ordinal;
-                }
-            }
-
-            return ordinal;
         }
 
         private static void AssignNewFileIds(List<SceneDocument> documents, HashSet<long> reserved)
@@ -532,12 +553,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         private static string NormalizeBody(
             SceneDocument document,
             HashSet<long> localIds,
-            string newline
+            string newline,
+            StringBuilder builder
         )
         {
-            StringBuilder builder = new StringBuilder(
-                document._length + AnchorToken.Length + newline.Length + 16
-            );
+            builder.Clear();
+            builder.EnsureCapacity(document._length + AnchorToken.Length + newline.Length + 16);
             AppendDocumentContent(
                 builder,
                 document,
@@ -817,13 +838,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             return text[start + length] == ':';
         }
 
-        private static List<long> ParseRefListItems(
+        private static void ParseRefListItems(
             SceneDocument document,
             string listName,
-            string itemPrefix
+            string itemPrefix,
+            List<long> items
         )
         {
-            List<long> items = null;
+            items.Clear();
             ReadOnlySpan<char> text = document._source.AsSpan(document._start, document._length);
             int lineStart = 0;
             int itemStart = -1;
@@ -841,7 +863,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             : ReadOnlySpan<char>.Empty;
                     if (remainder.SequenceEqual(EmptyList.AsSpan()))
                     {
-                        return EmptyReferences;
+                        return;
                     }
                     itemStart = lineEnd + 1;
                     break;
@@ -851,7 +873,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             if (itemStart < 0)
             {
-                return EmptyReferences;
+                return;
             }
 
             int itemPrefixLength = itemPrefix.Length;
@@ -868,15 +890,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 {
                     break;
                 }
-                if (items == null)
-                {
-                    items = new List<long>();
-                }
                 items.Add(ParseFileIdFromRef(text.Slice(start, contentEnd - start)));
                 lineStart = lineEnd + 1;
             }
-
-            return items ?? EmptyReferences;
         }
 
         private static long ParseFileIdFromRef(ReadOnlySpan<char> value)

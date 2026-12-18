@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
     using System.Collections.Generic;
     using UnityEditor;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Utils;
 
     public static partial class SceneCanonicalizer
     {
@@ -25,7 +26,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         /// <remarks>Pass null or an empty array to disable. Accepts only project-relative Assets paths. Open scenes are skipped; canonicalize and reopen them explicitly.</remarks>
         public static bool TrySetAutomaticFolders(string[] folders, out Exception error)
         {
-            List<string> normalized = new();
+            using PooledResource<List<string>> normalizedLease = Buffers<string>.List.Get(
+                out List<string> normalized
+            );
             if (folders != null)
             {
                 foreach (string folder in folders)

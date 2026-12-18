@@ -21,6 +21,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             internal int _length;
             internal bool _appendNewline;
             internal long _gameObjectId;
+            internal int _componentOrdinal;
+            internal bool _componentOrdinalAssigned;
+            internal long _fatherId;
+            internal int _childIndex;
+            internal bool _hasChildIndex;
+            internal int _rootIndex;
+            internal string _name;
+            internal string _hierarchyPath;
             internal string _key;
             internal string _normalized;
             internal long _newFileId;

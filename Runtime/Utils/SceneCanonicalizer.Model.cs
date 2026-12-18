@@ -9,46 +9,40 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
     using System.Globalization;
     using System.IO;
     using System.Text;
+    using WallstopStudios.UnityHelpers.Utils;
 
     public static partial class SceneCanonicalizer
     {
         private sealed class SceneModel
         {
-            private static readonly List<long> NoComponents = new List<long>(0);
-
             private readonly Dictionary<long, SceneDocument> _byId;
             private readonly Dictionary<long, long> _transformByGameObject;
-            private readonly Dictionary<long, long> _father;
-            private readonly Dictionary<long, int> _childIndex;
-            private readonly Dictionary<long, int> _rootIndex;
             private readonly Dictionary<long, int> _prefabSiblingIndex;
-            private readonly Dictionary<long, string> _nameByGameObject;
-            private readonly Dictionary<long, List<long>> _componentsByGameObject;
-            private readonly Dictionary<long, string> _hierarchyPathByGameObject;
 
-            internal SceneModel(List<SceneDocument> documents, Dictionary<long, SceneDocument> byId)
+            internal SceneModel(
+                List<SceneDocument> documents,
+                Dictionary<long, SceneDocument> byId,
+                Dictionary<long, long> transformByGameObject,
+                Dictionary<long, int> prefabSiblingIndex
+            )
             {
                 _byId = byId;
-                _transformByGameObject = new Dictionary<long, long>(documents.Count);
-                _father = new Dictionary<long, long>(documents.Count);
-                _childIndex = new Dictionary<long, int>(documents.Count);
-                _rootIndex = new Dictionary<long, int>();
-                _prefabSiblingIndex = new Dictionary<long, int>();
-                _nameByGameObject = new Dictionary<long, string>(documents.Count);
-                _componentsByGameObject = new Dictionary<long, List<long>>(documents.Count);
-                _hierarchyPathByGameObject = new Dictionary<long, string>(documents.Count);
-
+                _transformByGameObject = transformByGameObject;
+                _prefabSiblingIndex = prefabSiblingIndex;
+                _transformByGameObject.EnsureCapacity(documents.Count);
+                _prefabSiblingIndex.EnsureCapacity(documents.Count);
+                using PooledResource<List<long>> itemsLease = Buffers<long>.List.Get(
+                    out List<long> items
+                );
+                using PooledResource<Dictionary<int, int>> classCountsLease = DictionaryBuffer<
+                    int,
+                    int
+                >.Dictionary.Get(out Dictionary<int, int> classCounts);
                 foreach (SceneDocument document in documents)
                 {
                     if (document._classId == GameObjectClassId)
                     {
-                        _nameByGameObject[document._fileId] = FindFieldValue(document, FieldName)
-                            .ToString();
-                        _componentsByGameObject[document._fileId] = ParseRefListItems(
-                            document,
-                            FieldComponent,
-                            ComponentItemPrefix
-                        );
+                        document._name = FindFieldValue(document, FieldName).ToString();
                     }
                     else if (IsTransform(document._classId))
                     {
@@ -73,30 +67,97 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             )
                         )
                         {
-                            _rootIndex[document._fileId] = rootOrder;
+                            document._rootIndex = rootOrder;
                             RecordPrefabSiblingIndex(document._fileId, rootOrder);
                         }
-                        _father[document._fileId] = ParseFileIdFromRef(
+                        document._fatherId = ParseFileIdFromRef(
                             FindFieldValue(document, FieldFather)
                         );
 
-                        List<long> children = ParseRefListItems(
-                            document,
-                            FieldChildren,
-                            ChildItemPrefix
-                        );
-                        for (int i = 0; i < children.Count; ++i)
+                        ParseRefListItems(document, FieldChildren, ChildItemPrefix, items);
+                        for (int i = 0; i < items.Count; ++i)
                         {
-                            _childIndex[children[i]] = i;
-                            RecordPrefabSiblingIndex(children[i], i);
+                            long childId = items[i];
+                            SceneDocument child = Find(childId);
+                            if (child != null)
+                            {
+                                child._childIndex = i;
+                                child._hasChildIndex = true;
+                            }
+                            RecordPrefabSiblingIndex(childId, i);
                         }
                     }
-                    List<long> roots = ParseRefListItems(document, FieldRoots, ChildItemPrefix);
-                    for (int i = 0; i < roots.Count; ++i)
+                    ParseRefListItems(document, FieldRoots, ChildItemPrefix, items);
+                    for (int i = 0; i < items.Count; ++i)
                     {
-                        _rootIndex[roots[i]] = i;
-                        RecordPrefabSiblingIndex(roots[i], i);
+                        long rootId = items[i];
+                        SceneDocument root = Find(rootId);
+                        if (root != null)
+                        {
+                            root._rootIndex = i;
+                        }
+                        RecordPrefabSiblingIndex(rootId, i);
                     }
+                }
+                foreach (SceneDocument document in documents)
+                {
+                    if (document._classId != GameObjectClassId)
+                    {
+                        continue;
+                    }
+                    classCounts.Clear();
+                    ParseRefListItems(document, FieldComponent, ComponentItemPrefix, items);
+                    foreach (long componentId in items)
+                    {
+                        SceneDocument component = Find(componentId);
+                        if (component == null)
+                        {
+                            continue;
+                        }
+                        int componentClassId = component._classId;
+                        int ordinal = classCounts.TryGetValue(componentClassId, out int count)
+                            ? count
+                            : 0;
+                        if (
+                            component._gameObjectId == document._fileId
+                            && !component._componentOrdinalAssigned
+                        )
+                        {
+                            component._componentOrdinal = ordinal;
+                            component._componentOrdinalAssigned = true;
+                        }
+                        classCounts[componentClassId] = ordinal + 1;
+                    }
+                }
+                foreach (SceneDocument document in documents)
+                {
+                    if (
+                        document._stripped
+                        || document._gameObjectId == 0
+                        || document._classId == GameObjectClassId
+                        || IsTransform(document._classId)
+                        || document._classId == PrefabInstanceClassId
+                        || document._componentOrdinalAssigned
+                    )
+                    {
+                        continue;
+                    }
+                    SceneDocument owner = Find(document._gameObjectId);
+                    int ordinal = 0;
+                    if (owner != null && owner._classId == GameObjectClassId)
+                    {
+                        ParseRefListItems(owner, FieldComponent, ComponentItemPrefix, items);
+                        foreach (long componentId in items)
+                        {
+                            SceneDocument sibling = Find(componentId);
+                            if (sibling != null && sibling._classId == document._classId)
+                            {
+                                ++ordinal;
+                            }
+                        }
+                    }
+                    document._componentOrdinal = ordinal;
+                    document._componentOrdinalAssigned = true;
                 }
                 foreach (SceneDocument document in documents)
                 {
@@ -139,24 +200,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 return _byId.TryGetValue(id, out document) ? document : null;
             }
 
-            internal List<long> Components(long gameObjectId)
+            internal int SiblingIndex(SceneDocument transform)
             {
-                List<long> components;
-                return _componentsByGameObject.TryGetValue(gameObjectId, out components)
-                    ? components
-                    : NoComponents;
-            }
-
-            internal int SiblingIndex(long transformId)
-            {
-                bool hasFather = _father.TryGetValue(transformId, out long father) && father != 0;
-                if (hasFather && _childIndex.TryGetValue(transformId, out int childIndex))
+                if (transform._fatherId != 0 && transform._hasChildIndex)
                 {
-                    return childIndex;
+                    return transform._childIndex;
                 }
 
-                int rootIndex;
-                return _rootIndex.TryGetValue(transformId, out rootIndex) ? rootIndex : 0;
+                return transform._rootIndex;
             }
 
             internal int PrefabSiblingIndex(long prefabId)
@@ -166,15 +217,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             internal string HierarchyPath(long gameObjectId)
             {
-                string cached;
-                if (_hierarchyPathByGameObject.TryGetValue(gameObjectId, out cached))
+                SceneDocument document;
+                if (_byId.TryGetValue(gameObjectId, out document))
                 {
-                    return cached;
+                    if (document._hierarchyPath != null)
+                    {
+                        return document._hierarchyPath;
+                    }
+
+                    string path = BuildHierarchyPath(gameObjectId);
+                    document._hierarchyPath = path;
+                    return path;
                 }
 
-                string path = BuildHierarchyPath(gameObjectId);
-                _hierarchyPathByGameObject[gameObjectId] = path;
-                return path;
+                return BuildHierarchyPath(gameObjectId);
             }
 
             internal string StrippedHierarchyPath(SceneDocument document)
@@ -205,7 +261,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     return string.Empty;
                 }
 
-                List<long> chain = new List<long>();
+                using PooledResource<List<long>> chainLease = Buffers<long>.List.Get(
+                    out List<long> chain
+                );
                 string topSegment = null;
                 int guard = 0;
                 while (current != 0)
@@ -223,11 +281,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         break;
                     }
                     chain.Add(current);
-                    if (!_father.TryGetValue(current, out long father) || father == 0)
+                    if (info._fatherId == 0)
                     {
                         break;
                     }
 
+                    long father = info._fatherId;
                     SceneDocument next;
                     bool haveNext = _byId.TryGetValue(father, out next);
                     if (haveNext && next._stripped)
@@ -250,7 +309,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     current = father;
                 }
 
-                StringBuilder builder = new StringBuilder();
+                using PooledResource<StringBuilder> builderLease = Buffers.StringBuilder.Get(
+                    out StringBuilder builder
+                );
                 if (topSegment != null)
                 {
                     builder.Append(topSegment);
@@ -263,20 +324,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     {
                         continue;
                     }
-                    string name;
-                    if (!_nameByGameObject.TryGetValue(info._gameObjectId, out name))
-                    {
-                        name = string.Empty;
-                    }
+                    SceneDocument gameObject;
+                    string name =
+                        _byId.TryGetValue(info._gameObjectId, out gameObject)
+                        && gameObject._name != null
+                            ? gameObject._name
+                            : string.Empty;
                     if (0 < builder.Length)
                     {
                         builder.Append('/');
                     }
                     AppendEscapedHierarchyName(builder, name);
                     builder.Append(KeyOrdinalSeparator);
-                    builder.Append(
-                        SiblingIndex(transformId).ToString(CultureInfo.InvariantCulture)
-                    );
+                    builder.Append(SiblingIndex(info).ToString(CultureInfo.InvariantCulture));
                 }
 
                 return builder.ToString();
@@ -284,7 +344,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 
             private void ValidateHierarchy(List<SceneDocument> documents)
             {
-                Dictionary<long, long> parents = new();
+                using PooledResource<Dictionary<long, long>> parentsLease = DictionaryBuffer<
+                    long,
+                    long
+                >.Dictionary.Get(out Dictionary<long, long> parents);
+                using PooledResource<Dictionary<long, int>> depthsLease = DictionaryBuffer<
+                    long,
+                    int
+                >.Dictionary.Get(out Dictionary<long, int> depths);
+                using PooledResource<HashSet<long>> visitedLease = Buffers<long>.HashSet.Get(
+                    out HashSet<long> visited
+                );
+                using PooledResource<List<long>> pathLease = Buffers<long>.List.Get(
+                    out List<long> path
+                );
+                parents.EnsureCapacity(documents.Count);
+                depths.EnsureCapacity(documents.Count);
+                visited.EnsureCapacity(documents.Count);
                 foreach (SceneDocument document in documents)
                 {
                     long parent = 0;
@@ -305,9 +381,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         parents[document._fileId] = parent;
                     }
                 }
-                Dictionary<long, int> depths = new();
-                HashSet<long> visited = new();
-                List<long> path = new();
                 foreach (long start in parents.Keys)
                 {
                     visited.Clear();
@@ -399,7 +472,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             )
                                 ? transform
                                 : referenceId;
-                            _childIndex[transformId] = ordinal;
+                            SceneDocument added = Find(transformId);
+                            if (added != null)
+                            {
+                                added._childIndex = ordinal;
+                                added._hasChildIndex = true;
+                            }
                             RecordPrefabSiblingIndex(referenceId, ordinal);
                         }
                         ++ordinal;

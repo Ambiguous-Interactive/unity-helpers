@@ -2689,6 +2689,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             yield return new TestCaseData(typeof(HashSet<>), "HashSet<>").SetName(
                 "DisplayName.HashSetOpen"
             );
+            yield return new TestCaseData(
+                typeof(Dictionary<,>.KeyCollection),
+                "KeyCollection<,>"
+            ).SetName("DisplayName.NestedDictionaryKeyCollectionOpen");
         }
 
         [Test]

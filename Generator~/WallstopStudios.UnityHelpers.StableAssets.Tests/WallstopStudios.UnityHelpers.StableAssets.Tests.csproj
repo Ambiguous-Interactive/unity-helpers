@@ -18,6 +18,11 @@
       Include="../WallstopStudios.UnityHelpers.DurableFile.Tests/MathDependency.cs"
       Link="MathDependency.cs"
     />
+    <Compile Include="HostPooledResource.cs" />
+    <Compile Include="HostPool.cs" />
+    <Compile Include="HostBuffers.cs" />
+    <Compile Include="HostBuffersGeneric.cs" />
+    <Compile Include="HostDictionaryBuffer.cs" />
     <Compile Include="../../Runtime/Utils/SceneCanonicalizer.cs" Link="SceneCanonicalizer.cs" />
     <Compile
       Include="../../Runtime/Core/Attributes/EditorOnlyTypeAttribute.cs"
