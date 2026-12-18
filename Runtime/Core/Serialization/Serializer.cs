@@ -3681,7 +3681,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static Utf8JsonWriter CreateJsonWriter(bool indented, JavaScriptEncoder encoder)
         {
             return new Utf8JsonWriter(
-                Stream.Null,
+                JsonWriterNullBuffer.Instance,
                 new JsonWriterOptions
                 {
                     SkipValidation = true,
@@ -3700,7 +3700,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 () => CreateJsonWriter(indented, encoder),
                 onRelease: writer =>
                 {
-                    writer.Reset(Stream.Null);
+                    writer.Reset(JsonWriterNullBuffer.Instance);
                 },
                 onDisposal: writer => writer.Dispose()
             );
