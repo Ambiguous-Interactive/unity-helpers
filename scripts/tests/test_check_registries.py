@@ -66,7 +66,7 @@ def test_unity_mode_coordinator_bounds_pytest_workers_for_local_and_ci() -> None
     scripts = json.loads((ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]
     assert scripts["test:unity-modes"] == (
         "uv run --project scripts/python~ --locked --group parallel-tests pytest "
-        "-n 4 --max-worker-restart=0 scripts/tests/test_ci_modes.py "
+        "-n 2 --max-worker-restart=0 scripts/tests/test_ci_modes.py "
         "scripts/tests/test_editmode_shards.py -q"
     )
 
