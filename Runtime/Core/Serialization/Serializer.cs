@@ -20,6 +20,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     using System.Runtime.ExceptionServices;
     using System.Runtime.Serialization.Formatters.Binary;
     using System.Text;
+    using System.Text.Encodings.Web;
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using System.Threading.Tasks;
@@ -313,10 +314,19 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     /// </example>
     public static class Serializer
     {
+        internal const int MaxCustomJsonWriterOptionShapes = 4;
+
         // Small payloads use protobuf-net buffer access; larger reads avoid repeated stream allocation.
 #if !WALLSTOP_PROTO_ONLY
         private const int ProtobufMemoryStreamThreshold = 4096;
+#endif
 
+        internal static readonly ConcurrentDictionary<
+            (bool Indented, JavaScriptEncoder Encoder),
+            Utils.WallstopGenericPool<Utf8JsonWriter>
+        > CustomJsonWriterPools = new();
+
+#if !WALLSTOP_PROTO_ONLY
         internal static readonly ConcurrentDictionary<Type, Type> ProtobufRootCache = new();
         internal static readonly ConcurrentDictionary<Type, Type> ExplicitProtobufRootCache = new();
 
@@ -381,14 +391,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             new(() => new BinaryFormatter());
 #pragma warning restore UAC0023
 
-        private static readonly Utils.WallstopGenericPool<Utf8JsonWriter> JsonWriterPool = new(
-            () => new Utf8JsonWriter(Stream.Null, new JsonWriterOptions { SkipValidation = true }),
-            onRelease: writer =>
-            {
-                writer.Reset(Stream.Null);
-            },
-            onDisposal: stream => stream.Dispose()
-        );
+        private static readonly Utils.WallstopGenericPool<Utf8JsonWriter> JsonWriterPool =
+            CreateJsonWriterPool(indented: false, encoder: null);
+        private static readonly Action<Utf8JsonWriter> DisposeJsonWriterLease = DisposeJsonWriter;
 
         /// <summary>
         /// Every runtime type this writer has already resolved, per options instance. The options
@@ -2855,6 +2860,47 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return JsonDeserializeUtf8Slice<T>(seg.Array, seg.Count);
         }
 
+        internal static Utils.PooledResource<Utf8JsonWriter> RentJsonWriter(
+            bool indented,
+            JavaScriptEncoder encoder,
+            out Utf8JsonWriter writer
+        )
+        {
+            if (!indented && encoder == null)
+            {
+                return JsonWriterPool.Get(out writer);
+            }
+
+            (bool Indented, JavaScriptEncoder Encoder) shape = (indented, encoder);
+            if (
+                !CustomJsonWriterPools.TryGetValue(
+                    shape,
+                    out Utils.WallstopGenericPool<Utf8JsonWriter> pool
+                )
+            )
+            {
+                lock (CustomJsonWriterPools)
+                {
+                    if (!CustomJsonWriterPools.TryGetValue(shape, out pool))
+                    {
+                        if (CustomJsonWriterPools.Count < MaxCustomJsonWriterOptionShapes)
+                        {
+                            pool = CreateJsonWriterPool(indented, encoder);
+                            CustomJsonWriterPools.TryAdd(shape, pool);
+                        }
+                    }
+                }
+            }
+
+            if (pool != null)
+            {
+                return pool.Get(out writer);
+            }
+
+            writer = CreateJsonWriter(indented, encoder);
+            return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
+        }
+
 #if WALLSTOP_PROTO || WALLSTOP_PROTO_ONLY
         private static bool TrySerializeGenerated<T>(
             T input,
@@ -3565,17 +3611,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
                 PooledArrayBufferWriter.Rent(out PooledArrayBufferWriter bufferWriter);
             using (
-                Utf8JsonWriter writer = new(
-                    bufferWriter,
-                    new JsonWriterOptions
-                    {
-                        SkipValidation = true,
-                        Indented = options is { WriteIndented: true },
-                        Encoder = options?.Encoder,
-                    }
+                Utils.PooledResource<Utf8JsonWriter> writerLease = RentJsonWriter(
+                    options is { WriteIndented: true },
+                    options?.Encoder,
+                    out Utf8JsonWriter writer
                 )
             )
             {
+                writer.Reset(bufferWriter);
                 WriteObjectPropertiesReflectionLight(
                     writer,
                     value,
@@ -3605,10 +3648,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 throw new ArgumentNullException(nameof(buffer));
             }
 
-            using (
-                Utf8JsonWriter writer = new(buffer, new JsonWriterOptions { SkipValidation = true })
-            )
+            using (JsonWriterPool.Get(out Utf8JsonWriter writer))
             {
+                writer.Reset(buffer);
                 Type parameterType = typeof(T);
                 if (
                     parameterType.IsAbstract
@@ -3634,6 +3676,39 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 }
                 writer.Flush();
             }
+        }
+
+        private static Utf8JsonWriter CreateJsonWriter(bool indented, JavaScriptEncoder encoder)
+        {
+            return new Utf8JsonWriter(
+                JsonWriterNullBuffer.Instance,
+                new JsonWriterOptions
+                {
+                    SkipValidation = true,
+                    Indented = indented,
+                    Encoder = encoder,
+                }
+            );
+        }
+
+        private static Utils.WallstopGenericPool<Utf8JsonWriter> CreateJsonWriterPool(
+            bool indented,
+            JavaScriptEncoder encoder
+        )
+        {
+            return new Utils.WallstopGenericPool<Utf8JsonWriter>(
+                () => CreateJsonWriter(indented, encoder),
+                onRelease: writer =>
+                {
+                    writer.Reset(JsonWriterNullBuffer.Instance);
+                },
+                onDisposal: writer => writer.Dispose()
+            );
+        }
+
+        private static void DisposeJsonWriter(Utf8JsonWriter writer)
+        {
+            writer.Dispose();
         }
 
         // Preserve the public throwing contract and original I/O stack while staging non-destructive writes.
