@@ -219,12 +219,8 @@
       "input",
       "input",
       "input",
-      "lookaheadSanitized",
       "oldValue",
       "oldValue",
-      "sanitized",
-      "sanitized",
-      "sanitized",
       "separator",
       "substring",
       "value",
@@ -235,13 +231,7 @@
       "value",
       "value",
       "value",
-      "value",
-      "value",
-      "value",
-      "value",
-      "value",
-      "word",
-      "word"
+      "value"
     ],
     "category": "formatting",
     "reason": "Length, trim, case and sanitize helpers treat whitespace as ordinary data."
