@@ -87,12 +87,35 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// Decodes Ascii85 <paramref name="encoded"/> text back into its binary representation.
         /// </summary>
         /// <param name="encoded">Ascii85 encoded text. Blank strings yield an empty byte array.</param>
-        /// <returns>The decoded byte array. Returns an empty array when the input is null or empty.</returns>
+        /// <returns>The decoded byte array. Returns an empty array when the input is null or empty, or cannot be decoded.</returns>
         public static byte[] Decode(string encoded)
+        {
+            if (!TryDecode(encoded, out byte[] decoded))
+            {
+                return Array.Empty<byte>();
+            }
+            return decoded;
+        }
+
+        /// <summary>
+        /// Attempts to decode Ascii85 <paramref name="encoded"/> text back into its binary
+        /// representation without throwing for oversized or malformed lengths.
+        /// </summary>
+        /// <param name="encoded">Ascii85 encoded text. Blank strings succeed with an empty byte array.</param>
+        /// <param name="decoded">
+        /// The decoded byte array, or an empty array when the input is null, empty, or exceeds the
+        /// supported decoded length.
+        /// </param>
+        /// <returns>
+        /// <c>true</c> when the input is null, empty, or successfully decoded; <c>false</c> when
+        /// the expanded length exceeds <see cref="int.MaxValue"/>.
+        /// </returns>
+        public static bool TryDecode(string encoded, out byte[] decoded)
         {
             if (string.IsNullOrEmpty(encoded))
             {
-                return Array.Empty<byte>();
+                decoded = Array.Empty<byte>();
+                return true;
             }
 
             int encodedLength = encoded.Length;
@@ -103,9 +126,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             if (int.MaxValue < expandedLength)
             {
-                throw new OutOfMemoryException(
-                    "Decoded Ascii85 input exceeds the supported length."
-                );
+                decoded = Array.Empty<byte>();
+                return false;
             }
             int logicalLength = (int)expandedLength;
             int outputLength = logicalLength / 5 * 4;
@@ -166,7 +188,8 @@ namespace WallstopStudios.UnityHelpers.Utils
                     result[outputIndex++] = decodedBytes[i];
                 }
             }
-            return result;
+            decoded = result;
+            return true;
         }
     }
 }
