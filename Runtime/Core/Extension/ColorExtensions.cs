@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Core.Extension
 {
+    using System;
     using System.Collections.Generic;
     using System.ComponentModel;
     using Helper;
@@ -48,6 +49,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     /// </remarks>
     public static class ColorExtensions
     {
+        private const string HexDigits = "0123456789ABCDEF";
+
         /// <summary>
         /// Converts a Unity Color to a hexadecimal color string representation.
         /// </summary>
@@ -57,8 +60,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <remarks>
         /// Null Handling: N/A - operates on value types.
         /// Thread Safety: Thread-safe, no shared state.
-        /// Performance: O(1) - simple arithmetic and string formatting.
-        /// Allocations: Allocates one string for the result.
+        /// Performance: O(1) - constant-time channel quantization and character writes.
+        /// Allocations: Allocates only the returned string (seven characters for RGB, nine for RGBA).
         /// Edge Cases: Color component values outside [0,1] are clamped to valid range, and NaN encodes to 00.
         /// Each channel is rounded to the nearest of the 256 representable values via
         /// <see cref="ColorQuantization.ToByte(float)"/>, so the result matches Unity's own
@@ -72,11 +75,24 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
             if (!includeAlpha)
             {
-                return $"#{r:X2}{g:X2}{b:X2}";
+                return string.Create(7, (r, g, b), static (span, channels) =>
+                {
+                    span[0] = '#';
+                    WriteHexByte(span, 1, channels.Item1);
+                    WriteHexByte(span, 3, channels.Item2);
+                    WriteHexByte(span, 5, channels.Item3);
+                });
             }
 
             byte a = ColorQuantization.ToByte(color.a);
-            return $"#{r:X2}{g:X2}{b:X2}{a:X2}";
+            return string.Create(9, (r, g, b, a), static (span, channels) =>
+            {
+                span[0] = '#';
+                WriteHexByte(span, 1, channels.Item1);
+                WriteHexByte(span, 3, channels.Item2);
+                WriteHexByte(span, 5, channels.Item3);
+                WriteHexByte(span, 7, channels.Item4);
+            });
         }
 
         /// <summary>
@@ -1086,6 +1102,12 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 Mathf.Clamp01((float)b2),
                 1f
             );
+        }
+
+        private static void WriteHexByte(Span<char> destination, int offset, byte value)
+        {
+            destination[offset] = HexDigits[value >> 4];
+            destination[offset + 1] = HexDigits[value & 0xF];
         }
 
         private readonly struct LABColor

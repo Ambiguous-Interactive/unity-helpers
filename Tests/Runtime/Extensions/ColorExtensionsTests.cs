@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -93,6 +94,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Assert.AreEqual("#FF00FF", color.ToHex(includeAlpha: false));
         }
 
+        [Test]
+        public void ToHexEncodesNaNAsZero()
+        {
+            Color color = new(float.NaN, float.NaN, float.NaN, float.NaN);
+            Assert.AreEqual("#00000000", color.ToHex());
+            Assert.AreEqual("#000000", color.ToHex(includeAlpha: false));
+            Color mixed = new(float.NaN, 1f, float.NaN, 0.5f);
+            Assert.AreEqual("#00FF0080", mixed.ToHex());
+            Assert.AreEqual("#00FF00", mixed.ToHex(includeAlpha: false));
+        }
+
+        [Test]
+        public void ToHexClampsInfiniteComponents()
+        {
+            Color color = new(
+                float.PositiveInfinity,
+                float.NegativeInfinity,
+                float.PositiveInfinity,
+                float.NegativeInfinity
+            );
+            Assert.AreEqual("#FF00FF00", color.ToHex());
+            Assert.AreEqual("#FF00FF", color.ToHex(includeAlpha: false));
+        }
+
+        [Test]
+        public void ToHexFormatsChannelBoundaries()
+        {
+            Color black = new(0f, 0f, 0f, 0f);
+            Assert.AreEqual("#00000000", black.ToHex());
+            Assert.AreEqual("#000000", black.ToHex(includeAlpha: false));
+            Color white = new(1f, 1f, 1f, 1f);
+            Assert.AreEqual("#FFFFFFFF", white.ToHex());
+            Assert.AreEqual("#FFFFFF", white.ToHex(includeAlpha: false));
+            Color opaqueBlack = new(0f, 0f, 0f, 1f);
+            Assert.AreEqual("#000000FF", opaqueBlack.ToHex());
+            Color clearWhite = new(1f, 1f, 1f, 0f);
+            Assert.AreEqual("#FFFFFF00", clearWhite.ToHex());
+        }
+
         /// <remarks>
         /// A project that quantizes the same color two different ways has no single answer for what
         /// color it is. Unity's own conversion is the one every other consumer of the color sees, so
@@ -137,6 +177,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 );
                 Assert.AreEqual(original.a, roundTripped.a, $"Alpha {channel} did not round-trip.");
             }
+        }
+
+        [Test]
+        public void ToHexAllocatesOnlyTheResultString()
+        {
+            GCAssert.IgnoreIfAllocationMeasurementUnavailable();
+            long controlStart = ThreadAllocationCounter.Read();
+            GC.KeepAlive(new byte[1024]);
+            long controlBytes = ThreadAllocationCounter.Read() - controlStart;
+            if (controlBytes == 0)
+            {
+                Assert.Ignore("The runtime cannot measure managed allocations.");
+            }
+
+            Color color = new(0.1f, 0.2f, 0.3f, 0.4f);
+            string rgb = color.ToHex(includeAlpha: false);
+            string rgba = color.ToHex();
+            string sink = null;
+            long rgbStringBytes = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+            {
+                sink = new string('X', rgb.Length);
+            });
+            long rgbaStringBytes = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+            {
+                sink = new string('X', rgba.Length);
+            });
+            long rgbBytes = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+            {
+                sink = color.ToHex(includeAlpha: false);
+            });
+            long rgbaBytes = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+            {
+                sink = color.ToHex();
+            });
+            Assert.That(rgbStringBytes, Is.GreaterThan(0));
+            Assert.That(rgbaStringBytes, Is.GreaterThan(0));
+            Assert.That(rgbBytes, Is.EqualTo(rgbStringBytes));
+            Assert.That(rgbaBytes, Is.EqualTo(rgbaStringBytes));
+            Assert.That(sink, Is.Not.Null);
         }
 
         [Test]

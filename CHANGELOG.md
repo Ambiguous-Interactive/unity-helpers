@@ -85,6 +85,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reduce `ColorExtensions.ToHex` allocations to the returned string only for RGB and RGBA output ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - **Breaking:** Return value-based `PartitionEnumerable<T>`/`PartitionEnumerator<T>` from `IEnumerableExtensions.Partition` for allocation-free direct `foreach`; precompiled callers must recompile, while `IEnumerable<IEnumerable<T>>` assignments stay source-compatible ([#1377](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1377)).
 - Change WallstopProto subtype and schema presence checks to avoid per-check attribute-array allocations ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Use word-level shifts in `BitSet.RightShift` and word-level set-bit scans in `ImmutableBitSet.GetSetBits`, `EnumerateSetIndices`, and `ToBitSet` ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781), [#817](https://github.com/Ambiguous-Interactive/unity-helpers/issues/817)).
