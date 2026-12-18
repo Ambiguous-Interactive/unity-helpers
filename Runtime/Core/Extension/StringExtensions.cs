@@ -60,6 +60,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     {
         private const char CombiningDotAbove = '\u0307';
         private const char CapitalIWithDot = '\u0130';
+        private const int MaxInitialTokenCapacity = 64;
 
         private const char SlugSeparator = '-';
 
@@ -236,7 +237,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             using PooledResource<List<CaseToken>> tokensBuffer = Buffers<CaseToken>.GetList(
-                value.Length,
+                Math.Min(value.Length, MaxInitialTokenCapacity),
                 out List<CaseToken> tokens
             );
             TokenizeForCase(value, tokens);
@@ -357,7 +358,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             using PooledResource<List<CaseToken>> tokensBuffer = Buffers<CaseToken>.GetList(
-                value.Length,
+                Math.Min(value.Length, MaxInitialTokenCapacity),
                 out List<CaseToken> tokens
             );
             TokenizeForCase(value, tokens);
@@ -1296,7 +1297,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             using PooledResource<List<CaseToken>> tokensBuffer = Buffers<CaseToken>.GetList(
-                value.Length,
+                Math.Min(value.Length, MaxInitialTokenCapacity),
                 out List<CaseToken> tokens
             );
             TokenizeForCase(value, tokens);
@@ -1535,7 +1536,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             using PooledResource<List<CaseToken>> tokensBuffer = Buffers<CaseToken>.GetList(
-                value.Length,
+                Math.Min(value.Length, MaxInitialTokenCapacity),
                 out List<CaseToken> tokens
             );
             TokenizeForCase(value, tokens);
