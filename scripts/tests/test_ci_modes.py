@@ -710,9 +710,7 @@ def test_failed_initialization_retains_diagnostics_without_launching_workers(
 def test_timeout_kills_and_reaps_owned_workers(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    modes, preparation, environment, shell = make_control(
-        tmp_path, hold_milliseconds=SHORT_CONTROL_HOLD_MILLISECONDS
-    )
+    modes, preparation, environment, shell = make_control(tmp_path)
     environment["CONTROL_HANG"] = "playmode"
     project = tmp_path / "owned-generated-project"
     project.mkdir()
