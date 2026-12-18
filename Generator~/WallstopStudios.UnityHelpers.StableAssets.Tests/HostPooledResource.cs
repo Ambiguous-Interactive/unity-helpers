@@ -6,12 +6,15 @@ namespace WallstopStudios.UnityHelpers.Utils
     using System;
     using System.Collections.Generic;
 
+    /// <summary>Holds a pooled test resource until its lease is disposed.</summary>
     public readonly struct PooledResource<T> : IDisposable, IEquatable<PooledResource<T>>
     {
+        /// <summary>The pooled resource instance.</summary>
         public readonly T resource;
         private readonly Action<T> _onDispose;
         private readonly DisposalLease _lease;
 
+        /// <summary>Wraps a resource with its return callback and a single-disposal lease.</summary>
         public PooledResource(T resource, Action<T> onDispose)
         {
             this.resource = resource;
@@ -19,6 +22,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             _lease = onDispose == null ? default : DisposalLeases.Acquire();
         }
 
+        /// <inheritdoc />
         public void Dispose()
         {
             if (!_lease.TryClaim())
@@ -29,6 +33,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             _onDispose?.Invoke(resource);
         }
 
+        /// <inheritdoc />
         public bool Equals(PooledResource<T> other)
         {
             return EqualityComparer<T>.Default.Equals(resource, other.resource)
@@ -36,11 +41,13 @@ namespace WallstopStudios.UnityHelpers.Utils
                 && _lease.Equals(other._lease);
         }
 
+        /// <inheritdoc />
         public override bool Equals(object obj)
         {
             return obj is PooledResource<T> other && Equals(other);
         }
 
+        /// <inheritdoc />
         public override int GetHashCode()
         {
             return WallstopStudios.UnityHelpers.Core.Helper.Objects.HashCode(
