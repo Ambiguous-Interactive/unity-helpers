@@ -15,6 +15,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         private const string AutomaticFoldersKey =
             nameof(SceneCanonicalizer) + "." + nameof(TrySetAutomaticFolders);
 
+        /*
+            Import and move postprocessing asks this per asset. The key is private and only
+            TrySetAutomaticFolders writes it, so one SessionState read per domain is current.
+        */
+        private static string[] _cachedAutomaticFolders;
+        private static bool _automaticFoldersCached;
+
         /// <summary>Gets the opt-in automatic folders for this editor session.</summary>
         public static string[] GetAutomaticFolders()
         {
@@ -80,6 +87,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             }
             normalized.Sort(StringComparer.Ordinal);
             SessionState.SetString(AutomaticFoldersKey, string.Join("\n", normalized));
+            _cachedAutomaticFolders = normalized.ToArray();
+            _automaticFoldersCached = true;
             error = null;
             return true;
         }
@@ -96,14 +105,34 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             {
                 return false;
             }
-            foreach (string folder in GetAutomaticFolders())
+
+            string[] folders = GetCachedAutomaticFolders();
+            ReadOnlySpan<char> candidate = path.AsSpan();
+            foreach (string folder in folders)
             {
-                if (path.StartsWith(folder + "/", StringComparison.Ordinal))
+                ReadOnlySpan<char> folderSpan = folder.AsSpan();
+                if (
+                    folderSpan.Length < candidate.Length
+                    && candidate.StartsWith(folderSpan, StringComparison.Ordinal)
+                    && candidate[folderSpan.Length] == '/'
+                )
                 {
                     return true;
                 }
             }
+
             return false;
+        }
+
+        private static string[] GetCachedAutomaticFolders()
+        {
+            if (!_automaticFoldersCached)
+            {
+                _cachedAutomaticFolders = GetAutomaticFolders();
+                _automaticFoldersCached = true;
+            }
+
+            return _cachedAutomaticFolders;
         }
     }
 #endif
