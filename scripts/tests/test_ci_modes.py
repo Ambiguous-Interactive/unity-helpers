@@ -560,9 +560,7 @@ def test_editor_halves_require_both_and_publish_fixture_evidence(
 def test_isolated_evidence_cannot_be_missing_or_replace_existing_results(
     tmp_path: Path, damage: str, part: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    modes, preparation, environment, shell = make_control(
-        tmp_path, hold_milliseconds=SHORT_CONTROL_HOLD_MILLISECONDS
-    )
+    modes, preparation, environment, shell = make_control(tmp_path)
     isolated = Mode(
         "editmode_isolated",
         {
