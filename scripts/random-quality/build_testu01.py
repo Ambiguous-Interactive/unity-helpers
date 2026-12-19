@@ -92,7 +92,7 @@ def run_command(
 def native_environment() -> dict[str, str]:
     environment = dict(os.environ)
     environment.setdefault("CC", "gcc")
-    environment.setdefault("CFLAGS", "-O2 -std=gnu99")
+    environment.setdefault("CFLAGS", "-O2 -std=gnu89 -Wno-error")
     return environment
 
 
