@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -59,14 +60,43 @@ def command_output(command: list[str]) -> str:
     return result.stdout.rstrip("\n")
 
 
-def run_command(command: list[str], cwd: Path | None = None, log: Path | None = None) -> None:
-    if log is None:
-        subprocess.run(command, cwd=cwd, check=True)  # noqa: S603 - fixed native tools and paths.
-        return
-    with log.open("wb") as stream:
-        subprocess.run(  # noqa: S603 - fixed native tools and paths.
-            command, cwd=cwd, check=True, stdout=stream, stderr=subprocess.STDOUT
-        )
+def run_command(
+    command: list[str],
+    cwd: Path | None = None,
+    log: Path | None = None,
+    environment: dict[str, str] | None = None,
+) -> None:
+    try:
+        if log is None:
+            subprocess.run(  # noqa: S603 - fixed native tools and paths.
+                command, cwd=cwd, check=True, env=environment
+            )
+            return
+        with log.open("wb") as stream:
+            subprocess.run(  # noqa: S603 - fixed native tools and paths.
+                command,
+                cwd=cwd,
+                check=True,
+                stdout=stream,
+                stderr=subprocess.STDOUT,
+                env=environment,
+            )
+    except subprocess.CalledProcessError:
+        if log is not None and log.is_file():
+            lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+            print(f"[testu01] {log.name} tail:", file=sys.stderr)
+            for line in lines[-80:]:
+                print(line, file=sys.stderr)
+        raise
+
+
+def native_environment() -> dict[str, str]:
+    environment = dict(os.environ)
+    environment["CC"] = environment.get("CC") or "gcc"
+    flags = environment.get("CFLAGS", "").strip()
+    required = "-std=gnu89 -Wno-error"
+    environment["CFLAGS"] = f"{flags} {required}".strip()
+    return environment
 
 
 def install_testu01(settings: Settings, install: Path) -> bool:
@@ -86,14 +116,18 @@ def install_testu01(settings: Settings, install: Path) -> bool:
     if source_tree is None:
         print("[testu01] The archive did not contain a TestU01-* directory. Refusing to guess.")
         return False
-    gcc_version = command_output(["gcc", "-dumpversion"])
+    environment = native_environment()
+    gcc_version = command_output([*shlex.split(environment["CC"]), "-dumpversion"])
     print(f"[testu01] Configuring and compiling (gcc {gcc_version})", flush=True)
     run_command(
-        ["./configure", f"--prefix={install.resolve()}"], source_tree, build / "configure.log"
+        ["./configure", f"--prefix={install.resolve()}"],
+        source_tree,
+        build / "configure.log",
+        environment,
     )
     jobs = command_output(["nproc"])
-    run_command(["make", f"-j{jobs}"], source_tree, build / "make.log")
-    run_command(["make", "install"], source_tree, build / "install.log")
+    run_command(["make", f"-j{jobs}"], source_tree, build / "make.log", environment)
+    run_command(["make", "install"], source_tree, build / "install.log", environment)
     return True
 
 
@@ -107,10 +141,12 @@ def build_driver(settings: Settings) -> bool:
     print("[testu01] Linking the stream driver", flush=True)
     # Static archives keep cached drivers independent of the host library search path.
     library = install / "lib"
+    environment = native_environment()
     run_command(
         [
-            "gcc",
+            *shlex.split(environment["CC"]),
             "-O2",
+            "-std=gnu99",
             f"-I{include}",
             "-o",
             str(settings.driver),
@@ -119,7 +155,8 @@ def build_driver(settings: Settings) -> bool:
             str(library / "libprobdist.a"),
             str(library / "libmylib.a"),
             "-lm",
-        ]
+        ],
+        environment=environment,
     )
     return True
 

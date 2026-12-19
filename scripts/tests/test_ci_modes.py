@@ -65,6 +65,50 @@ DEFAULT_CONTROL_HOLD_MILLISECONDS = 1000
 SHORT_CONTROL_HOLD_MILLISECONDS = 200
 
 
+class _WatchdogClock:
+    """Keep controller time frozen until a generous real-time watchdog expires."""
+
+    def __init__(self, deadline: float, watchdog_seconds: float = 120.0) -> None:
+        self._deadline = deadline
+        self._watchdog_seconds = watchdog_seconds
+        self._real_started = time.monotonic()
+        self._now = 0.0
+
+    def monotonic(self) -> float:
+        if time.monotonic() - self._real_started > self._watchdog_seconds:
+            self._now = self._deadline + 1.0
+        return self._now
+
+    def sleep(self, _seconds: float) -> None:
+        time.sleep(0.01)
+
+
+class _ProcessEventClock:
+    """Advance controller time only after controlled workers reach the test barrier."""
+
+    def __init__(
+        self,
+        ready: Callable[[], bool],
+        deadline: float,
+        watchdog_seconds: float = 180.0,
+    ) -> None:
+        self._ready = ready
+        self._deadline = deadline
+        self._watchdog_seconds = watchdog_seconds
+        self._real_started = time.monotonic()
+        self._now = 0.0
+
+    def monotonic(self) -> float:
+        if not self._ready() and time.monotonic() - self._real_started > self._watchdog_seconds:
+            self._now = self._deadline + 1.0
+        return self._now
+
+    def sleep(self, _seconds: float) -> None:
+        if self._ready():
+            self._now = self._deadline + 1.0
+        time.sleep(0.01 if not self._ready() else 0.001)
+
+
 @pytest.mark.parametrize("encoded", ["", "!", "A", "AA==", "a" * 32769, "YQ==", "ANg="])
 def test_private_desktop_refuses_malformed_or_oversized_payloads(encoded: str) -> None:
     with pytest.raises(ValueError, match="Worker payload"):
@@ -576,6 +620,7 @@ def test_isolated_evidence_cannot_be_missing_or_replace_existing_results(
         destination = tmp_path / "editmode" / part
         destination.mkdir(parents=True)
         (destination / "canary.txt").write_text("preserve", encoding="utf-8")
+    watchdog = _WatchdogClock(deadline=600)
     with pytest.raises(RuntimeError, match="evidence is missing or conflicts"):
         run(
             [*modes, isolated],
@@ -583,9 +628,11 @@ def test_isolated_evidence_cannot_be_missing_or_replace_existing_results(
             private=tmp_path,
             shell=shell,
             environment=environment,
-            timeout=60,
+            timeout=600,
             receipt=tmp_path / "receipt.json",
             output=None,
+            clock=watchdog.monotonic,
+            sleep=watchdog.sleep,
         )
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert set(receipt["Outcomes"].values()) == {"failure"}
@@ -614,15 +661,18 @@ def test_failed_isolated_worker_is_named_before_outcomes_and_publishes_its_evide
     )
     environment["CONTROL_MODE_COUNT"] = "4"
     environment["CONTROL_EXIT_AFTER_EVIDENCE"] = str(exit_code)
+    watchdog = _WatchdogClock(deadline=600)
     success = run(
         [*modes, isolated],
         preparation,
         private=tmp_path,
         shell=shell,
         environment=environment,
-        timeout=60,
+        timeout=600,
         receipt=tmp_path / "receipt.json",
         output=None,
+        clock=watchdog.monotonic,
+        sleep=watchdog.sleep,
     )
     assert success is False
     # The Windows worker job reads GetExitCodeProcess as a signed 32-bit value (desktop_worker).
@@ -722,6 +772,15 @@ def test_timeout_kills_and_reaps_owned_workers(
         "time.sleep(60)\n",
         encoding="utf-8",
     )
+
+    def ready() -> bool:
+        return (
+            holder_ready.exists()
+            and (tmp_path / "events/editmode.completed").exists()
+            and (tmp_path / "events/standalone.completed").exists()
+        )
+
+    clock = _ProcessEventClock(ready, deadline=30)
     with pytest.raises(TimeoutError):
         run(
             modes,
@@ -732,6 +791,8 @@ def test_timeout_kills_and_reaps_owned_workers(
             timeout=30,
             receipt=tmp_path / "receipt.json",
             output=None,
+            clock=clock.monotonic,
+            sleep=clock.sleep,
         )
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["CleanupFailed"] is False
