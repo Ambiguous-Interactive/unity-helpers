@@ -141,9 +141,10 @@ def build_driver(settings: Settings) -> bool:
     print("[testu01] Linking the stream driver", flush=True)
     # Static archives keep cached drivers independent of the host library search path.
     library = install / "lib"
+    environment = native_environment()
     run_command(
         [
-            os.environ.get("CC") or "gcc",
+            *shlex.split(environment["CC"]),
             "-O2",
             "-std=gnu99",
             f"-I{include}",
@@ -154,7 +155,8 @@ def build_driver(settings: Settings) -> bool:
             str(library / "libprobdist.a"),
             str(library / "libmylib.a"),
             "-lm",
-        ]
+        ],
+        environment=environment,
     )
     return True
 
