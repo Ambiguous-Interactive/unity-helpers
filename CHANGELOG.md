@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix Windows durable saves giving up while an importer or scanner briefly held the destination open; replacement now retries for about 300 ms before reporting failure ([#1142](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1142), [#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
 - Fix pooled `StringBuilder`, `List<T>` and effect attribute snapshot buffers leaking when a rental throws.
 - Fix `Partition` rejecting a non-positive size only when enumerated; it now throws immediately ([#1377](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1377)).
 - Fix generic `SparseSet<T>` removing the wrong element and refusing additions after removals below capacity; removed slots are now reused ([#633](https://github.com/Ambiguous-Interactive/unity-helpers/issues/633), [#817](https://github.com/Ambiguous-Interactive/unity-helpers/issues/817)).
