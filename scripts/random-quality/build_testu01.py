@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -91,8 +92,10 @@ def run_command(
 
 def native_environment() -> dict[str, str]:
     environment = dict(os.environ)
-    environment.setdefault("CC", "gcc")
-    environment.setdefault("CFLAGS", "-O2 -std=gnu89 -Wno-error")
+    environment["CC"] = environment.get("CC") or "gcc"
+    flags = environment.get("CFLAGS", "").strip()
+    required = "-std=gnu89 -Wno-error"
+    environment["CFLAGS"] = f"{flags} {required}".strip()
     return environment
 
 
@@ -114,7 +117,7 @@ def install_testu01(settings: Settings, install: Path) -> bool:
         print("[testu01] The archive did not contain a TestU01-* directory. Refusing to guess.")
         return False
     environment = native_environment()
-    gcc_version = command_output([environment["CC"], "-dumpversion"])
+    gcc_version = command_output([*shlex.split(environment["CC"]), "-dumpversion"])
     print(f"[testu01] Configuring and compiling (gcc {gcc_version})", flush=True)
     run_command(
         ["./configure", f"--prefix={install.resolve()}"],
