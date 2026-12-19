@@ -1798,5 +1798,66 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 );
             }
         }
+
+        [Test]
+        public void MedianReleasesPooledLeaseWhenIndexerThrows()
+        {
+            int baseline = Buffers<float>.List.CurrentlyRented;
+            IReadOnlyList<float> values = new ThrowingReadOnlyList<float>(
+                new float[] { 2f, 1f },
+                1
+            );
+            Assert.Throws<InvalidOperationException>(() => _ = values.Median());
+            Assert.That(Buffers<float>.List.CurrentlyRented, Is.EqualTo(baseline));
+        }
+
+        [Test]
+        public void PercentileReleasesPooledLeaseWhenIndexerThrows()
+        {
+            int baseline = Buffers<float>.List.CurrentlyRented;
+            IReadOnlyList<float> values = new ThrowingReadOnlyList<float>(
+                new float[] { 4f, 1f },
+                1
+            );
+            Assert.Throws<InvalidOperationException>(() => _ = values.Percentile(0.75f));
+            Assert.That(Buffers<float>.List.CurrentlyRented, Is.EqualTo(baseline));
+        }
+
+        private sealed class ThrowingReadOnlyList<T> : IReadOnlyList<T>
+        {
+            public T this[int index]
+            {
+                get
+                {
+                    if (index == _throwIndex)
+                    {
+                        throw new InvalidOperationException();
+                    }
+
+                    return _items[index];
+                }
+            }
+
+            public int Count => _items.Count;
+
+            private readonly IReadOnlyList<T> _items;
+            private readonly int _throwIndex;
+
+            public ThrowingReadOnlyList(IReadOnlyList<T> items, int throwIndex)
+            {
+                _items = items;
+                _throwIndex = throwIndex;
+            }
+
+            public IEnumerator<T> GetEnumerator()
+            {
+                return _items.GetEnumerator();
+            }
+
+            IEnumerator IEnumerable.GetEnumerator()
+            {
+                return GetEnumerator();
+            }
+        }
     }
 }

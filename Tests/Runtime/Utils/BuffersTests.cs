@@ -1707,6 +1707,54 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
+        public void BuffersGetStringBuilderReleasesLeaseWhenCapacityAssignmentThrows()
+        {
+            const int impossibleCapacity = int.MaxValue;
+            int baseline = Buffers.StringBuilder.CurrentlyRented;
+            System.Text.StringBuilder rented = null;
+            Assert.Catch<Exception>(() =>
+            {
+                using PooledResource<System.Text.StringBuilder> lease = Buffers.GetStringBuilder(
+                    impossibleCapacity,
+                    out rented
+                );
+            });
+            Assert.NotNull(rented);
+            Assert.AreEqual(0, rented.Length);
+            Assert.AreEqual(baseline, Buffers.StringBuilder.CurrentlyRented);
+            using (
+                PooledResource<System.Text.StringBuilder> lease = Buffers.GetStringBuilder(
+                    16,
+                    out System.Text.StringBuilder reused
+                )
+            )
+            {
+                Assert.NotNull(reused);
+                Assert.AreEqual(0, reused.Length);
+                Assert.AreEqual(baseline + 1, Buffers.StringBuilder.CurrentlyRented);
+            }
+            Assert.AreEqual(baseline, Buffers.StringBuilder.CurrentlyRented);
+        }
+
+        [Test]
+        public void BuffersGetStringBuilderNegativeCapacityReturnsLease()
+        {
+            int baseline = Buffers.StringBuilder.CurrentlyRented;
+            using (
+                PooledResource<System.Text.StringBuilder> lease = Buffers.GetStringBuilder(
+                    -1,
+                    out System.Text.StringBuilder builder
+                )
+            )
+            {
+                Assert.NotNull(builder);
+                Assert.AreEqual(0, builder.Length);
+                Assert.AreEqual(baseline + 1, Buffers.StringBuilder.CurrentlyRented);
+            }
+            Assert.AreEqual(baseline, Buffers.StringBuilder.CurrentlyRented);
+        }
+
+        [Test]
         public void BuffersGenericListPoolWorks()
         {
             using PooledResource<List<int>> pooled = Buffers<int>.List.Get(out List<int> list);
@@ -1714,6 +1762,54 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.NotNull(list);
             list.Add(42);
             Assert.AreEqual(1, list.Count);
+        }
+
+        [Test]
+        public void BuffersGetListReleasesLeaseWhenCapacityAssignmentThrows()
+        {
+            const int impossibleCapacity = int.MaxValue;
+            int baseline = Buffers<float>.List.CurrentlyRented;
+            List<float> rented = null;
+            Assert.Catch<Exception>(() =>
+            {
+                using PooledResource<List<float>> lease = Buffers<float>.GetList(
+                    impossibleCapacity,
+                    out rented
+                );
+            });
+            Assert.NotNull(rented);
+            Assert.AreEqual(0, rented.Count);
+            Assert.That(rented.Capacity, Is.LessThan(impossibleCapacity));
+            Assert.AreEqual(baseline, Buffers<float>.List.CurrentlyRented);
+            using (
+                PooledResource<List<float>> lease = Buffers<float>.GetList(
+                    4,
+                    out List<float> reused
+                )
+            )
+            {
+                Assert.NotNull(reused);
+                Assert.AreEqual(0, reused.Count);
+                reused.Add(1f);
+                Assert.AreEqual(1f, reused[0]);
+                Assert.AreEqual(baseline + 1, Buffers<float>.List.CurrentlyRented);
+            }
+            Assert.AreEqual(baseline, Buffers<float>.List.CurrentlyRented);
+        }
+
+        [Test]
+        public void BuffersGetListNegativeCapacityReturnsLease()
+        {
+            int baseline = Buffers<float>.List.CurrentlyRented;
+            using (
+                PooledResource<List<float>> lease = Buffers<float>.GetList(-1, out List<float> list)
+            )
+            {
+                Assert.NotNull(list);
+                Assert.AreEqual(0, list.Count);
+                Assert.AreEqual(baseline + 1, Buffers<float>.List.CurrentlyRented);
+            }
+            Assert.AreEqual(baseline, Buffers<float>.List.CurrentlyRented);
         }
 
         [Test]

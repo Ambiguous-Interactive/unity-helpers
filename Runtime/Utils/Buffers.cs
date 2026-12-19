@@ -45,6 +45,10 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// requirement; this number only decides where the cliff is.
         /// </remarks>
         public const int ComparerPoolDefaultMaxDistinctEntries = 256;
+
+        // Array.MaxLength is .NET 6+; Unity 2021.3 compiles against netstandard2.1.
+        internal const int MaximumPooledCapacity = 0x7FFFFFC7;
+
         private const int WaitInstructionLimitWarningInterval = 25;
         private const string WaitForSecondsCacheName = "WaitForSeconds";
         private const string WaitForSecondsRealtimeCacheName = "WaitForSecondsRealtime";
@@ -189,17 +193,34 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <summary>
         /// Gets a pooled StringBuilder with at least the requested capacity.
         /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The requested capacity exceeds the maximum supported pooled capacity.</exception>
         public static PooledResource<StringBuilder> GetStringBuilder(
             int capacity,
             out StringBuilder builder
         )
         {
             PooledResource<StringBuilder> pooled = StringBuilder.Get(out builder);
-            if (builder.Capacity < capacity)
+            try
             {
-                builder.Capacity = capacity;
+                if (MaximumPooledCapacity < capacity)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(capacity),
+                        capacity,
+                        "The requested capacity exceeds the maximum supported pooled capacity."
+                    );
+                }
+                if (builder.Capacity < capacity)
+                {
+                    builder.Capacity = capacity;
+                }
+                return pooled;
             }
-            return pooled;
+            catch
+            {
+                pooled.Dispose();
+                throw;
+            }
         }
 
         /// <summary>
@@ -674,14 +695,31 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <summary>
         /// Gets a pooled List with at least the requested capacity.
         /// </summary>
+        /// <exception cref="ArgumentOutOfRangeException">The requested capacity exceeds the maximum supported pooled capacity.</exception>
         public static PooledResource<List<T>> GetList(int capacity, out List<T> list)
         {
             PooledResource<List<T>> pooled = List.Get(out list);
-            if (list.Capacity < capacity)
+            try
             {
-                list.Capacity = capacity;
+                if (Buffers.MaximumPooledCapacity < capacity)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(capacity),
+                        capacity,
+                        "The requested capacity exceeds the maximum supported pooled capacity."
+                    );
+                }
+                if (list.Capacity < capacity)
+                {
+                    list.Capacity = capacity;
+                }
+                return pooled;
             }
-            return pooled;
+            catch
+            {
+                pooled.Dispose();
+                throw;
+            }
         }
     }
 
