@@ -17,10 +17,10 @@ name: Repo Lint
 #   1 serial job (#444)          317 s wall clock    317 s billable
 #   1 concurrent job            179 s wall clock    179 s billable   (147 s in Repository checks)
 #
-# The coordinator and memory safety tests now have dedicated shards to reduce contention.
-# Each shard uses the same hosted runner class and retains its normal check selection.
-# Shard 0 runs the coordinator through `test:unity-modes`, which pins two bounded pytest workers
-# and disables worker restarts so a crashed worker fails the check for local and CI runs.
+# Coordinator tests are split into three disjoint deterministic pieces across the lint shards,
+# keeping shard 0 focused on coordinator piece 0 while memory safety stays on shard 1. Every
+# coordinator piece pins two bounded pytest workers and disables worker restarts so a crashed
+# worker fails the check for local and CI runs.
 #
 # Deliberately NOT folded in:
 #   * LLM Instructions Lint runs the skills-index generator on Windows as well, to catch a

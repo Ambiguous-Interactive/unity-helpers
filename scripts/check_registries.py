@@ -19,10 +19,13 @@ Registry = Literal["lint", "contracts"]
 ROOT = Path(__file__).resolve().parents[1]
 NPM_COMMAND = re.compile(r"npm run ([\w:.-]+)", re.ASCII)
 
-# Lint shard 0 runs only the two-worker coordinator check; the memory-safety
-# checks stay on shard 1 so its SARIF report steps remain paired.
+# Lint shard 0 runs only coordinator piece 0; shards 1 and 2 run their own coordinator
+# pieces alongside the remaining checks. Memory-safety checks stay on shard 1 so its
+# SARIF report steps remain paired.
 LINT_CHECK_SHARD = {
-    "unity-mode-coordinator": 0,
+    "unity-mode-coordinator-0": 0,
+    "unity-mode-coordinator-1": 1,
+    "unity-mode-coordinator-2": 2,
     "bundled-assemblies": 1,
     "unsafe-code": 1,
     "unsafe-code-test": 1,
@@ -31,12 +34,16 @@ LINT_CHECK_SHARD = {
 # GitHub-hosted ubuntu runners run the default four check workers concurrently.
 LINT_SHARD_JOBS = 4
 
-# Rounded durations from a full local lint:repo run; new or short checks get four seconds.
+# Rounded durations from local lint:repo runs and single-piece coordinator shard runs;
+# new or short checks get four seconds.
 LINT_CHECK_SECONDS = {
     "unsafe-code-test": 169,
     "csharp-naming-test": 58,
+    "unity-mode-coordinator-0": 55,
     "process-watchdog": 54,
+    "unity-mode-coordinator-1": 53,
     "csharp-naming": 45,
+    "unity-mode-coordinator-2": 44,
     "unsafe-code": 32,
     "native-fault-capture": 26,
     "license-years": 21,
@@ -94,7 +101,7 @@ CONTRACT_CHECK_SECONDS = {
 
 
 def lint_shard(checks: list[Check], index: int, total: int) -> list[Check]:
-    """Pin coordinator/safety checks and balance four-worker makespans across shards 1 and 2."""
+    """Pin coordinator pieces and safety checks, then balance shards 1 and 2."""
     worker_loads = [[0] * LINT_SHARD_JOBS for _ in range(total - 1)]
     assignment: dict[str, int] = {}
     work: list[Check] = []

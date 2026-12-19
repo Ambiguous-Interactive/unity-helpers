@@ -1,8 +1,8 @@
 [
   {
-    "id": "unity-mode-coordinator",
-    "name": "Concurrent Unity mode controls",
-    "run": "npm run test:unity-modes",
+    "id": "unity-mode-coordinator-0",
+    "name": "Concurrent Unity mode controls (shard 0/3)",
+    "run": "uv run --project scripts/python~ --locked --group parallel-tests pytest -n 2 --max-worker-restart=0 scripts/tests/test_ci_modes.py scripts/tests/test_editmode_shards.py --coordinator-shard 0/3 -q",
     "inputs": [
       "package.json",
       ".github/**",
@@ -15,6 +15,51 @@
       "scripts/check_registries.py",
       "scripts/git-staging-helpers.*",
       "scripts/tests/fixtures/**",
+      "scripts/tests/conftest.py",
+      "scripts/unity/**",
+      "scripts/tests/test_ci_modes.py",
+      "scripts/tests/test_editmode_shards.py"
+    ]
+  },
+  {
+    "id": "unity-mode-coordinator-1",
+    "name": "Concurrent Unity mode controls (shard 1/3)",
+    "run": "uv run --project scripts/python~ --locked --group parallel-tests pytest -n 2 --max-worker-restart=0 scripts/tests/test_ci_modes.py scripts/tests/test_editmode_shards.py --coordinator-shard 1/3 -q",
+    "inputs": [
+      "package.json",
+      ".github/**",
+      ".githooks/**",
+      ".config/**",
+      "scripts/python~/**",
+      "scripts/*checks.json",
+      "scripts/check-inputs.json",
+      "scripts/check_runner.py",
+      "scripts/check_registries.py",
+      "scripts/git-staging-helpers.*",
+      "scripts/tests/fixtures/**",
+      "scripts/tests/conftest.py",
+      "scripts/unity/**",
+      "scripts/tests/test_ci_modes.py",
+      "scripts/tests/test_editmode_shards.py"
+    ]
+  },
+  {
+    "id": "unity-mode-coordinator-2",
+    "name": "Concurrent Unity mode controls (shard 2/3)",
+    "run": "uv run --project scripts/python~ --locked --group parallel-tests pytest -n 2 --max-worker-restart=0 scripts/tests/test_ci_modes.py scripts/tests/test_editmode_shards.py --coordinator-shard 2/3 -q",
+    "inputs": [
+      "package.json",
+      ".github/**",
+      ".githooks/**",
+      ".config/**",
+      "scripts/python~/**",
+      "scripts/*checks.json",
+      "scripts/check-inputs.json",
+      "scripts/check_runner.py",
+      "scripts/check_registries.py",
+      "scripts/git-staging-helpers.*",
+      "scripts/tests/fixtures/**",
+      "scripts/tests/conftest.py",
       "scripts/unity/**",
       "scripts/tests/test_ci_modes.py",
       "scripts/tests/test_editmode_shards.py"
