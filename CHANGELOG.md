@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-19
+
 ### Added
 
 - Add `Ascii85.TryDecode` to report oversized decoded input without throwing ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
