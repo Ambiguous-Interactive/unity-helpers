@@ -293,7 +293,35 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phase: [sources, controls]
+        # Ordinary source checks and negative-control proofs are independent jobs.
+        # Every controls entry runs one check project with --jobs=1, so each project
+        # still proves every applicable control and no two dotnet builds run
+        # concurrently inside one job. Parallel SDK startup previously hit a missing
+        # NuGet-Migrations shared-memory directory before compilation.
+        include:
+          - phase: runtime
+            kind: sources
+          - phase: editor
+            kind: sources
+          - phase: tests
+            kind: sources
+          - phase: integration-docs
+            kind: sources
+          - phase: controls-runtime
+            kind: controls
+            project: runtime
+          - phase: controls-editor
+            kind: controls
+            project: editor
+          - phase: controls-tests
+            kind: controls
+            project: tests
+          - phase: controls-editor-tests
+            kind: controls
+            project: editor-tests
+          - phase: controls-integrations
+            kind: controls
+            project: integrations
     steps:
       - name: Checkout
         timeout-minutes: 3
@@ -340,38 +368,29 @@ jobs:
         uses: ./.github/actions/setup-python-tools
 
       # Separate checkouts keep control-injected build outputs away from ordinary builds.
-      # Both commands remain whole: every source variant and every negative control still runs.
-      - name: Type-check the runtime and test sources
+      # Every command that `npm run typecheck:unity` used to chain, plus the three
+      # standalone test commands that followed it, still runs exactly once. The typed
+      # registry in scripts/typecheck_shards.py decides which shard owns each command,
+      # so the workflow carries no shell command strings to drift or inject.
+      - name: Type-check source shard
         timeout-minutes: 15
-        if: matrix.phase == 'sources'
-        run: npm run typecheck:unity
-
-      - name: Verify value enumeration and allocation controls
-        timeout-minutes: 3
-        if: matrix.phase == 'sources'
-        shell: bash
-        run: npm run test:enumeration
-
-      - name: Verify scene canonicalization and reference identity
-        timeout-minutes: 3
-        if: matrix.phase == 'sources'
-        run: npm run test:stable-assets
-
-      - name: Run integer-map correctness without Unity
-        timeout-minutes: 3
-        if: matrix.phase == 'sources'
-        run: npm run test:intmap
+        if: matrix.kind == 'sources'
+        env:
+          TYPECHECK_SHARD: ${{ matrix.phase }}
+        run: >-
+          uv run --project scripts/python~ --locked --no-dev
+          python scripts/typecheck_shards.py --shard "$TYPECHECK_SHARD"
 
       # A type-check reports a defect by FAILING, so a gate that has lost an analyzer, a source
-      # root or a severity prints exactly what a clean tree prints. This injects a known
-      # WPROTO001, WUH003 and CS0246 into each of the five check projects and asserts each build
-      # names them, which is what makes the green run above evidence (#636).
-      # Parallel SDK startup hit a missing NuGet-Migrations shared-memory directory before compilation.
-      # Keep local two-worker iteration while avoiding competing SDK launches in this job.
+      # root or a severity prints exactly what a clean tree prints. Each matrix entry injects a
+      # known WPROTO001, WUH003 and CS0246 into one of the five check projects and asserts its
+      # build names them, which is what makes the green run above evidence (#636).
+      # Keep one project and one worker per job so every applicable control still runs exactly
+      # once and no two SDK launches compete inside a job.
       - name: Prove each type-check gate can still fail
         timeout-minutes: 15
-        if: matrix.phase == 'controls'
-        run: npm run typecheck:controls -- --jobs=1
+        if: matrix.kind == 'controls'
+        run: npm run typecheck:controls -- --only=${{ matrix.project }} --jobs=1
 
   typecheck:
     name: Type-check Runtime and tests

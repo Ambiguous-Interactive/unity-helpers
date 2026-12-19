@@ -8,14 +8,18 @@ import re
 import sys
 import threading
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 import pytest
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import typecheck_controls as controls
+import typecheck_shards as shards
 from check_runner import resolve_bash
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 class FrozenAttempt(TypedDict):
@@ -321,55 +325,229 @@ def test_missing_anchors_unknown_groups_and_empty_registries_cannot_pass(
     assert "No execution group" in capsys.readouterr().err
 
 
-def test_host_phases_preserve_full_commands_isolation_and_serial_ci_controls() -> None:
+EXPECTED_UNITY_COMMANDS = (
+    "typecheck:unity:legacy",
+    "typecheck:unity:odin",
+    "typecheck:unity:singlethreaded",
+    "typecheck:unity:proto-only",
+    "typecheck:unity:default",
+    "typecheck:editor",
+    "typecheck:tests",
+    "typecheck:editor-tests",
+    "typecheck:integrations",
+    "typecheck:random-quality",
+    "lint:doc-samples:reuse-checks",
+    "typecheck:unity:odin-bases-disabled",
+)
+STANDALONE_TEST_COMMANDS = ("test:enumeration", "test:stable-assets", "test:intmap")
+
+
+def package_scripts() -> dict[str, object]:
+    package = as_mapping(
+        cast(
+            "object",
+            json.loads((ROOT / "package.json").read_text(encoding="utf-8")),
+        )
+    )
+    return as_mapping(package["scripts"])
+
+
+def test_source_shard_registry_covers_every_required_command_exactly_once() -> None:
+    scripts = package_scripts()
+    aggregate = str(scripts["typecheck:unity"])
+    chained = aggregate.split(" && ")
+    assert all(part.startswith("npm run ") for part in chained)
+    unity_commands = [part.removeprefix("npm run ") for part in chained]
+    assert tuple(unity_commands) == EXPECTED_UNITY_COMMANDS
+
+    registered = [command for shard in shards.SHARDS for command in shard.commands]
+    assert tuple(shard.name for shard in shards.SHARDS) == (
+        "runtime",
+        "editor",
+        "tests",
+        "integration-docs",
+    )
+    assert all(shard.commands for shard in shards.SHARDS)
+    assert len(registered) == len(set(registered))
+    assert sorted(registered) == sorted([*EXPECTED_UNITY_COMMANDS, *STANDALONE_TEST_COMMANDS])
+    for command in registered:
+        assert command in scripts
+    assert {shard.name: shard for shard in shards.SHARDS} == shards.SHARDS_BY_NAME
+
+
+def test_host_phases_preserve_source_shards_controls_isolation_and_cache_identity() -> None:
     jobs = as_mapping(workflow("local-gates.yml")["jobs"])
     phase = as_mapping(jobs["typecheck-phases"])
     assert as_mapping(phase["env"])["DOTNET_ROLL_FORWARD"] == "Major"
     strategy = as_mapping(phase["strategy"])
     assert strategy["fail-fast"] is False
-    assert as_mapping(strategy["matrix"])["phase"] == ["sources", "controls"]
+    matrix = as_mapping(strategy["matrix"])
+    assert set(matrix) == {"include"}
+    entries = [as_mapping(entry) for entry in as_list(matrix["include"])]
+    sources = [entry for entry in entries if entry["kind"] == "sources"]
+    controls_entries = [entry for entry in entries if entry["kind"] == "controls"]
+    assert len(sources) + len(controls_entries) == len(entries)
+    assert [entry["phase"] for entry in sources] == [shard.name for shard in shards.SHARDS]
+    assert all("project" not in entry for entry in sources)
+    project_ids = list(PROJECTS)
+    assert project_ids == ["runtime", "editor", "tests", "editor-tests", "integrations"]
+    assert len(controls_entries) == len(project_ids)
+    assert {str(entry["phase"]): str(entry["project"]) for entry in controls_entries} == {
+        f"controls-{project_id}": project_id for project_id in project_ids
+    }
+    assert len({str(entry["phase"]) for entry in entries}) == len(entries)
+    assert as_mapping(jobs["typecheck"])["needs"] == "typecheck-phases"
     assert "max-parallel" not in strategy
     assert "continue-on-error" not in phase
     phase_steps = steps(phase)
+    assert all("continue-on-error" not in step for step in phase_steps)
     install = next(
         index
         for index, step in enumerate(phase_steps)
         if str(step.get("uses", "")).startswith("actions/setup-dotnet@")
     )
     sdk_version = str(as_mapping(phase_steps[install]["with"])["dotnet-version"])
-    assert int(sdk_version.split(".", 1)[0]) >= 10
+    assert sdk_version == "10.0.403"
     guard = phase_steps[install + 1]
-    commands = [
-        step["run"]
+    assert as_mapping(guard["env"])["EXPECTED_DOTNET_SDK"] == (
+        "${{ steps." + str(phase_steps[install]["id"]) + ".outputs.dotnet-version }}"
+    )
+
+    source = [
+        step
         for step in phase_steps
-        if step is not guard and isinstance(step.get("run"), str)
+        if isinstance(step.get("run"), str) and "scripts/typecheck_shards.py" in str(step["run"])
     ]
-    assert commands == [
-        "npm run typecheck:unity",
-        "npm run test:enumeration",
-        "npm run test:stable-assets",
-        "npm run test:intmap",
-        "npm run typecheck:controls -- --jobs=1",
+    assert len(source) == 1
+    source_step = source[0]
+    assert source_step["if"] == "matrix.kind == 'sources'"
+    assert source_step["timeout-minutes"] == 15
+    assert as_mapping(source_step["env"])["TYPECHECK_SHARD"] == "${{ matrix.phase }}"
+    assert " ".join(str(source_step["run"]).split()) == (
+        "uv run --project scripts/python~ --locked --no-dev "
+        'python scripts/typecheck_shards.py --shard "$TYPECHECK_SHARD"'
+    )
+
+    control_steps = [
+        step
+        for step in phase_steps
+        if isinstance(step.get("run"), str) and "typecheck:controls" in str(step["run"])
     ]
+    assert len(control_steps) == 1
+    control_step = control_steps[0]
+    assert control_step["if"] == "matrix.kind == 'controls'"
+    control_command = str(control_step["run"])
+    assert control_command == (
+        "npm run typecheck:controls -- --only=${{ matrix.project }} --jobs=1"
+    )
+    for project_id in project_ids:
+        assert control_command.replace("${{ matrix.project }}", project_id) == (
+            f"npm run typecheck:controls -- --only={project_id} --jobs=1"
+        )
+        parsed = controls.parse_arguments([f"--only={project_id}", "--jobs=1"])
+        assert parsed.requested == (project_id,)
+        assert parsed.jobs == 1
+
+    runs = [str(step["run"]) for step in phase_steps if isinstance(step.get("run"), str)]
+    for command in ["typecheck:unity", *EXPECTED_UNITY_COMMANDS, *STANDALONE_TEST_COMMANDS]:
+        assert all(f"npm run {command}" not in run for run in runs), (
+            f"{command} must run through scripts/typecheck_shards.py, not a workflow string."
+        )
+
+    cache = next(
+        step for step in phase_steps if str(step.get("uses", "")).startswith("actions/cache@")
+    )
+    cache_with = as_mapping(cache["with"])
+    assert cache_with["path"] == "~/.nuget/packages"
+    key = str(cache_with["key"])
+    assert "hashFiles('Generator~/**/*.csproj'" in key
+    rendered = {
+        str(entry["phase"]): " ".join(
+            key.replace("${{ matrix.phase }}", str(entry["phase"])).split()
+        )
+        for entry in entries
+    }
+    for name, rendered_key in rendered.items():
+        assert f"-typecheck-{name}-" in rendered_key
+    assert len(set(rendered.values())) == len(rendered)
+
     text = (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
     phase_body = re.search(r"^  typecheck-phases:\n(?:(?: {4}[^\n]*|)\n)*", text, re.MULTILINE)
     assert phase_body is not None
     body = phase_body.group()
-    assert "-typecheck-${{ matrix.phase }}-" in body
     assert "path: ~/.nuget/packages" in body
     assert "uses: actions/checkout@" in body
     assert not re.search(r"(?:upload|download)-artifact|restore-keys:|\b(?:bin|obj)/", body)
-    for command in ("test:enumeration", "test:intmap"):
-        step = next(step for step in phase_steps if step.get("run") == f"npm run {command}")
-        assert step["if"] == "matrix.phase == 'sources'"
-    for command, name in (("unity", "sources"), ("controls -- --jobs=1", "controls")):
-        step = next(
-            step for step in phase_steps if step.get("run") == f"npm run typecheck:{command}"
-        )
-        assert step["if"] == f"matrix.phase == '{name}'"
     assert controls.parse_arguments(["--jobs=1"]).jobs == 1
     assert 1 <= controls.default_jobs() <= 2
     assert controls.parse_arguments(["--jobs=1000000"]).jobs == 1_000_000
+
+
+def test_shard_cli_lists_registry_and_rejects_missing_or_ambiguous_selection() -> None:
+    import subprocess
+
+    script = ROOT / "scripts/typecheck_shards.py"
+    listed = subprocess.run(
+        [sys.executable, str(script), "--list"],
+        cwd=ROOT,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=30,
+        check=False,
+    )
+    assert listed.returncode == 0, listed.stderr
+    assert listed.stdout.splitlines() == shards.listing()
+    for arguments in ([], ["--shard", "missing"], ["--list", "--shard", "tests"]):
+        rejected = subprocess.run(
+            [sys.executable, str(script), *arguments],
+            cwd=ROOT,
+            capture_output=True,
+            encoding="utf-8",
+            timeout=30,
+            check=False,
+        )
+        assert rejected.returncode == 2, rejected.stderr
+
+
+def test_shard_execution_is_sequential_and_stops_on_the_first_failure() -> None:
+    shard = shards.SHARDS_BY_NAME["runtime"]
+    calls: list[list[str]] = []
+    statuses = iter(0 for _ in shard.commands)
+
+    def succeed(command: Sequence[str], root: Path) -> int:
+        calls.append(list(command))
+        assert root == shards.ROOT
+        return next(statuses)
+
+    assert shards.run_shard(shard, ["npm"], succeed) == 0
+    assert calls == [["npm", "run", script] for script in shard.commands]
+
+    calls.clear()
+
+    def fail(command: Sequence[str], root: Path) -> int:
+        calls.append(list(command))
+        assert root == shards.ROOT
+        return 7
+
+    assert shards.run_shard(shard, ["npm"], fail) == 7
+    assert calls == [["npm", "run", shard.commands[0]]]
+
+
+def test_shard_runner_propagates_a_failed_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(shards, "npm_command", lambda: ["npm"])
+
+    def fail(command: Sequence[str], root: Path) -> int:
+        assert command == ["npm", "run", "typecheck:tests"]
+        assert root == shards.ROOT
+        return 5
+
+    monkeypatch.setattr(shards, "run_command", fail)
+    assert shards.main(["--shard", "tests"]) == 5
+
+
+def test_real_shard_command_preserves_process_failures(tmp_path: Path) -> None:
+    assert shards.run_command([sys.executable, "-c", "raise SystemExit(7)"], tmp_path) == 7
+    assert shards.run_command([str(tmp_path / "missing")], tmp_path) == 1
 
 
 @pytest.mark.parametrize("state", ["success", "failure", "cancelled", "skipped", ""])
@@ -498,7 +676,7 @@ def test_all_pinned_sdk_installations_have_controls() -> None:
     ]
 
 
-def test_both_typecheck_phases_bootstrap_python_before_commands() -> None:
+def test_every_typecheck_phase_bootstraps_python_before_commands() -> None:
     phase = as_mapping(as_mapping(workflow("local-gates.yml")["jobs"])["typecheck-phases"])
     phase_steps = steps(phase)
     bootstrap = [
@@ -512,7 +690,11 @@ def test_both_typecheck_phases_bootstrap_python_before_commands() -> None:
     commands = [
         index
         for index, step in enumerate(phase_steps)
-        if step.get("run") in {"npm run typecheck:unity", "npm run typecheck:controls -- --jobs=1"}
+        if isinstance(step.get("run"), str)
+        and (
+            "scripts/typecheck_shards.py" in str(step["run"])
+            or "typecheck:controls" in str(step["run"])
+        )
     ]
     assert len(commands) == 2
     assert all(bootstrap_index < index for index in commands)
