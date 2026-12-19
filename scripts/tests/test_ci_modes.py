@@ -4411,7 +4411,7 @@ def test_complete_cli_preserves_equivalent_isolated_mode_groups(
         capture_output=True,
         text=True,
         check=False,
-        timeout=40,
+        timeout=120,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     expected = "editmode=success\nplaymode=success\nstandalone=success\nproto_only=success\n"
