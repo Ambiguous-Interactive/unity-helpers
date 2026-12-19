@@ -85,7 +85,7 @@ class _ProcessEventClock:
             self._now = self._deadline + 1.0
         return self._now
 
-    def sleep(self, seconds: float) -> None:
+    def sleep(self, _seconds: float) -> None:
         if self._ready():
             self._now = self._deadline + 1.0
         time.sleep(0.01 if not self._ready() else 0.001)
