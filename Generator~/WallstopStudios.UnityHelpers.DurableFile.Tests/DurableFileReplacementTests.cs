@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
     using System.IO;
     using System.Runtime.InteropServices;
     using System.Text;
+    using System.Threading;
     using System.Threading.Tasks;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -112,7 +113,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             {
                 foreach (int errorCode in new[] { 32, 1175, 29 })
                 {
-                    foreach (int failures in new[] { 1, 2, 3, 4 })
+                    foreach (int failures in new[] { 1, 2, 3, 4, 5, 6 })
                     {
                         yield return new TestCaseData(operation, errorCode, failures).SetName(
                             $"Replacement.{operation}.Error{errorCode}.Failures{failures}"
@@ -922,7 +923,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             Exception error = await Execute(operation);
 
             bool retryable = errorCode == 32 || errorCode == 1175;
-            bool recovered = retryable && failures < 3;
+            bool recovered = retryable && failures < 6;
             if (recovered)
             {
                 Assert.IsTrue(error == null, error?.ToString());
@@ -936,12 +937,55 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 RealFile.ReadAllBytes(_destination)
             );
             Assert.AreEqual(
-                retryable ? Math.Min(failures + 1, 3) : 1,
+                retryable ? Math.Min(failures + 1, 6) : 1,
                 SimulatedFile.ReplacementCalls
             );
             Assert.AreEqual(0, SimulatedFile.DestinationDeleteCalls);
             Assert.AreEqual(0, SimulatedFile.MoveCalls);
             AssertPublicationCleanup();
+        }
+
+        [Test]
+        public async Task ReplacementRecoversWhenAnExternalHandleReleasesWithinTheRetryWindow()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Assert.Ignore("Windows sharing semantics are required.");
+            }
+
+            RealFile.WriteAllBytes(_destination, OriginalBytes);
+            using ManualResetEventSlim opened = new(false);
+            using ManualResetEventSlim release = new(false);
+            Task holder = Task.Run(() =>
+            {
+                using FileStream stream = new(
+                    _destination,
+                    FileMode.Open,
+                    FileAccess.Read,
+                    FileShare.Read
+                );
+                opened.Set();
+                release.Wait();
+            });
+            try
+            {
+                Assert.IsTrue(opened.Wait(TimeSpan.FromSeconds(5)), "The holder did not open.");
+                Task releaser = Task.Run(async () =>
+                {
+                    await Task.Delay(150).ConfigureAwait(false);
+                    release.Set();
+                });
+                Exception error = await Execute(nameof(DurableFile.TryWriteAllBytes));
+
+                Assert.IsTrue(error == null, error?.ToString());
+                CollectionAssert.AreEqual(ReplacementBytes, RealFile.ReadAllBytes(_destination));
+                await releaser.ConfigureAwait(false);
+            }
+            finally
+            {
+                release.Set();
+                await holder.ConfigureAwait(false);
+            }
         }
 
         [TestCaseSource(nameof(WindowsPublicationFailureCases))]

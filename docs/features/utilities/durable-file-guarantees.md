@@ -46,6 +46,7 @@ The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllB
 
 - Whole-file writes and copies stage unique sibling files and publish complete contents.
 - A supported replacement preserves the previous destination until the new file is ready.
+- On Windows, sharing and `1175` contention are retried for about 300 ms before the replacement reports failure.
 - On Windows, a failed replacement can retain a named backup and identify its path in the error.
 - A failed staging cleanup can leave a sibling stage file. Public write and copy errors do not carry
   that stage path; identify it by `DurableFile.TemporarySuffix` in the destination directory.

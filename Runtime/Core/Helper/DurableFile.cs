@@ -36,8 +36,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// If restoration fails, the returned error identifies the backup path.
     /// If cleanup is blocked after a successful replacement, the write still succeeds.
     /// A later whole-file write or copy through the regular swap retries tracked backups for that path.
-    /// Windows sharing violations and inability to remove the replaced file receive up to three
-    /// replacement attempts with 10 ms and 20 ms waits while retaining staged contents and ownership.
+    /// Windows sharing violations and inability to remove the replaced file receive up to six
+    /// replacement attempts with 20, 40, 60, 80 and 100 ms waits while retaining staged contents
+    /// and ownership.
     /// Cooperating writes, appends, and deletes serialize per destination in this process.
     /// On supported local Windows, macOS, and Linux filesystems, processes using the same ownership
     /// protocol refuse concurrent ownership. A stopped process releases its lock even if the
@@ -85,8 +86,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int SharingViolationHResult = unchecked((int)0x80070020);
         private const int UnableToRemoveReplacedHResult = unchecked((int)0x80070497);
         private const int UnableToMoveReplacementAfterBackupHResult = unchecked((int)0x80070499);
-        private const int ReplacementAttemptLimit = 3;
-        private const int ReplacementRetryDelayMilliseconds = 10;
+        private const int ReplacementAttemptLimit = 6;
+        private const int ReplacementRetryDelayMilliseconds = 20;
 
         private static readonly SemaphoreSlim[] Gates = CreateGates();
         private static readonly Action<string, string> ExclusiveMove = MoveFileExclusively;
