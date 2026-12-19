@@ -92,6 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Change authored asset reference parsing to avoid per-reference substring and split allocations ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change authored asset YAML entry scanning to avoid per-line string allocations ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change `SceneCanonicalizer` to reuse pooled scratch collections and avoid per-document, per-line and per-reference allocations while preserving canonical output and identifiers ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
+- Change automatic scene and prefab path checks to avoid per-asset string and array allocations ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change pool type resolution to avoid per-search and per-argument string allocations and open-generic argument arrays ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change string case conversions to avoid per-token and intermediate string allocations while preserving output ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).
 - Change `Ascii85.Decode` to reduce allocations when decoding zero shorthand ([#781](https://github.com/Ambiguous-Interactive/unity-helpers/issues/781)).

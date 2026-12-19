@@ -391,6 +391,39 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Utils
             Assert.That(SceneCanonicalizer.IsAutomaticPath(_folder + "/Scene.unity"), Is.False);
         }
 
+        /// <summary>Verifies automatic path lookup avoids per-call folder allocations.</summary>
+        [Test]
+        public void AutomaticPathLookupAvoidsPerCallFolderAllocations()
+        {
+            Assert.That(
+                SceneCanonicalizer.TrySetAutomaticFolders(
+                    new[] { _folder, "Assets/Other" },
+                    out Exception error
+                ),
+                Is.True,
+                error?.ToString()
+            );
+            string hit = _folder + "/Nested/Scene.unity";
+            string miss = _folder + "Suffix/Scene.unity";
+            Assert.That(SceneCanonicalizer.IsAutomaticPath(hit), Is.True);
+            Assert.That(SceneCanonicalizer.IsAutomaticPath(miss), Is.False);
+            byte[] retained = null;
+            Action allocate = () => retained = new byte[256];
+            const int iterations = 256;
+            const int capacity = 4096;
+            long positive = ProfilerAllocationCounter.Measure(allocate, iterations, capacity);
+            Assert.That(positive, Is.EqualTo(iterations), "Fresh-allocation control.");
+            Action lookup = () =>
+            {
+                SceneCanonicalizer.IsAutomaticPath(hit);
+                SceneCanonicalizer.IsAutomaticPath(miss);
+            };
+            long allocations = ProfilerAllocationCounter.Measure(lookup, iterations, capacity);
+            TestContext.WriteLine($"AUTOMATIC_PATH allocations={allocations} control={positive}");
+            Assert.That(allocations, Is.Zero);
+            GC.KeepAlive(retained);
+        }
+
         [Test]
         public void AutomaticImportCanonicalizesOnceWithoutReimportLoop()
         {
