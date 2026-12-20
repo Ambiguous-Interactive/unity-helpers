@@ -1899,6 +1899,49 @@ def test_run_warns_and_launches_anyway_when_startup_marker_never_comes(
     assert "::warning::Unity mode worker editmode did not report UDS startup" in output
 
 
+@pytest.mark.parametrize("failed", ["", "playmode", "standalone", "proto_only"])
+def test_isolated_player_builds_leave_editor_workers_parallel_and_keep_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failed: str
+) -> None:
+    names = ("proto_only", "standalone", "playmode", "editmode")
+    modes, preparation, private = fake_run_inputs(tmp_path, names)
+    clock = FakeStartupClock()
+    order = ("editmode", "playmode", "standalone", "proto_only")
+    launches = FakeLaunches(
+        tmp_path,
+        [(1, 12, int(name == failed)) for name in order],
+        clock.monotonic,
+    )
+    monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
+    receipt = tmp_path / "receipt.json"
+    shell = "pwsh"
+    success = run(
+        modes,
+        preparation,
+        private=private,
+        shell=shell,
+        environment={},
+        timeout=30,
+        receipt=receipt,
+        output=None,
+        isolate_player_builds=True,
+        clock=clock.monotonic,
+        sleep=clock.sleep,
+    )
+    result = json.loads(receipt.read_text(encoding="utf-8"))
+    assert success is (not failed)
+    assert result["Outcomes"] == {
+        name: "failure" if name == failed else "success" for name in order
+    }
+    workers = result["Workers"]
+    assert [worker["Mode"] for worker in workers] == list(order)
+    assert workers[1]["StartedAfterSeconds"] < workers[0]["EndedAfterSeconds"]
+    for index in (2, 3):
+        assert workers[index]["StartedAfterSeconds"] >= max(
+            worker["EndedAfterSeconds"] for worker in workers[:index]
+        )
+
+
 def test_run_barriers_the_slot_filling_worker_before_the_next_launch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2222,6 +2265,7 @@ def run_uds_repair_scenario(
     preparation: Mode,
     private: Path,
     max_workers: int = 4,
+    isolate_player_builds: bool = False,
 ) -> bool:
     monkeypatch.setattr(run_ci_modes, "launch", launches.launch)
     monkeypatch.setattr(run_ci_modes, "WORKER_STARTUP_POLL_SECONDS", 0.05)
@@ -2249,6 +2293,7 @@ def run_uds_repair_scenario(
         receipt=tmp_path / "receipt.json",
         output=None,
         max_workers=max_workers,
+        isolate_player_builds=isolate_player_builds,
     )
 
 
@@ -3557,8 +3602,9 @@ def test_uds_repair_launch_failure_keeps_the_original_log_in_place(
     assert "MDB_CORRUPTED" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("isolate_player_builds", [False, True])
 def test_uds_repair_launch_waits_for_the_last_workers_startup(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, isolate_player_builds: bool
 ) -> None:
     # Standalone is the last scheduled worker (its barrier is skipped at launch
     # because nothing follows it in pending); the repair queued behind it must
@@ -3566,14 +3612,22 @@ def test_uds_repair_launch_waits_for_the_last_workers_startup(
     modes, preparation, private, datastores = make_uds_repair_inputs(
         tmp_path, ("editmode", "standalone")
     )
-    launches = UdsRepairLaunches(datastores, peer_marker_polls=6, peer_exit_polls=20)
+    marker, exit_polls = 6, 20
+    launches = UdsRepairLaunches(datastores, peer_marker_polls=marker, peer_exit_polls=exit_polls)
     success = run_uds_repair_scenario(
-        tmp_path, monkeypatch, launches, modes, preparation, private, max_workers=2
+        tmp_path,
+        monkeypatch,
+        launches,
+        modes,
+        preparation,
+        private,
+        max_workers=2,
+        isolate_player_builds=isolate_player_builds,
     )
     assert success is True
     assert launches.real_launches() == ["editmode", "standalone", "editmode"]
     assert launches.peer_marker_seen_at_launch[-1] is True
-    assert launches.peer_polls_at_launch[-1] >= 6
+    assert launches.peer_polls_at_launch[-1] >= (exit_polls if isolate_player_builds else marker)
 
 
 def test_refill_does_not_launch_after_barrier_exit_past_deadline(
@@ -4473,7 +4527,16 @@ def test_complete_cli_preserves_equivalent_isolated_mode_groups(
     )
     command = [sys.executable, str(wrapper), "--version", "6000.6.0f1"]
     if combined:
-        command.extend(["--with-single-threaded", "--editmode-shards", "2", "--max-workers", "5"])
+        command.extend(
+            [
+                "--with-single-threaded",
+                "--editmode-shards",
+                "2",
+                "--max-workers",
+                "5",
+                "--isolate-player-builds",
+            ]
+        )
     result = subprocess.run(
         command,
         env=environment,
@@ -4542,6 +4605,16 @@ def test_complete_cli_preserves_equivalent_isolated_mode_groups(
             active += change
             peak = max(peak, active)
         assert peak == 5
+        workers = receipt["Workers"]
+        assert [worker["Mode"] for worker in workers[-3:]] == [
+            "standalone",
+            "st_standalone",
+            "proto_only",
+        ]
+        for index in range(len(workers) - 3, len(workers)):
+            assert workers[index]["StartedAfterSeconds"] >= max(
+                worker["EndedAfterSeconds"] for worker in workers[:index]
+            )
     assert receipt["ElapsedSeconds"] >= max(item["ElapsedSeconds"] for item in receipt["Workers"])
 
 

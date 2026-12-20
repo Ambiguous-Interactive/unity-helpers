@@ -302,6 +302,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [TestCase(typeof(IllusionFlow))]
         [TestCase(typeof(LinearCongruentialGenerator))]
         [TestCase(typeof(PcgRandom))]
+        [TestCase(typeof(Philox4x32))]
         [TestCase(typeof(PhotonSpinRandom))]
         [TestCase(typeof(RomuDuo))]
         [TestCase(typeof(Sfc64Random))]

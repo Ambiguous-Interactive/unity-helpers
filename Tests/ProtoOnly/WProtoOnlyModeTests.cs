@@ -347,6 +347,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 + nameof(BlastCircuitRandom)
         )]
         [TestCase(
+            nameof(Philox4x32),
+            TestName = nameof(RandomContinuationSurvivesSaveReload) + "." + nameof(Philox4x32)
+        )]
+        [TestCase(
             nameof(PhotonSpinRandom),
             TestName = nameof(RandomContinuationSurvivesSaveReload) + "." + nameof(PhotonSpinRandom)
         )]
@@ -421,6 +425,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     nameof(Xoshiro256StarStar) => new Xoshiro256StarStar(seed),
                     nameof(LinearCongruentialGenerator) => new LinearCongruentialGenerator(seed),
                     nameof(BlastCircuitRandom) => new BlastCircuitRandom(seed),
+                    nameof(Philox4x32) => new Philox4x32(seed),
                     nameof(PhotonSpinRandom) => new PhotonSpinRandom(seed),
                     nameof(Xoshiro128StarStar) => new Xoshiro128StarStar(seed),
                     nameof(XorShiftRandom) => new XorShiftRandom(seed),

@@ -67,6 +67,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             ["Cache`1"] = typeof(CacheHolderShape.CacheShape<>),
             ["AbstractRandom"] = typeof(RandomBaseShape),
             ["PcgRandom"] = typeof(RandomLeafShape),
+            ["Philox4x32"] = typeof(RandomLeafShape),
             ["XorShiftRandom"] = typeof(RandomLeafShape),
             ["XoroShiroRandom"] = typeof(RandomLeafShape),
             ["UnityRandom"] = typeof(RandomLeafShape),
@@ -210,9 +211,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         {
 #if PROTOBUF_NET_ORACLE_V2
             /*
-             * Version 2 emits default fixed-width map values omitted by version 3; verify both accepted wire
-             * forms.
-             */
+                Version 2 emits default fixed-width map values that version 3 omits.
+                Both wire formats must work.
+            */
             AssertInterops(new TupleMapShape(), "absent map");
             AssertInterops(
                 new TupleMapShape
@@ -284,9 +285,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         }
 
         /*
-         * The oracle treats this contract as a collection, while generated code treats it as a message; tag 1
-         * preserves equivalent bytes.
-         */
+            The oracle treats this contract as a collection and generated code treats it as a message.
+            Tag 1 keeps their bytes equivalent.
+        */
         [Test]
         public void AListShapedContractInteroperatesInBothDirections()
         {

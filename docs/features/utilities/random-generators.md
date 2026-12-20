@@ -54,20 +54,63 @@ float normalValue = random.NextGaussian(mean: 0f, stdDev: 1f);
 
 ## Choosing a Generator
 
-| Use Case                    | Recommended Generator | Why                                            |
-| --------------------------- | --------------------- | ---------------------------------------------- |
-| **General gameplay**        | `PRNG.Instance`       | Thread-local default, excellent quality        |
-| **Procedural generation**   | `PcgRandom`           | Reproducible, excellent statistical properties |
-| **High-throughput effects** | `SplitMix64`          | Fastest with good quality                      |
-| **Cryptographic seeding**   | N/A                   | Use `System.Security.Cryptography` instead     |
-| **Legacy compatibility**    | `UnityRandom`         | Matches `UnityEngine.Random` behavior          |
+| Use Case                    | Recommended Generator | Why                                                    |
+| --------------------------- | --------------------- | ------------------------------------------------------ |
+| **General gameplay**        | `PRNG.Instance`       | Thread-local default, excellent quality                |
+| **Procedural generation**   | `PcgRandom`           | Reproducible, excellent statistical properties         |
+| **Indexed replay**          | `Philox4x32`          | Fetch one word without advancing through earlier draws |
+| **High-throughput effects** | `SplitMix64`          | Fastest with good quality                              |
+| **Cryptographic seeding**   | N/A                   | Use `System.Security.Cryptography` instead             |
+| **Legacy compatibility**    | `UnityRandom`         | Matches `UnityEngine.Random` behavior                  |
+
+### Replaying indexed draws
+
+Use `Philox4x32.Draw(key, stream, index)` when, for example, each terrain tile needs the same
+random word regardless of which worker builds it first. Choose a world seed as the key, a stable
+tile ID as the stream and an index for each decision. Repeating an address always repeats the word.
+Static draws share no mutable state. Give each consumer its own adapter for sequential `IRandom` calls.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using WallstopStudios.UnityHelpers.Core.Random;
+
+public static class IndexedReplayExample
+{
+    public static bool TileRollMatches(ulong worldSeed, ulong tileId)
+    {
+        const ulong rockCountIndex = 37;
+        uint direct = Philox4x32.Draw(worldSeed, tileId, rockCountIndex);
+        IRandom sequential = new Philox4x32(worldSeed, tileId, rockCountIndex);
+        return direct == sequential.NextUint();
+    }
+}
+```
+
+Philox4x32-10 transforms a 128-bit counter in ten rounds. `DrawBlock(key, stream, blockIndex)`
+accepts a full 64-bit block index in the low half and a 64-bit stream ID in the high half. It
+returns four 32-bit words in Random123 order. `Draw` selects block `index / 4` and word `index % 4`.
+Each lookup costs one block. The adapter caches the other words for sequential calls.
+`PRNG.Instance` remains the default for ordinary sequential draws.
+
+The adapter's 64-bit `NextWordIndex` wraps to zero within the same stream after `ulong.MaxValue`.
+`NextUlong()` consumes two words, first word in the upper half. A GUID seed supplies the key and
+stream from the two little-endian halves of `Guid.ToByteArray()`. Zero is valid in every field.
+
+The key, stream and next word index use 24 bytes of logical state. A snapshot keeps the word index
+and stream in `State1` and `State2`, with the key in an eight-byte little-endian payload. Restoring
+recomputes any partially consumed 16-byte block.
+Save `InternalState` to preserve pending bits, bytes and Gaussian samples as well. Older package
+versions cannot read the new protobuf subtype (121).
 
 ### Saving and restoring a generator
 
 Managed generators expose `InternalState` as a `RandomState` snapshot and accept a snapshot in
-their constructors. Capture that state mid-stream and store it in your save file to resume later.
-Use the same generator type when restoring it. `NativePcgRandom` is a separate value type: copy
-its value to copy its state; it has no `RandomState` API.
+their constructors. Save the snapshot with the package's JSON or protobuf serializer. Restore it
+with the same generator type. Avoid .NET's `DataContractSerializer` for generators and snapshots.
+It can write an empty XML element and silently reset the sequence on load.
+
+`NativePcgRandom` is a value type without a `RandomState` API. Copy its value to copy its state.
 
 <!-- doc-sample: compiles -->
 
@@ -91,7 +134,7 @@ public static class RandomReplayExample
 into an independent saved array. The payload layout, cached Gaussian samples and partly consumed
 bool and byte reservoirs are compatible with payloads saved by earlier versions.
 
-For the 20 managed generators, `Copy()`, snapshot construction, and protobuf restoration retain
+For managed generators, `Copy()`, snapshot construction, and protobuf restoration retain
 pending Gaussian samples and partly consumed bool and byte reservoirs. Mixed draws continue with
 the same values and state, whether those caches are empty or primed. In 3.5.1 and earlier,
 `WyRandom.Copy()` dropped these caches, so a copy made after a mixed draw changed the continuation.
@@ -133,6 +176,7 @@ All generators implement the `IRandom` interface:
 | `XoroShiroRandom`             | Fast      | Good         | 2^128-1 (published)                                                                         | Bulk placement, shuffles, procedural noise                                                 |
 | `RomuDuo`                     | Fast      | Good         | no guaranteed period (Romu is non-linear); 128/128 state bits live (measured)               | Alternative to PCG                                                                         |
 | `Sfc64Random`                 | Moderate  | Very Good    | unpublished; counter forbids a repeat before 2^64 draws; 204/256 state bits live (measured) | Published-pedigree general purpose; one advance per 64 bits                                |
+| `Philox4x32`                  | Varies    | Excellent    | 2^64 words per stream (64-bit word index)                                                   | Out-of-order draws and parallel generation by stable addresses                             |
 | `Xoshiro128StarStar`          | Moderate  | Excellent    | 2^128-1 (published)                                                                         | `NextBool`/low-bit masks; WebGL and other 32-bit targets                                   |
 | `Xoshiro256StarStar`          | Moderate  | Excellent    | 2^256-1 (published)                                                                         | `NextDouble`/`NextUlong`-heavy work (one advance per 64 bits); the `PRNG.Instance` default |
 | `StormDropRandom`             | Moderate  | Excellent    | unpublished; 28,407 state bits live (measured)                                              | Long streams from a large 1024-word state                                                  |
@@ -144,6 +188,11 @@ All generators implement the `IRandom` interface:
 | `SystemRandom`                | Very Slow | Poor         | unpublished; 1,717 state bits live (measured)                                               | .NET compatibility                                                                         |
 | `DotNetRandom`                | Very Slow | Poor         | runtime-dependent (System.Random); not fixed                                                | Bridging `System.Random` code to `IRandom`                                                 |
 | `WDoomRandom`                 | Very Slow | Poor         | 1024 draws (measured: 10 state bits live)                                                   | Retro feel, deterministic replays                                                          |
+
+Use `PRNG.Instance` for ordinary sequential draws. Choose `Philox4x32` when you need to replay
+a decision by its address. Fetch a whole block with `DrawBlock` when you need all four words.
+See the [performance evidence](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md#philox4x32-indexed-replay)
+for the sequential, indexed and block access measurements.
 
 `WyRandom` preserves the raw 64-bit draws of cocowalla's wyhash v1 .NET port for the same `ulong`
 seed. Wang Yi's wyhash 4.3 `wyrand` uses different constants and returns different values. Keep the package

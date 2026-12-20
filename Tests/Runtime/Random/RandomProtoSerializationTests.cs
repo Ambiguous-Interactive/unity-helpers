@@ -106,6 +106,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             yield return Named("Restored", "BlastCircuitRandom", new BlastCircuitRandom(seed));
             yield return Named("Restored", "WaveSplatRandom", new WaveSplatRandom(0xC0FFEEUL));
             yield return Named("Restored", "WDoomRandom", new WDoomRandom(seedIndex: 7));
+            yield return Named("Restored", nameof(Philox4x32), new Philox4x32(seed));
             yield return Named("Restored", nameof(Sfc64Random), new Sfc64Random(seed));
             yield return Named(
                 "Restored",
@@ -145,6 +146,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 "LinearCongruentialGenerator",
                 new LinearCongruentialGenerator(0)
             );
+            yield return Named("AllDefault", nameof(Philox4x32), new Philox4x32(0, 0));
             yield return Named("AllDefault", "SplitMix64", new SplitMix64(0UL));
             yield return Named("AllDefault", "SquirrelRandom", new SquirrelRandom(0));
             yield return Named("AllDefault", "WaveSplatRandom", new WaveSplatRandom(0UL));
@@ -241,6 +243,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 WDoomRandom _ => new WDoomRandom(saved),
                 Xoshiro128StarStar _ => new Xoshiro128StarStar(saved),
                 Xoshiro256StarStar _ => new Xoshiro256StarStar(saved),
+                Philox4x32 _ => new Philox4x32(saved),
                 Sfc64Random _ => new Sfc64Random(saved),
                 _ => throw new ArgumentException(
                     "The generator needs a direct state constructor.",
@@ -898,6 +901,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 new WDoomRandom(seedIndex: 7),
                 new Xoshiro128StarStar(seed),
                 new Xoshiro256StarStar(seed),
+                new Philox4x32(seed),
                 new Sfc64Random(seed),
             };
 
@@ -980,6 +984,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
 
             PcgRandom deserialized3 = SerializeDeserialize(deserialized2);
             Assert.AreEqual(deserialized2.InternalState, deserialized3.InternalState);
+        }
+
+        [TestCase(0UL)]
+        [TestCase(1UL)]
+        [TestCase(2UL)]
+        [TestCase(3UL)]
+        [TestCase(ulong.MaxValue)]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
+        public void PhiloxReconstructsAnyPartialBlockAfterProtobufRestore(ulong index)
+        {
+            const ulong key = 1234;
+            const ulong stream = 5678;
+            Philox4x32 random = new(key, stream, index);
+            foreach (IRandom restored in new[] { RoundTrip(random), ProtobufNetRoundTrip(random) })
+            {
+                Assert.AreEqual(random.InternalState, restored.InternalState);
+                for (ulong offset = 0; offset < 8; ++offset)
+                {
+                    ulong address = unchecked(index + offset);
+                    Assert.AreEqual(Philox4x32.Draw(key, stream, address), restored.NextUint());
+                }
+            }
         }
 
         [TestCaseSource(nameof(EveryMixedContinuation))]

@@ -516,7 +516,7 @@
     },
     {
       "name": "use-prng",
-      "sha256": "be2731d4db07822bbd2c5a559972d1035ee63a806cfa0b9874cd2f9a48730bd5",
+      "sha256": "17f00fcc580d63b778a6ef3bdbed40304854f6bf56842f7a235da517508875f6",
       "parts": ["use-prng-part-1.md", "use-prng-part-2.md"],
       "routerSha256": "c486a1a085a760b7ade73114a01766a6680c007d3a13d39e7018c5a509704449"
     },

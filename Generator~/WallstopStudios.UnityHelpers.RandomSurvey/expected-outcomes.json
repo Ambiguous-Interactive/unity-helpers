@@ -1,0 +1,80 @@
+{
+  "battery": {
+    "name": "PractRand",
+    "version": "0.95",
+    "archive": "PractRand-pre0.95.zip",
+    "url": "https://sourceforge.net/projects/pracrand/files/PractRand-pre0.95.zip/download",
+    "sha256": "5738c322ccb983b63fbe693f305afa2a7c73e64a80b303c9139278c453ce27b4",
+    "testCommand": "RNG_test stdin<width> -tlmin 1KB -tlmax <budget> -multithreaded"
+  },
+  "measurement": {
+    "seed": "00010203-0405-0607-0809-0a0b0c0d0e0f",
+    "recorded": "2026-12-20"
+  },
+  "generators": [
+    {
+      "name": "Xoshiro128PlusPlus",
+      "quality": "Unknown",
+      "widths": {
+        "32": {
+          "expected": "pass",
+          "cleanThrough": "8GB",
+          "reason": "The 32-bit stream reached 8GB with no unusual rows at intermediate lengths and no failures."
+        },
+        "64": {
+          "expected": "pass",
+          "cleanThrough": "8GB",
+          "reason": "The 64-bit stream reached 8GB with one unusual row at intermediate lengths and no failures."
+        }
+      }
+    },
+    {
+      "name": "Xoshiro256PlusPlus",
+      "quality": "Unknown",
+      "widths": {
+        "32": {
+          "expected": "pass",
+          "cleanThrough": "8GB",
+          "reason": "The 32-bit stream reached 8GB with 4 unusual rows at intermediate lengths and no failures."
+        },
+        "64": {
+          "expected": "pass",
+          "cleanThrough": "8GB",
+          "reason": "The 64-bit stream reached 8GB with 2 unusual rows at intermediate lengths and no failures."
+        }
+      }
+    },
+    {
+      "name": "Xoroshiro128PlusPlus",
+      "quality": "Unknown",
+      "widths": {
+        "32": {
+          "expected": "pass",
+          "cleanThrough": "8GB",
+          "reason": "The 32-bit stream reached 8GB with 4 unusual rows at intermediate lengths and no failures."
+        },
+        "64": {
+          "expected": "pass",
+          "cleanThrough": "8GB",
+          "reason": "The 64-bit stream reached 8GB with one unusual row at intermediate lengths and no failures."
+        }
+      }
+    },
+    {
+      "name": "Xoroshiro128StarStar",
+      "quality": "Unknown",
+      "widths": {
+        "32": {
+          "expected": "pass",
+          "cleanThrough": "8GB",
+          "reason": "The 32-bit stream reached 8GB with 2 unusual rows at intermediate lengths and no failures."
+        },
+        "64": {
+          "expected": "pass",
+          "cleanThrough": "8GB",
+          "reason": "The 64-bit stream reached 8GB with 4 unusual rows at intermediate lengths and no failures."
+        }
+      }
+    }
+  ]
+}

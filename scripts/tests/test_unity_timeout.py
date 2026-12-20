@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 WRAPPER = ROOT / "scripts/unity/run-unity-docker.sh"
@@ -203,3 +204,59 @@ def test_container_timeout_is_qualified_before_activation(tmp_path: Path) -> Non
     assert "GNU coreutils timeout is required" in output
     assert "Activating Unity" not in output
     assert "Running Unity command" not in output
+
+
+@pytest.mark.parametrize("failure", ["none", "update", "install"])
+def test_contract_timeout_uses_only_ubuntu_packages(tmp_path: Path, failure: str) -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["contract-suites"]["steps"]
+    (selection,) = (s["run"] for s in steps if s["name"].startswith("Select GNU timeout"))
+    executable = tmp_path / "gnutimeout"
+    executable.write_text("#!/bin/sh\necho 'timeout (GNU coreutils) 9.7'\n", encoding="utf-8")
+    executable.chmod(0o755)
+    output = tmp_path / "github-path"
+    # Simulate an unavailable third-party feed. No command runs with elevated privileges.
+    stubs = """
+timeout() { echo 'timeout (uutils coreutils)'; }
+sudo() {
+    printf '%s\\n' "$*" >> "$RUNNER_TEMP/calls"
+    [[ "$*" == "timeout --kill-after=5s 60s apt-get "* ]] || return 2
+    [[ "$*" == *"Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources "* ]] || return 100
+    [[ "$*" == *"Dir::Etc::sourceparts=- "* ]] || return 100
+    [[ " $* " != *" $FAIL_AT "* ]] || return 100
+}
+"""
+    result = subprocess.run(
+        [bash(), "-c", stubs + selection],
+        env=dict(
+            os.environ,
+            RUNNER_TEMP=str(tmp_path),
+            GITHUB_PATH=str(output),
+            PATH=str(tmp_path) + os.pathsep + os.environ["PATH"],
+            FAIL_AT=failure,
+        ),
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    assert " update " in calls[0]
+    assert "--error-on=any" in calls[0].split()
+    for call in calls:
+        assert "--allow-unauthenticated" not in call.split()
+        assert "--allow-insecure-repositories" not in call.split()
+    if failure != "update":
+        assert len(calls) == 2
+        assert " install " in calls[1]
+        assert calls[1].endswith(" gnu-coreutils")
+    else:
+        assert len(calls) == 1
+    if failure == "none":
+        assert result.returncode == 0, result.stderr
+        assert (Path(output.read_text(encoding="utf-8").strip()) / "timeout").samefile(executable)
+    else:
+        assert result.returncode == 100
+        assert not output.exists()

@@ -48,7 +48,7 @@ test("compatibility is generated from the canonical licensed jobs and has separa
   const normal = canonical.jobs["unity-tests"];
   const older = compatibility.jobs["unity-tests"];
   for (const [job, workers, seconds, minutes] of [
-    [normal, 4, 3720, 70],
+    [normal, 4, 5400, 100],
     [canonical.jobs["unity-tests-single-threaded"], 1, 3600, 70],
     [older, 1, 5400, 100]
   ]) {
@@ -56,6 +56,11 @@ test("compatibility is generated from the canonical licensed jobs and has separa
     assert.deepEqual(
       controller.run.match(/--(?:editmode-shards|max-workers|timeout-seconds)(?:\s+|=)\S+/g),
       ["--editmode-shards 2", `--max-workers ${workers}`, `--timeout-seconds ${seconds}`],
+      job.name
+    );
+    assert.deepEqual(
+      controller.run.match(/--isolate-player-builds\b/g) ?? [],
+      job === normal ? ["--isolate-player-builds"] : [],
       job.name
     );
     assert.equal(controller["timeout-minutes"], minutes, job.name);

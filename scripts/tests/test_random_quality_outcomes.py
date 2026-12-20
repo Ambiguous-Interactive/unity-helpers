@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+# cspell:ignore unparseable normalish SUSP CIOUS fuspicious
 import copy
 import json
 import os
@@ -30,6 +31,7 @@ WIDTHS = ("32", "64")
 PCG = "PcgRandom"
 XORSHIFT = "XorShiftRandom"
 SYSTEM = "SystemRandom"
+DOT_NET = "DotNetRandom"
 CLEAN_LENGTH = "1 gigabyte (2^30 bytes)"
 LONG_LENGTH = "32 gigabytes (2^35 bytes)"
 TABLE = "  Test Name                         Raw       Processed     Evaluation"
@@ -150,6 +152,16 @@ def test_recorded_clean_depth_discriminates_the_deepest_control(width: str) -> N
         if outcome["expected"] == "fail" and (token := outcome.get("failsBy")) is not None
     )
     assert deepest > 0
+    survey = read_manifest(
+        ROOT / "Generator~/WallstopStudios.UnityHelpers.RandomSurvey/expected-outcomes.json"
+    )
+    for generator in survey["generators"]:
+        assert generator["quality"] == "Unknown"
+        assert sorted(generator["widths"]) == sorted(WIDTHS)
+        outcome = generator["widths"][width]
+        assert outcome["expected"] == "pass"
+        assert outcome.get("cleanThrough") == "8GB"
+        outcomes.append(outcome)
     for outcome in outcomes:
         if outcome["expected"] == "pass" and (token := outcome.get("cleanThrough")) is not None:
             assert parse_length(token) >= deepest
@@ -274,6 +286,10 @@ def test_manifest_accepts_only_qualified_results(width: str) -> None:
         result_for(evaluate(changed, reports_for(width), "32GB", width), PCG)["status"]
         == "inconclusive"
     )
+    unmeasured_failure = evaluate(changed, reports_for(width, {PCG: "fail"}), "8GB", width)
+    failure = result_for(unmeasured_failure, PCG)
+    assert failure["status"] == "error"
+    assert "No passing baseline" in failure["detail"]
     subject["widths"][width]["cleanThrough"] = "8GB"
     assert result_for(evaluate(changed, reports_for(width), "32GB", width), PCG)["status"] == "ok"
 
@@ -333,7 +349,7 @@ def test_cli_for_full_inventory_and_selection(tmp_path: Path, width: str) -> Non
             command, cwd=ROOT, capture_output=True, text=True, check=False, timeout=30
         )
 
-    full_reports = reports_for(width)
+    full_reports = reports_for(width, {DOT_NET: "pass"})
     write_reports(directory, full_reports)
     full = invoke()
     assert full.returncode == 0
@@ -344,6 +360,9 @@ def test_cli_for_full_inventory_and_selection(tmp_path: Path, width: str) -> Non
     summary = cast("dict[str, object]", json.loads(output.read_text(encoding="utf-8")))
     assert summary["scope"] == "full"
     assert summary["recoverable"] is False
+    full_rows = cast("list[Result]", summary["results"])
+    assert result_for(full_rows, DOT_NET)["status"] == "inconclusive"
+    assert result_for(full_rows, "Sfc64Random")["status"] == "ok"
     write_reports(directory, {PCG: "", "Sfc64Random": ""})
     malformed = invoke(NAMES)
     assert malformed.returncode == 1
@@ -448,8 +467,9 @@ def test_hosted_compare_and_incident_transition(tmp_path: Path, scenario: str) -
         if scenario.startswith("full")
         else [XORSHIFT]
     )
+    overrides = {DOT_NET: "pass"} if scenario == "full-inconclusive" else None
     for width in WIDTHS:
-        reports = reports_for(width)
+        reports = reports_for(width, overrides)
         destination = tmp_path / ".artifacts" / "random-quality" / "reports" / width
         write_reports(
             destination,

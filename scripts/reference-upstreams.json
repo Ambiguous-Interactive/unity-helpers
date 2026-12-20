@@ -339,6 +339,19 @@
       "deviations": "Default 256-entry permutation table and quintic fade match Ken Perlin's published Improved Noise Java reference implementation; the gradient selector is a local 2D adaptation (hash & 7, mapped to [0,1]) rather than the reference's 3D grad, and seeded permutation shuffling, octave wrapper, and Unity vector overloads are local. The reference page carries a copyright notice without a license grant and is not a pinned source file."
     },
     {
+      "name": "Philox4x32",
+      "kind": "random",
+      "issue": 1598,
+      "localPath": "Runtime/Core/Random/Philox4x32.cs",
+      "status": "pinned",
+      "author": "D. E. Shaw Research",
+      "license": "BSD-3-Clause",
+      "upstreamUrl": "https://raw.githubusercontent.com/DEShawResearch/random123/main/include/Random123/philox.h",
+      "referenceCommit": "9545ff6413f258be2f04c1d319d99aaef7521150",
+      "sha256": "6c2ef219a855885499a73b338d5f41dafe079618b2dae2f60ea86ee785d771e2",
+      "deviations": "Philox4x32-10 uses the reference block function. The package places the block index in the low 64 counter bits and the stream in the high 64. The adapter consumes consecutive words and wraps its 64-bit word index within one stream."
+    },
+    {
       "name": "PhotonSpinRandom",
       "kind": "random",
       "issue": 757,

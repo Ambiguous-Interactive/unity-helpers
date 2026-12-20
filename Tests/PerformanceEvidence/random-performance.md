@@ -21,8 +21,14 @@ matter even for a stable paired result.
 **PractRand** tests a byte stream up to a reported depth, such as 8 GB. **TestU01 SmallCrush** runs
 a smaller fixed set of statistical tests. Passing one does not imply passing the other, and neither
 proves suitability for every use. The descriptions distinguish observed outcomes from unmeasured
-claims. In particular, `Sfc64Random` has no recorded PractRand depth at either stream width;
-its deterministic bit-plane checks do not supply that result.
+claims.
+
+On 2026-12-20, `Sfc64Random` reached 8 GB at each width without a PractRand 0.95 failure.
+There were two intermediate unusual rows at 32 bits and one at 64 bits. The final summaries were
+clean. Its 32-bit stream passed all 15 TestU01 1.2.3 SmallCrush statistics using the
+[scheduled seed](../../scripts/random-quality/expected-outcomes.json). The
+[candidate survey](../../Generator~/WallstopStudios.UnityHelpers.RandomSurvey/README.md)
+records separate results for four experimental Blackman and Vigna generators.
 
 Isolated SmallCrush p-values can occur by chance. The historical comparison used a failure
 threshold below `1e-10`; weaker deviations were recorded separately. Do not interpret a single
@@ -42,6 +48,85 @@ Whole-inventory SmallCrush, 2026-08-26, seed `00010203-0405-0607-0809-0a0b0c0d0e
 > change to `BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` and `Xoshiro256StarStar`, which
 > is measured at 2.49x on Unity 6000.4.6f1 (Mono). They refresh the next time
 > `RandomPerformanceTests.Benchmark` runs.
+
+## Philox4x32 indexed replay
+
+This 2026-12-20 comparison covers the .NET 9.0.22 Release host on an Intel Core Ultra 9 285K
+Linux x64 VM. Unity player timings remain separate. The feature is random access by address.
+A lookup costs ten rounds at every distance. The adapter evaluates one block for every four
+consecutive 32-bit draws.
+
+| Generator    | Quality   | Address space                 | Logical state                                                 | Streams      | Access                                      |
+| ------------ | --------- | ----------------------------- | ------------------------------------------------------------- | ------------ | ------------------------------------------- |
+| `Philox4x32` | Excellent | 2^64 words per adapter stream | 24 bytes plus a 16-byte derived block and shared base buffers | 2^64 per key | `Draw`, `DrawBlock` or sequential `IRandom` |
+
+For seed `00010203-0405-0607-0809-0a0b0c0d0e0f` the bit-plane gate passed both widths.
+PractRand 0.95 reached 8 GiB per width, with one unusual row at 32 bits and six at 64 bits,
+and no failures. TestU01 1.2.3 SmallCrush passed all 15 statistics at 32 bits.
+`XorShiftRandom` failed as expected in both batteries. See the
+[manifest](../../scripts/random-quality/expected-outcomes.json) and
+[reference stream procedure](../../Generator~/WallstopStudios.UnityHelpers.RandomQuality/README.md#philox-vector-provenance).
+
+The local harness linked `Tests/Core/BenchmarkProtocol.cs` and cached `PRNG.Instance`
+(`Xoshiro256StarStar`) as an `IRandom` reference. Each side warmed up and added returned
+words to a checksum. Both dense and sparse Philox checksums had to agree with a seeded adapter
+before measurement. Dense slots processed 20 million words per chunk. Sparse slots selected
+every 64th word starting at index 63, for 1.25 million queries per chunk. The reference advanced
+63 times before each selected draw. This compares access patterns across different streams.
+
+Every run pinned the host to one CPU and disabled tiered compilation. Each comparison used
+one `ABBABAAB` batch with a 3% maximum spread on each side. The first single-chunk run
+exceeded that limit in all four comparisons. The second run repeated complete chunks for
+at least 3.5 seconds per slot.
+
+The sparse comparison still exceeded the spread limit at 3.5 seconds. A final batch increased
+the sparse minimum to 12 seconds to test whether longer samples would absorb the variation.
+Each throughput cell lists four slots in millions of requested words per second. The ratio
+is the geometric mean of Philox throughput divided by the default. A ratio above 1 favors Philox.
+
+| Access                | Minimum slot | Default                        | Philox                         | Default / Philox spread | Ratio        |
+| --------------------- | ------------ | ------------------------------ | ------------------------------ | ----------------------- | ------------ |
+| Adapter               | 1 chunk      | 268.47, 816.83, 834.75, 300.25 | 198.32, 105.76, 119, 126.31    | 210.92% / 87.51%        | Inconclusive |
+| Single `Draw`         | 1 chunk      | 822.93, 918.21, 854.61, 813.55 | 64.95, 62.56, 92.47, 82.45     | 12.86% / 47.81%         | Inconclusive |
+| All `DrawBlock` lanes | 1 chunk      | 837.31, 650.43, 937.84, 916.95 | 236.26, 410.74, 370.07, 377.1  | 44.19% / 73.85%         | Inconclusive |
+| Every 64th word       | 1 chunk      | 8.92, 9.11, 13.37, 12.97       | 104.08, 111.03, 101.65, 105.31 | 49.80% / 9.23%          | Inconclusive |
+| Adapter               | 3.5 s        | 916.89, 926.97, 930.07, 931.34 | 219.46, 218.97, 219.89, 220.03 | 1.58% / 0.48%           | 0.2371x      |
+| Single `Draw`         | 3.5 s        | 926.38, 932.18, 932.04, 934.39 | 109.87, 110.22, 109.49, 109.77 | 0.86% / 0.67%           | 0.1179x      |
+| All `DrawBlock` lanes | 3.5 s        | 931.48, 928.8, 932.35, 938.24  | 432.19, 429.06, 434.3, 436.34  | 1.02% / 1.70%           | 0.4642x      |
+| Every 64th word       | 3.5 s        | 13.52, 13.19, 13.49, 12.95     | 102.17, 106.52, 109.98, 103.33 | 4.46% / 7.64%           | Inconclusive |
+| Every 64th word       | 12 s         | 11.21, 11.33, 10.54, 11.51     | 104.58, 106.63, 97.15, 109.11  | 9.20% / 12.31%          | Inconclusive |
+
+Each slot allocated zero managed bytes on the measured thread. The allocation control
+reported 1,048 bytes for a 1,024-byte array. The sequential adapter missed the 90% throughput
+threshold for a default replacement. Keep `PRNG.Instance` for general use.
+The sparse run remained inconclusive. The benefit established for indexed replay is constant
+work per address regardless of distance. These results cannot establish a sparse speedup.
+
+### Reproduce the indexed replay comparison
+
+Build the [isolated host](../../Generator~/WallstopStudios.UnityHelpers.PhiloxBench/Program.cs)
+from the repository root. `--smoke` checks the allocation control, compares dense and sparse
+checksums across the Philox entry points and exercises the default generator without timing.
+The pinned C++ reference gives `D0446E08` for the dense chunk and `C46D6CD1` for the sparse
+chunk when summing the requested words modulo 2^32. The thread-local default uses a fresh seed,
+so its checksum varies between runs.
+
+Each measured pair warms both arms for one full chunk before `BenchmarkProtocol.MeasurePaired`
+settles the heap for each slot. The host prints every slot's checksum and managed allocation count.
+
+```bash
+project=Generator~/WallstopStudios.UnityHelpers.PhiloxBench
+dotnet build "$project" -c Release
+bench="$project/bin/Release/net9.0/WallstopStudios.UnityHelpers.PhiloxBench"
+"$bench" --smoke
+DOTNET_TieredCompilation=0 taskset -c 4 "$bench" --all 0
+DOTNET_TieredCompilation=0 taskset -c 4 "$bench" --all 3.5
+DOTNET_TieredCompilation=0 taskset -c 4 "$bench" --sparse 12
+```
+
+The commands above use Linux CPU 4. Select an available CPU on your machine. The numeric argument
+sets minimum seconds per slot. Zero runs one chunk. `--dense` selects the adapter, `Draw` and
+`DrawBlock` comparisons. `--sparse` selects the stride test. `--all` runs both groups in that order.
 
 <!-- RANDOM_BENCHMARKS_START -->
 

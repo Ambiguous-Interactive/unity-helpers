@@ -33,6 +33,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                     return new LinearCongruentialGenerator(seed);
                 case nameof(PcgRandom):
                     return new PcgRandom(seed);
+                case nameof(Philox4x32):
+                    return new Philox4x32(seed);
                 case nameof(PhotonSpinRandom):
                     return new PhotonSpinRandom(seed);
                 case nameof(RomuDuo):
@@ -211,6 +213,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             64,
             "12345678-1234-1234-1234-123456789012",
             "d03083de83dc05cd073f9a65f008b809ed0471f856cff25d46d9325a0e0c7018"
+        )]
+        [TestCase(
+            nameof(Philox4x32),
+            32,
+            "00010203-0405-0607-0809-0a0b0c0d0e0f",
+            "5f00fa35fdc5916e05bab9b3ed57b8b1ceae82be8f673fb118a1bc03b4d852c6"
+        )]
+        [TestCase(
+            nameof(Philox4x32),
+            32,
+            "12345678-1234-1234-1234-123456789012",
+            "0153926603c7b58357cee35216c63cd31b646eb8dca93cb9fd46551dd176d8a9"
+        )]
+        [TestCase(
+            nameof(Philox4x32),
+            64,
+            "00010203-0405-0607-0809-0a0b0c0d0e0f",
+            "9696ce999ce0d6a6e8ca39bbacce5af4ed3658dae85d35ace87529543b1dc90e"
+        )]
+        [TestCase(
+            nameof(Philox4x32),
+            64,
+            "12345678-1234-1234-1234-123456789012",
+            "f82ff55a003ccd16f9df838941f99ae064db7fe6b685c8acd55f353d78c49d2f"
         )]
         [TestCase(
             nameof(PhotonSpinRandom),

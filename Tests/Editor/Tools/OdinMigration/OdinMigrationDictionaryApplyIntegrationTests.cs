@@ -31,6 +31,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             nameof(OdinMigrationDictionaryApplyIntegrationTests) + ".Phase";
         private const string BackupKey =
             nameof(OdinMigrationDictionaryApplyIntegrationTests) + ".Backup";
+        private const string CleanupDeadlineKey =
+            nameof(OdinMigrationDictionaryApplyIntegrationTests) + ".CleanupDeadline";
         private const string RetirementKey =
             nameof(OdinMigrationDictionaryApplyIntegrationTests) + ".Retired";
         private const string DeferredFoldersKey =
@@ -116,6 +118,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             SessionState.SetString(DeferredFoldersKey, string.Join("\n", folders));
         }
 #endif
+
+        private static OdinMigrationDictionaryApply ReadApply()
+        {
+            Assert.IsTrue(
+                OdinMigrationTool.TryReadDictionaryApply(
+                    SessionState.GetString(BackupKey, string.Empty),
+                    out OdinMigrationDictionaryApply apply,
+                    out string failure
+                ),
+                failure
+            );
+            return apply;
+        }
+
+        private static OdinMigrationApplyState ReadState(
+            OdinMigrationDictionaryApply apply,
+            out string failure
+        )
+        {
+            Assert.IsTrue(
+                apply.TryReadStatus(out OdinMigrationApplyState state, out failure),
+                failure
+            );
+            return state;
+        }
 
         [OneTimeSetUp]
         public void RemoveStaleRecoveryFolders()
@@ -530,6 +557,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                     yield return new WaitForDomainReload();
                     if (scenario == 3 || scenario == 6)
                     {
+                        /*
+                            Verification, restoration and refresh run on separate editor updates.
+                            WaitForDomainReload requires the reload to have been requested already.
+                        */
+                        OdinMigrationDictionaryApply recovering = ReadApply();
+                        double recoveryDeadline = EditorApplication.timeSinceStartup + 120;
+                        OdinMigrationApplyState recoveryState = ReadState(
+                            recovering,
+                            out string recoveryMessage
+                        );
+                        while (
+                            (
+                                recoveryState == OdinMigrationApplyState.AwaitingImport
+                                || recoveryState == OdinMigrationApplyState.RecoveryRequested
+                            )
+                            && EditorApplication.timeSinceStartup < recoveryDeadline
+                        )
+                        {
+                            yield return null;
+                            recoveryState = ReadState(recovering, out recoveryMessage);
+                        }
+                        Assert.AreEqual(
+                            OdinMigrationApplyState.AwaitingRecoveryImport,
+                            recoveryState,
+                            recoveryMessage
+                        );
                         yield return new WaitForDomainReload();
                     }
                 }
@@ -554,23 +607,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 Assert.IsFalse(EditorApplication.isCompiling, "Compilation remained pending.");
                 Assert.IsFalse(EditorApplication.isUpdating, "Import remained pending.");
             }
-            Assert.IsTrue(
-                OdinMigrationTool.TryReadDictionaryApply(
-                    SessionState.GetString(BackupKey, string.Empty),
-                    out OdinMigrationDictionaryApply completed,
-                    out string statusFailure
-                ),
-                statusFailure
-            );
+            OdinMigrationDictionaryApply completed = ReadApply();
             double completionDeadline = EditorApplication.timeSinceStartup + 120;
             while (!completed.Completed && EditorApplication.timeSinceStartup < completionDeadline)
             {
                 yield return null;
             }
-            Assert.IsTrue(
-                completed.TryReadStatus(out OdinMigrationApplyState state, out statusFailure),
-                statusFailure
-            );
+            OdinMigrationApplyState state = ReadState(completed, out string statusFailure);
             Assert.AreEqual(
                 scenario == 1 || scenario == 3 || scenario == 5 || scenario == 6
                     ? OdinMigrationApplyState.Recovered
@@ -586,6 +629,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 {
                     Assert.IsFalse(string.IsNullOrWhiteSpace(statusFailure));
                     StringAssert.DoesNotContain("cancel", statusFailure.ToLowerInvariant());
+                    StringAssert.Contains(
+                        "retained entry count: " + nameof(OdinMigrationDictionaryAsset.Variations),
+                        statusFailure
+                    );
+                }
+                else
+                {
+                    StringAssert.Contains("cancel", statusFailure.ToLowerInvariant());
                 }
                 Assert.AreEqual(Source, File.ReadAllText(FullPath(SourcePath(folder))));
                 if (4 <= scenario)
@@ -603,6 +654,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                             out OdinMigrationCompiledBinding recoveredBinding
                         )
                     );
+                    Texture2D reference = AssetDatabase.LoadAssetAtPath<Texture2D>(
+                        folder + "/Reference.asset"
+                    );
+                    Assert.IsTrue(reference != null);
                     foreach (
                         OdinMigrationCompiledField field in recoveredBinding.Fields.AsValueEnumerableRequired()
                     )
@@ -618,6 +673,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                         Assert.AreEqual(1, values.Keys.Count);
                         Assert.AreEqual(2, values.Values[0].Count);
                         Assert.IsTrue(values.Values[0][0] != null);
+                        Assert.AreEqual(reference, values.Values[0][0]);
                         Assert.IsTrue(ReferenceEquals(values.Values[0][1], null));
                     }
                 }
@@ -685,91 +741,64 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
         [UnityTearDown]
         public IEnumerator RemoveTemporaryConsumerAndRecoveryFiles()
         {
-            string folder = SessionState.GetString(FolderKey, string.Empty);
-            string backup = SessionState.GetString(BackupKey, string.Empty);
-            if (
-                !string.IsNullOrWhiteSpace(backup)
-                && OdinMigrationTool.TryReadDictionaryApply(
-                    backup,
-                    out OdinMigrationDictionaryApply apply,
-                    out string _
-                )
-                && apply.TryReadStatus(out OdinMigrationApplyState currentState, out string _)
-                && currentState != OdinMigrationApplyState.Verified
-                && currentState != OdinMigrationApplyState.Recovered
-            )
+            if (!string.IsNullOrWhiteSpace(SessionState.GetString(BackupKey, string.Empty)))
             {
-                Assert.IsTrue(apply.TryCancel(out string cancelFailure), cancelFailure);
+                OdinMigrationDictionaryApply apply = ReadApply();
+                OdinMigrationApplyState state = ReadState(apply, out string failure);
+                if (
+                    state != OdinMigrationApplyState.Verified
+                    && state != OdinMigrationApplyState.Recovered
+                )
                 {
-                    yield return null;
-                    double readinessDeadline = EditorApplication.timeSinceStartup + 60;
+                    /*
+                        The coordinator owns restoration. Cancelling a recovery overwrites its
+                        diagnostic and restoring the same bytes twice need not trigger a compile.
+                    */
+                    Assert.AreNotEqual(OdinMigrationApplyState.RecoveryFailed, state, failure);
+                    if (
+                        state != OdinMigrationApplyState.RecoveryRequested
+                        && state != OdinMigrationApplyState.AwaitingRecoveryImport
+                    )
+                    {
+                        Assert.IsTrue(apply.TryCancel(out string cancelFailure), cancelFailure);
+                    }
+                    /*
+                        Unity restores the iterator position across reloads but loses its locals.
+                        Keep one deadline for the entire cleanup.
+                    */
+                    SessionState.SetInt(
+                        CleanupDeadlineKey,
+                        (int)EditorApplication.timeSinceStartup + 120
+                    );
                     while (
-                        (EditorApplication.isCompiling || EditorApplication.isUpdating)
-                        && EditorApplication.timeSinceStartup < readinessDeadline
+                        !apply.Completed
+                        && EditorApplication.timeSinceStartup
+                            < SessionState.GetInt(CleanupDeadlineKey, 0)
                     )
                     {
                         if (EditorApplication.isCompiling)
                         {
-                            yield return new RecompileScripts(false);
+                            yield return new WaitForDomainReload();
+                            apply = ReadApply();
                         }
                         else
                         {
                             yield return null;
                         }
                     }
-                    Assert.IsFalse(EditorApplication.isCompiling, "Compilation remained pending.");
-                    Assert.IsFalse(EditorApplication.isUpdating, "Import remained pending.");
+                    SessionState.EraseInt(CleanupDeadlineKey);
+                    state = ReadState(apply, out failure);
+                    Assert.AreEqual(OdinMigrationApplyState.Recovered, state, failure);
+                    Assert.AreEqual(
+                        Source,
+                        File.ReadAllText(
+                            FullPath(SourcePath(SessionState.GetString(FolderKey, string.Empty)))
+                        )
+                    );
                 }
-                Assert.IsTrue(
-                    OdinMigrationTool.TryRestoreBackup(backup, out string restoreFailure),
-                    restoreFailure
-                );
-                yield return new RecompileScripts();
-                {
-                    yield return null;
-                    double readinessDeadline = EditorApplication.timeSinceStartup + 60;
-                    while (
-                        (EditorApplication.isCompiling || EditorApplication.isUpdating)
-                        && EditorApplication.timeSinceStartup < readinessDeadline
-                    )
-                    {
-                        if (EditorApplication.isCompiling)
-                        {
-                            yield return new RecompileScripts(false);
-                        }
-                        else
-                        {
-                            yield return null;
-                        }
-                    }
-                    Assert.IsFalse(EditorApplication.isCompiling, "Compilation remained pending.");
-                    Assert.IsFalse(EditorApplication.isUpdating, "Import remained pending.");
-                }
-                backup = SessionState.GetString(BackupKey, string.Empty);
-                Assert.IsTrue(
-                    OdinMigrationTool.TryReadDictionaryApply(
-                        backup,
-                        out apply,
-                        out string readFailure
-                    ),
-                    readFailure
-                );
-                double deadline = EditorApplication.timeSinceStartup + 120;
-                while (!apply.Completed && EditorApplication.timeSinceStartup < deadline)
-                {
-                    yield return null;
-                }
-                Assert.IsTrue(
-                    apply.TryReadStatus(
-                        out OdinMigrationApplyState state,
-                        out string recoveryFailure
-                    ),
-                    recoveryFailure
-                );
-                Assert.AreEqual(OdinMigrationApplyState.Recovered, state, recoveryFailure);
             }
-            folder = SessionState.GetString(FolderKey, string.Empty);
 #if !UNITY_6000_6_OR_NEWER
+            string folder = SessionState.GetString(FolderKey, string.Empty);
             if (!string.IsNullOrWhiteSpace(folder) && AssetDatabase.IsValidFolder(folder))
             {
                 string assemblyName = Path.GetFileName(folder);
@@ -869,7 +898,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 }
             }
 #endif
-            backup = SessionState.GetString(BackupKey, string.Empty);
+            string backup = SessionState.GetString(BackupKey, string.Empty);
             if (!string.IsNullOrWhiteSpace(backup) && Directory.Exists(backup))
             {
                 Directory.Delete(backup, true);
