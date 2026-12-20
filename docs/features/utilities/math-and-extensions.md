@@ -1716,6 +1716,12 @@ the value at the same index in `EnumValues.Of(type)`. Both use unsigned numeric 
 differ from source order. Aliases keep separate entries. For example, a dropdown can show both
 names for the same saved value. Call `ToArray()` if you need to sort or edit the labels.
 
+For a menu that follows the order in the enum declaration, use
+`EnumValues.GetNamesInDeclarationOrder(type)`. This cached, read-only view keeps aliases and
+uses reflection order if the runtime cannot read metadata tokens. For example, given
+`enum Priority { High = 2, Low = 1 }`, the menu starts with `High`. The value-aligned
+`GetNames` view starts with `Low`. Use `TryParse` to look up the selected menu name.
+
 `GetNames` checks its argument like `Of`. Use `EnumValues.TryGetNames(type, out var names)`
 when the type might be missing or unsupported. It returns false with an empty span if the
 runtime cannot read both names and values. An enum with no declared names returns true

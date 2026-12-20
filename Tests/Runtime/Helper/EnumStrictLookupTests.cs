@@ -60,6 +60,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void MenuLabelsKeepDeclarationOrderAndAliases()
+        {
+            Type type = typeof(AliasedValues);
+            ReadOnlySpan<string> labels = EnumValues.GetNamesInDeclarationOrder(type);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    nameof(AliasedValues.Negative),
+                    nameof(AliasedValues.First),
+                    nameof(AliasedValues.Alias),
+                },
+                labels.ToArray()
+            );
+            Assert.That(labels == EnumValues.GetNamesInDeclarationOrder(type), Is.True);
+            Assert.That(EnumValues.GetNames(type)[2], Is.EqualTo(nameof(AliasedValues.Negative)));
+            Assert.That(
+                EnumValues.GetNamesInDeclarationOrder(typeof(EmptyValues)).IsEmpty,
+                Is.True
+            );
+        }
+
+        [Test]
         public void DeclaredNamesAndMembershipCoverEveryUnderlyingWidth()
         {
             VerifyDeclaredNames<ByteValues>();

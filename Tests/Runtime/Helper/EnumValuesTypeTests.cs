@@ -25,6 +25,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             ArgumentException exception = (ArgumentException)
                 Assert.Throws(errorType, () => EnumValues.GetNames(enumType));
             Assert.That(exception.ParamName, Is.EqualTo(nameof(enumType)));
+            Assert.Throws(errorType, () => EnumValues.GetNamesInDeclarationOrder(enumType));
             Assert.That(EnumValues.TryGetNames(enumType, out ReadOnlySpan<string> names), Is.False);
             Assert.That(names.IsEmpty, Is.True);
             Assert.That(
@@ -194,6 +195,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Is.True
             );
             Assert.That(EnumValues.GetNames(type).Length, Is.EqualTo(3));
+            Assert.That(EnumValues.GetNamesInDeclarationOrder(type).Length, Is.EqualTo(3));
             bool matched = true;
             GCAssert.DoesNotAllocate(() =>
             {
@@ -201,6 +203,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                     matched
                     && EnumValues.TryGetNames(type, out ReadOnlySpan<string> names)
                     && names == EnumValues.GetNames(type)
+                    && EnumValues.GetNamesInDeclarationOrder(type).Length == 3
                     && EnumValues.TryParseWithFallback(
                         type,
                         "sEcOnD".AsSpan(),

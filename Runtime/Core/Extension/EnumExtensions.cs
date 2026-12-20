@@ -383,8 +383,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         {
             Type type = typeof(T);
             bool isFlags = type.IsDefined(typeof(FlagsAttribute), inherit: false);
-            FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Static);
-            SortFieldsByDeclaration(fields);
+            FieldInfo[] fields = EnumValues.GetFieldsInDeclarationOrder(type);
             int fieldCount = fields.Length;
             T[] fieldValues = new T[fieldCount];
             for (int i = 0; i < fieldCount; ++i)
@@ -879,22 +878,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             return (int)mask + 1;
-        }
-
-        private static void SortFieldsByDeclaration(FieldInfo[] fields)
-        {
-            try
-            {
-                Array.Sort(fields, CompareFieldDeclaration);
-            }
-            catch (Exception exception)
-                when (exception is NotSupportedException || exception is InvalidOperationException)
-            { }
-        }
-
-        private static int CompareFieldDeclaration(FieldInfo left, FieldInfo right)
-        {
-            return left.MetadataToken.CompareTo(right.MetadataToken);
         }
     }
 

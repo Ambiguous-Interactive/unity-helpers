@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
+    using System.Reflection;
 
     /// <summary>Provides cached names, values and parsing for an enum known by its runtime type.</summary>
     public static class EnumValues
@@ -18,6 +19,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         > Metadata = new();
         private static readonly Func<Type, (string[] Names, object[] Values)> CreateMetadata =
             ReadMetadata;
+        private static readonly ConcurrentDictionary<Type, string[]> DeclarationNames = new();
+        private static readonly Func<Type, string[]> CreateDeclarationNames = ReadDeclarationNames;
 
         /// <summary>Gets the shared values in unsigned numeric order, retaining aliases.</summary>
         /// <param name="enumType">The enum type to read.</param>
@@ -51,6 +54,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             Type type = RequireEnumType(enumType);
             return Metadata.GetOrAdd(type, CreateMetadata).Names;
+        }
+
+        /// <summary>Gets the cached names in declaration order, including aliases.</summary>
+        /// <param name="enumType">The enum type to read.</param>
+        /// <returns>A shared read-only view in metadata order, or reflection order when tokens are unavailable.</returns>
+        /// <remarks>Use <see cref="GetNames"/> when pairing names by index with <see cref="Of"/>.</remarks>
+        /// <exception cref="ArgumentNullException">The type is null.</exception>
+        /// <exception cref="ArgumentException">The type is not an enum.</exception>
+        /// <exception cref="InvalidOperationException">The runtime cannot provide matching enum fields and values.</exception>
+        public static ReadOnlySpan<string> GetNamesInDeclarationOrder(Type enumType)
+        {
+            Type type = RequireEnumType(enumType);
+            return DeclarationNames.GetOrAdd(type, CreateDeclarationNames);
         }
 
         /// <summary>Tries to read the cached names in the same order as <see cref="Of"/>.</summary>
@@ -136,6 +152,23 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        internal static FieldInfo[] GetFieldsInDeclarationOrder(Type type)
+        {
+            const BindingFlags Flags = BindingFlags.Public | BindingFlags.Static;
+            FieldInfo[] fields = type.GetFields(Flags);
+            try
+            {
+                Array.Sort(fields, CompareFieldDeclaration);
+                return fields;
+            }
+            catch (Exception exception)
+                when (exception is NotSupportedException || exception is InvalidOperationException)
+            {
+                // Sorting may have moved some fields before the runtime rejected a token.
+                return type.GetFields(Flags);
+            }
+        }
+
         internal static bool TryParseDeclaredName<T>(
             ReadOnlySpan<char> name,
             StringComparison comparison,
@@ -212,6 +245,30 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 text = text.Slice(comma + 1);
             }
             return true;
+        }
+
+        private static int CompareFieldDeclaration(FieldInfo left, FieldInfo right)
+        {
+            return left.MetadataToken.CompareTo(right.MetadataToken);
+        }
+
+        private static string[] ReadDeclarationNames(Type enumType)
+        {
+            // Only publish menu labels for types whose values the parser can read.
+            int count = Metadata.GetOrAdd(enumType, CreateMetadata).Names.Length;
+            FieldInfo[] fields = GetFieldsInDeclarationOrder(enumType);
+            if (fields.Length != count)
+            {
+                throw new InvalidOperationException(
+                    "Enum fields and names have different lengths."
+                );
+            }
+            string[] names = new string[count];
+            for (int index = 0; index < count; ++index)
+            {
+                names[index] = fields[index].Name;
+            }
+            return names;
         }
 
         private static Type RequireEnumType(Type enumType)

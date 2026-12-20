@@ -101,6 +101,9 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         {
             Type type = CreateEnum("Signed", underlyingType, false, -1, 0, 1);
             Type delegated = new TypeDelegator(type);
+            ReadOnlySpan<string> labels = EnumValues.GetNamesInDeclarationOrder(delegated);
+            CollectionAssert.AreEqual(new[] { "V0", "V1", "V2" }, labels.ToArray());
+            Assert.That(labels == EnumValues.GetNamesInDeclarationOrder(type), Is.True);
             Assert.That(EnumValues.TryGetNames(delegated, out ReadOnlySpan<string> names), Is.True);
             string[] expected = Enum.GetNames(type);
             CollectionAssert.AreEqual(expected, names.ToArray());
@@ -164,6 +167,10 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         {
             Type type = CreateEnum("Boolean", typeof(bool), false, 0, 1);
             Assert.Throws<InvalidOperationException>(() => Enum.GetValues(type));
+            Assert.Throws<InvalidOperationException>(() => EnumValues.GetNames(type));
+            Assert.Throws<InvalidOperationException>(() =>
+                EnumValues.GetNamesInDeclarationOrder(type)
+            );
             Assert.That(EnumValues.TryGetNames(type, out ReadOnlySpan<string> names), Is.False);
             Assert.That(names.IsEmpty, Is.True);
             Assert.That(
