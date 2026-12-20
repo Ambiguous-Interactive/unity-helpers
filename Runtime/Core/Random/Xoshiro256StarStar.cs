@@ -188,6 +188,15 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             EnsureNonZeroState();
         }
 
+        private Xoshiro256StarStar(Xoshiro256StarStar source)
+            : base(source)
+        {
+            _s0 = source._s0;
+            _s1 = source._s1;
+            _s2 = source._s2;
+            _s3 = source._s3;
+        }
+
         private static bool TryReadStatePayload(
             IReadOnlyList<byte> payload,
             out ulong s2,
@@ -250,7 +259,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override IRandom Copy()
         {
-            return new Xoshiro256StarStar(InternalState);
+            return new Xoshiro256StarStar(this);
         }
 
         public override bool Equals(object obj)

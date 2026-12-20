@@ -199,6 +199,16 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             }
         }
 
+        private IllusionFlow(IllusionFlow source)
+            : base(source)
+        {
+            _a = source._a;
+            _b = source._b;
+            _c = source._c;
+            _d = source._d;
+            _e = source._e;
+        }
+
         private static bool TryReadStatePayload(RandomState state, out uint value)
         {
             IReadOnlyList<byte> payload = state.PayloadBytes;
@@ -294,7 +304,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override IRandom Copy()
         {
-            return new IllusionFlow(InternalState);
+            return new IllusionFlow(this);
         }
     }
 }

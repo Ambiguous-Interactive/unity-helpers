@@ -199,6 +199,17 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             RestoreCommonState(internalState);
         }
 
+        private PhotonSpinRandom(PhotonSpinRandom source)
+            : base(source)
+        {
+            _a = source._a;
+            _b = source._b;
+            _c = source._c;
+            _index = source._index;
+            _hasPrimed = source._hasPrimed;
+            Array.Copy(source._elements, _elements, BlockSize);
+        }
+
         public override uint NextUint()
         {
             if (BlockSize <= _index)
@@ -225,7 +236,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override IRandom Copy()
         {
-            return new PhotonSpinRandom(InternalState);
+            return new PhotonSpinRandom(this);
         }
 
         public override bool Equals(object obj)

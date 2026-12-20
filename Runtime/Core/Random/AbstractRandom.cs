@@ -227,6 +227,16 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             _guidBytes = new byte[GuidByteCount];
         }
 
+        internal AbstractRandom(AbstractRandom source)
+            : this()
+        {
+            _cachedGaussian = source._cachedGaussian;
+            _bitBuffer = source._bitBuffer;
+            _bitCount = source._bitCount;
+            _byteBuffer = source._byteBuffer;
+            _byteCount = source._byteCount;
+        }
+
         public static void SetUuidV4Bits(byte[] bytes)
         {
             if (bytes == null || bytes.Length < GuidByteCount)

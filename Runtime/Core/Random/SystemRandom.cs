@@ -144,6 +144,14 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             EnsureValidIndices();
         }
 
+        private SystemRandom(SystemRandom source)
+            : base(source)
+        {
+            _inext = source._inext;
+            _inextp = source._inextp;
+            Array.Copy(source._seedArray, _seedArray, SeedArraySize);
+        }
+
         public override int Next()
         {
             int localINext = _inext;
@@ -222,9 +230,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override IRandom Copy()
         {
-            SystemRandom copy = new(InternalState);
-            Array.Copy(_seedArray, copy._seedArray, _seedArray.Length);
-            return copy;
+            return new SystemRandom(this);
         }
 
         protected override void OnAfterDeserialization()

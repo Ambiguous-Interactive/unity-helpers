@@ -157,6 +157,14 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             RestoreCommonState(internalState);
         }
 
+        private StormDropRandom(StormDropRandom source)
+            : base(source)
+        {
+            _a = source._a;
+            _b = source._b;
+            Array.Copy(source._elements, _elements, ElementCount);
+        }
+
         public override uint NextUint()
         {
             unchecked
@@ -187,7 +195,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override IRandom Copy()
         {
-            return new StormDropRandom(InternalState);
+            return new StormDropRandom(this);
         }
 
         public bool Equals(StormDropRandom other)

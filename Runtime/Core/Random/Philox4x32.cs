@@ -164,6 +164,15 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             RestorePartialBlock();
         }
 
+        private Philox4x32(Philox4x32 source)
+            : base(source)
+        {
+            _key = source._key;
+            _stream = source._stream;
+            _index = source._index;
+            _block = source._block;
+        }
+
         /// <summary>Returns a 32-bit word without generating earlier words or changing any state.</summary>
         /// <param name="key">The 64-bit Philox key.</param>
         /// <param name="stream">The upper 64 bits of the block counter.</param>
@@ -262,7 +271,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         /// <inheritdoc />
         public override IRandom Copy()
         {
-            return new Philox4x32(InternalState);
+            return new Philox4x32(this);
         }
 
         /// <inheritdoc />
