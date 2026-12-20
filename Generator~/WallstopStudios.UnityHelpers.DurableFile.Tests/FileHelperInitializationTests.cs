@@ -140,10 +140,18 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             CollectionAssert.AreEqual(new[] { _destination }, Directory.GetFiles(_directory));
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
+        [TestCase("!", 0, true, true)]
+        [TestCase("!", 0, false, true)]
+        [TestCase("!", 63, true, true)]
+        [TestCase("!", 64, true, false)]
+        [TestCase("A", 62, true, true)]
         [Platform("Linux")]
-        public void InitializeAtPathLimitPreservesOccupiedStagingNames(bool occupied)
+        public void InitializeAtPathLimitPreservesOccupiedStagingNames(
+            string filename,
+            int occupiedCount,
+            bool readable,
+            bool expected
+        )
         {
             const int linuxPathLimit = 4096;
             // Leave room for just a separator, a one-byte filename and the terminator.
@@ -157,14 +165,22 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 remaining -= length + 1;
             }
             Directory.CreateDirectory(parent);
-            string destination = Path.Combine(parent, "!");
+            string destination = Path.Combine(parent, filename);
             const string alphabet =
                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-            if (occupied)
+            string occupied = alphabet
+                .Replace(filename, string.Empty, StringComparison.OrdinalIgnoreCase)
+                .Substring(0, occupiedCount);
+            foreach (char name in occupied)
             {
-                foreach (char name in alphabet)
+                string sibling = Path.Combine(parent, name.ToString());
+                if (name == '0')
                 {
-                    RealFile.WriteAllText(Path.Combine(parent, name.ToString()), name.ToString());
+                    Directory.CreateDirectory(sibling);
+                }
+                else
+                {
+                    RealFile.WriteAllText(sibling, name.ToString());
                 }
             }
 
@@ -172,34 +188,59 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             SimulatedFile.BeforeExists = path =>
             {
                 string name = Path.GetFileName(path);
-                if (name.Length == 1 && name[0] != '!')
+                if (name.Length == 1 && name[0] != filename[0])
                 {
                     ++stageProbes;
                 }
             };
 
-            bool created = FileHelper.InitializePath(destination, new byte[] { 7 });
-            Assert.AreEqual(!occupied, created);
+            UnixFileMode permissions = RealFile.GetUnixFileMode(parent);
+            bool created;
+            try
+            {
+                if (!readable)
+                {
+                    RealFile.SetUnixFileMode(
+                        parent,
+                        UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                    );
+                }
+                created = FileHelper.InitializePath(destination, new byte[] { 7 });
+            }
+            finally
+            {
+                RealFile.SetUnixFileMode(parent, permissions);
+            }
+            Assert.AreEqual(expected, created);
             Assert.AreEqual(
                 0,
                 stageProbes,
                 "A rejected exclusive open must not probe another stage."
             );
-            if (occupied)
+            if (created)
             {
-                Assert.IsFalse(RealFile.Exists(destination));
-                foreach (char name in alphabet)
-                {
-                    Assert.AreEqual(
-                        name.ToString(),
-                        RealFile.ReadAllText(Path.Combine(parent, name.ToString()))
-                    );
-                }
+                CollectionAssert.AreEqual(new byte[] { 7 }, RealFile.ReadAllBytes(destination));
             }
             else
             {
-                CollectionAssert.AreEqual(new byte[] { 7 }, RealFile.ReadAllBytes(destination));
-                CollectionAssert.AreEqual(new[] { destination }, Directory.GetFiles(parent));
+                Assert.IsFalse(RealFile.Exists(destination));
+            }
+
+            Assert.AreEqual(
+                occupiedCount + (created ? 1 : 0),
+                Directory.GetFileSystemEntries(parent).Length
+            );
+            foreach (char name in occupied)
+            {
+                string sibling = Path.Combine(parent, name.ToString());
+                if (name == '0')
+                {
+                    Assert.IsTrue(Directory.Exists(sibling));
+                }
+                else
+                {
+                    Assert.AreEqual(name.ToString(), RealFile.ReadAllText(sibling));
+                }
             }
         }
 

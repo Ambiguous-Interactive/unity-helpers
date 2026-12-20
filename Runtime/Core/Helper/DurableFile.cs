@@ -1664,13 +1664,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             else
             {
-                // A path-limit initializer can have just one character available.
-                string compact = Convert
-                    .ToBase64String(identifier.ToByteArray())
-                    .TrimEnd('=')
-                    .Replace('+', '-')
-                    .Replace('/', '_');
-                name = compact.Substring(0, Math.Min(filename.Length, compact.Length));
+                name = SelectCompactStagingName(path, filename, identifier);
             }
             if (string.Equals(name, filename, StringComparison.OrdinalIgnoreCase))
             {
@@ -1684,6 +1678,76 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             FileStream stream = OpenStagingStream(candidate, useAsync);
             stagedPath = candidate;
             return stream;
+        }
+
+        // Only a Unix initializer whose lock exceeds the path limit needs a compact name.
+        private static string SelectCompactStagingName(
+            string path,
+            string filename,
+            Guid identifier
+        )
+        {
+            byte[] bytes = identifier.ToByteArray();
+            string compact = Convert
+                .ToBase64String(bytes)
+                .TrimEnd('=')
+                .Replace('+', '-')
+                .Replace('/', '_');
+            if (compact.Length <= filename.Length)
+            {
+                return compact;
+            }
+
+            /*
+                The parent can leave just one byte. Exclude siblings in one directory pass.
+                Two spares keep all 64 choices when reserving both cases of the destination.
+                Only CreateNew grants ownership, even if the directory changes during the scan.
+            */
+            const int choiceCount = 64;
+            const string alphabet =
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_+~";
+            string suffix = compact.Substring(1, filename.Length - 1);
+            string available = alphabet;
+            if (filename.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                available = available.Replace(
+                    filename.Substring(0, 1),
+                    string.Empty,
+                    StringComparison.OrdinalIgnoreCase
+                );
+            }
+            available = available.Substring(0, choiceCount);
+            StringComparison comparison = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            try
+            {
+                foreach (
+                    string sibling in Directory.EnumerateFileSystemEntries(
+                        Path.GetDirectoryName(path)
+                    )
+                )
+                {
+                    string name = Path.GetFileName(sibling);
+                    if (name.Length == filename.Length && name.EndsWith(suffix, comparison))
+                    {
+                        available = available.Replace(
+                            name.Substring(0, 1),
+                            string.Empty,
+                            comparison
+                        );
+                        if (available.Length == 0)
+                        {
+                            throw new IOException("No compact staging name is available.");
+                        }
+                    }
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // A write-only parent can still permit exclusive creation.
+            }
+            return available[bytes[0] % available.Length] + suffix;
         }
 
         // A hard link is also exclusive and covers volumes that reject the rename flag.
