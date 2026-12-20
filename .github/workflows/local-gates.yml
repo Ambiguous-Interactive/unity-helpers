@@ -163,8 +163,14 @@ jobs:
           set -euo pipefail
           timeout_version="$(timeout --version)"
           if [[ "$timeout_version" != *"(GNU coreutils)"* ]]; then
-            sudo timeout --kill-after=5s 60s apt-get update -qq
-            sudo timeout --kill-after=5s 60s apt-get install -y --no-install-recommends gnu-coreutils
+            # GNU coreutils comes from Ubuntu. Leave third-party feeds and their cached lists alone.
+            ubuntu_only=(
+              -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
+              -o Dir::Etc::sourceparts=-
+              -o APT::Get::List-Cleanup=false
+            )
+            sudo timeout --kill-after=5s 60s apt-get "${ubuntu_only[@]}" update -qq --error-on=any
+            sudo timeout --kill-after=5s 60s apt-get "${ubuntu_only[@]}" install -y --no-install-recommends gnu-coreutils
             gnu_timeout="$(command -v gnutimeout)"
             gnu_tools="$RUNNER_TEMP/unity-helpers-gnu-tools"
             mkdir -p "$gnu_tools"
