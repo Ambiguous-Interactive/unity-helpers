@@ -29,6 +29,7 @@ NAMES = [
     "IllusionFlow",
     "LinearCongruentialGenerator",
     "PcgRandom",
+    "Philox4x32",
     "PhotonSpinRandom",
     "RomuDuo",
     "Sfc64Random",

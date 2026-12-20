@@ -15,12 +15,11 @@ dotnet run --project Generator~/WallstopStudios.UnityHelpers.RandomQuality \
 
 `--width 64` emits `NextUlong()` draws for `RNG_test stdin64` instead of `NextUint()` draws for
 `stdin32`. It exists because `NextUlong` is not `NextUint` rearranged on every generator:
-`BlastCircuitRandom`, `RomuDuo`, `SplitMix64`, `WyRandom` and `Xoshiro256StarStar` answer it from one
+`BlastCircuitRandom`, `RomuDuo`, `Sfc64Random`, `SplitMix64`, `WyRandom` and `Xoshiro256StarStar` answer it from one
 raw 64-bit word, so half of that word reaches a caller only through `NextDouble` and `NextLong` and
 appears in no 32-bit stream. The scheduled workflow and
-[`expected-outcomes.json`](../../scripts/random-quality/expected-outcomes.json) cover the 32-bit
-width only; the 64-bit width is a manual instrument, tracked on
-[#544](https://github.com/Ambiguous-Interactive/unity-helpers/issues/544).
+[`expected-outcomes.json`](../../scripts/random-quality/expected-outcomes.json) cover both widths in
+PractRand. TestU01 consumes the 32-bit stream.
 
 Use `--list` for the explicit generator inventory. `UnityRandom` is deliberately absent because its
 state belongs to a live Unity player; the standalone host cannot reproduce that engine-owned stream.
@@ -28,6 +27,18 @@ state belongs to a live Unity player; the standalone host cannot reproduce that 
 `IRandom` implementation. Unity runtime tests cover its numeric behavior; this host exposes managed
 streams that external batteries can consume without Unity collections.
 The weak generators remain in the inventory as expected-failure controls.
+
+## Philox vector provenance
+
+The `Philox4x32` entries in
+[`raw-stream-vectors.json`](../../scripts/random-quality/raw-stream-vectors.json) come from the
+[pinned C++ Random123 implementation](https://github.com/DEShawResearch/random123/blob/9545ff6413f258be2f04c1d319d99aaef7521150/include/Random123/philox.h).
+To reproduce each 1 MiB stream, read the seed's `Guid.ToByteArray()` as four little-endian
+32-bit integers. Use the first pair as the key. For block numbers 0 through 65,535, call
+`r123::Philox4x32()` with counter `{block, 0, seed[2], seed[3]}` and that key.
+Write each block's words little-endian in order 0, 1, 2, 3 for width 32 and 1, 0, 3, 2 for
+width 64. The latter order follows from putting the first word in the high half of each
+`NextUlong()` result before emitting its low byte first.
 
 ## Scheduled battery runs
 

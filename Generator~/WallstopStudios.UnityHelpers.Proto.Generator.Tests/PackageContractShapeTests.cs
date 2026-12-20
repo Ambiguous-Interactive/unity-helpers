@@ -67,6 +67,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             ["Cache`1"] = typeof(CacheHolderShape.CacheShape<>),
             ["AbstractRandom"] = typeof(RandomBaseShape),
             ["PcgRandom"] = typeof(RandomLeafShape),
+            ["Philox4x32"] = typeof(RandomLeafShape),
             ["XorShiftRandom"] = typeof(RandomLeafShape),
             ["XoroShiroRandom"] = typeof(RandomLeafShape),
             ["UnityRandom"] = typeof(RandomLeafShape),

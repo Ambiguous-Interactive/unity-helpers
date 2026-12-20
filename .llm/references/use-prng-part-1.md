@@ -11,7 +11,7 @@
 ```csharp
 using WallstopStudios.UnityHelpers.Core.Random;
 
-// Thread-local default (IllusionFlow) - fastest, recommended
+// Thread-local default (Xoshiro256StarStar)
 float value = PRNG.Instance.NextFloat();
 int roll = PRNG.Instance.Next(1, 7);  // 1-6 inclusive
 ```
@@ -20,26 +20,12 @@ int roll = PRNG.Instance.Next(1, 7);  // 1-6 inclusive
 
 ## Available PRNGs
 
-| PRNG                          | Speed | Quality | Notes                        |
-| ----------------------------- | ----- | ------- | ---------------------------- |
-| `IllusionFlow`                | ★★★★★ | ★★★★★   | Default, best all-around     |
-| `PcgRandom`                   | ★★★★★ | ★★★★★   | PCG algorithm, excellent     |
-| `XorShiftRandom`              | ★★★★★ | ★★★★    | Classic, very fast           |
-| `XoroShiroRandom`             | ★★★★★ | ★★★★★   | xoroshiro128+, high quality  |
-| `SplitMix64`                  | ★★★★★ | ★★★★    | Good for seeding             |
-| `RomuDuo`                     | ★★★★★ | ★★★★    | Fast, small state            |
-| `WyRandom`                    | ★★★★★ | ★★★★★   | wyrand, excellent            |
-| `SquirrelRandom`              | ★★★★  | ★★★★    | Noise-based                  |
-| `FlurryBurstRandom`           | ★★★★  | ★★★★    | Burst-compatible             |
-| `PhotonSpinRandom`            | ★★★★  | ★★★★    | Novel algorithm              |
-| `StormDropRandom`             | ★★★★  | ★★★★    | Novel algorithm              |
-| `WaveSplatRandom`             | ★★★★  | ★★★★    | Novel algorithm              |
-| `BlastCircuitRandom`          | ★★★★  | ★★★★    | Novel algorithm              |
-| `LinearCongruentialGenerator` | ★★★   | ★★      | Simple LCG                   |
-| `DotNetRandom`                | ★★★   | ★★★     | Wraps System.Random          |
-| `SystemRandom`                | ★★★   | ★★★     | Wraps System.Random          |
-| `UnityRandom`                 | ★★    | ★★★     | Wraps UnityEngine.Random     |
-| `WDoomRandom`                 | ★★★★★ | ★       | Index-into-array, period 256 |
+Consult the [generator table](../../docs/features/utilities/random-generators.md#available-generators)
+for each generator's quality, period and intended use. Use `PRNG.Instance` for ordinary sequential
+draws. Use `Philox4x32.Draw(key, stream, index)` to replay one 32-bit word by address regardless of
+execution order. A `new Philox4x32(key, stream, index)` adapter starts with that same word.
+See [indexed replay](../../docs/features/utilities/random-generators.md#replaying-indexed-draws)
+for the key, stream and counter mapping.
 
 ---
 

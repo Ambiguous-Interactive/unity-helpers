@@ -21,6 +21,7 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
             nameof(IllusionFlow),
             nameof(LinearCongruentialGenerator),
             nameof(PcgRandom),
+            nameof(Philox4x32),
             nameof(PhotonSpinRandom),
             nameof(RomuDuo),
             nameof(Sfc64Random),
@@ -117,6 +118,9 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
                     return true;
                 case nameof(PcgRandom):
                     random = new PcgRandom(seed);
+                    return true;
+                case nameof(Philox4x32):
+                    random = new Philox4x32(seed);
                     return true;
                 case nameof(PhotonSpinRandom):
                     random = new PhotonSpinRandom(seed);

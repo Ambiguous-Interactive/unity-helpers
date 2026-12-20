@@ -77,6 +77,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 new LinearCongruentialGenerator(Seed)
             );
             yield return Entry(nameof(PcgRandom), () => new PcgRandom(Seed));
+            yield return Entry(nameof(Philox4x32), () => new Philox4x32(Seed));
             yield return Entry(nameof(PhotonSpinRandom), () => new PhotonSpinRandom(Seed));
             yield return Entry(nameof(RomuDuo), () => new RomuDuo(Seed));
             yield return Entry(nameof(Sfc64Random), () => new Sfc64Random(Seed));

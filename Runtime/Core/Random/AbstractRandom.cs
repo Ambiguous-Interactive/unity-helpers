@@ -144,6 +144,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 #endif
 #if !WALLSTOP_PROTO_ONLY
     [ProtoInclude(120, typeof(Sfc64Random))]
+    [ProtoInclude(121, typeof(Philox4x32))]
 #endif
     public abstract partial class AbstractRandom : IRandom
     {

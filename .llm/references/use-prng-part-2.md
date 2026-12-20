@@ -4,21 +4,17 @@
 
 ## Seeded Randomness
 
-For reproducible results:
+Construct a generator of the same type with the same seed to repeat its draws. Save
+`InternalState` to resume midstream. For stateless access use a stable numeric key and
+a separate stream ID for each system.
 
 ```csharp
-// Create new instance with seed
-IRandom seededRandom = new IllusionFlow(12345UL);
+IRandom seeded = new PcgRandom(12345L);
+uint first = seeded.NextUint();
+IRandom resumed = new PcgRandom(seeded.InternalState);
+uint second = resumed.NextUint();
 
-// Or set seed on existing instance
-IRandom random = new PcgRandom();
-random.SetSeed(12345UL);
-
-// String-based seeding (hashes the string)
-random.SetSeed("my-level-seed");
-
-// All subsequent calls produce same sequence
-float a = random.NextFloat();  // Always same value for same seed
+uint replay = Philox4x32.Draw(key: 12345, stream: 7, index: 23);
 ```
 
 ---
@@ -86,7 +82,8 @@ float value = PRNG.Instance.NextFloat();
 
 | Use Case              | Recommended PRNG                           |
 | --------------------- | ------------------------------------------ |
-| General purpose       | `PRNG.Instance` (IllusionFlow)             |
+| General purpose       | `PRNG.Instance` (`Xoshiro256StarStar`)      |
+| Indexed replay        | `Philox4x32.Draw(key, stream, index)`       |
 | Procedural generation | `PcgRandom` or `XoroShiroRandom`           |
 | Seeding other PRNGs   | `SplitMix64`                               |
 | Burst jobs            | `FlurryBurstRandom`                        |

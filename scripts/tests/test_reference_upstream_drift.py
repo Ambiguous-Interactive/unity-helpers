@@ -62,6 +62,7 @@ def test_live_manifest(manifest: dict[str, object]) -> None:
         "NativePcgRandom",
         "PcgRandom",
         "PerlinNoise",
+        "Philox4x32",
         "PhotonSpinRandom",
         "RomuDuo",
         "Sfc64Random",
