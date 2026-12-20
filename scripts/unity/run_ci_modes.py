@@ -72,6 +72,10 @@ class Mode:
         return self.output_prefix + self.name
 
     @property
+    def builds_player(self) -> bool:
+        return self.name in ("standalone", "proto_only")
+
+    @property
     def outcome_key(self) -> str:
         if self.name in ("editmode_isolated", "editmode_shard"):
             return self.output_prefix + "editmode"
@@ -1264,6 +1268,7 @@ def run(
     output: Path | None,
     started_at: float | None = None,
     max_workers: int = MAX_CONCURRENT_WORKERS,
+    isolate_player_builds: bool = False,
     independent_outcomes: bool = False,
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
@@ -1583,7 +1588,13 @@ def run(
                     active_phase_gate = (candidate, invocation)
                     active_phase_gate_started = clock()
 
-            pending = sorted(modes, key=lambda mode: WORKER_PRIORITY.index(mode.name))
+            pending = sorted(
+                modes,
+                key=lambda mode: (
+                    isolate_player_builds and mode.builds_player,
+                    WORKER_PRIORITY.index(mode.name),
+                ),
+            )
             # Each mode key enters this set the first time an ended worker is judged for a
             # UDS repair, whatever the verdict, so its log is scanned and its store considered
             # exactly once and a replacement's failure can never queue a second repair.
@@ -1816,8 +1827,16 @@ def run(
                 while pending:
                     # Count exits wait() has recorded, so a slot frees only after the
                     # finished worker's end time is stamped and the receipt never overlaps.
-                    active = sum(worker.ended is None for worker in workers)
-                    if active >= max_workers:
+                    active = [worker.mode for worker in workers if worker.ended is None]
+                    if len(active) >= max_workers:
+                        return True
+                    # Native compilers can starve unrelated editors (#1190). Check both
+                    # directions because a repair can move to the front of the queue.
+                    if (
+                        isolate_player_builds
+                        and active
+                        and (pending[0].builds_player or any(mode.builds_player for mode in active))
+                    ):
                         return True
                     if started + timeout <= clock():
                         stamp_worker_exits()
@@ -2043,6 +2062,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--max-workers", type=int, choices=range(1, 6), default=MAX_CONCURRENT_WORKERS
     )
+    parser.add_argument(
+        "--isolate-player-builds",
+        action="store_true",
+        help="Run editor tests in parallel, then run each Standalone worker alone.",
+    )
     parser.add_argument("--timeout-seconds", type=float, default=1800)
     parser.add_argument("--artifacts-root", type=Path, default=ROOT / ".artifacts/unity")
     args = parser.parse_args(argv)
@@ -2128,6 +2152,7 @@ def main(argv: list[str] | None = None) -> int:
                 else None,
                 started_at=controller_started,
                 max_workers=args.max_workers,
+                isolate_player_builds=args.isolate_player_builds,
                 independent_outcomes=args.with_single_threaded,
             )
     except KeyboardInterrupt:
