@@ -360,7 +360,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     _phase = Phase.Seal;
                     break;
                 case Phase.Seal:
-                    Directory.Move(_staging, _journal);
+                    DurableFile.MoveExclusively(_staging, _journal, directory: true);
                     _phase = Phase.FlushJournal;
                     break;
                 case Phase.FlushJournal:
@@ -395,7 +395,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     _phase = Phase.Retire;
                     break;
                 case Phase.Retire:
-                    Directory.Move(_journal, _retired);
+                    DurableFile.MoveExclusively(_journal, _retired, directory: true);
                     _phase = Phase.FlushRetirement;
                     break;
                 case Phase.FlushRetirement:
@@ -711,7 +711,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             VerifyDestinations(restore: false);
             string temporary = Path.Combine(_journal, "commit-stage");
             WriteData(temporary, Encoding.ASCII.GetBytes(_manifestDigest));
-            File.Move(temporary, Path.Combine(_journal, CommitName));
+            DurableFile.MoveStage(temporary, Path.Combine(_journal, CommitName));
         }
 
         private void VerifyDestinations(bool restore)

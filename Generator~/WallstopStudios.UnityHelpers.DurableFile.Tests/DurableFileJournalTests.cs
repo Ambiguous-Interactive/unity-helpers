@@ -350,6 +350,38 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             Assert.IsTrue(RealFile.Exists(Path.Combine(journal, "0.before")));
         }
 
+        [TestCase(4, false)]
+        [TestCase(ReplacedCreatedAndDeleted, true)]
+        [TestCase(CommitMarkerPublished - 1, false)]
+        public void NewSaveRestoredFileAndCommitMarkerAvoidManagedCopyFallback(
+            int completedSteps,
+            bool recover
+        )
+        {
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                journal.BeginWrite(Changes());
+                for (int step = 0; step < completedSteps; ++step)
+                {
+                    Assert.IsTrue(journal.Advance());
+                }
+                if (!recover)
+                {
+                    SimulatedFile.RejectMove = true;
+                    Complete(journal);
+                }
+            }
+
+            if (recover)
+            {
+                SimulatedFile.RejectMove = true;
+                using DurableFileJournal recovery = DurableFileJournal.Open(_root);
+                Complete(recovery);
+            }
+            AssertSaveSet(committed: !recover);
+            AssertWorkspaceClean();
+        }
+
         [Test]
         public void WritesFrozenVersionOneRecordsForReplacementCreationAndDeletion()
         {

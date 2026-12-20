@@ -621,8 +621,21 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         }
 
         [Test]
+        public void UnqualifiedPlatformRetainsManagedMoveForOrdinaryCreation()
+        {
+            RuntimeInformation.SimulatedPlatform = OSPlatform.Create("Unsupported");
+
+            DurableFile.Swap(_source, _destination);
+
+            Assert.AreEqual(1, SimulatedFile.MoveCalls);
+            Assert.IsFalse(RealFile.Exists(_source));
+            CollectionAssert.AreEqual(ReplacementBytes, RealFile.ReadAllBytes(_destination));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         [Platform("Linux")]
-        public void SidecarMoveRefusesCrossFilesystemCopyDelete()
+        public void PublicationRefusesCrossFilesystemCopyDelete(bool sidecars)
         {
             const string sharedMemory = "/dev/shm";
             if (!Directory.Exists(sharedMemory))
@@ -646,14 +659,24 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             try
             {
                 string destination = Path.Combine(parent, "player.save");
-                Assert.IsFalse(
-                    DurableFile.TryMoveWithSidecars(
-                        _source,
-                        destination,
-                        Array.Empty<string>(),
-                        out Exception error
-                    )
-                );
+                Exception error;
+                if (sidecars)
+                {
+                    Assert.IsFalse(
+                        DurableFile.TryMoveWithSidecars(
+                            _source,
+                            destination,
+                            Array.Empty<string>(),
+                            out error
+                        )
+                    );
+                }
+                else
+                {
+                    error = Assert.Throws<IOException>(() =>
+                        DurableFile.Swap(_source, destination)
+                    );
+                }
                 StringAssert.Contains("OS error 18", error.Message);
                 CollectionAssert.AreEqual(ReplacementBytes, RealFile.ReadAllBytes(_source));
                 Assert.IsEmpty(Directory.GetFiles(parent));
@@ -846,7 +869,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 RealFile.ReadAllBytes(_destination)
             );
             Assert.AreEqual(existingDestination ? 1 : 0, SimulatedFile.ReplacementCalls);
-            Assert.AreEqual(existingDestination ? 0 : 1, SimulatedFile.MoveCalls);
+            Assert.AreEqual(0, SimulatedFile.MoveCalls);
             Assert.AreEqual(0, SimulatedFile.DestinationDeleteCalls);
             AssertPublicationCleanup();
             CollectionAssert.AreEquivalent(
@@ -871,7 +894,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 RealFile.ReadAllBytes(_destination)
             );
             Assert.AreEqual(0, SimulatedFile.ReplacementCalls);
-            Assert.AreEqual(1, SimulatedFile.MoveCalls);
+            Assert.AreEqual(0, SimulatedFile.MoveCalls);
             Assert.AreEqual(0, SimulatedFile.DestinationDeleteCalls);
             AssertPublicationCleanup();
         }

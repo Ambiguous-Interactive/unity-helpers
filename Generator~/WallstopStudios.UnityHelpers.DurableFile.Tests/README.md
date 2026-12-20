@@ -13,7 +13,9 @@ The test-local `RuntimeInformation` forwards platform queries to the host by def
 failure cases select the Windows branch and model the on-disk outcomes that Microsoft documents
 for replacement errors 1176 and 1177. Tests perform real staging writes,
 flushes, ownership acquisition, cleanup, supported replacement, and creation on the host filesystem.
-These capability failures are controlled simulations, not evidence that a Unity player or native
+The Linux cross-mount test checks that a stage cannot become a direct copy at the destination.
+The journal tests also refuse managed file moves while publishing a new save, rolling back a deletion
+and publishing the commit marker. These capability failures are controlled simulations, not evidence that a Unity player or native
 filesystem rejects atomic replacement.
 
 `MathDependency` supplies only the integer `PositiveMod` dependency needed to choose a semaphore gate.

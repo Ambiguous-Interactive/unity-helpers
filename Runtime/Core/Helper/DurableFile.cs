@@ -83,7 +83,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const int UnableToMoveReplacementAfterBackupHResult = unchecked((int)0x80070499);
 
         private static readonly SemaphoreSlim[] Gates = CreateGates();
-        private static readonly Action<string, string> ExclusiveMove = MoveFileExclusively;
+        private static readonly Action<string, string> ExclusiveMove = (source, destination) =>
+            MoveExclusively(source, destination, directory: false);
 
         private static readonly char[] InvalidSidecarCharacters = Path.GetInvalidFileNameChars();
 
@@ -1029,7 +1030,16 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 try
                 {
-                    File.Move(stagedPath, destinationPath);
+#if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
+                    if (Path.DirectorySeparatorChar == '\\')
+                    {
+                        MoveExclusively(stagedPath, destinationPath, directory: false);
+                    }
+                    else
+#endif
+                    {
+                        File.Move(stagedPath, destinationPath);
+                    }
                     leavesStaged = false;
                     return true;
                 }
@@ -1580,12 +1590,44 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             try
             {
-                File.Move(temporaryPath, path);
+                MoveStage(temporaryPath, path);
             }
             catch (IOException) when (File.Exists(path))
             {
                 Replace(temporaryPath, path);
             }
+        }
+
+        /// <summary>Publishes a flushed stage without copying into the final name on desktop.</summary>
+        internal static void MoveStage(string source, string destination)
+        {
+#if UNITY_EDITOR || UNITY_STANDALONE || !UNITY_5_3_OR_NEWER
+            if (
+                RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                || RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+                || RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+            )
+            {
+                // File.Move can copy directly into the destination after a refused Unix rename.
+                if (
+                    !TryPublishStagedFileWithoutOverwrite(
+                        source,
+                        destination,
+                        out bool leavesStaged,
+                        preferExclusiveRename: true
+                    )
+                )
+                {
+                    throw new IOException($"The destination already exists at '{destination}'.");
+                }
+                if (leavesStaged)
+                {
+                    DiscardStagedFile(source);
+                }
+                return;
+            }
+#endif
+            File.Move(source, destination);
         }
 
         internal static string GetWindowsNativePath(string fullPath)
@@ -2478,7 +2520,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        private static void MoveFileExclusively(string source, string destination)
+        /// <summary>Renames an entry without replacing another entry or copying file data.</summary>
+        internal static void MoveExclusively(string source, string destination, bool directory)
         {
 #if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
             if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
@@ -2497,7 +2540,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
                 int error = Marshal.GetLastWin32Error();
                 throw new IOException(
-                    $"Could not rename '{source}' to '{destination}' (OS error {error})."
+                    $"Could not rename '{source}' to '{destination}' (OS error {error}).",
+                    unchecked((int)0x80070000) | (error & 0xFFFF)
                 );
             }
 
@@ -2514,6 +2558,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
 
                 throw new IOException($"The destination already exists at '{destination}'.");
+            }
+
+            if (directory)
+            {
+                // Older Unix hosts can move directories in the owned workspace without copying.
+                Directory.Move(source, destination);
+                return;
             }
 
             throw new PlatformNotSupportedException(
@@ -2888,7 +2939,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             catch (FileNotFoundException)
             {
-                File.Move(temporaryPath, path);
+                MoveStage(temporaryPath, path);
             }
         }
     }

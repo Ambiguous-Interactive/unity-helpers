@@ -68,7 +68,9 @@ The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllB
   live. Read the current state before retrying; the failed barrier does not reverse publication.
 - Ordinary writes on macOS request a hardware file flush where the volume supports it.
 - Unsupported replacement reports failure and leaves the existing destination in place. An absent
-  destination is created with an exclusive move.
+  destination on desktop is published by exclusive rename or by a hard link to the already flushed
+  stage. Both operations expose the complete file at once. If neither is available, publication fails
+  without copying bytes into the destination.
 
 It does not provide:
 
