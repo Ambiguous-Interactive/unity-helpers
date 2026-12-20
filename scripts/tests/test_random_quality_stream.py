@@ -225,6 +225,45 @@ def test_host_inventory_and_manifest_controls(host: list[str]) -> None:
         assert_inventory([*manifest_names, "UnexpectedGenerator"], names)
 
 
+def test_survey_vectors_replay_and_battery_input() -> None:
+    project = PROJECT.parent.with_name("WallstopStudios.UnityHelpers.RandomSurvey")
+    dotnet = shutil.which("dotnet")
+    assert dotnet is not None
+    built = run_process(
+        [dotnet, "build", str(project), "-c", "Release", "--nologo", "-v", "quiet"], timeout=180
+    )
+    assert built.status == 0, (built.stdout + built.stderr).decode(errors="replace")
+    survey = [dotnet, str(project / "bin/Release/net9.0" / f"{project.name}.dll")]
+    verified = run_process([*survey, "--verify"])
+    assert verified.status == 0, (verified.stdout + verified.stderr).decode(errors="replace")
+    listed = run_process([*survey, "--list"])
+    assert listed.status == 0, listed.stderr.decode(errors="replace")
+    names = listed.stdout.decode().splitlines()
+    manifest = read_json(project / "expected-outcomes.json")
+    scheduled = read_json(ROOT / "scripts/random-quality/expected-outcomes.json")
+    assert manifest["battery"] == scheduled["battery"]
+    assert object_map(manifest["measurement"])["seed"] == SEED
+    assert_inventory(
+        names, [string(object_map(entry)["name"]) for entry in object_list(manifest["generators"])]
+    )
+    assert names
+    assert not set(names).intersection(NAMES)
+    known = read_json(project / "known-answers.json")
+    for name in names:
+        expected = bytes.fromhex(string(object_map(known[name])[SEED]))
+        words = [expected[offset : offset + 8] for offset in range(0, len(expected), 8)]
+        halves = (
+            [expected[offset : offset + 4] for offset in range(0, len(expected), 4)]
+            if name == "Xoshiro128PlusPlus"
+            else [word[:4] for word in words]
+        )
+        for width, samples in [(32, halves), (64, words)]:
+            little_endian = b"".join(sample[::-1] for sample in samples)
+            for size in (len(little_endian), len(little_endian) - 1):
+                stream = run_process([*survey, "--stream", name, str(width), str(size)])
+                assert stream == ProcessResult(0, little_endian[:size], b""), (name, width, stream)
+
+
 def test_frozen_inventory_and_unity_controls() -> None:
     frozen = vectors()
     expected_keys = sorted(

@@ -163,13 +163,13 @@
       "widths": {
         "32": {
           "expected": "pass",
-          "cleanThrough": null,
-          "reason": "Expected to pass from its published sfc64 design and VeryGood rating; no PractRand 32-bit baseline has been measured in this repository. A clean run is inconclusive until its report is reviewed and cleanThrough is recorded. The deterministic bit-plane check is not a PractRand measurement."
+          "cleanThrough": "8GB",
+          "reason": "Upper 32 bits of each sfc64 output. Two unusual rows at intermediate lengths and no failures through 8GB on 2026-12-20."
         },
         "64": {
           "expected": "pass",
-          "cleanThrough": null,
-          "reason": "Expected to pass from its published sfc64 design and VeryGood rating; no PractRand 64-bit baseline has been measured in this repository. A clean run is inconclusive until its report is reviewed and cleanThrough is recorded. The deterministic bit-plane check is not a PractRand measurement."
+          "cleanThrough": "8GB",
+          "reason": "Full sfc64 output. One unusual row at an intermediate length and no failures through 8GB on 2026-12-20."
         }
       }
     },

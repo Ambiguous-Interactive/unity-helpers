@@ -21,8 +21,14 @@ matter even for a stable paired result.
 **PractRand** tests a byte stream up to a reported depth, such as 8 GB. **TestU01 SmallCrush** runs
 a smaller fixed set of statistical tests. Passing one does not imply passing the other, and neither
 proves suitability for every use. The descriptions distinguish observed outcomes from unmeasured
-claims. In particular, `Sfc64Random` has no recorded PractRand depth at either stream width;
-its deterministic bit-plane checks do not supply that result.
+claims.
+
+On 2026-12-20, `Sfc64Random` reached 8 GB at each width without a PractRand 0.95 failure.
+There were two intermediate unusual rows at 32 bits and one at 64 bits. The final summaries were
+clean. Its 32-bit stream passed all 15 TestU01 1.2.3 SmallCrush statistics using the
+[scheduled seed](../../scripts/random-quality/expected-outcomes.json). The
+[candidate survey](../../Generator~/WallstopStudios.UnityHelpers.RandomSurvey/README.md)
+records separate results for four experimental Blackman and Vigna generators.
 
 Isolated SmallCrush p-values can occur by chance. The historical comparison used a failure
 threshold below `1e-10`; weaker deviations were recorded separately. Do not interpret a single

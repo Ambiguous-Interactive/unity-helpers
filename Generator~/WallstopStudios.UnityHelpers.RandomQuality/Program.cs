@@ -10,7 +10,6 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
 
     internal static class Program
     {
-        private const int OutputBufferSize = 64 * 1024;
         private const string DefaultSeed = "00010203-0405-0607-0809-0a0b0c0d0e0f";
 
         private static readonly string[] GeneratorNames =
@@ -92,7 +91,7 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
             }
 
             using Stream destination = Console.OpenStandardOutput();
-            Write(random, byteCount, sixtyFourBit, destination);
+            RandomByteStream.Write(random, byteCount, sixtyFourBit, destination);
             return 0;
         }
 
@@ -167,41 +166,6 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
                 default:
                     random = null;
                     return false;
-            }
-        }
-
-        /*
-         * Some generators expose raw bits only through their 64-bit APIs; stdin32 quality tests cannot cover
-         * those bits.
-         */
-        private static void Write(
-            IRandom random,
-            long byteCount,
-            bool sixtyFourBit,
-            Stream destination
-        )
-        {
-            byte[] buffer = new byte[OutputBufferSize];
-            int sampleWidth = sixtyFourBit ? sizeof(ulong) : sizeof(uint);
-            long remaining = byteCount;
-            while (0 < remaining)
-            {
-                int count = (int)Math.Min(buffer.Length, remaining);
-                int offset = 0;
-                while (offset < count)
-                {
-                    ulong sample = sixtyFourBit ? random.NextUlong() : random.NextUint();
-                    int sampleBytes = Math.Min(sampleWidth, count - offset);
-                    for (int index = 0; index < sampleBytes; ++index)
-                    {
-                        buffer[offset + index] = (byte)(sample >> (index * 8));
-                    }
-
-                    offset += sampleBytes;
-                }
-
-                destination.Write(buffer, 0, count);
-                remaining -= count;
             }
         }
 

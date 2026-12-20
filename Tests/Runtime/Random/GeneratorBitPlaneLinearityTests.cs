@@ -32,16 +32,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
     [NUnit.Framework.Category("Fast")]
     public sealed class GeneratorBitPlaneLinearityTests
     {
+        /*
+            Any value strictly between the worst non-linear generator (185) and the best linear one (128)
+            separates the two populations; this sits in the middle of that band.
+        */
+        internal const int MinimumBitPlaneRank = 160;
+
         private const int Dimension = 192;
         private const int WordsPerRow = Dimension / 64;
         private const int UintBitCount = 32;
         private const int UlongBitCount = 64;
 
-        /*
-            Any value strictly between the worst non-linear generator (185) and the best linear one (128)
-            separates the two populations; this sits in the middle of that band.
-        */
-        private const int MinimumBitPlaneRank = 160;
         private const int IntSeed = 0x1BADC0DE;
 
         private static readonly Guid Seed = new("00010203-0405-0607-0809-0a0b0c0d0e0f");
@@ -55,6 +56,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             nameof(LinearCongruentialGenerator),
             nameof(XorShiftRandom),
         };
+
+        internal static int MeasureMinimumRank(IRandom random, bool sixtyFourBit)
+        {
+            int worst = int.MaxValue;
+            foreach (int rank in MeasureBitPlaneRanks(random, sixtyFourBit))
+            {
+                worst = Math.Min(worst, rank);
+            }
+
+            return worst;
+        }
 
         [Preserve]
         private static IEnumerable<TestCaseData> EveryGenerator()
@@ -253,13 +265,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                         + "ordered best-first, so a larger value is a weaker rating."
                 );
 
-                int[] ranks = MeasureBitPlaneRanks(factory(), false);
-                int worst = int.MaxValue;
-                foreach (int rank in ranks)
-                {
-                    worst = Math.Min(worst, rank);
-                }
-
+                int worst = MeasureMinimumRank(factory(), false);
                 Assert.Less(
                     worst,
                     MinimumBitPlaneRank,
