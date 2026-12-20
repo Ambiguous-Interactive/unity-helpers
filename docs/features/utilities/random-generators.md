@@ -176,7 +176,7 @@ All generators implement the `IRandom` interface:
 | `XoroShiroRandom`             | Fast      | Good         | 2^128-1 (published)                                                                         | Bulk placement, shuffles, procedural noise                                                 |
 | `RomuDuo`                     | Fast      | Good         | no guaranteed period (Romu is non-linear); 128/128 state bits live (measured)               | Alternative to PCG                                                                         |
 | `Sfc64Random`                 | Moderate  | Very Good    | unpublished; counter forbids a repeat before 2^64 draws; 204/256 state bits live (measured) | Published-pedigree general purpose; one advance per 64 bits                                |
-| `Philox4x32`                  | 0.24x     | Excellent    | 2^64 words per stream (64-bit word index)                                                   | Out-of-order draws and parallel generation by stable addresses                             |
+| `Philox4x32`                  | Varies    | Excellent    | 2^64 words per stream (64-bit word index)                                                   | Out-of-order draws and parallel generation by stable addresses                             |
 | `Xoshiro128StarStar`          | Moderate  | Excellent    | 2^128-1 (published)                                                                         | `NextBool`/low-bit masks; WebGL and other 32-bit targets                                   |
 | `Xoshiro256StarStar`          | Moderate  | Excellent    | 2^256-1 (published)                                                                         | `NextDouble`/`NextUlong`-heavy work (one advance per 64 bits); the `PRNG.Instance` default |
 | `StormDropRandom`             | Moderate  | Excellent    | unpublished; 28,407 state bits live (measured)                                              | Long streams from a large 1024-word state                                                  |
@@ -189,10 +189,10 @@ All generators implement the `IRandom` interface:
 | `DotNetRandom`                | Very Slow | Poor         | runtime-dependent (System.Random); not fixed                                                | Bridging `System.Random` code to `IRandom`                                                 |
 | `WDoomRandom`                 | Very Slow | Poor         | 1024 draws (measured: 10 state bits live)                                                   | Retro feel, deterministic replays                                                          |
 
-The table reports Philox speed relative to a cached `PRNG.Instance` on the .NET 9 host. The
-adapter reached 24% of the default throughput for consecutive `NextUint()` calls.
-Sparse throughput varied too much for a reliable comparison. See the [measurements](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md#philox4x32-indexed-replay)
-for workload, allocation and timing details.
+Use `PRNG.Instance` for ordinary sequential draws. Choose `Philox4x32` when you need to replay
+a decision by its address. Fetch a whole block with `DrawBlock` when you need all four words.
+See the [performance evidence](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/random-performance.md#philox4x32-indexed-replay)
+for the sequential, indexed and block access measurements.
 
 `WyRandom` preserves the raw 64-bit draws of cocowalla's wyhash v1 .NET port for the same `ulong`
 seed. Wang Yi's wyhash 4.3 `wyrand` uses different constants and returns different values. Keep the package
