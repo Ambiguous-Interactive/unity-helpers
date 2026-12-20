@@ -15,6 +15,8 @@ from pathlib import Path
 from typing import TypedDict, cast
 
 ROOT = Path(__file__).resolve().parents[2]
+# Allow cold .NET startup outside the collector's own 30-second watchdog.
+DRIVER_TIMEOUT_SECONDS = 60
 
 
 class EvidenceFile(TypedDict):
@@ -88,10 +90,29 @@ class FrameworkEvidenceTests(unittest.TestCase):
                         public static PackageInfo FindForAssembly(System.Reflection.Assembly assembly) => new PackageInfo();
                     }
                 }""",
-            "Driver": """namespace Controls { internal static class Program {
-                private static void Main() { System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(
-                    typeof(WallstopStudios.UnityHelpers.Ci.UhCiTestFrameworkEvidence).TypeHandle); }
-                } }""",
+            "Driver": """namespace Controls {
+                using System;
+                using System.Diagnostics;
+                using System.Threading;
+
+                internal static class Program {
+                    private const int CaptureSeconds = 30;
+
+                    private static void Main() {
+                        TimeSpan limit = TimeSpan.FromSeconds(CaptureSeconds);
+                        Stopwatch clock = Stopwatch.StartNew();
+                        using Timer watchdog = new Timer(_ => FailTimeout(), null, limit, Timeout.InfiniteTimeSpan);
+                        System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(
+                            typeof(WallstopStudios.UnityHelpers.Ci.UhCiTestFrameworkEvidence).TypeHandle);
+                        if (limit <= clock.Elapsed) { FailTimeout(); }
+                    }
+
+                    private static void FailTimeout() {
+                        Console.Error.WriteLine($"Framework evidence collector timed out after {CaptureSeconds} seconds.");
+                        Environment.Exit(1);
+                    }
+                }
+            }""",
         }
         for name, source in sources.items():
             folder = cls.root / name
@@ -166,7 +187,7 @@ class FrameworkEvidenceTests(unittest.TestCase):
 
         cls.invoker = cls.root / "invoke.ps1"
         cls.invoker.write_text(
-            r"""param([string]$Root, [string]$Project, [string]$Driver, [string]$LogPath, [string]$ArtifactsPath, [string]$Control)
+            r"""param([string]$Root, [string]$Project, [string]$Driver, [int]$DriverTimeoutSeconds, [string]$LogPath, [string]$ArtifactsPath, [string]$Control)
             Set-StrictMode -Version Latest
             $ErrorActionPreference = 'Stop'
             $script:ArtifactsPath = $ArtifactsPath
@@ -196,7 +217,7 @@ class FrameworkEvidenceTests(unittest.TestCase):
                     $ProcessObservation.ProcessId = $process.Id
                     $ProcessObservation.LaunchUtc = if ($Control -ceq 'offset-time') { [DateTimeOffset]::UtcNow.ToOffset([TimeSpan]::FromMinutes(330)).ToString('o') } else { [DateTime]::UtcNow.ToString('o') }
                     $ProcessObservation.LogPersistence = if ($Control -ceq 'stale-log') { 'write-failed' } else { 'written' }
-                    if (-not $process.WaitForExit(30000)) { $process.Kill($true); throw 'Host collector control timed out.' }
+                    if (-not $process.WaitForExit($TimeoutSeconds * 1000)) { $process.Kill($true); throw 'Host collector control timed out.' }
                     if ($process.ExitCode -ne 0) { throw 'Host collector control failed.' }
                 } finally { $process.Dispose() }
                 $null = New-Item -ItemType Directory -Path (Split-Path -Parent $LogPath) -Force
@@ -207,9 +228,9 @@ class FrameworkEvidenceTests(unittest.TestCase):
                 return @{ ExitCode = 0 }
             }
             if ($IsWindows) { throw 'These process-integration controls run in the Linux host suite.' }
-            $first = Invoke-UnityObservedEditor -EditorPath 'labeled-host-shim' -Arguments @('-projectPath', $Project) -LogPath $LogPath -Label 'HOST CONTROL' -TimeoutSeconds 30
+            $first = Invoke-UnityObservedEditor -EditorPath 'labeled-host-shim' -Arguments @('-projectPath', $Project) -LogPath $LogPath -Label 'HOST CONTROL' -TimeoutSeconds $DriverTimeoutSeconds
             if ($Control -ceq 'twice') {
-                $second = Invoke-UnityObservedEditor -EditorPath 'labeled-host-shim' -Arguments @('-projectPath', $Project) -LogPath $LogPath -Label 'HOST CONTROL' -TimeoutSeconds 30
+                $second = Invoke-UnityObservedEditor -EditorPath 'labeled-host-shim' -Arguments @('-projectPath', $Project) -LogPath $LogPath -Label 'HOST CONTROL' -TimeoutSeconds $DriverTimeoutSeconds
                 if (@(Get-ChildItem -LiteralPath (Join-Path $ArtifactsPath 'framework') -Directory).Count -ne 2) { throw 'Invocations reused evidence directories.' }
             }
             [IO.File]::WriteAllText($LogPath, 'OVERWRITTEN RETRY LOG')
@@ -255,13 +276,19 @@ class FrameworkEvidenceTests(unittest.TestCase):
             "CONTROL_VERSION": "1.4.6",
         }
 
-    def capture(self, *, with_argument: bool = True) -> subprocess.CompletedProcess[str]:
+    def capture(self, *, with_argument: bool = True) -> None:
         args = [require_tool("dotnet"), str(self.root / "bin/Driver.dll")]
         if with_argument:
             args += ["-uhFrameworkEvidenceDirectory", str(self.output)]
-        return subprocess.run(
-            args, env=self.environment, capture_output=True, text=True, timeout=30
+        result = subprocess.run(
+            args,
+            env=self.environment,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=DRIVER_TIMEOUT_SECONDS,
         )
+        assert result.returncode == 0, result.stdout + result.stderr
 
     def receipt(self) -> tuple[Path, EvidenceReceipt]:
         paths = list(self.output.glob("*/receipt.json"))
@@ -334,8 +361,7 @@ class FrameworkEvidenceTests(unittest.TestCase):
     def test_actual_collector_retains_source_metadata_and_three_bound_modules(
         self,
     ) -> None:
-        result = self.capture()
-        assert result.returncode == 0, result.stdout + result.stderr
+        self.capture()
         _path, receipt = self.receipt()
         assert receipt["UnityVersion"] == "HOST-SHIM-NOT-UNITY"
         assert receipt["SourceCount"] == 1
@@ -447,7 +473,7 @@ class FrameworkEvidenceTests(unittest.TestCase):
         assert result.returncode == 0, result.stdout + result.stderr
 
     def test_collector_is_inactive_without_capture_argument(self) -> None:
-        assert self.capture(with_argument=False).returncode == 0
+        self.capture(with_argument=False)
         assert not self.output.exists()
 
     def test_missing_lock_retains_error_and_is_rejected(self) -> None:
@@ -615,15 +641,14 @@ class FrameworkEvidenceTests(unittest.TestCase):
         )
         source.parent.mkdir(parents=True)
         source.write_text((ROOT / "scripts/unity/test-framework-evidence.cs.txt").read_text())
-        for control in (
-            "twice",
-            "deep",
-            "offset-time",
-            "missing",
-            "wrong-process",
-            "stale-log",
-            "stale-diagnostics",
-        ):
+        rejections = {
+            "missing": "No loaded Test Framework snapshot was captured",
+            "wrong-process": "Test Framework snapshot does not match this Unity process/project",
+            "stale-log": "Current invocation log was not persisted",
+            "stale-diagnostics": "Current invocation diagnostics were not persisted",
+        }
+        for control in ("twice", "deep", "offset-time", *rejections):
+            launches = 2 if control == "twice" else 1
             result = subprocess.run(
                 [
                     require_tool("pwsh"),
@@ -636,6 +661,8 @@ class FrameworkEvidenceTests(unittest.TestCase):
                     str(self.project),
                     "-Driver",
                     str(self.root / "bin/Driver.dll"),
+                    "-DriverTimeoutSeconds",
+                    str(DRIVER_TIMEOUT_SECONDS),
                     "-LogPath",
                     str(
                         self.case
@@ -654,9 +681,11 @@ class FrameworkEvidenceTests(unittest.TestCase):
                 env=self.environment,
                 capture_output=True,
                 text=True,
-                timeout=60,
+                check=False,
+                # Leave time for PowerShell and verification after all driver launches.
+                timeout=(launches + 1) * DRIVER_TIMEOUT_SECONDS,
             )
-            if control in ("twice", "deep", "offset-time"):
+            if control not in rejections:
                 assert result.returncode == 0, result.stdout + result.stderr
                 for capture in (self.case / control / "framework").iterdir():
                     assert (
@@ -689,10 +718,10 @@ class FrameworkEvidenceTests(unittest.TestCase):
                     )
             else:
                 assert result.returncode != 0, control
+                assert rejections[control] in result.stderr, result.stdout + result.stderr
 
     def test_persistent_changes_after_python_verification_are_refused(self) -> None:
-        result = self.capture()
-        assert result.returncode == 0, result.stdout + result.stderr
+        self.capture()
         receipt, _ = self.receipt()
         for relative in (
             "manifest.json",
@@ -711,8 +740,7 @@ class FrameworkEvidenceTests(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "Windows holds read shares through verification")
     def test_posix_rejects_a_write_to_an_already_matched_file(self) -> None:
-        result = self.capture()
-        assert result.returncode == 0, result.stdout + result.stderr
+        self.capture()
         receipt, _ = self.receipt()
         manifest = receipt.parent / "manifest.json"
         original = manifest.read_bytes()
@@ -738,8 +766,7 @@ class FrameworkEvidenceTests(unittest.TestCase):
         assert "[test-framework]" not in result.stdout
 
     def test_verifier_rejects_an_unrelated_recorded_checkout(self) -> None:
-        result = self.capture()
-        assert result.returncode == 0, result.stdout + result.stderr
+        self.capture()
         result = self.verify(recorded_revision="0" * 40)
         assert result.returncode != 0
         assert "verifier checkout does not match" in result.stderr

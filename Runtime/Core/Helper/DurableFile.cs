@@ -36,9 +36,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// If restoration fails, the returned error identifies the backup path.
     /// If cleanup is blocked after a successful replacement, the write still succeeds.
     /// A later whole-file write or copy through the regular swap retries tracked backups for that path.
-    /// Windows sharing violations and inability to remove the replaced file receive up to six
-    /// replacement attempts with 20, 40, 60, 80 and 100 ms waits while retaining staged contents
-    /// and ownership.
+    /// Each publication attempts replacement once. A sharing violation or a refusal to remove
+    /// the previous file returns the original error without sleeping or replaying the write.
     /// Cooperating writes, appends, and deletes serialize per destination in this process.
     /// On supported local Windows, macOS, and Linux filesystems, processes using the same ownership
     /// protocol refuse concurrent ownership. A stopped process releases its lock even if the
@@ -66,8 +65,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         internal const string PreservedStagingPathDataKey = nameof(PreservedStagingPathDataKey);
         internal const string OwnershipSuffix = ".lock";
 
-        private const int MaximumInitializationStageNameLength = 32;
-        private const int MaximumInitializationStageAttempts = 64;
         private const int UnixOperationNotPermitted = 1;
         private const int UnixNameAlreadyExists = 17;
         private const int UnixInvalidArgument = 22;
@@ -83,14 +80,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         // FileMode.Append does not provide atomic append; bounded per-path gates prevent writer overlap.
         private const int GateCount = 32;
-        private const int SharingViolationHResult = unchecked((int)0x80070020);
-        private const int UnableToRemoveReplacedHResult = unchecked((int)0x80070497);
         private const int UnableToMoveReplacementAfterBackupHResult = unchecked((int)0x80070499);
-        private const int ReplacementAttemptLimit = 6;
-        private const int ReplacementRetryDelayMilliseconds = 20;
 
         private static readonly SemaphoreSlim[] Gates = CreateGates();
-        private static readonly Action<string, string> ExclusiveMove = MoveFileExclusively;
+        private static readonly Action<string, string> ExclusiveMove = (source, destination) =>
+            MoveExclusively(source, destination, directory: false);
 
         private static readonly char[] InvalidSidecarCharacters = Path.GetInvalidFileNameChars();
 
@@ -358,7 +352,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 path = NormalizePath(path);
                 using (EnterGate(path))
                 {
-                    using FileStream stream = OpenSourceStream(path, useAsync: false);
+                    using FileStream stream = OpenReadSnapshot(path, useAsync: false);
                     long fileLength = stream.Length;
                     if (int.MaxValue < fileLength)
                     {
@@ -863,66 +857,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                             destinationPath + TemporarySuffix,
                             out ownership,
                             out Exception lockError
-                        ) && lockError is not PathTooLongException
+                        )
+                        && (
+                            lockError is not PathTooLongException
+                            || Path.DirectorySeparatorChar == '\\'
+                        )
                     )
                     {
                         return false;
                     }
 
-                    int temporaryNameLength = MaximumInitializationStageNameLength;
-                    FileStream staging = null;
-                    for (int attempt = 0; attempt < MaximumInitializationStageAttempts; ++attempt)
-                    {
-                        Guid temporaryIdentifier = Guid.NewGuid();
-                        string temporaryName =
-                            temporaryNameLength == MaximumInitializationStageNameLength
-                                ? temporaryIdentifier.ToString("N")
-                                : Convert
-                                    .ToBase64String(temporaryIdentifier.ToByteArray())
-                                    .TrimEnd('=')
-                                    .Replace('+', '-')
-                                    .Replace('/', '_');
-                        if (temporaryNameLength < temporaryName.Length)
-                        {
-                            temporaryName = temporaryName.Substring(0, temporaryNameLength);
-                        }
-                        if (
-                            string.Equals(
-                                temporaryName,
-                                filename,
-                                StringComparison.OrdinalIgnoreCase
-                            )
+                    using (
+                        FileStream staging = OpenUniqueStagingStream(
+                            destinationPath,
+                            false,
+                            out temporaryPath,
+                            hasOwnership: ownership != null
                         )
-                        {
-                            continue;
-                        }
-                        temporaryPath = Path.Combine(directory, temporaryName);
-                        try
-                        {
-                            staging = new FileStream(
-                                temporaryPath,
-                                FileMode.CreateNew,
-                                FileAccess.Write,
-                                FileShare.None,
-                                DefaultBufferSize,
-                                useAsync: false
-                            );
-                            ownsTemporary = true;
-                            break;
-                        }
-                        catch (PathTooLongException) when (filename.Length < temporaryNameLength)
-                        {
-                            temporaryNameLength = filename.Length;
-                        }
-                        catch (IOException)
-                            when (File.Exists(temporaryPath) || Directory.Exists(temporaryPath)) { }
-                    }
-                    if (staging == null)
+                    )
                     {
-                        return false;
-                    }
-                    using (staging)
-                    {
+                        ownsTemporary = true;
                         contents ??= Array.Empty<byte>();
                         staging.Write(contents, 0, contents.Length);
                         DurableFileSync.FlushFileData(staging);
@@ -1076,7 +1030,16 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 try
                 {
-                    File.Move(stagedPath, destinationPath);
+#if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
+                    if (Path.DirectorySeparatorChar == '\\')
+                    {
+                        MoveExclusively(stagedPath, destinationPath, directory: false);
+                    }
+                    else
+#endif
+                    {
+                        File.Move(stagedPath, destinationPath);
+                    }
                     leavesStaged = false;
                     return true;
                 }
@@ -1536,6 +1499,17 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        // Keep the original handle across a Windows rename without allowing in-place writes.
+        internal static FileStream OpenReadSnapshot(string sourcePath, bool useAsync)
+        {
+            return DurableFileOwnershipStream.OpenRegularSource(
+                sourcePath,
+                DefaultBufferSize,
+                useAsync,
+                allowReplacement: true
+            );
+        }
+
         // Only a successful exclusive staging open establishes cleanup ownership; failed opens may name another writer.
         /// <summary>Creates a new staging file exclusively for writing.</summary>
         internal static FileStream OpenStagingStream(string temporaryPath, bool useAsync)
@@ -1561,7 +1535,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             try
             {
-                string ownershipPath = temporaryPath + OwnershipSuffix;
+                string ownershipPath = GetOwnershipPath(temporaryPath);
                 ownership = DurableFileOwnershipStream.Acquire(ownershipPath);
                 error = null;
                 return true;
@@ -1601,7 +1575,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             Swap(temporaryPath, path);
         }
 
-        // The destination can change after the existence probe; retry the matching alternative on that race.
+        // The destination can change after the probe. Switch primitives once if it appears.
         /// <summary>Publishes a staging file over an absent or existing destination.</summary>
         internal static void Swap(string temporaryPath, string path)
         {
@@ -1616,7 +1590,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             try
             {
-                File.Move(temporaryPath, path);
+                MoveStage(temporaryPath, path);
             }
             catch (IOException) when (File.Exists(path))
             {
@@ -1624,10 +1598,95 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        /// <summary>Renames an entry without replacing another entry or copying file data.</summary>
+        internal static void MoveExclusively(string source, string destination, bool directory)
+        {
+#if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                // Zero flags forbid both replacement and the cross-volume copy/delete fallback.
+                if (
+                    MoveFileExWindows(
+                        GetWindowsNativePath(source),
+                        GetWindowsNativePath(destination),
+                        0
+                    )
+                )
+                {
+                    return;
+                }
+
+                int error = Marshal.GetLastWin32Error();
+                throw new IOException(
+                    $"Could not rename '{source}' to '{destination}' (OS error {error}).",
+                    unchecked((int)0x80070000) | (error & 0xFFFF)
+                );
+            }
+
+#endif
+            bool isMac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+            if (
+                (isMac || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                && TryRenameUnixWithoutOverwrite(source, destination, isMac, out bool renamed)
+            )
+            {
+                if (renamed)
+                {
+                    return;
+                }
+
+                throw new IOException($"The destination already exists at '{destination}'.");
+            }
+
+            if (directory)
+            {
+                // Older Unix hosts can move directories in the owned workspace without copying.
+                Directory.Move(source, destination);
+                return;
+            }
+
+            throw new PlatformNotSupportedException(
+                $"The filesystem cannot exclusively rename '{source}' to '{destination}'."
+            );
+        }
+
+        /// <summary>Publishes a flushed stage without copying into the final name on desktop.</summary>
+        internal static void MoveStage(string source, string destination)
+        {
+#if UNITY_EDITOR || UNITY_STANDALONE || !UNITY_5_3_OR_NEWER
+            if (
+                RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                || RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
+                || RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+            )
+            {
+                // File.Move can copy directly into the destination after a refused Unix rename.
+                if (
+                    !TryPublishStagedFileWithoutOverwrite(
+                        source,
+                        destination,
+                        out bool leavesStaged,
+                        preferExclusiveRename: true
+                    )
+                )
+                {
+                    throw new IOException($"The destination already exists at '{destination}'.");
+                }
+                if (leavesStaged)
+                {
+                    DiscardStagedFile(source);
+                }
+                return;
+            }
+#endif
+            File.Move(source, destination);
+        }
+
         internal static string GetWindowsNativePath(string fullPath)
         {
             if (
                 fullPath.Length < 260
+                || Path.DirectorySeparatorChar != '\\'
                 || fullPath.StartsWith(@"\\?\", StringComparison.Ordinal)
                 || fullPath.StartsWith(@"\\.\", StringComparison.Ordinal)
             )
@@ -1640,6 +1699,33 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 : @"\\?\" + fullPath;
         }
 
+        private static string GetOwnershipPath(string temporaryPath)
+        {
+            const int maximumWindowsComponentLength = 255;
+            int maximumTemporaryLength = maximumWindowsComponentLength - OwnershipSuffix.Length;
+            if (
+                Path.DirectorySeparatorChar == '\\'
+                && maximumTemporaryLength < temporaryPath.Length
+            )
+            {
+                string filename = Path.GetFileName(temporaryPath);
+                if (maximumTemporaryLength < filename.Length)
+                {
+                    // Extended paths lift the total path limit, but NTFS still limits each name.
+                    byte[] digest = new byte[Sha256Digest.Size];
+                    Sha256Digest.Compute(
+                        Encoding.Unicode.GetBytes(filename.ToUpperInvariant()),
+                        digest
+                    );
+                    return Path.Combine(
+                        Path.GetDirectoryName(temporaryPath),
+                        "." + BitConverter.ToString(digest) + TemporarySuffix + OwnershipSuffix
+                    );
+                }
+            }
+            return temporaryPath + OwnershipSuffix;
+        }
+
         private static DurableFileSync OpenDirectoryForSync(string path)
         {
             string parent = Path.GetDirectoryName(Path.GetFullPath(path));
@@ -1650,39 +1736,108 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private static FileStream OpenUniqueStagingStream(
             string path,
             bool useAsync,
-            out string stagedPath
+            out string stagedPath,
+            bool hasOwnership = true
         )
         {
-            string directory = Path.GetDirectoryName(path);
             string filename = Path.GetFileName(path);
-            // Every caller already holds the sibling writer lock. Keep the stage within that length.
-            int maximumStemLength = filename.Length + OwnershipSuffix.Length;
-            const string prefix = ".create.";
-            for (int attempt = 0; attempt < MaximumInitializationStageAttempts; ++attempt)
+            Guid identifier = Guid.NewGuid();
+            string name;
+            if (hasOwnership)
             {
-                string identifier = Guid.NewGuid().ToString("N");
-                int identifierLength = identifier.Length;
+                // The sibling lock already fits. Keep the stage within that length.
+                int maximumStemLength = filename.Length + OwnershipSuffix.Length;
+                const string prefix = ".create.";
+                string hex = identifier.ToString("N");
+                int hexLength = hex.Length;
                 string stem =
-                    maximumStemLength < prefix.Length + identifierLength
-                        ? identifier.Substring(0, Math.Min(maximumStemLength, identifierLength))
-                        : prefix + identifier;
-                string name = stem + TemporarySuffix;
-                if (string.Equals(name, filename, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                string candidate = Path.Combine(directory, name);
-                try
-                {
-                    FileStream stream = OpenStagingStream(candidate, useAsync);
-                    stagedPath = candidate;
-                    return stream;
-                }
-                catch (IOException) when (File.Exists(candidate) || Directory.Exists(candidate)) { }
+                    maximumStemLength < prefix.Length + hexLength
+                        ? hex.Substring(0, Math.Min(maximumStemLength, hexLength))
+                        : prefix + hex;
+                name = stem + TemporarySuffix;
+            }
+            else
+            {
+                name = SelectCompactStagingName(path, filename, identifier);
+            }
+            if (string.Equals(name, filename, StringComparison.OrdinalIgnoreCase))
+            {
+                name = (name[0] == '_' ? "-" : "_") + name.Substring(1);
             }
 
-            throw new IOException($"Could not reserve exclusive staging for '{path}'.");
+            // CreateNew is the ownership check. Never probe, reuse or delete a colliding name.
+            string candidate = GetWindowsNativePath(
+                Path.Combine(Path.GetDirectoryName(path), name)
+            );
+            FileStream stream = OpenStagingStream(candidate, useAsync);
+            stagedPath = candidate;
+            return stream;
+        }
+
+        // Only a Unix initializer whose lock exceeds the path limit needs a compact name.
+        private static string SelectCompactStagingName(
+            string path,
+            string filename,
+            Guid identifier
+        )
+        {
+            byte[] bytes = identifier.ToByteArray();
+            string compact = Convert
+                .ToBase64String(bytes)
+                .TrimEnd('=')
+                .Replace('+', '-')
+                .Replace('/', '_');
+            if (compact.Length <= filename.Length)
+            {
+                return compact;
+            }
+
+            /*
+                The parent can leave just one byte. Exclude siblings in one directory pass.
+                Reserve both spellings of the destination even on case-folding mounts.
+                Only CreateNew grants ownership, even if the directory changes during the scan.
+            */
+            string available = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_+~";
+            string suffix = compact.Substring(1, filename.Length - 1);
+            if (filename.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                available = available.Replace(
+                    filename.Substring(0, 1),
+                    string.Empty,
+                    StringComparison.OrdinalIgnoreCase
+                );
+            }
+            StringComparison comparison = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
+                ? StringComparison.OrdinalIgnoreCase
+                : StringComparison.Ordinal;
+            try
+            {
+                foreach (
+                    string sibling in Directory.EnumerateFileSystemEntries(
+                        Path.GetDirectoryName(path)
+                    )
+                )
+                {
+                    string name = Path.GetFileName(sibling);
+                    if (name.Length == filename.Length && name.EndsWith(suffix, comparison))
+                    {
+                        available = available.Replace(
+                            name.Substring(0, 1),
+                            string.Empty,
+                            comparison
+                        );
+                        if (available.Length == 0)
+                        {
+                            throw new IOException("No compact staging name is available.");
+                        }
+                    }
+                }
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // A write-only parent can still permit exclusive creation.
+            }
+            return available[bytes[0] % available.Length] + suffix;
         }
 
         // A hard link is also exclusive and covers volumes that reject the rename flag.
@@ -2245,7 +2400,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             for (int index = 0; index < pathCount; ++index)
             {
-                string ownershipPath = paths[index] + TemporarySuffix + OwnershipSuffix;
+                string ownershipPath = GetOwnershipPath(paths[index] + TemporarySuffix);
                 if (
                     0
                     <= Array.BinarySearch(
@@ -2342,11 +2497,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 foreach ((string source, string destination, bool _, bool _) in moves)
                 {
                     heldOwnership[ownershipCount] = DurableFileOwnershipStream.Acquire(
-                        source + TemporarySuffix + OwnershipSuffix
+                        GetOwnershipPath(source + TemporarySuffix)
                     );
                     ++ownershipCount;
                     heldOwnership[ownershipCount] = DurableFileOwnershipStream.Acquire(
-                        destination + TemporarySuffix + OwnershipSuffix
+                        GetOwnershipPath(destination + TemporarySuffix)
                     );
                     ++ownershipCount;
                 }
@@ -2415,49 +2570,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
                 move.Present = source.HasValue;
             }
-        }
-
-        private static void MoveFileExclusively(string source, string destination)
-        {
-#if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                // Zero flags forbid both replacement and the cross-volume copy/delete fallback.
-                if (
-                    MoveFileExWindows(
-                        GetWindowsNativePath(source),
-                        GetWindowsNativePath(destination),
-                        0
-                    )
-                )
-                {
-                    return;
-                }
-
-                int error = Marshal.GetLastWin32Error();
-                throw new IOException(
-                    $"Could not rename '{source}' to '{destination}' (OS error {error})."
-                );
-            }
-
-#endif
-            bool isMac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
-            if (
-                (isMac || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                && TryRenameUnixWithoutOverwrite(source, destination, isMac, out bool renamed)
-            )
-            {
-                if (renamed)
-                {
-                    return;
-                }
-
-                throw new IOException($"The destination already exists at '{destination}'.");
-            }
-
-            throw new PlatformNotSupportedException(
-                $"The filesystem cannot exclusively rename '{source}' to '{destination}'."
-            );
         }
 
 #if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
@@ -2718,7 +2830,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             bool useAsync
         )
         {
-            FileStream source = OpenSourceStream(sourcePath, useAsync);
+            FileStream source = OpenReadSnapshot(sourcePath, useAsync);
             try
             {
                 EnsureDirectory(destinationPath);
@@ -2788,62 +2900,46 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 path = Path.GetFullPath(path);
                 string directory = Path.GetDirectoryName(path) ?? string.Empty;
                 string backupName = $".{Guid.NewGuid():N}.bak";
-                backupPath = Path.Combine(directory, backupName);
+                backupPath = GetWindowsNativePath(Path.Combine(directory, backupName));
             }
 
-            for (int attempt = 1; ; ++attempt)
+            try
+            {
+#if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
+                if (backupPath != null)
+                {
+                    DurableFileWindowsBackup.ReplaceOnce(temporaryPath, path, backupPath);
+                    return;
+                }
+#endif
+                File.Replace(temporaryPath, path, backupPath);
+                if (backupPath != null)
+                {
+                    DiscardStagedFile(backupPath);
+                }
+            }
+            catch (IOException failure)
+                when (backupPath != null
+                    && failure.HResult == UnableToMoveReplacementAfterBackupHResult
+                )
             {
                 try
                 {
-#if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
-                    if (backupPath != null)
-                    {
-                        DurableFileWindowsBackup.ReplaceOnce(temporaryPath, path, backupPath);
-                        return;
-                    }
-#endif
-                    File.Replace(temporaryPath, path, backupPath);
-                    if (backupPath != null)
-                    {
-                        DiscardStagedFile(backupPath);
-                    }
-                    return;
+                    File.Move(backupPath, path);
                 }
-                catch (IOException failure)
-                    when (attempt < ReplacementAttemptLimit
-                        && (
-                            failure.HResult == SharingViolationHResult
-                            || failure.HResult == UnableToRemoveReplacedHResult
-                        )
-                    )
+                catch (Exception restoreFailure)
                 {
-                    // These errors retain both names, so the same staged bytes can be retried.
-                    Thread.Sleep(ReplacementRetryDelayMilliseconds * attempt);
+                    AggregateException details = new(failure, restoreFailure);
+                    throw new IOException(
+                        $"Could not restore the previous file from '{backupPath}'.",
+                        details
+                    );
                 }
-                catch (IOException failure)
-                    when (backupPath != null
-                        && failure.HResult == UnableToMoveReplacementAfterBackupHResult
-                    )
-                {
-                    try
-                    {
-                        File.Move(backupPath, path);
-                    }
-                    catch (Exception restoreFailure)
-                    {
-                        AggregateException details = new(failure, restoreFailure);
-                        throw new IOException(
-                            $"Could not restore the previous file from '{backupPath}'.",
-                            details
-                        );
-                    }
-                    throw;
-                }
-                catch (FileNotFoundException)
-                {
-                    File.Move(temporaryPath, path);
-                    return;
-                }
+                throw;
+            }
+            catch (FileNotFoundException)
+            {
+                MoveStage(temporaryPath, path);
             }
         }
     }

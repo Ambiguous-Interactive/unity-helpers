@@ -157,9 +157,9 @@ def render_job(job: str, block: str) -> str:
         block = block.replace("    strategy:\n", "    strategy:\n      max-parallel: 1\n", 1)
         # Older-editor legs can land on single-core hosts; serialize their
         # editors so CPU starvation cannot trip per-test or no-output guards.
-        block = block.replace("        timeout-minutes: 35\n", "        timeout-minutes: 100\n", 1)
+        block = block.replace("        timeout-minutes: 70\n", "        timeout-minutes: 100\n", 1)
         block = block.replace(
-            "--editmode-shards 2 --max-workers 5 --timeout-seconds 1860 @variant",
+            "--editmode-shards 2 --max-workers 4 --timeout-seconds 3720 @variant",
             "--editmode-shards 2 --max-workers 1 --timeout-seconds 5400 @variant",
         )
     return block

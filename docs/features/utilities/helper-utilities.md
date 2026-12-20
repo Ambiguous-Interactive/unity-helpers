@@ -1351,7 +1351,9 @@ model.
 - Whole-file writes and copies create unique sibling stages exclusively. On desktop platforms,
   the helper checks the native file synchronization result before publication.
 - Concurrent writes to the same path from your game are serialized.
-- Windows sharing violations and replacement error 1175 receive up to six replacement attempts with 20, 40, 60, 80 and 100 ms waits. The staged bytes and ownership remain held through these attempts. Persistent contention reports failure and preserves the previous save.
+- A Windows sharing violation or replacement error 1175 leaves the previous save in place.
+  The write returns the original error after one replacement attempt. Start a fresh save when the
+  blocking handle closes. A slow disk flush or a busy same-path gate can still delay a call.
 - On local Windows, macOS, and Linux filesystems that support the required locks, cooperating
   `DurableFile` write, copy, append, delete, and compare-and-exchange operations share one
   destination lock across processes. A competing writer reports failure and can retry after the

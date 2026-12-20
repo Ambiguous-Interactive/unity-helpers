@@ -47,6 +47,19 @@ test("compatibility is generated from the canonical licensed jobs and has separa
   ]);
   const normal = canonical.jobs["unity-tests"];
   const older = compatibility.jobs["unity-tests"];
+  for (const [job, workers, seconds, minutes] of [
+    [normal, 4, 3720, 70],
+    [canonical.jobs["unity-tests-single-threaded"], 1, 3600, 70],
+    [older, 1, 5400, 100]
+  ]) {
+    const controller = job.steps.find((step) => step.id === "run_modes");
+    assert.deepEqual(
+      controller.run.match(/--(?:editmode-shards|max-workers|timeout-seconds)(?:\s+|=)\S+/g),
+      ["--editmode-shards 2", `--max-workers ${workers}`, `--timeout-seconds ${seconds}`],
+      job.name
+    );
+    assert.equal(controller["timeout-minutes"], minutes, job.name);
+  }
   for (const name of [
     "Acquire organization Unity lock",
     "Return Unity license",

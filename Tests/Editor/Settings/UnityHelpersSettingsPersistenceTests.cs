@@ -5,11 +5,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections;
     using System.Diagnostics;
     using System.IO;
     using System.Runtime.InteropServices;
-    using System.Threading;
-    using System.Threading.Tasks;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
@@ -19,7 +19,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
     [TestFixture]
     public sealed class UnityHelpersSettingsPersistenceTests : CommonTestBase
     {
-        private const int LockHoldMilliseconds = 1000;
+        private const int ImmediateFailureLimitMilliseconds = 1000;
 
         // Only Windows enforces FileShare.None against a rename over the locked file.
         private static void RequireWindowsFileSharing()
@@ -30,8 +30,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
             }
         }
 
+        private static IEnumerator WaitForDeferredSave(UnityHelpersSettings settings)
+        {
+            Stopwatch wait = Stopwatch.StartNew();
+            while (settings.HasDeferredSave && wait.Elapsed.TotalSeconds < 5)
+            {
+                yield return null;
+            }
+            Assert.IsFalse(settings.HasDeferredSave);
+        }
+
         [Test]
-        public void TryPersistRetriesPastABriefLockAndWritesTheAsset()
+        public void TryPersistReportsContentionBeforeReleaseAndAllowsTheNextSave()
         {
             RequireWindowsFileSharing();
 
@@ -39,39 +49,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
             TextAsset asset = Track(new TextAsset(marker));
             string path = $"Temp/SettingsAssetPersistenceProbe{Guid.NewGuid():N}.asset";
             File.WriteAllText(path, "seed");
-            Task release = null;
 
             try
             {
-                FileStream holder = new(path, FileMode.Open, FileAccess.Read, FileShare.None);
-                release = Task.Run(() =>
+                using (
+                    FileStream holder = new(path, FileMode.Open, FileAccess.Read, FileShare.None)
+                )
                 {
-                    Thread.Sleep(LockHoldMilliseconds);
-                    holder.Dispose();
-                });
-
-                Stopwatch elapsed = Stopwatch.StartNew();
-                bool persisted = SettingsAssetPersistence.TryPersist(
-                    asset,
-                    path,
-                    out Exception error
-                );
-                elapsed.Stop();
-
+                    Stopwatch elapsed = Stopwatch.StartNew();
+                    bool persisted = SettingsAssetPersistence.TryPersist(
+                        asset,
+                        path,
+                        out Exception error
+                    );
+                    elapsed.Stop();
+                    Assert.IsFalse(persisted);
+                    Assert.IsInstanceOf<IOException>(error);
+                    Assert.That(
+                        elapsed.ElapsedMilliseconds,
+                        Is.LessThan(ImmediateFailureLimitMilliseconds)
+                    );
+                }
+                Assert.AreEqual("seed", File.ReadAllText(path));
                 Assert.IsTrue(
-                    persisted,
-                    $"TryPersist failed after {elapsed.ElapsedMilliseconds} ms: {error}"
-                );
-                Assert.IsTrue(error == null, $"Unexpected error: {error}");
-                Assert.That(
-                    elapsed.ElapsedMilliseconds,
-                    Is.GreaterThanOrEqualTo(LockHoldMilliseconds / 2)
+                    SettingsAssetPersistence.TryPersist(asset, path, out Exception failure),
+                    failure?.ToString()
                 );
                 StringAssert.Contains(marker, File.ReadAllText(path));
             }
             finally
             {
-                release?.Wait();
                 File.Delete(path);
             }
         }
@@ -93,7 +100,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
             Assert.IsTrue(error != null);
             Assert.That(
                 elapsed.ElapsedMilliseconds,
-                Is.LessThan(SettingsAssetPersistence.WriteRetryDelayMilliseconds * 20),
+                Is.LessThan(ImmediateFailureLimitMilliseconds),
                 $"Non-transient {error?.GetType().Name} was retried."
             );
         }
@@ -122,7 +129,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                 Assert.IsTrue(error != null);
                 Assert.That(
                     elapsed.ElapsedMilliseconds,
-                    Is.LessThan(SettingsAssetPersistence.WriteRetryDelayMilliseconds * 20),
+                    Is.LessThan(ImmediateFailureLimitMilliseconds),
                     $"Read-only {error?.GetType().Name} was retried."
                 );
             }
@@ -156,39 +163,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
         }
 
         [Test]
-        public void SaveSettingsPersistsWithoutErrorWhenSettingsFileIsBrieflyLocked()
+        public void FreshSaveSupersedesDeferredSettings()
         {
             RequireWindowsFileSharing();
-
             UnityHelpersSettings settings = UnityHelpersSettings.instance;
-            bool originalStartCollapsed = settings.WGroupFoldoutsStartCollapsed;
-            string originalDirectory = settings._failedTestsOutputDirectory;
-            string marker = $"LockedPersistenceProbe{Guid.NewGuid():N}";
-            Task release = null;
-
+            string original = settings._failedTestsOutputDirectory;
+            string marker = $"Latest{Guid.NewGuid():N}";
             try
             {
                 settings.SaveSettings();
-                FileStream holder = new(
-                    UnityHelpersSettings.ProjectSettingsPath,
-                    FileMode.Open,
-                    FileAccess.Read,
-                    FileShare.None
-                );
-                release = Task.Run(() =>
+                using (
+                    FileStream holder = new(
+                        UnityHelpersSettings.ProjectSettingsPath,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.None
+                    )
+                )
                 {
-                    Thread.Sleep(LockHoldMilliseconds);
-                    holder.Dispose();
-                });
-
+                    settings._failedTestsOutputDirectory = $"Earlier{Guid.NewGuid():N}";
+                    settings.SaveSettings();
+                    Assert.IsTrue(settings.HasDeferredSave);
+                }
                 settings._failedTestsOutputDirectory = marker;
-                settings.WGroupFoldoutsStartCollapsed = !originalStartCollapsed;
-
-                Assert.That(
-                    settings.WGroupFoldoutsStartCollapsed,
-                    Is.EqualTo(!originalStartCollapsed)
-                );
-                release.Wait();
+                settings.SaveSettings();
+                Assert.IsFalse(settings.HasDeferredSave);
                 StringAssert.Contains(
                     marker,
                     File.ReadAllText(UnityHelpersSettings.ProjectSettingsPath)
@@ -197,11 +196,107 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
             }
             finally
             {
-                if (release != null)
-                {
-                    release.Wait();
-                }
+                settings._failedTestsOutputDirectory = original;
+                settings.SaveSettings();
+            }
+        }
 
+        [UnityTest]
+        public IEnumerator PersistentLockLogsOnceAndLeavesNoDeferredSave()
+        {
+            RequireWindowsFileSharing();
+            UnityHelpersSettings settings = UnityHelpersSettings.instance;
+            string original = settings._failedTestsOutputDirectory;
+            string marker = $"Contended{Guid.NewGuid():N}";
+            try
+            {
+                settings.SaveSettings();
+                string previous = File.ReadAllText(UnityHelpersSettings.ProjectSettingsPath);
+                using (
+                    FileStream holder = new(
+                        UnityHelpersSettings.ProjectSettingsPath,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.None
+                    )
+                )
+                {
+                    settings._failedTestsOutputDirectory = marker;
+                    settings.SaveSettings();
+                    Assert.IsTrue(settings.HasDeferredSave);
+                    LogAssert.Expect(
+                        LogType.Error,
+                        new Regex("Could not write .*UnityHelpersSettings")
+                    );
+                    yield return WaitForDeferredSave(settings);
+                }
+                Assert.AreEqual(
+                    previous,
+                    File.ReadAllText(UnityHelpersSettings.ProjectSettingsPath)
+                );
+                settings.SaveSettings();
+                Assert.IsFalse(settings.HasDeferredSave);
+                StringAssert.Contains(
+                    marker,
+                    File.ReadAllText(UnityHelpersSettings.ProjectSettingsPath)
+                );
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
+                settings._failedTestsOutputDirectory = original;
+                settings.SaveSettings();
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator SaveSettingsAppliesImmediatelyAndPublishesAfterABriefLock()
+        {
+            RequireWindowsFileSharing();
+
+            UnityHelpersSettings settings = UnityHelpersSettings.instance;
+            bool originalStartCollapsed = settings.WGroupFoldoutsStartCollapsed;
+            string originalDirectory = settings._failedTestsOutputDirectory;
+            string marker = $"LockedPersistenceProbe{Guid.NewGuid():N}";
+
+            try
+            {
+                settings.SaveSettings();
+                string previous = File.ReadAllText(UnityHelpersSettings.ProjectSettingsPath);
+                using (
+                    FileStream holder = new(
+                        UnityHelpersSettings.ProjectSettingsPath,
+                        FileMode.Open,
+                        FileAccess.Read,
+                        FileShare.None
+                    )
+                )
+                {
+                    settings._failedTestsOutputDirectory = $"First{Guid.NewGuid():N}";
+                    Stopwatch elapsed = Stopwatch.StartNew();
+                    settings.WGroupFoldoutsStartCollapsed = !originalStartCollapsed;
+                    elapsed.Stop();
+                    Assert.That(
+                        elapsed.ElapsedMilliseconds,
+                        Is.LessThan(ImmediateFailureLimitMilliseconds)
+                    );
+                    Assert.AreEqual(!originalStartCollapsed, settings.WGroupFoldoutsStartCollapsed);
+                }
+                Assert.AreEqual(
+                    previous,
+                    File.ReadAllText(UnityHelpersSettings.ProjectSettingsPath)
+                );
+                Assert.IsTrue(settings.HasDeferredSave);
+                settings._failedTestsOutputDirectory = marker;
+                yield return WaitForDeferredSave(settings);
+                StringAssert.Contains(
+                    marker,
+                    File.ReadAllText(UnityHelpersSettings.ProjectSettingsPath)
+                );
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
                 settings._failedTestsOutputDirectory = originalDirectory;
                 settings.WGroupFoldoutsStartCollapsed = originalStartCollapsed;
                 settings.SaveSettings();

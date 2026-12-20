@@ -521,8 +521,8 @@ jobs:
           scripts/tests/test_pwsh_invocation_asts.py
           -vv --durations=20
 
-      # Synthetic controls with a throwaway HKCU key; no runner-host qualification, so they run
-      # here instead of on every licensed self-hosted Unity leg.
+      # Synthetic controls use a temporary registry key under the current user.
+      # They run here to avoid repeating them on every licensed Unity host.
       - name: Verify native capture controls on Windows
         timeout-minutes: 3
         if: matrix.phase == 'metadata'
@@ -575,7 +575,7 @@ jobs:
         shell: pwsh
         run: npm run format:csharp:check
 
-      - name: Verify durable journal recovery on Windows
+      - name: Verify journal recovery and file sharing on Windows
         timeout-minutes: 3
         if: matrix.phase == 'orchestration'
         env:
@@ -583,7 +583,8 @@ jobs:
         shell: pwsh
         run: >-
           dotnet test "Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests"
-          -c Release --nologo --filter FullyQualifiedName~DurableFileJournalTests
+          -c Release --nologo
+          --filter "FullyQualifiedName~DurableFileJournalTests|FullyQualifiedName~DurableFileWindowsBackupTests|FullyQualifiedName~WindowsReplacementReturns|FullyQualifiedName~CopyKeepsItsSnapshot"
 
   assembly-tools-windows:
     name: Assembly tools (Windows)

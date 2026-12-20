@@ -23,6 +23,11 @@ The `UnityHelpersSettings` asset provides project-wide configuration for paginat
 
 **Location:** `ProjectSettings/UnityHelpersSettings.asset`
 
+Settings take effect in memory immediately. If Windows temporarily blocks replacement, the editor
+schedules one save of the current values after 1.25 seconds. A new save supersedes the pending one.
+The editor flushes a pending save before assembly reload or shutdown. Check the Console for errors
+if the file remains locked. The editor reports other write failures, such as a read-only file, immediately.
+
 **Access in Unity:**
 
 1. Open Project Settings window (`Edit > Project Settings`)
@@ -34,11 +39,6 @@ When Unity loads saved settings, it validates the saved test output directory an
 pool purging options. The **Pool Purging** foldout keeps all nine global options together,
 including hysteresis and spike threshold. **Per-Type Pool Settings** has a separate foldout.
 Any normalized defaults are saved after the Editor becomes idle.
-
-On Windows, a save waits up to about 2 seconds while another process (an indexer, antivirus or
-backup tool) briefly holds the settings file open or keeps it from being replaced. Any other write
-failure, such as a read-only file that version control has not checked out, is logged at once
-without retrying.
 
 ![Project Settings window showing Unity Helpers settings](../../images/inspector/unity-helper-settings.png)
 

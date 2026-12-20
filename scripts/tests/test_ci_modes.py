@@ -63,12 +63,14 @@ if TYPE_CHECKING:
 PROFILES = {name: f"Subject.{name}" for name in ("editmode", "playmode", "standalone")}
 DEFAULT_CONTROL_HOLD_MILLISECONDS = 1000
 SHORT_CONTROL_HOLD_MILLISECONDS = 200
+# Worker markers enforce overlap. This host watchdog includes all serial PowerShell starts.
+CONTROL_WATCHDOG_SECONDS = 120
 
 
 class _WatchdogClock:
     """Keep controller time frozen until a generous real-time watchdog expires."""
 
-    def __init__(self, deadline: float, watchdog_seconds: float = 120.0) -> None:
+    def __init__(self, deadline: float, watchdog_seconds: float = CONTROL_WATCHDOG_SECONDS) -> None:
         self._deadline = deadline
         self._watchdog_seconds = watchdog_seconds
         self._real_started = time.monotonic()
@@ -197,7 +199,7 @@ def test_real_shard_worker_is_required_for_editmode_outcome(
         private=tmp_path,
         shell=shell,
         environment=environment,
-        timeout=30,
+        timeout=CONTROL_WATCHDOG_SECONDS,
         receipt=tmp_path / "receipt.json",
         output=None,
         max_workers=5,
@@ -355,9 +357,9 @@ def make_control(
         Write-Host 'Initialising UDS system complete:'
         [IO.File]::WriteAllText((Join-Path $env:CONTROL_EVENTS ($workerName + '.started')), [string]$PID)
         # Launches serialise to the UDS marker above, so the last starter is legitimately later.
-        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        $watchdog = [Diagnostics.Stopwatch]::StartNew()
         while (@(Get-ChildItem -LiteralPath $env:CONTROL_EVENTS -Filter '*.started').Count -lt [Math]::Min(4, $expectedWorkers)) {
-            if ($deadline -lt [DateTime]::UtcNow) { throw 'Workers did not overlap.' }
+            if ($watchdog.Elapsed.TotalSeconds -ge [int]$env:CONTROL_WATCHDOG_SECONDS) { throw 'Workers did not overlap.' }
             Start-Sleep -Milliseconds 10
         }
         # Stay running briefly after the gate releases, so concurrent workers genuinely
@@ -429,6 +431,7 @@ def make_control(
         CONTROL_PYTHON=sys.executable,
         CONTROL_SLEEPER=str(sleeper),
         CONTROL_MODE_COUNT="3",
+        CONTROL_WATCHDOG_SECONDS=str(CONTROL_WATCHDOG_SECONDS),
         CONTROL_HOLD_MILLISECONDS=str(hold_milliseconds),
     )
     modes = [
@@ -470,7 +473,7 @@ def test_real_workers_overlap_and_keep_every_outcome(tmp_path: Path, failed: str
         private=tmp_path,
         shell=shell,
         environment=environment,
-        timeout=20,
+        timeout=CONTROL_WATCHDOG_SECONDS,
         receipt=tmp_path / "receipt.json",
         output=output,
     )
@@ -496,7 +499,12 @@ def test_real_workers_overlap_and_keep_every_outcome(tmp_path: Path, failed: str
             startup_caches.add(cache)
     assert environment["XDG_CACHE_HOME"] == str(shared_cache)
     assert receipt["CleanupFailed"] is False
-    assert len(receipt["Workers"]) == 3
+    workers = receipt["Workers"]
+    assert len(workers) == 3
+    assert all(not worker["Forced"] for worker in workers)
+    assert max(worker["StartedAfterSeconds"] for worker in workers) < min(
+        worker["EndedAfterSeconds"] for worker in workers
+    )
     assert len(list((tmp_path / "events").glob("*.completed"))) == (2 if failed else 3)
     assert output.read_text(encoding="utf-8") == "previous=value\n" + "".join(
         f"{name}={outcome}\n" for name, outcome in expected.items()
@@ -543,8 +551,7 @@ def test_editor_halves_require_both_and_publish_fixture_evidence(
         private=tmp_path,
         shell=shell,
         environment=environment,
-        # This backstop includes up to eleven PowerShell starts on a busy hosted runner.
-        timeout=45,
+        timeout=CONTROL_WATCHDOG_SECONDS,
         receipt=tmp_path / "receipt.json",
         output=None,
     )
@@ -718,7 +725,7 @@ def test_failed_preparation_never_launches_a_mode(tmp_path: Path) -> None:
             private=tmp_path,
             shell=shell,
             environment=environment,
-            timeout=20,
+            timeout=CONTROL_WATCHDOG_SECONDS,
             receipt=tmp_path / "receipt.json",
             output=None,
         )
@@ -741,7 +748,7 @@ def test_failed_initialization_retains_diagnostics_without_launching_workers(
             private=tmp_path,
             shell=shell,
             environment=environment,
-            timeout=20,
+            timeout=CONTROL_WATCHDOG_SECONDS,
             receipt=tmp_path / "receipt.json",
             output=None,
         )
@@ -3852,7 +3859,7 @@ def test_a_killed_real_worker_is_named_as_killed_when_it_dies(
         private=tmp_path,
         shell=shell,
         environment=environment,
-        timeout=120,
+        timeout=CONTROL_WATCHDOG_SECONDS,
         receipt=tmp_path / "receipt.json",
         output=None,
     )
@@ -4001,7 +4008,7 @@ def test_reporting_fault_never_hides_receipt_outputs_or_outcomes(
         private=tmp_path,
         shell=shell,
         environment=environment,
-        timeout=20,
+        timeout=CONTROL_WATCHDOG_SECONDS,
         receipt=tmp_path / "receipt.json",
         output=output,
     )
@@ -4185,6 +4192,7 @@ else:
             private=tmp_path,
             shell=shell,
             environment=environment,
+            # The shared service must outlive the controller to prove job cleanup.
             timeout=45,
             receipt=tmp_path / "receipt.json",
             output=None,

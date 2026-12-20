@@ -46,7 +46,15 @@ The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllB
 
 - Whole-file writes and copies stage unique sibling files and publish complete contents.
 - A supported replacement preserves the previous destination until the new file is ready.
-- On Windows, sharing and `1175` contention are retried for about 300 ms before the replacement reports failure.
+- On Windows, read and copy source handles permit replacement while retaining the original file
+  for the reader. They deny in-place writes. `TryReadAllBytes` still serializes with same-process
+  writes to its path. Comparisons and journal ownership keep stricter sharing.
+- On Windows, generated paths use extended path syntax when the extra suffix would exceed the
+  ordinary limit. A filename too long for the lock suffix uses a short lock derived from its
+  case-normalized name. The requested destination must itself be valid on the host.
+- On Windows, a sharing violation or error `1175` leaves the previous save in place. The caller
+  receives the original error on the first failed replacement. Submit a fresh save after the
+  competing handle closes. The helper releases staging and ownership without sleeping.
 - On Windows, a failed replacement can retain a named backup and identify its path in the error.
 - A failed staging cleanup can leave a sibling stage file. Public write and copy errors do not carry
   that stage path; identify it by `DurableFile.TemporarySuffix` in the destination directory.
@@ -60,7 +68,9 @@ The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllB
   live. Read the current state before retrying; the failed barrier does not reverse publication.
 - Ordinary writes on macOS request a hardware file flush where the volume supports it.
 - Unsupported replacement reports failure and leaves the existing destination in place. An absent
-  destination is created with an exclusive move.
+  destination on desktop is published by exclusive rename or by a hard link to the already flushed
+  stage. Both operations expose the complete file at once. If neither is available, publication fails
+  without copying bytes into the destination.
 
 It does not provide:
 
@@ -82,7 +92,7 @@ runtime and file system. `Unqualified` means the path is untested.
 
 | Platform                                    | Single-file replace                                                                              | File-data barrier                                       | Directory barrier                                        | Cross-process lock              | Multi-file transaction |
 | ------------------------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | -------------------------------------------------------- | ------------------------------- | ---------------------- |
-| Windows Editor/Standalone (local NTFS/ReFS) | Supported, with backup and sharing retries                                                       | Supported                                               | Supported with `syncParentDirectory: true` on local NTFS | Supported on local file systems | Not provided           |
+| Windows Editor/Standalone (local NTFS/ReFS) | Supported, with backup and immediate contention reporting                                        | Supported                                               | Supported with `syncParentDirectory: true` on local NTFS | Supported on local file systems | Not provided           |
 | Linux Editor/Standalone (ext4/XFS/Btrfs)    | Supported; `File.Replace` for existing files, `renameat2(RENAME_NOREPLACE)` for exclusive create | Supported                                               | Supported with `syncParentDirectory: true`               | Supported on local file systems | Not provided           |
 | macOS Editor/Standalone (APFS/HFS+)         | Supported; `File.Replace` for existing files, `renamex_np(RENAME_EXCL)` for exclusive create     | Supported with a hardware flush where the volume allows | Unqualified; `syncParentDirectory` is unavailable        | Supported on local file systems | Not provided           |
 | Android (ext4/F2FS)                         | Best effort; Unix rename semantics                                                               | Best effort                                             | Unqualified                                              | Unqualified                     | Not provided           |

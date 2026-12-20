@@ -13,7 +13,9 @@ The test-local `RuntimeInformation` forwards platform queries to the host by def
 failure cases select the Windows branch and model the on-disk outcomes that Microsoft documents
 for replacement errors 1176 and 1177. Tests perform real staging writes,
 flushes, ownership acquisition, cleanup, supported replacement, and creation on the host filesystem.
-These capability failures are controlled simulations, not evidence that a Unity player or native
+The Linux cross-mount test checks that a stage cannot become a direct copy at the destination.
+The journal tests also refuse managed file moves while publishing a new save, rolling back a deletion
+and publishing the commit marker. These capability failures are controlled simulations, not evidence that a Unity player or native
 filesystem rejects atomic replacement.
 
 `MathDependency` supplies only the integer `PositiveMod` dependency needed to choose a semaphore gate.
@@ -23,12 +25,21 @@ linked. No Unity objects or Unity APIs are involved.
 
 The nonparallel fixture exercises eight public publication paths: text, encoded text, whole and
 ranged bytes, copy, async text, async bytes, and async copy. It checks both unsupported exception forms, whether a later
-move would succeed or fail, supported existing-file replacement, first creation, and supported retry
+move would succeed or fail, supported existing-file replacement, first creation, and a fresh operation
 following a rejected replacement. It asserts exact previous bytes, returned errors, absence of
 fallback deletion, staged-file cleanup, and release of staging ownership. The Windows controls
 check that a failed replacement leaves the old file in place, restores the backup, or retains the
 backup when a competing destination blocks restoration. They also check that another write
 leaves the retained backup intact.
+
+Sharing, locking and replacement refusal cases also cover conditional writes. Each call must
+stop on the first replacement error. The Windows controls hold a reader open until the call
+returns and replace a copy source during publication. The optional latency probe uses actual
+4 KiB staging writes with a controlled replacement failure. Run it separately in Release mode.
+
+```bash
+npm run test:durable-file -- --filter FullyQualifiedName~MeasureWriteLatency --logger "console;verbosity=normal"
+```
 
 On Windows, the linked backup fixture holds an image mapping on a disposable PE file.
 It checks that subsequent writes preserve the new bytes, honor delete-sharing restrictions,
@@ -85,3 +96,20 @@ The macOS workflow mounts a disposable 64 MiB APFS image and points
 `WALLSTOP_JOURNAL_TEST_VOLUME` at its root. Leave this variable unset for ordinary local tests.
 The two capacity cases deliberately fill the image, check for a disk-full error during writing
 or recovery, release space and reopen twice. The workflow detaches the image on exit.
+
+### Measure publication and recovery
+
+Run the explicit measurement on the file system used for temporary files.
+
+```bash
+npm run test:durable-file -- --filter Name~MeasurePublicationAndRecovery --logger "console;verbosity=detailed"
+```
+
+The fixture compares direct writes with journal publication and rollback after all destinations
+have changed. It reports elapsed time, managed bytes allocated on the calling thread and total
+staged file lengths. Each case warms up twice and records seven samples. It checks the resulting
+bytes and workspace cleanup outside each timed operation.
+
+Use the same runtime, temporary path and storage for both builds. Alternate build order and retain
+all samples. A memory file system can help isolate CPU and allocation costs. Use separate measurements
+on the target storage to assess flush latency.

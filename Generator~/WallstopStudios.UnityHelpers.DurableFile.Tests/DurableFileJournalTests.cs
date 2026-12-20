@@ -350,6 +350,107 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             Assert.IsTrue(RealFile.Exists(Path.Combine(journal, "0.before")));
         }
 
+        [TestCase(4, false)]
+        [TestCase(ReplacedCreatedAndDeleted, true)]
+        [TestCase(CommitMarkerPublished - 1, false)]
+        public void NewSaveRestoredFileAndCommitMarkerAvoidManagedCopyFallback(
+            int completedSteps,
+            bool recover
+        )
+        {
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                journal.BeginWrite(Changes());
+                for (int step = 0; step < completedSteps; ++step)
+                {
+                    Assert.IsTrue(journal.Advance());
+                }
+                if (!recover)
+                {
+                    SimulatedFile.RejectMove = true;
+                    Complete(journal);
+                }
+            }
+
+            if (recover)
+            {
+                SimulatedFile.RejectMove = true;
+                using DurableFileJournal recovery = DurableFileJournal.Open(_root);
+                Complete(recovery);
+            }
+            AssertSaveSet(committed: !recover);
+            AssertWorkspaceClean();
+        }
+
+        [Test]
+        public void WritesFrozenVersionOneRecordsForReplacementCreationAndDeletion()
+        {
+            const string manifest =
+                "WallstopDurableFile 1\n"
+                + "first.save\tD7SS4pmzswvnZSBH7UiP6HW78t/psDa+1hlH3pE54MU=\tPGTybNGf5q+8fXDdivzOmGcEVs8GyRBlGk4bPLY5K8E=\n"
+                + "new.save\t-\tTl0RHGCtJdXTMRecPRGxFSikJalmQnBDh3P15qyFKSU=\n"
+                + "removed.save\tJSNQEqJBirwYQDiNCzrTB8upazUbqEdJfLMot48DnFg=\t-\n";
+            const string checksum = "p+jGNMGOY3ALG89AgCytmKQtU5OViPGWxiUUJcCck9M=";
+
+            using DurableFileJournal journal = DurableFileJournal.Open(_root);
+            journal.BeginWrite(Changes());
+            for (int step = 0; step < CommitMarkerPublished; ++step)
+            {
+                Assert.IsTrue(journal.Advance());
+            }
+
+            string active = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            CollectionAssert.AreEqual(
+                Encoding.ASCII.GetBytes(manifest),
+                RealFile.ReadAllBytes(Path.Combine(active, "manifest"))
+            );
+            byte[] expected = Encoding.ASCII.GetBytes(checksum);
+            CollectionAssert.AreEqual(
+                expected,
+                RealFile.ReadAllBytes(Path.Combine(active, "checksum"))
+            );
+            CollectionAssert.AreEqual(
+                expected,
+                RealFile.ReadAllBytes(Path.Combine(active, "committed"))
+            );
+            Complete(journal);
+            AssertSaveSet(committed: true);
+            AssertWorkspaceClean();
+        }
+
+        [Test]
+        public void LongestVersionOneRecordsRestoreEveryFileAfterPublication()
+        {
+            const int FileCount = 64;
+            const int NameLength = 96;
+            Dictionary<string, byte[]> updates = new(FileCount);
+            byte[] original = { 1 };
+            for (int index = 0; index < FileCount; ++index)
+            {
+                string name = index.ToString(CultureInfo.InvariantCulture).PadLeft(NameLength, 'x');
+                RealFile.WriteAllBytes(Path.Combine(_root, name), original);
+                updates.Add(name, Array.Empty<byte>());
+            }
+
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                journal.BeginWrite(updates);
+                for (int step = 0; step < FileCount + 4; ++step)
+                {
+                    Assert.IsTrue(journal.Advance());
+                }
+                foreach (string name in updates.Keys)
+                {
+                    Assert.IsEmpty(RealFile.ReadAllBytes(Path.Combine(_root, name)));
+                }
+            }
+
+            using DurableFileJournal recovering = DurableFileJournal.Open(_root);
+            Complete(recovering);
+            AssertContents(updates, original);
+            AssertWorkspaceClean();
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ReadsFrozenVersionOneJournalAndPreservesItsCommitOutcome(bool committed)
@@ -756,6 +857,9 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             CollectionAssert.AreEqual(new byte[] { 64 }, RealFile.ReadAllBytes(destination));
         }
 
+        [Category("Performance")]
+        [TestCase(1, 128)]
+        [TestCase(48, 128)]
         [TestCase(48, 4096)]
         [TestCase(1, 8388608)]
         [Explicit(
@@ -772,24 +876,27 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 updates.Add($"slot-{index}.save", candidate);
             }
 
-            List<double> direct = new();
-            List<double> transaction = new();
-            List<double> recovery = new();
-            List<long> transactionAllocations = new();
-            List<long> recoveryAllocations = new();
+            const int Samples = 7;
+            List<double> direct = new(Samples);
+            List<double> transaction = new(Samples);
+            List<double> recovery = new(Samples);
+            List<long> directAllocations = new(Samples);
+            List<long> transactionAllocations = new(Samples);
+            List<long> recoveryAllocations = new(Samples);
+            Stopwatch timer = new();
             long stagedBytes = 0;
-            for (int sample = -1; sample < 7; ++sample)
+            for (int sample = -2; sample < Samples; ++sample)
             {
                 if (sample % 2 != 0)
                 {
-                    MeasureDirect(updates, baseline, sample, direct);
+                    MeasureDirect(updates, baseline, sample, direct, directAllocations);
                 }
                 foreach (string name in updates.Keys)
                 {
                     RealFile.WriteAllBytes(Path.Combine(_root, name), baseline);
                 }
                 long startingAllocation = GC.GetAllocatedBytesForCurrentThread();
-                Stopwatch timer = Stopwatch.StartNew();
+                timer.Restart();
                 using (DurableFileJournal journal = DurableFileJournal.Open(_root))
                 {
                     journal.BeginWrite(updates);
@@ -803,9 +910,11 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                         GC.GetAllocatedBytesForCurrentThread() - startingAllocation
                     );
                 }
+                AssertContents(updates);
+                AssertWorkspaceClean();
                 if (sample % 2 == 0)
                 {
-                    MeasureDirect(updates, baseline, sample, direct);
+                    MeasureDirect(updates, baseline, sample, direct, directAllocations);
                 }
 
                 foreach (string name in updates.Keys)
@@ -831,6 +940,12 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                             }
                         }
                     }
+                    AssertContents(updates);
+                    string active = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+                    Assert.IsTrue(Directory.Exists(active));
+                    Assert.IsFalse(
+                        RealFile.Exists(Path.Combine(active, DurableFileJournal.CommitName))
+                    );
                 }
 
                 startingAllocation = GC.GetAllocatedBytesForCurrentThread();
@@ -847,13 +962,8 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                         GC.GetAllocatedBytesForCurrentThread() - startingAllocation
                     );
                 }
-                foreach (string name in updates.Keys)
-                {
-                    CollectionAssert.AreEqual(
-                        baseline,
-                        RealFile.ReadAllBytes(Path.Combine(_root, name))
-                    );
-                }
+                AssertContents(updates, baseline);
+                AssertWorkspaceClean();
             }
 
             TestContext.WriteLine(
@@ -863,43 +973,64 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             TestContext.WriteLine($"journal ms: {string.Join(", ", transaction)}");
             TestContext.WriteLine($"recovery ms: {string.Join(", ", recovery)}");
             TestContext.WriteLine(
+                $"direct allocated bytes: {string.Join(", ", directAllocations)}"
+            );
+            TestContext.WriteLine(
                 $"journal allocated bytes: {string.Join(", ", transactionAllocations)}"
             );
             TestContext.WriteLine(
                 $"recovery allocated bytes: {string.Join(", ", recoveryAllocations)}"
             );
-            Assert.AreEqual(7, direct.Count);
-            Assert.AreEqual(7, transaction.Count);
-            Assert.AreEqual(7, recovery.Count);
+            Assert.AreEqual(Samples, direct.Count);
+            Assert.AreEqual(Samples, transaction.Count);
+            Assert.AreEqual(Samples, recovery.Count);
         }
 
         private void MeasureDirect(
             Dictionary<string, byte[]> updates,
             byte[] baseline,
             int sample,
-            List<double> observations
+            List<double> observations,
+            List<long> allocations
         )
         {
             foreach (string name in updates.Keys)
             {
                 RealFile.WriteAllBytes(Path.Combine(_root, name), baseline);
             }
-            Stopwatch timer = Stopwatch.StartNew();
+            Stopwatch timer = new();
+            long startingAllocation = GC.GetAllocatedBytesForCurrentThread();
+            timer.Start();
             foreach (KeyValuePair<string, byte[]> entry in updates)
             {
-                Assert.IsTrue(
-                    DurableFile.TryWriteAllBytes(
+                if (
+                    !DurableFile.TryWriteAllBytes(
                         Path.Combine(_root, entry.Key),
                         entry.Value,
                         out Exception failure
-                    ),
-                    failure?.ToString()
-                );
+                    )
+                )
+                {
+                    Assert.Fail(failure?.ToString());
+                }
             }
             timer.Stop();
             if (0 <= sample)
             {
                 observations.Add(timer.Elapsed.TotalMilliseconds);
+                allocations.Add(GC.GetAllocatedBytesForCurrentThread() - startingAllocation);
+            }
+            AssertContents(updates);
+            AssertWorkspaceClean();
+        }
+
+        private void AssertContents(Dictionary<string, byte[]> updates, byte[] previous = null)
+        {
+            foreach (KeyValuePair<string, byte[]> entry in updates)
+            {
+                byte[] actual = RealFile.ReadAllBytes(Path.Combine(_root, entry.Key));
+                byte[] expected = previous ?? entry.Value;
+                Assert.IsTrue(expected.AsSpan().SequenceEqual(actual), entry.Key);
             }
         }
 
