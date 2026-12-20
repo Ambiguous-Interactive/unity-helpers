@@ -190,6 +190,15 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             EnsureNonZeroState();
         }
 
+        private Sfc64Random(Sfc64Random source)
+            : base(source)
+        {
+            _a = source._a;
+            _b = source._b;
+            _c = source._c;
+            _counter = source._counter;
+        }
+
         private static bool TryReadStatePayload(
             IReadOnlyList<byte> payload,
             out ulong c,
@@ -252,7 +261,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override IRandom Copy()
         {
-            return new Sfc64Random(InternalState);
+            return new Sfc64Random(this);
         }
 
         public override bool Equals(object obj)

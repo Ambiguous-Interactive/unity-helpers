@@ -227,6 +227,25 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             _guidBytes = new byte[GuidByteCount];
         }
 
+        /// <summary>Copies pending bits, bytes and Gaussian samples into an independent generator.</summary>
+        /// <param name="source">The generator whose pending draws to copy.</param>
+        /// <remarks>The derived constructor must also copy its own state and mutable buffers.</remarks>
+        /// <exception cref="ArgumentNullException">The source is null.</exception>
+        protected AbstractRandom(AbstractRandom source)
+            : this()
+        {
+            if (source == null)
+            {
+                throw new ArgumentNullException(nameof(source));
+            }
+
+            _cachedGaussian = source._cachedGaussian;
+            _bitBuffer = source._bitBuffer;
+            _bitCount = source._bitCount;
+            _byteBuffer = source._byteBuffer;
+            _byteCount = source._byteCount;
+        }
+
         public static void SetUuidV4Bits(byte[] bytes)
         {
             if (bytes == null || bytes.Length < GuidByteCount)

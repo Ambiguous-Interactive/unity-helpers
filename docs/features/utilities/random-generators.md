@@ -157,6 +157,10 @@ pending Gaussian samples and partly consumed bool and byte reservoirs. Mixed dra
 the same values and state, whether those caches are empty or primed. In 3.5.1 and earlier,
 `WyRandom.Copy()` dropped these caches, so a copy made after a mixed draw changed the continuation.
 
+When deriving from `AbstractRandom`, call `base(source)` in your copy constructor to retain
+pending draws and get a separate GUID buffer. Copy your own generator state as well, including
+the contents of any mutable arrays. Each copy should be able to advance independently.
+
 `UnityRandom` resumes too, and it is worth knowing how. Its position belongs to
 `UnityEngine.Random`'s engine globals rather than to the object, so the snapshot carries that position
 and restoring one **writes `UnityEngine.Random.state` back**. Anything else drawing from

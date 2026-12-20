@@ -18,14 +18,7 @@ namespace WallstopStudios.UnityHelpers.RandomSurvey
         protected SurveyRandom() { }
 
         protected SurveyRandom(SurveyRandom source)
-        {
-            // The base constructor allocates private GUID scratch for each independent stream.
-            _cachedGaussian = source._cachedGaussian;
-            _bitBuffer = source._bitBuffer;
-            _bitCount = source._bitCount;
-            _byteBuffer = source._byteBuffer;
-            _byteCount = source._byteCount;
-        }
+            : base(source) { }
 
         protected static (ulong, ulong) XoroshiroSeed(Guid seed)
         {

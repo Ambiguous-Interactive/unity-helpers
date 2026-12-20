@@ -151,6 +151,12 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             RestoreCommonState(internalState);
         }
 
+        private BlastCircuitRandom(BlastCircuitRandom source)
+            : base(source)
+        {
+            SetState(source._a, source._b, source._c, source._d);
+        }
+
         private static (ulong, ulong) ReadPayload(IReadOnlyList<byte> payload)
         {
             if (payload == null || payload.Count < PayloadByteCount)
@@ -219,7 +225,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override IRandom Copy()
         {
-            return new BlastCircuitRandom(InternalState);
+            return new BlastCircuitRandom(this);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

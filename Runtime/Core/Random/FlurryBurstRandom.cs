@@ -181,6 +181,17 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             RestoreCommonState(internalState);
         }
 
+        private FlurryBurstRandom(FlurryBurstRandom source)
+            : base(source)
+        {
+            _a = source._a;
+            _b = source._b;
+            _c = source._c;
+            _d = source._d;
+            _e = source._e;
+            _f = source._f;
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static uint Mix(ref ulong state)
         {
@@ -222,7 +233,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override IRandom Copy()
         {
-            return new FlurryBurstRandom(InternalState);
+            return new FlurryBurstRandom(this);
         }
 
         public override bool Equals(object obj)

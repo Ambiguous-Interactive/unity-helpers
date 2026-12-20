@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Remove temporary snapshot arrays from `IRandom.Copy()` for nine managed generators and keep `Sfc64Random` copies in sync when the counter wraps. Custom generators can call the protected `AbstractRandom` copy constructor to retain pending draws ([#1622](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1622)).
 - Verify Odin migration backups before editing assets and refuse occupied backup names. Recover interrupted backup transactions for up to 31 assets on supported local storage ([guide](./docs/guides/odin-migration-guide.md#backup-publication-and-recovery), [#1608](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1608), [#1617](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1617)).
 - Return Windows replacement contention after one `DurableFile` attempt. Editor settings defer one save without blocking the editor ([#1142](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1142), [#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
 
