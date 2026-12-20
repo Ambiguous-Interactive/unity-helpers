@@ -110,6 +110,40 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             );
         }
 
+        internal static (ulong Volume, ulong High, ulong Low) GetDirectoryOwnershipKey(
+            int descriptor,
+            string path,
+            bool mac
+        )
+        {
+#if DURABLE_FILE_DESKTOP_OWNERSHIP
+            if (mac)
+            {
+                if (StatMacDescriptor(descriptor, out MacFileIdentity identity) != 0)
+                {
+                    throw MetadataError(path, Marshal.GetLastWin32Error());
+                }
+                return (unchecked((uint)identity.Device), 0, identity.Inode);
+            }
+
+            if (!TryReadLinuxIdentity(descriptor, path, out LinuxFileIdentity opened))
+            {
+                LegacyLinuxFileIdentity legacy = ReadLegacyLinuxIdentity(descriptor, path);
+                return (legacy.Device, 0, legacy.Inode);
+            }
+
+            if ((opened.Mask & LinuxStatInode) == 0)
+            {
+                throw new IOException($"No inode for directory '{path}'.");
+            }
+            return (((ulong)opened.DeviceMajor << 32) | opened.DeviceMinor, 0, opened.Inode);
+#else
+            throw new PlatformNotSupportedException(
+                "Unix directory identity requires a desktop runtime."
+            );
+#endif
+        }
+
         private static void RejectLockReparsePoint(string lockPath)
         {
             FileAttributes attributes;
@@ -343,9 +377,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        private static bool MatchesLinuxIdentity(int descriptor, string lockPath)
+        private static bool TryReadLinuxIdentity(
+            int descriptor,
+            string lockPath,
+            out LinuxFileIdentity opened
+        )
         {
-            LinuxFileIdentity opened;
             try
             {
                 int result = StatLinux(
@@ -363,13 +400,23 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         && nativeError is LinuxOperationNotPermitted or LinuxOperationUnavailable
                     )
                     {
-                        return MatchesLegacyLinuxIdentity(descriptor, lockPath);
+                        return false;
                     }
                     throw MetadataError(lockPath, nativeError);
                 }
+                return true;
             }
             catch (EntryPointNotFoundException)
                 when (RuntimeInformation.ProcessArchitecture == Architecture.X64)
+            {
+                opened = default;
+                return false;
+            }
+        }
+
+        private static bool MatchesLinuxIdentity(int descriptor, string lockPath)
+        {
+            if (!TryReadLinuxIdentity(descriptor, lockPath, out LinuxFileIdentity opened))
             {
                 return MatchesLegacyLinuxIdentity(descriptor, lockPath);
             }
@@ -395,7 +442,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 && opened.DeviceMinor == named.DeviceMinor;
         }
 
-        private static bool MatchesLegacyLinuxIdentity(int descriptor, string lockPath)
+        private static LegacyLinuxFileIdentity ReadLegacyLinuxIdentity(
+            int descriptor,
+            string lockPath
+        )
         {
             int descriptorResult = StatLegacyLinuxDescriptor(
                 LinuxX64StatVersion,
@@ -408,6 +458,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 throw MetadataError(lockPath, nativeError);
             }
 
+            return opened;
+        }
+
+        private static bool MatchesLegacyLinuxIdentity(int descriptor, string lockPath)
+        {
+            LegacyLinuxFileIdentity opened = ReadLegacyLinuxIdentity(descriptor, lockPath);
             int pathResult = StatLegacyLinuxPath(
                 LinuxX64StatVersion,
                 lockPath,
