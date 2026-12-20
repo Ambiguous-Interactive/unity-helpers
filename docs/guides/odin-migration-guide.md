@@ -87,12 +87,14 @@ Apply verifies the saved bytes before changing any project file. For up to 31 as
 it writes the backups and recovery record as one transaction. Each asset needs two files, one for
 its original bytes and one for its metadata. The recovery record needs one more file. The journal
 holds up to 64 files. Larger batches and unsupported volumes use individual verified writes.
+Both paths stop before editing project files if a backup filename is already in use.
 
 Keep the whole backup folder, including hidden files. If the editor stopped during publication,
 `TryRestoreBackup` first finishes journal recovery. It keeps a committed set and removes files
-from an unfinished set. An unfinished backup cannot restore a project. If recovery reports a
-damaged record or a storage error, keep the folder for inspection. The tool stops before writing
-targets. It never retries a failed transaction with individual writes.
+from an unfinished set only when their bytes match the record. An unfinished backup cannot
+restore a project. If recovery reports a conflict, a damaged record or a storage error, keep
+the folder for inspection. The tool stops before writing targets. It never retries a failed
+transaction with individual writes.
 
 The transaction covers the private backups only. Live source and asset changes, dictionary
 migration status and the active marker still use separate writes.

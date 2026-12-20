@@ -179,6 +179,39 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             Assert.IsTrue(child.WaitForExit(TimeoutMilliseconds), "The worker did not terminate.");
         }
 
+        private static void InjectConflictOnRead(
+            string source,
+            string destination,
+            bool afterMissingCheck = false
+        )
+        {
+            SimulatedFile.AfterAttributesRead = path =>
+            {
+                if (!string.Equals(path, source, StringComparison.Ordinal))
+                {
+                    return;
+                }
+                SimulatedFile.AfterAttributesRead = null;
+                if (afterMissingCheck)
+                {
+                    SimulatedFile.AfterMissingTextRead = CreateConflict;
+                }
+                else
+                {
+                    CreateConflict(destination);
+                }
+            };
+
+            void CreateConflict(string path)
+            {
+                if (string.Equals(path, destination, StringComparison.Ordinal))
+                {
+                    SimulatedFile.AfterMissingTextRead = null;
+                    RealFile.WriteAllText(destination, "unexpected");
+                }
+            }
+        }
+
         [SetUp]
         public void SetUp()
         {
@@ -538,6 +571,130 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 OriginalRemoved,
                 RealFile.ReadAllText(Path.Combine(journal, "2.before"))
             );
+        }
+
+        [TestCase(First, 4)]
+        [TestCase(New, 5)]
+        [TestCase(Removed, 6)]
+        public void PublicationPreservesConflictingBytesAndTheUndoRecord(string name, int steps)
+        {
+            string path = Path.Combine(_root, name);
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            using (DurableFileJournal writer = DurableFileJournal.Open(_root))
+            {
+                writer.BeginWrite(Changes());
+                for (int step = 0; step < steps; ++step)
+                {
+                    Assert.IsTrue(writer.Advance());
+                }
+                RealFile.WriteAllText(path, "unexpected");
+                Assert.Catch<IOException>(() => writer.Complete());
+                Assert.IsFalse(
+                    RealFile.Exists(Path.Combine(journal, DurableFileJournal.CommitName))
+                );
+                Assert.Throws<InvalidOperationException>(() => writer.Advance());
+            }
+
+            AssertConflictAndRepair(name);
+        }
+
+        [TestCase(First, false)]
+        [TestCase(New, false)]
+        [TestCase(Removed, false)]
+        [TestCase(First, true)]
+        [TestCase(New, true)]
+        [TestCase(Removed, true)]
+        public void RollbackPreservesConflictsBeforeAndDuringRestore(string name, bool afterOpen)
+        {
+            CrashAt(Write, ReplacedCreatedAndDeleted);
+            string path = Path.Combine(_root, name);
+            if (afterOpen)
+            {
+                using DurableFileJournal recovery = DurableFileJournal.Open(_root);
+                RealFile.WriteAllText(path, "unexpected");
+                Assert.Catch<IOException>(() => recovery.Complete());
+            }
+            else
+            {
+                RealFile.WriteAllText(path, "unexpected");
+            }
+
+            AssertConflictAndRepair(name);
+        }
+
+        [TestCase(First, "0.after")]
+        [TestCase(New, "1.after")]
+        public void PublicationPreservesAConflictDuringSourceVerification(
+            string name,
+            string staged
+        )
+        {
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            string source = Path.Combine(journal, staged);
+            string destination = Path.Combine(_root, name);
+            using (DurableFileJournal writer = DurableFileJournal.Open(_root))
+            {
+                writer.BeginWrite(Changes());
+                InjectConflictOnRead(source, destination);
+                Assert.Catch<IOException>(() => writer.Complete());
+                Assert.IsNull(SimulatedFile.AfterAttributesRead);
+            }
+            AssertConflictAndRepair(name);
+        }
+
+        [TestCase(First, "0.before", false)]
+        [TestCase(First, "0.before", true)]
+        [TestCase(Removed, "2.before", false)]
+        [TestCase(Removed, "2.before", true)]
+        public void RollbackPreservesAConflictDuringRestore(
+            string name,
+            string original,
+            bool afterMissingCheck
+        )
+        {
+            CrashAt(Write, ReplacedCreatedAndDeleted);
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            string source = Path.Combine(journal, original);
+            string destination = Path.Combine(_root, name);
+            if (afterMissingCheck)
+            {
+                RealFile.Delete(destination);
+            }
+
+            using (DurableFileJournal recovery = DurableFileJournal.Open(_root))
+            {
+                InjectConflictOnRead(source, destination, afterMissingCheck);
+                Assert.Catch<IOException>(() => recovery.Complete());
+                Assert.IsNull(SimulatedFile.AfterAttributesRead);
+                Assert.IsNull(SimulatedFile.AfterMissingTextRead);
+            }
+            AssertConflictAndRepair(name);
+        }
+
+        [Test]
+        public void CreationModeRejectsDeletionAndEndsWithTheBatch()
+        {
+            using DurableFileJournal writer = DurableFileJournal.Open(_root);
+            Dictionary<string, byte[]> files = new() { [New] = null };
+            Assert.Throws<ArgumentException>(() => writer.BeginWrite(files, createOnly: true));
+            files[New] = Encoding.UTF8.GetBytes(NewContents);
+            writer.BeginWrite(files, createOnly: true);
+            writer.Complete();
+            Assert.AreEqual(NewContents, Read(New));
+
+            files[New] = null;
+            writer.BeginWrite(files);
+            writer.Complete();
+            Assert.IsNull(Read(New));
+            AssertSaveSet(committed: false);
+        }
+
+        [Test]
+        public void RollbackCanRecreateAMissingReplacement()
+        {
+            CrashAt(Write, ReplacedCreatedAndDeleted);
+            RealFile.Delete(Path.Combine(_root, First));
+            RecoverAndAssert(committed: false);
         }
 
         [Test]
@@ -1088,6 +1245,36 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 KillAndReap(child);
             }
             Assert.AreNotEqual(0, child.ExitCode);
+        }
+
+        private void AssertConflictAndRepair(string name)
+        {
+            string journal = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            string first = Read(First);
+            string created = Read(New);
+            string removed = Read(Removed);
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                Assert.Catch<IOException>(() => DurableFileJournal.Open(_root).Dispose());
+                Assert.AreEqual("unexpected", Read(name));
+                Assert.AreEqual(first, Read(First));
+                Assert.AreEqual(created, Read(New));
+                Assert.AreEqual(removed, Read(Removed));
+                Assert.AreEqual(
+                    OriginalFirst,
+                    RealFile.ReadAllText(Path.Combine(journal, "0.before"))
+                );
+                Assert.AreEqual(
+                    OriginalRemoved,
+                    RealFile.ReadAllText(Path.Combine(journal, "2.before"))
+                );
+                Assert.IsTrue(
+                    RealFile.Exists(Path.Combine(journal, DurableFileJournal.ManifestName))
+                );
+            }
+
+            RealFile.Delete(Path.Combine(_root, name));
+            RecoverAndAssert(committed: false);
         }
 
         private void RecoverAndAssert(bool committed)

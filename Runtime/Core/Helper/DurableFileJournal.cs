@@ -47,6 +47,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private List<KeyValuePair<string, byte[]>> _files;
         private string _manifestDigest;
         private IncrementalHash _payloadHash;
+        private bool _createOnly;
         private int _nextEntry;
         private Phase _phase = Phase.Idle;
 
@@ -331,7 +332,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        internal void BeginWrite(IReadOnlyDictionary<string, byte[]> files)
+        internal void BeginWrite(IReadOnlyDictionary<string, byte[]> files, bool createOnly = false)
         {
             if (_phase != Phase.Idle || files == null || files.Count is < 1 or > MaximumFiles)
             {
@@ -344,6 +345,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             List<KeyValuePair<string, byte[]>> entries = new(files.Count);
             foreach (KeyValuePair<string, byte[]> file in files)
             {
+                if (createOnly && file.Value == null)
+                {
+                    throw new ArgumentException("A new file needs contents.", nameof(files));
+                }
                 if (!ValidName(file.Key) || !names.Add(file.Key))
                 {
                     throw new ArgumentException(
@@ -356,6 +361,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             entries.Sort((first, second) => StringComparer.Ordinal.Compare(first.Key, second.Key));
             _files = entries;
+            _createOnly = createOnly;
             _phase = Phase.Stage;
         }
 
@@ -369,16 +375,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             )
             {
                 throw new InvalidDataException("Unexpected operation in the creation journal.");
-            }
-
-            // An interrupted creation may be absent or already have the published bytes.
-            if (_phase == Phase.Restore)
-            {
-                string current = ReadDigest(entry.Destination);
-                if (!string.Equals(current, Missing, StringComparison.Ordinal))
-                {
-                    VerifyDigest(entry.After, current);
-                }
             }
         }
 
@@ -624,10 +620,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             for (int index = 0; index < _entries.Count; ++index)
             {
-                VerifyDigest(
-                    _entries[index].Before,
-                    ReadDigest(ContentPath(_journal, index, restore: true))
-                );
+                JournalEntry entry = _entries[index];
+                string original = ContentPath(_journal, index, restore: true);
+                string digest = ReadDigest(original);
+                VerifyDigest(entry.Before, digest);
+                CheckDestination(entry, restore: true);
             }
             _phase = Phase.Restore;
         }
@@ -640,11 +637,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 KeyValuePair<string, byte[]> file = _files[index];
                 string name = file.Key;
                 string destination = Path.Combine(_root, name);
-                string before = CopyData(
-                    destination,
-                    ContentPath(_staging, index, restore: true),
-                    allowMissing: true
-                );
+                string before = Missing;
+                if (_createOnly)
+                {
+                    if (File.Exists(destination) || Directory.Exists(destination))
+                    {
+                        throw new IOException($"A file already exists at '{destination}'.");
+                    }
+                }
+                else
+                {
+                    string original = ContentPath(_staging, index, restore: true);
+                    before = CopyData(destination, original, allowMissing: true);
+                }
                 byte[] bytes = file.Value;
                 string after = Missing;
                 if (bytes != null)
@@ -739,36 +744,80 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        private string CheckDestination(JournalEntry entry, bool restore)
+        {
+            string current = ReadDigest(entry.Destination);
+            if (string.Equals(current, entry.Before, StringComparison.Ordinal))
+            {
+                return current;
+            }
+
+            // An interrupted Windows replacement can temporarily leave the name vacant.
+            if (
+                restore
+                && (
+                    string.Equals(current, entry.After, StringComparison.Ordinal)
+                    || string.Equals(current, Missing, StringComparison.Ordinal)
+                )
+            )
+            {
+                return current;
+            }
+            throw new IOException($"The transaction destination changed at '{entry.Destination}'.");
+        }
+
         private void Apply(JournalEntry entry, int index, bool restore)
         {
             string destination = entry.Destination;
             string expected = restore ? entry.Before : entry.After;
-            if (
-                restore
-                && string.Equals(expected, ReadDigest(destination), StringComparison.Ordinal)
-            )
-            {
-                return;
-            }
-
             if (string.Equals(expected, Missing, StringComparison.Ordinal))
             {
-                File.Delete(destination);
+                string observed = CheckDestination(entry, restore);
+                if (!string.Equals(observed, Missing, StringComparison.Ordinal))
+                {
+                    File.Delete(destination);
+                }
                 return;
             }
 
             string source = ContentPath(_journal, index, restore);
-            if (!restore)
+            if (restore)
             {
-                VerifyDigest(expected, ReadDigest(source));
-                DurableFile.Swap(source, destination);
-                return;
+                if (
+                    string.Equals(
+                        expected,
+                        CheckDestination(entry, restore),
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    return;
+                }
+                string scratch = Path.Combine(_journal, "publish");
+                File.Delete(scratch);
+                string copied = CopyData(source, scratch, allowMissing: false);
+                VerifyDigest(expected, copied);
+                source = scratch;
+            }
+            else
+            {
+                string digest = ReadDigest(source);
+                VerifyDigest(expected, digest);
             }
 
-            string scratch = Path.Combine(_journal, "publish");
-            File.Delete(scratch);
-            VerifyDigest(expected, CopyData(source, scratch, allowMissing: false));
-            DurableFile.Swap(scratch, destination);
+            // Check after staging the bytes. An exclusive rename checks new names at publication.
+            bool creating =
+                !restore && string.Equals(entry.Before, Missing, StringComparison.Ordinal);
+            string current = creating ? Missing : CheckDestination(entry, restore);
+            bool absent = string.Equals(current, Missing, StringComparison.Ordinal);
+            if (absent)
+            {
+                DurableFile.MoveStage(source, destination);
+            }
+            else
+            {
+                DurableFile.Swap(source, destination);
+            }
         }
 
         private void WriteCommit()

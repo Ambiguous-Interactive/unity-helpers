@@ -438,7 +438,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
         }
 
         /// <summary>Applies a preview with byte backups without dialogs or an Asset Database refresh.</summary>
-        /// <remarks>Verifies all backups before writing targets. On supported storage the tool journals up to 31 assets with their metadata and recovery record. Larger batches use individual writes. Filesystem changes are outside Unity Undo. Refresh on the editor thread after success.</remarks>
+        /// <remarks>Requires unused backup filenames and verifies all backups before writing targets. On supported storage the tool journals up to 31 assets with their metadata and recovery record. Larger batches use individual writes. Filesystem changes are outside Unity Undo. Refresh on the editor thread after success.</remarks>
         public static bool TryApply(
             OdinMigrationPreview preview,
             out string backupRoot,

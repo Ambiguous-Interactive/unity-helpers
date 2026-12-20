@@ -112,8 +112,13 @@ on Windows, and local APFS volumes on Apple Silicon. The volume must support fil
 flushes. On Apple Silicon both require `F_FULLFSYNC`. Keep the backup directory and its parents
 in place until the operation ends.
 
-Only the migration tool coordinates access to these sets. Other readers can see files before
-commit. Use `OdinMigrationTool.TryRestoreBackup` to resolve an interrupted publication before
+Both transactions and individual backup writes require unused filenames. During rollback the
+journal checks all destinations before removing any files and rechecks each file before removal.
+Unexpected contents stop recovery and leave the journal available for inspection. The checks
+compare bytes, so they cannot distinguish a replacement containing identical bytes. Keep other
+writers out of the folder. Another process can still change a file between a check and removal.
+
+Other readers can see files before commit. Use `OdinMigrationTool.TryRestoreBackup` to resolve an interrupted publication before
 reading the set. Recovery covers process interruption. Physical power loss, mobile devices
 and browser storage remain unverified. The public `DurableFile` methods still operate on
 individual files or ordered moves.
