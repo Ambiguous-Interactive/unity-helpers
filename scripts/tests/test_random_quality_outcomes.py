@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+# cspell:ignore unparseable normalish SUSP CIOUS fuspicious
+
 import copy
 import json
 import os

@@ -74,10 +74,10 @@ before measurement. Dense slots processed 20 million words per chunk. Sparse slo
 every 64th word starting at index 63, for 1.25 million queries per chunk. The reference advanced
 63 times before each selected draw. This compares access patterns across different streams.
 
-One `ABBABAAB` batch per comparison used the protocol's 3% maximum spread on each side.
-The first single-chunk run exceeded that limit in all four comparisons. For a second run,
-the host used one CPU, disabled tiered compilation and repeated complete chunks for at least
-3.5 seconds per slot.
+Every run pinned the host to one CPU and disabled tiered compilation. Each comparison used
+one `ABBABAAB` batch with a 3% maximum spread on each side. The first single-chunk run
+exceeded that limit in all four comparisons. The second run repeated complete chunks for
+at least 3.5 seconds per slot.
 
 The sparse comparison still exceeded the spread limit at 3.5 seconds. A final batch increased
 the sparse minimum to 12 seconds to test whether longer samples would absorb the variation.
