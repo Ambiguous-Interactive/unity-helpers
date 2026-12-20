@@ -18,9 +18,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             where T : unmanaged, Enum
         {
             string[] names = Enum.GetNames(typeof(T));
-            foreach (string name in names)
+            ReadOnlySpan<string> cached = EnumValues.GetNames(typeof(T));
+            Assert.That(cached == EnumValues.GetNames(typeof(T)), Is.True);
+            Assert.That(EnumValues.TryGetNames(typeof(T), out ReadOnlySpan<string> found), Is.True);
+            Assert.That(found == cached, Is.True);
+            CollectionAssert.AreEqual(names, cached.ToArray());
+
+            Array values = EnumValues.Of(typeof(T));
+            Assert.That(values.Length, Is.EqualTo(cached.Length));
+            int nameCount = names.Length;
+            for (int index = 0; index < nameCount; ++index)
             {
+                string name = cached[index];
                 T expected = (T)Enum.Parse(typeof(T), name);
+                Assert.That(values.GetValue(index), Is.EqualTo(expected), name);
+                Assert.That(
+                    EnumValues.TryParseWithFallback(
+                        typeof(T),
+                        name.AsSpan(),
+                        false,
+                        out object parsed
+                    ),
+                    Is.True,
+                    name
+                );
+                Assert.That(parsed, Is.EqualTo(expected), name);
                 Assert.That(EnumNameCache<T>.TryParse(name.AsSpan(), out T actual), Is.True, name);
                 Assert.That(actual, Is.EqualTo(expected), name);
                 Assert.That(EnumValues<T>.IsDefined(actual), Is.True, name);
@@ -34,6 +56,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 EnumValues<T>.IsDefined(value),
                 Is.EqualTo(Enum.IsDefined(typeof(T), value)),
                 value.ToString()
+            );
+        }
+
+        [Test]
+        public void MenuLabelsKeepDeclarationOrderAndAliases()
+        {
+            Type type = typeof(AliasedValues);
+            ReadOnlySpan<string> labels = EnumValues.GetNamesInDeclarationOrder(type);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    nameof(AliasedValues.Negative),
+                    nameof(AliasedValues.First),
+                    nameof(AliasedValues.Alias),
+                },
+                labels.ToArray()
+            );
+            Assert.That(labels == EnumValues.GetNamesInDeclarationOrder(type), Is.True);
+            Assert.That(EnumValues.GetNames(type)[2], Is.EqualTo(nameof(AliasedValues.Negative)));
+            Assert.That(
+                EnumValues.GetNamesInDeclarationOrder(typeof(EmptyValues)).IsEmpty,
+                Is.True
             );
         }
 

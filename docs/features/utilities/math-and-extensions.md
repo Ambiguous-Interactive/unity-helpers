@@ -1711,14 +1711,37 @@ may allocate discarded candidate arrays before one value is published.
 reading metadata or values. Other exceptions propagate. Failed reads do not publish
 a cache entry. Prefer `EnumValues<T>.Values` when `T` is known at compile time.
 
+Use `EnumValues.GetNames(type)` for a read-only view of the cached names. Each name matches
+the value at the same index in `EnumValues.Of(type)`. Both use unsigned numeric order, which can
+differ from source order. Aliases keep separate entries. For example, a dropdown can show both
+names for the same saved value. Call `ToArray()` if you need to sort or edit the labels.
+
+For a menu that follows the order in the enum declaration, use
+`EnumValues.GetNamesInDeclarationOrder(type)`. This cached, read-only view keeps aliases and
+uses reflection order if the runtime cannot read metadata tokens. For example, given
+`enum Priority { High = 2, Low = 1 }`, the menu starts with `High`. The value-aligned
+`GetNames` view starts with `Low`. Use `TryParse` to look up the selected menu name.
+
+`GetNames` checks its argument like `Of`. Use `EnumValues.TryGetNames(type, out var names)`
+when the type might be missing or unsupported. It returns false with an empty span if the
+runtime cannot read both names and values. An enum with no declared names returns true
+with an empty span. A reflection wrapper such as `TypeDelegator` shares the underlying
+enum's names and values, so the labels still match the values for signed enums.
+
 #### Runtime-Type Parsing and Coercion
 
 `EnumValues.TryParse(Type enumType, ReadOnlySpan<char> name, bool ignoreCase, out object value)`
 matches declared names on a type known only at runtime. Aliases with one value are accepted;
 names that differ only by case and identify distinct values are ambiguous and fail.
+Use `EnumValues.TryParseWithFallback` to read saved settings that also allow numbers,
+surrounding whitespace or comma-separated names. A declared name reuses the cached boxed
+value. On a miss, the runtime parser can allocate and accepts numbers within the underlying
+type's range, including undeclared values. A case-insensitive match must identify a single
+value for each token, even inside a list. Both parsers return false and set the output to
+null for invalid input or an unsupported type.
+
 `EnumValues.TryFromInteger(Type enumType, long value, out object result)` creates any value the
-underlying type can hold, declared or not; out-of-range values fail. Both return false and null
-for null or non-enum types.
+underlying type can hold. It returns false and null for out-of-range values, a null type or a non-enum type.
 
 `ValueCoercion.TryCoerce(Type target, object input, out object value)` handles loosely typed
 configuration values: same-type values pass through, strings parse with the invariant culture,
@@ -1732,8 +1755,12 @@ targets. Unsupported conversions return false and never throw.
 using System;
 using WallstopStudios.UnityHelpers.Core.Helper;
 
-bool found = EnumValues.TryParse(
-    typeof(DayOfWeek), "Monday".AsSpan(), false, out object parsed);
+Type days = typeof(DayOfWeek);
+ReadOnlySpan<string> labels = EnumValues.GetNames(days);
+bool found = EnumValues.TryParse(days, "Monday".AsSpan(), false, out object parsed);
+bool number = EnumValues.TryParseWithFallback(days, " 1 ".AsSpan(), false, out object monday);
+bool flags = EnumValues.TryParseWithFallback(
+    typeof(AttributeTargets), "field, property".AsSpan(), true, out object targets);
 bool created = EnumValues.TryFromInteger(typeof(DayOfWeek), 1, out object numeric);
 bool converted = ValueCoercion.TryCoerce(typeof(float), "1.5", out object coerced);
 ```
