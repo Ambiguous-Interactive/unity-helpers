@@ -131,8 +131,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
             string backupRoot,
             IOdinMigrationFileStore store,
             out string failure,
-            Action backupsCompleted = null,
-            bool numberedBackups = false
+            Action backupsCompleted = null
         )
         {
             List<OdinMigrationFilePlan> writesStarted = new List<OdinMigrationFilePlan>();
@@ -142,18 +141,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
                 {
                     RequireUnchanged(plan, store);
                 }
-                int backupIndex = 0;
-                foreach (OdinMigrationFilePlan plan in plans.AsValueEnumerableRequired())
-                {
-                    string backupPath = numberedBackups
-                        ? OdinMigrationBackupReceipt.GetNumberedBackupPath(backupRoot, backupIndex)
-                        : Path.Combine(
-                            backupRoot,
-                            plan.AssetPath.Replace('/', Path.DirectorySeparatorChar)
-                        );
-                    store.WriteBackup(backupPath, plan.OriginalBytes);
-                    ++backupIndex;
-                }
+                OdinMigrationBackupReceipt.Publish(plans, backupRoot, store);
                 backupsCompleted?.Invoke();
                 foreach (OdinMigrationFilePlan plan in plans.AsValueEnumerableRequired())
                 {
@@ -251,6 +239,35 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
             }
         }
 
+        public DurableFileJournal BeginBackups(string root, int fileCount)
+        {
+            Directory.CreateDirectory(root);
+            OdinMigrationTool.GetValidatedBackupRoot(root);
+            using (
+                IEnumerator<string> entries = Directory
+                    .EnumerateFileSystemEntries(root)
+                    .GetEnumerator()
+            )
+            {
+                if (entries.MoveNext())
+                {
+                    throw new IOException("A migration backup location must be empty.");
+                }
+            }
+            if (DurableFileJournal.MaximumFiles < fileCount)
+            {
+                return null;
+            }
+            try
+            {
+                return DurableFileJournal.Open(root);
+            }
+            catch (PlatformNotSupportedException) when (!DurableFileJournal.HasWorkspace(root))
+            {
+                return null;
+            }
+        }
+
         public byte[] ReadAllBytes(string path)
         {
             return File.ReadAllBytes(path);
@@ -263,12 +280,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
 
         public void WriteBackup(string path, byte[] bytes)
         {
-            string directory = Path.GetDirectoryName(path);
-            if (!string.IsNullOrWhiteSpace(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
             WriteDurably(path, bytes);
+        }
+
+        public void VerifyBackup(string path, byte[] bytes)
+        {
+            DurableFile.VerifyCreatedContents(path, bytes);
         }
 
         public void WriteTarget(string path, byte[] bytes)
@@ -279,9 +296,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
 
     internal interface IOdinMigrationFileStore
     {
+        DurableFileJournal BeginBackups(string root, int fileCount);
+
         byte[] ReadAllBytes(string path);
 
         void RestoreTarget(string path, byte[] bytes);
+
+        void VerifyBackup(string path, byte[] bytes);
 
         void WriteBackup(string path, byte[] bytes);
 

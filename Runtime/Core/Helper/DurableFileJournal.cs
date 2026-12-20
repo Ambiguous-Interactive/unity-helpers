@@ -21,6 +21,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         internal const string RetiredDirectoryName = "retired";
         internal const string ManifestName = "manifest";
         internal const string CommitName = "committed";
+        internal const int MaximumFiles = 64;
 
         private const string FormatDirectoryName = "format-v1";
         private const string ChecksumName = "checksum";
@@ -28,10 +29,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const string ManifestVersion = "WallstopDurableFile 1";
         private const string Missing = "-";
         private const int ManifestFieldCount = 3;
-        private const int MaximumFiles = 64;
         private const int MaximumNameLength = 96;
         private const int MaximumManifestBytes = 12 * 1024;
         private const int PayloadBufferSize = 64 * 1024;
+
+        internal int PendingFileCount => _entries.Count;
 
         private readonly string _root;
         private readonly DurableFileSync _directory;
@@ -63,6 +65,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _staging = Path.Combine(_workspace, StagingDirectoryName);
             _journal = Path.Combine(_workspace, JournalDirectoryName);
             _retired = Path.Combine(_workspace, RetiredDirectoryName);
+        }
+
+        internal static bool HasWorkspace(string root)
+        {
+            string workspace = Path.Combine(root, WorkspaceDirectoryName);
+            return ExistsDirectory(workspace);
         }
 
         internal static DurableFileJournal Open(string root)
@@ -192,9 +200,23 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return Convert.ToBase64String(digest);
         }
 
+        private static FileStream OpenJournalFile(string path)
+        {
+            if (
+                (
+                    File.GetAttributes(path)
+                    & (FileAttributes.ReparsePoint | FileAttributes.Directory)
+                ) != 0
+            )
+            {
+                throw new IOException($"The transaction requires a regular file at '{path}'.");
+            }
+            return DurableFileOwnershipStream.OpenRegularSource(path, 1, false);
+        }
+
         private static byte[] ReadRecord(string path)
         {
-            using FileStream stream = DurableFileOwnershipStream.OpenRegularSource(path, 1, false);
+            using FileStream stream = OpenJournalFile(path);
             long length = stream.Length;
             if (MaximumManifestBytes < length)
             {
@@ -335,6 +357,34 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _phase = Phase.Stage;
         }
 
+        internal void RequirePendingCreation(int index, string name)
+        {
+            JournalEntry entry = _entries[index];
+            if (
+                !string.Equals(entry.Name, name, StringComparison.Ordinal)
+                || !string.Equals(entry.Before, Missing, StringComparison.Ordinal)
+                || string.Equals(entry.After, Missing, StringComparison.Ordinal)
+            )
+            {
+                throw new InvalidDataException("Unexpected operation in the creation journal.");
+            }
+
+            // An interrupted creation may be absent or already have the published bytes.
+            if (_phase == Phase.Restore)
+            {
+                string current = ReadDigest(entry.Destination);
+                if (!string.Equals(current, Missing, StringComparison.Ordinal))
+                {
+                    VerifyDigest(entry.After, current);
+                }
+            }
+        }
+
+        internal void Complete()
+        {
+            while (Advance()) { }
+        }
+
         internal bool Advance()
         {
             Phase current = _phase;
@@ -424,7 +474,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             FileStream source;
             try
             {
-                source = DurableFileOwnershipStream.OpenRegularSource(from, 1, false);
+                source = OpenJournalFile(from);
             }
             catch (FileNotFoundException) when (allowMissing)
             {
@@ -450,11 +500,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             try
             {
-                using FileStream source = DurableFileOwnershipStream.OpenRegularSource(
-                    path,
-                    1,
-                    false
-                );
+                using FileStream source = OpenJournalFile(path);
                 return DigestStream(source, destination: null);
             }
             catch (FileNotFoundException)
@@ -507,19 +553,33 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             string format = Path.Combine(_workspace, FormatDirectoryName);
-            if (ExistsDirectory(format))
+            bool formatted = ExistsDirectory(format);
+            bool transactionFound = false;
+            foreach (string path in Directory.EnumerateFileSystemEntries(_workspace))
+            {
+                if (string.Equals(path, format, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                if (
+                    !formatted
+                    || transactionFound
+                    || (
+                        !string.Equals(path, _staging, StringComparison.Ordinal)
+                        && !string.Equals(path, _journal, StringComparison.Ordinal)
+                        && !string.Equals(path, _retired, StringComparison.Ordinal)
+                    )
+                )
+                {
+                    throw new InvalidDataException(
+                        "The transaction workspace has unexpected entries."
+                    );
+                }
+                transactionFound = true;
+            }
+            if (formatted)
             {
                 return;
-            }
-
-            using IEnumerator<string> contents = Directory
-                .EnumerateFileSystemEntries(_workspace)
-                .GetEnumerator();
-            if (contents.MoveNext())
-            {
-                throw new InvalidDataException(
-                    "The transaction workspace belongs to an unknown format."
-                );
             }
 
             Directory.CreateDirectory(format);

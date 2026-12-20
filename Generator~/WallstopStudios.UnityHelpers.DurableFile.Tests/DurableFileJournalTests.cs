@@ -485,6 +485,30 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             Assert.IsFalse(Directory.Exists(recorded));
         }
 
+        [TestCase(DurableFileJournal.ManifestName, false)]
+        [TestCase("checksum", false)]
+        [TestCase(DurableFileJournal.CommitName, false)]
+        [TestCase(DurableFileJournal.CommitName, true)]
+        [TestCase(New, false)]
+        [Platform(Exclude = "Win")]
+        public void RecoveryRejectsLinkedRecordsAndDestinations(string name, bool dangling)
+        {
+            CrashAt(Write, CommitMarkerPublished);
+            string active = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+            string path = Path.Combine(
+                string.Equals(name, New, StringComparison.Ordinal) ? _root : active,
+                name
+            );
+            string evidence = Path.Combine(_root, "evidence");
+            RealFile.Move(path, evidence);
+            RealFile.CreateSymbolicLink(path, dangling ? Path.Combine(_root, "missing") : evidence);
+
+            Assert.Catch<IOException>(() => DurableFileJournal.Open(_root).Dispose());
+            AssertSaveSet(committed: true);
+            Assert.IsTrue(Directory.Exists(active));
+            Assert.IsTrue(RealFile.Exists(evidence));
+        }
+
         [Test]
         public void CorruptCommittedContentsPreserveTheJournalForInspection()
         {

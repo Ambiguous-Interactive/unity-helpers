@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
     using System.Text;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Core.Helper;
 
     internal static class OdinMigrationBackupReceipt
     {
@@ -33,7 +34,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
         {
             try
             {
-                WallstopStudios.UnityHelpers.Core.Helper.UnityMainThreadGuard.EnsureMainThread();
+                UnityMainThreadGuard.EnsureMainThread();
                 string root = OdinMigrationTool.GetValidatedBackupRoot(backupRoot);
                 if (Directory.Exists(root) || File.Exists(root))
                 {
@@ -84,19 +85,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
                         ref bytes
                     );
                 }
-                byte[] receipt = CreateReceipt(captured);
                 PhysicalOdinMigrationFileStore store = new PhysicalOdinMigrationFileStore();
                 return OdinMigrationFileTransaction.TryApply(
                     captured,
                     root,
                     store,
                     out failure,
-                    () =>
-                    {
-                        store.WriteBackup(Path.Combine(root, ReceiptName), receipt);
-                        receiptCompleted?.Invoke();
-                    },
-                    numberedBackups: true
+                    receiptCompleted
                 );
             }
             catch (Exception exception)
@@ -106,17 +101,69 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
             }
         }
 
+        internal static void Publish(
+            IReadOnlyList<OdinMigrationFilePlan> plans,
+            string root,
+            IOdinMigrationFileStore store
+        )
+        {
+            byte[] receipt = CreateReceipt(plans);
+            string receiptPath = Path.Combine(root, ReceiptName);
+            int count = plans.Count;
+            int fileCount = count + 1;
+            using DurableFileJournal journal = store.BeginBackups(root, fileCount);
+            if (journal == null)
+            {
+                for (int index = 0; index < count; ++index)
+                {
+                    string path = GetNumberedBackupPath(root, index);
+                    store.WriteBackup(path, plans[index].OriginalBytes);
+                }
+                store.WriteBackup(receiptPath, receipt);
+            }
+            else
+            {
+                Dictionary<string, byte[]> files = new(fileCount, StringComparer.Ordinal)
+                {
+                    { ReceiptName, receipt },
+                };
+                for (int index = 0; index < count; ++index)
+                {
+                    string name = GetNumberedBackupName(index);
+                    files.Add(name, plans[index].OriginalBytes);
+                }
+                journal.BeginWrite(files);
+                journal.Complete();
+            }
+
+            // Read the entire set after its last publication, still holding journal ownership.
+            for (int index = 0; index < count; ++index)
+            {
+                string path = GetNumberedBackupPath(root, index);
+                store.VerifyBackup(path, plans[index].OriginalBytes);
+            }
+            store.VerifyBackup(receiptPath, receipt);
+        }
+
         internal static string GetNumberedBackupPath(string root, int index)
         {
-            return Path.Combine(root, index.ToString("D4", CultureInfo.InvariantCulture) + ".bin");
+            string name = GetNumberedBackupName(index);
+            return Path.Combine(root, name);
         }
 
         internal static bool TryRestore(string backupRoot, out string failure)
         {
             try
             {
-                WallstopStudios.UnityHelpers.Core.Helper.UnityMainThreadGuard.EnsureMainThread();
+                UnityMainThreadGuard.EnsureMainThread();
                 string root = OdinMigrationTool.GetValidatedBackupRoot(backupRoot);
+                using DurableFileJournal journal = DurableFileJournal.HasWorkspace(root)
+                    ? DurableFileJournal.Open(root)
+                    : null;
+                if (journal != null && 0 < journal.PendingFileCount)
+                {
+                    RecoverNewBackups(journal);
+                }
                 string receiptPath = Path.Combine(root, ReceiptName);
                 OdinMigrationTool.EnsureNoReparsePoints(ProjectRoot(), receiptPath);
                 string[] lines = Encoding
@@ -395,6 +442,29 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
                     plan.Analysis
                 )
             );
+        }
+
+        private static void RecoverNewBackups(DurableFileJournal journal)
+        {
+            int payloads = journal.PendingFileCount - 1;
+            if (payloads < 2 || payloads % 2 != 0)
+            {
+                throw new InvalidDataException(
+                    "The backup journal lacks asset and metadata pairs."
+                );
+            }
+            for (int index = 0; index < payloads; ++index)
+            {
+                string name = GetNumberedBackupName(index);
+                journal.RequirePendingCreation(index, name);
+            }
+            journal.RequirePendingCreation(payloads, ReceiptName);
+            journal.Complete();
+        }
+
+        private static string GetNumberedBackupName(int index)
+        {
+            return index.ToString("D4", CultureInfo.InvariantCulture) + ".bin";
         }
 
         private static byte[] CreateReceipt(IReadOnlyList<OdinMigrationFilePlan> plans)

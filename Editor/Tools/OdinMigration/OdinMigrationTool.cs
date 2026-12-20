@@ -320,7 +320,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
         }
 
         /// <summary>Starts coordinated source and saved dictionary apply with verification after domain reload.</summary>
-        /// <remarks>Call on the editor thread after successful matching compilation. True means the operation started; poll the returned handle for verified success. Requires a complete fresh inventory and saved editor state. File writes and consumer import callbacks are outside Unity Undo; keep recovery files until acceptance finishes.</remarks>
+        /// <remarks>Call on the editor thread after successful matching compilation with a complete fresh inventory and saved editor state. The tool verifies backups before it publishes the active marker. Poll the returned handle to check whether the migration succeeded. Keep the recovery folder until verification finishes. File writes and consumer import callbacks are outside Unity Undo.</remarks>
         public static bool TryApplyDictionaryMigration(
             OdinMigrationDictionaryMigrationPreview preview,
             OdinMigrationDictionaryCompilation compilation,
@@ -438,7 +438,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
         }
 
         /// <summary>Applies a preview with byte backups without dialogs or an Asset Database refresh.</summary>
-        /// <remarks>Validates the batch and creates all backups before target writes. Filesystem writes are outside Unity Undo; refresh on the editor thread after success.</remarks>
+        /// <remarks>Verifies all backups before writing targets. On supported storage the tool journals up to 31 assets with their metadata and recovery record. Larger batches use individual writes. Filesystem changes are outside Unity Undo. Refresh on the editor thread after success.</remarks>
         public static bool TryApply(
             OdinMigrationPreview preview,
             out string backupRoot,
@@ -501,7 +501,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
         }
 
         /// <summary>Restores source and saved asset bytes from a migration recovery record.</summary>
-        /// <remarks>Call on the editor thread after import and compilation finish. Changed targets, metadata, or backups prevent recovery. This does not refresh assets or reverse consumer import side effects; keep the backup and refresh after success.</remarks>
+        /// <remarks>Call on the editor thread after import and compilation finish. Keep the whole backup folder, including hidden files. The tool resolves any interrupted backup transaction before reading the recovery record. Changed targets, metadata or backups prevent recovery. Refresh after success. Recovery cannot reverse consumer import side effects.</remarks>
         public static bool TryRestoreBackup(string backupRoot, out string failure)
         {
             try
