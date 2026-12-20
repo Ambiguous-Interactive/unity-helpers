@@ -34,6 +34,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         protected const ulong DeterministicSeed64B = 0xF0E1D2C3B4A59687UL;
         protected const int DeterministicSeedInt = 0x1BADC0DE;
 
+        private const int HistogramLength = 1_000;
         private const int NumGeneratorChecks = 1_000;
         private const int NormalIterations = 1_000;
         private const int DefaultFastNoiseMapIterations = 6;
@@ -71,8 +72,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             (17, 31),
             (NoiseMapExclusiveMaxDimension - 1, NoiseMapExclusiveMaxDimension - 1),
         };
-
-        private readonly int[] _samples = new int[1_000];
 
         private static bool CheckApproximateNormality(IEnumerable<double> data)
         {
@@ -133,12 +132,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             }
         }
 
-        [SetUp]
-        public virtual void Setup()
-        {
-            Array.Clear(_samples, 0, _samples.Length);
-        }
-
         [TearDown]
         public virtual void Teardown() { }
 
@@ -147,8 +140,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         public void Bool()
         {
             TestAndVerify(
-                random => Math.Min(_samples.Length - 1, Convert.ToInt32(random.NextBool())),
-                maxLength: Math.Min(2, _samples.Length)
+                random => Math.Min(HistogramLength - 1, Convert.ToInt32(random.NextBool())),
+                maxLength: Math.Min(2, HistogramLength)
             );
         }
 
@@ -156,7 +149,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void Int()
         {
-            TestAndVerify(random => random.Next(0, _samples.Length));
+            TestAndVerify(random => random.Next(0, HistogramLength));
         }
 
         [Test]
@@ -173,7 +166,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void IntRange()
         {
-            TestAndVerify(random => random.Next(_samples.Length));
+            TestAndVerify(random => random.Next(HistogramLength));
         }
 
         [Test]
@@ -181,7 +174,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         public void IntDistribution()
         {
             TestAndVerify(random =>
-                (int)(random.Next() / ((1.0 * int.MaxValue) / _samples.Length))
+                (int)(random.Next() / ((1.0 * int.MaxValue) / HistogramLength))
             );
         }
 
@@ -193,7 +186,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 (int)(
                     (random.Next(int.MinValue, int.MaxValue) + (-1.0 * int.MinValue))
                     / (1.0 * int.MaxValue - int.MinValue)
-                    * _samples.Length
+                    * HistogramLength
                 )
             );
         }
@@ -202,14 +195,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void Uint()
         {
-            TestAndVerify(random => (int)random.NextUint(0, (uint)_samples.Length));
+            TestAndVerify(random => (int)random.NextUint(0, (uint)HistogramLength));
         }
 
         [Test]
         [Parallelizable]
         public void UintRange()
         {
-            TestAndVerify(random => (int)random.NextUint((uint)_samples.Length));
+            TestAndVerify(random => (int)random.NextUint((uint)HistogramLength));
         }
 
         [Test]
@@ -217,7 +210,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         public void UintDistribution()
         {
             TestAndVerify(random =>
-                (int)(random.NextUint() / ((1.0 * uint.MaxValue) / _samples.Length))
+                (int)(random.NextUint() / ((1.0 * uint.MaxValue) / HistogramLength))
             );
         }
 
@@ -229,7 +222,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 (int)(
                     (random.NextUint(uint.MinValue, uint.MaxValue) + (1.0 * uint.MinValue))
                     / (1.0 * uint.MaxValue)
-                    * _samples.Length
+                    * HistogramLength
                 )
             );
         }
@@ -239,7 +232,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         public void Short()
         {
             TestAndVerify(
-                random => random.NextShort(0, (short)_samples.Length),
+                random => random.NextShort(0, (short)HistogramLength),
                 maxLength: (short.MaxValue - short.MinValue)
             );
         }
@@ -260,7 +253,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         public void ShortRange()
         {
             TestAndVerify(
-                random => random.NextShort((short)_samples.Length),
+                random => random.NextShort((short)HistogramLength),
                 maxLength: (short.MaxValue - short.MinValue)
             );
         }
@@ -273,7 +266,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 (int)(
                     (random.NextShort(short.MinValue, short.MaxValue) + (-1.0 * short.MinValue))
                     / (1.0 * short.MaxValue - short.MinValue)
-                    * _samples.Length
+                    * HistogramLength
                 )
             );
         }
@@ -282,14 +275,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void Byte()
         {
-            TestAndVerify(
-                random =>
-                    random.NextByte(
-                        0,
-                        (byte)(_samples.Length < byte.MaxValue ? _samples.Length : byte.MaxValue)
-                    ),
-                byte.MaxValue
-            );
+            byte maximum = (byte)GetSampleLength(byte.MaxValue);
+            TestAndVerify(random => random.NextByte(0, maximum), maximum);
         }
 
         [Test]
@@ -307,20 +294,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void ByteRange()
         {
-            TestAndVerify(
-                random =>
-                    random.NextByte(
-                        (byte)(_samples.Length < byte.MaxValue ? _samples.Length : byte.MaxValue)
-                    ),
-                byte.MaxValue
-            );
+            byte maximum = (byte)GetSampleLength(byte.MaxValue);
+            TestAndVerify(random => random.NextByte(maximum), maximum);
         }
 
         [Test]
         [Parallelizable]
         public void ByteMaxRange()
         {
-            int sampleCount = Math.Min((byte.MaxValue - byte.MinValue), _samples.Length);
+            int sampleCount = Math.Min((byte.MaxValue - byte.MinValue), HistogramLength);
             TestAndVerify(
                 random =>
                     Math.Clamp(
@@ -342,9 +324,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         {
             TestAndVerify(random =>
                 Math.Clamp(
-                    (int)Math.Floor(random.NextFloat(0, _samples.Length)),
+                    (int)Math.Floor(random.NextFloat(0, HistogramLength)),
                     0,
-                    _samples.Length - 1
+                    HistogramLength - 1
                 )
             );
         }
@@ -355,9 +337,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         {
             TestAndVerify(random =>
                 Math.Clamp(
-                    (int)Math.Floor(random.NextFloat(_samples.Length)),
+                    (int)Math.Floor(random.NextFloat(HistogramLength)),
                     0,
-                    _samples.Length - 1
+                    HistogramLength - 1
                 )
             );
         }
@@ -366,7 +348,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void FloatDistribution()
         {
-            TestAndVerify(random => (int)(random.NextFloat() * _samples.Length));
+            TestAndVerify(random => (int)(random.NextFloat() * HistogramLength));
         }
 
         [Test]
@@ -378,10 +360,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                     (int)(
                         (random.NextFloat(float.MinValue, float.MaxValue) + (-1.0 * float.MinValue))
                         / (1.0 * float.MaxValue - float.MinValue)
-                        * _samples.Length
+                        * HistogramLength
                     ),
                     0,
-                    _samples.Length - 1
+                    HistogramLength - 1
                 )
             );
         }
@@ -392,9 +374,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         {
             TestAndVerify(random =>
                 Math.Clamp(
-                    (int)Math.Floor(random.NextDouble(0, _samples.Length)),
+                    (int)Math.Floor(random.NextDouble(0, HistogramLength)),
                     0,
-                    _samples.Length - 1
+                    HistogramLength - 1
                 )
             );
         }
@@ -405,9 +387,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         {
             TestAndVerify(random =>
                 Math.Clamp(
-                    (int)Math.Floor(random.NextDouble(_samples.Length)),
+                    (int)Math.Floor(random.NextDouble(HistogramLength)),
                     0,
-                    _samples.Length - 1
+                    HistogramLength - 1
                 )
             );
         }
@@ -416,7 +398,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void DoubleDistribution()
         {
-            TestAndVerify(random => (int)(random.NextDouble() * _samples.Length));
+            TestAndVerify(random => (int)(random.NextDouble() * HistogramLength));
         }
 
         [Test]
@@ -447,7 +429,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void Long()
         {
-            TestAndVerify(random => (int)random.NextLong(0, _samples.Length));
+            TestAndVerify(random => (int)random.NextLong(0, HistogramLength));
         }
 
         [Test]
@@ -464,7 +446,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void LongRange()
         {
-            TestAndVerify(random => (int)random.NextLong(_samples.Length));
+            TestAndVerify(random => (int)random.NextLong(HistogramLength));
         }
 
         [Test]
@@ -475,7 +457,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 (int)(
                     (random.NextLong(long.MinValue, long.MaxValue) + (-1.0 * long.MinValue))
                     / (1.0 * long.MaxValue - long.MinValue)
-                    * _samples.Length
+                    * HistogramLength
                 )
             );
         }
@@ -484,7 +466,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void Ulong()
         {
-            TestAndVerify(random => (int)random.NextUlong(0, (ulong)_samples.Length));
+            TestAndVerify(random => (int)random.NextUlong(0, (ulong)HistogramLength));
         }
 
         [Test]
@@ -501,7 +483,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [Parallelizable]
         public void UlongRange()
         {
-            TestAndVerify(random => (int)random.NextUlong((ulong)_samples.Length));
+            TestAndVerify(random => (int)random.NextUlong((ulong)HistogramLength));
         }
 
         [Test]
@@ -512,7 +494,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 (int)(
                     (random.NextUlong(ulong.MinValue, ulong.MaxValue) + (-1.0 * ulong.MinValue))
                     / (1.0 * ulong.MaxValue - ulong.MinValue)
-                    * _samples.Length
+                    * HistogramLength
                 )
             );
         }
@@ -909,7 +891,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
 
         protected int GetSampleLength(int? sampleLength = null)
         {
-            return Math.Min(_samples.Length, sampleLength ?? _samples.Length);
+            return Math.Min(HistogramLength, sampleLength ?? HistogramLength);
         }
 
         private void TestAndVerify(
@@ -919,7 +901,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         )
         {
             IRandom random = NewRandom();
-            int sampleLength = _samples.Length;
+            int[] samples = new int[HistogramLength];
+            int sampleLength = samples.Length;
             for (int i = 0; i < SampleCount; ++i)
             {
                 int index = sample(random);
@@ -929,7 +912,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 }
                 else
                 {
-                    ++_samples[Math.Min(sampleLength - 1, index)];
+                    ++samples[Math.Min(sampleLength - 1, index)];
                 }
             }
 
@@ -947,7 +930,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             List<int> outsideRange = new();
             for (int i = 0; i < sampleLength; ++i)
             {
-                int count = _samples[i];
+                int count = samples[i];
                 if (count == 0)
                 {
                     zeroCountIndexes.Add(i);
@@ -973,7 +956,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 outsideRange.Count,
                 deviationAllowed,
                 average,
-                string.Join(",", outsideRange.Select(index => _samples[index]))
+                string.Join(",", outsideRange.Select(index => samples[index]))
             );
         }
     }

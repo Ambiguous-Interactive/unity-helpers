@@ -54,7 +54,7 @@ A test is "pure stateless" if it:
 
 1. Creates NO Unity objects (`GameObject`, `ScriptableObject`, `Editor`, etc.)
 2. Uses NO `AssetDatabase` operations
-3. Uses NO shared mutable state (only instance-local or `[ThreadStatic]` state)
+3. Uses NO shared mutable state (keep mutable scratch data local to each invocation)
 4. Uses seeded randomness for determinism
 5. Has NO dependencies on Unity's main thread
 
@@ -68,8 +68,8 @@ The tests in `Tests/Runtime/Random/RandomTestBase.cs` are valid examples of para
 public void Bool()
 {
     TestAndVerify(
-        random => Math.Min(_samples.Length - 1, Convert.ToInt32(random.NextBool())),
-        maxLength: Math.Min(2, _samples.Length)
+        random => Math.Min(HistogramLength - 1, Convert.ToInt32(random.NextBool())),
+        maxLength: Math.Min(2, HistogramLength)
     );
 }
 
@@ -77,7 +77,7 @@ public void Bool()
 [Parallelizable]
 public void Int()
 {
-    TestAndVerify(random => random.Next(0, _samples.Length));
+    TestAndVerify(random => random.Next(0, HistogramLength));
 }
 ```
 
@@ -86,10 +86,10 @@ Why these are valid:
 - They create instances of PRNG classes (pure C# objects, not Unity objects)
 - They use deterministic seeds (`DeterministicSeed32`, `DeterministicSeed64`)
 - They have no Unity API dependencies
-- Each test operates on instance-local `_samples` array (not shared)
+- Each call to `TestAndVerify` allocates its own histogram
 - Results are purely mathematical, with no external state
 
-> **Note**: NUnit creates separate test class instances for parallel test execution. This means instance fields like `_samples` are inherently isolated between parallel tests, even without `[SetUp]` reinitialization. The `[SetUp]` method provides additional safety by ensuring clean state for each test method within the same instance.
+NUnit [shares one fixture instance by default](https://docs.nunit.org/articles/nunit/writing-tests/attributes/fixturelifecycle.html). A parallel test can clear a sibling’s histogram from `[SetUp]`. Keep mutable data local to each invocation. The Unity compiler floor uses NUnit 3.5, which predates `FixtureLifeCycle`.
 
 ---
 
@@ -183,7 +183,7 @@ If you believe a test should use `[Parallelizable]`, verify ALL of the following
 - [ ] Test uses NO `SerializedObject` or `SerializedProperty`
 - [ ] Test uses NO `EditorPrefs` or `PlayerPrefs`
 - [ ] Test uses NO `Selection` or `Undo` APIs
-- [ ] Test uses ONLY instance-local or `[ThreadStatic]` mutable state
+- [ ] Test keeps mutable state private to each invocation
 - [ ] Test uses seeded/deterministic randomness (if any randomness)
 - [ ] Test does NOT inherit from `CommonTestBase` or any test base that uses Unity objects
 - [ ] Test is in `Tests/Runtime/` (not `Tests/Editor/`)
