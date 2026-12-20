@@ -29,7 +29,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
 
         internal static void AssertInvalidDataContractMember(
             IRandom random,
-            string member,
+            Predicate<XmlElement> matchesMember,
             string value
         )
         {
@@ -39,8 +39,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             stream.Position = 0;
             XmlDocument document = new();
             document.Load(stream);
-            XmlElement element = document.DocumentElement[member];
-            Assert.IsTrue(element != null);
+            XmlElement root = document.DocumentElement;
+            XmlElement element = null;
+            int matchCount = 0;
+            foreach (XmlNode node in root.ChildNodes)
+            {
+                if (
+                    node is XmlElement member
+                    && string.Equals(
+                        member.NamespaceURI,
+                        root.NamespaceURI,
+                        StringComparison.Ordinal
+                    )
+                    && matchesMember(member)
+                )
+                {
+                    element = member;
+                    ++matchCount;
+                }
+            }
+            Assert.AreEqual(
+                1,
+                matchCount,
+                $"Expected one state member for {random.GetType().Name}."
+            );
+
             element.RemoveAll();
             if (value == null)
             {
@@ -1179,7 +1202,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 : new PhotonSpinRandom(42u);
             AssertInvalidDataContractMember(
                 random,
-                type == typeof(SystemRandom) ? "_seedArray" : "_elements",
+                static member => member.FirstChild is XmlElement,
                 value
             );
         }

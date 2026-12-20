@@ -249,7 +249,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             UnityEngine.Random.State original = UnityEngine.Random.state;
             RandomProtoSerializationTests.AssertInvalidDataContractMember(
                 random,
-                nameof(UnityRandom._engineState),
+                static member =>
+                    string.Equals(
+                        member.LocalName,
+                        nameof(UnityRandom._engineState),
+                        StringComparison.Ordinal
+                    ),
                 value
             );
             Assert.AreEqual(original, UnityEngine.Random.state);
