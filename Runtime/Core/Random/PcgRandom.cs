@@ -130,12 +130,14 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override RandomState InternalState => BuildState(_state, _increment);
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         internal ulong _increment;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif

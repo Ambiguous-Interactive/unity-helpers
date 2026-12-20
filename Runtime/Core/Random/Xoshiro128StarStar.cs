@@ -100,24 +100,28 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         public override RandomState InternalState =>
             BuildState(((ulong)_s0 << UintBitCount) | _s1, ((ulong)_s2 << UintBitCount) | _s3);
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         internal uint _s0;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [WProtoMember(7)]
         internal uint _s1;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif
         [WProtoMember(8)]
         internal uint _s2;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(9)]
 #endif

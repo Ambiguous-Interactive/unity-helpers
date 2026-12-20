@@ -82,6 +82,33 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public override RandomState InternalState => BuildState(_state);
 
+        [DataMember(IsRequired = true)]
+#if !WALLSTOP_PROTO_ONLY
+        [ProtoMember(6)]
+#endif
+        [WProtoMember(6)]
+        private ulong _state;
+
+        public WyRandom()
+            : this(Guid.NewGuid()) { }
+
+        public WyRandom(Guid guid)
+        {
+            _state = RandomUtilities.GuidToUInt64Pair(guid).First;
+        }
+
+        [JsonConstructor]
+        public WyRandom(RandomState internalState)
+        {
+            _state = internalState.State1;
+            RestoreCommonState(internalState);
+        }
+
+        public WyRandom(ulong state)
+        {
+            _state = state;
+        }
+
         /// <summary>
         /// Multiplies 2 unsigned 64-bit integers, returning the result in 2 ulongs representing the hi and lo bits
         /// of the resulting 128-bit integer
@@ -129,32 +156,6 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             hi = p11 + (middle >> 32) + (p01 >> 32);
 
             return (hi, lo);
-        }
-
-#if !WALLSTOP_PROTO_ONLY
-        [ProtoMember(6)]
-#endif
-        [WProtoMember(6)]
-        private ulong _state;
-
-        public WyRandom()
-            : this(Guid.NewGuid()) { }
-
-        public WyRandom(Guid guid)
-        {
-            _state = RandomUtilities.GuidToUInt64Pair(guid).First;
-        }
-
-        [JsonConstructor]
-        public WyRandom(RandomState internalState)
-        {
-            _state = internalState.State1;
-            RestoreCommonState(internalState);
-        }
-
-        public WyRandom(ulong state)
-        {
-            _state = state;
         }
 
         /// <summary>

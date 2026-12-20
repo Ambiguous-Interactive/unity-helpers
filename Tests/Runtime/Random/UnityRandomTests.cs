@@ -4,6 +4,8 @@
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
 {
     using System;
+    using System.IO;
+    using System.Runtime.Serialization;
     using System.Text;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -199,6 +201,58 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             Assert.AreEqual(0d, restored.NextGaussian());
             Assert.AreEqual(expectedNextUint, restored.NextUint());
             Assert.IsFalse(restored.InternalState.Gaussian.HasValue);
+        }
+
+        [TestCase(true, 0)]
+        [TestCase(true, 1)]
+        [TestCase(false, 0)]
+        [TestCase(false, 1)]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(
+            "DataContractSerializer requires runtime reflection on the managed backend."
+        )]
+        [Parallelizable(ParallelScope.None)]
+        public void DataContractRestoresTheSharedEngineAndCachedDraws(
+            bool seeded,
+            int gaussianDraws
+        )
+        {
+            using RestorableGlobal<UnityEngine.Random.State>.Scope scope = EngineState.Borrow(
+                UnityEngine.Random.state
+            );
+            UnityRandom random = CreatePartiallyConsumedRandom(seeded, gaussianDraws);
+            RandomState snapshot = random.InternalState;
+            DataContractSerializer serializer = new(typeof(UnityRandom));
+            using MemoryStream stream = new();
+            serializer.WriteObject(stream, random);
+            object[] expected = ReadMixedSequence(random);
+            UnityEngine.Random.InitState(-1);
+
+            stream.Position = 0;
+            UnityRandom restored = (UnityRandom)serializer.ReadObject(stream);
+            Assert.AreEqual(snapshot, restored.InternalState);
+            CollectionAssert.AreEqual(expected, ReadMixedSequence(restored));
+        }
+
+        [TestCase(null)]
+        [TestCase("{}")]
+        [TestCase("{\"s0\":0,\"s1\":0,\"s2\":0,\"s3\":0}")]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(
+            "DataContractSerializer requires runtime reflection on the managed backend."
+        )]
+        [Parallelizable(ParallelScope.None)]
+        public void DataContractRejectsUnusableEngineState(string value)
+        {
+            using RestorableGlobal<UnityEngine.Random.State>.Scope scope = EngineState.Borrow(
+                UnityEngine.Random.state
+            );
+            UnityRandom random = CreatePartiallyConsumedRandom(true, 1);
+            UnityEngine.Random.State original = UnityEngine.Random.state;
+            RandomProtoSerializationTests.AssertInvalidDataContractMember(
+                random,
+                nameof(UnityRandom._engineState),
+                value
+            );
+            Assert.AreEqual(original, UnityEngine.Random.state);
         }
 
         [TestCase(4242, true)]

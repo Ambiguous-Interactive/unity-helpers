@@ -103,18 +103,21 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             }
         }
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         private uint[] _elements = new uint[ElementCount];
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [WProtoMember(7)]
         private uint _a;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif
@@ -266,6 +269,16 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         protected override void OnAfterDeserialization()
         {
             EnsureElements();
+        }
+
+        internal override void ValidateDataContractState()
+        {
+            if (_elements == null || _elements.Length != ElementCount)
+            {
+                throw new SerializationException(
+                    $"StormDropRandom requires exactly {ElementCount} state words."
+                );
+            }
         }
 
         private void InitializeFromGuid(Guid guid)

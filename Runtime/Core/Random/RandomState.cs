@@ -14,6 +14,11 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     using ProtoBuf;
 #endif
 
+    /// <summary>Captures the position and cached draws of a managed random generator.</summary>
+    /// <remarks>
+    /// Restore this snapshot with the same generator type. Its XML data contract requires
+    /// the complete replay state, including fields that hold zero or null.
+    /// </remarks>
     [Serializable]
     [DataContract]
 #pragma warning disable WPROTO030 // Served by RandomStateWProtoFormatter.
@@ -62,24 +67,37 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         [JsonInclude]
         public int ByteCount => _byteCount;
 
+        // Keep the XML bits exact without changing the protobuf double or the readonly snapshot.
+        [DataMember(IsRequired = true)]
+        [JsonIgnore]
+        private long GaussianBits
+        {
+            get => BitConverter.DoubleToInt64Bits(_gaussian);
+            init => _gaussian = BitConverter.Int64BitsToDouble(value);
+        }
+
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(5)]
 #endif
         [JsonIgnore]
         internal readonly byte[] _payload;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(1)]
 #endif
         [JsonIgnore]
         private readonly ulong _state1;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(2)]
 #endif
         [JsonIgnore]
         private readonly ulong _state2;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(3)]
 #endif
@@ -92,30 +110,36 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         [JsonIgnore]
         private readonly double _gaussian;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [JsonIgnore]
         private readonly uint _bitBuffer;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [JsonIgnore]
         private readonly int _bitCount;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif
         [JsonIgnore]
         private readonly uint _byteBuffer;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(9)]
 #endif
         [JsonIgnore]
         private readonly int _byteCount;
 
+        // A snapshot written back to protobuf must retain the original value of field 10.
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(10)]
 #endif

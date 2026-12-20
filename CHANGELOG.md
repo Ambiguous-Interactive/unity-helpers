@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add the `Philox4x32` random number generator ([#1598](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1598)).
 
+### Fixed
+
+- Fix random generators and snapshots losing their position in XML saves with `DataContractSerializer`. Reading an old empty element now throws `SerializationException` ([#1605](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1605)).
+
 ### Changed
 
 - Return Windows replacement contention after one `DurableFile` attempt. Editor settings defer one save without blocking the editor ([#1142](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1142), [#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
