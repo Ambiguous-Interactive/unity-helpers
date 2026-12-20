@@ -1,0 +1,32 @@
+<Project>
+  <ItemGroup>
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Attributes/EnumDisplayNameAttribute.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Extension/EnumExtensions.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Helper/EnumMembershipCache.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Helper/EnumValues.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Helper/EnumValuesCache.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Helper/EnumValuesDynamic.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Helper/UniqueFlagsEnumerator.cs"
+      LinkBase="UnityHelpers"
+    />
+  </ItemGroup>
+</Project>

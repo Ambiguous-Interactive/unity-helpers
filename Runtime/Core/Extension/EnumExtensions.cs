@@ -193,25 +193,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
             if (
                 ambiguous
-                || (
-                    comparison != StringComparison.Ordinal
-                    && comparison != StringComparison.OrdinalIgnoreCase
-                )
-            )
-            {
-                value = default;
-                return false;
-            }
-
-            if (IsEmptyOrWhitespace(text))
-            {
-                value = default;
-                return false;
-            }
-
-            if (
-                comparison == StringComparison.OrdinalIgnoreCase
-                && HasAmbiguousCaseInsensitiveName(text)
+                || !EnumValues.CanUseFallback(text, comparison, DeclaredNames, EnumValues<T>.Values)
             )
             {
                 value = default;
@@ -315,99 +297,14 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             out bool ambiguous
         )
         {
-            ReadOnlySpan<T> values = EnumValues<T>.Values;
-            bool found = false;
-            T candidate = default;
-            int nameCount = DeclaredNames.Length;
-            for (int i = 0; i < nameCount; ++i)
-            {
-                if (!name.Equals(DeclaredNames[i].AsSpan(), comparison))
-                {
-                    continue;
-                }
-                if (found && !EqualityComparer<T>.Default.Equals(candidate, values[i]))
-                {
-                    value = default;
-                    ambiguous = true;
-                    return false;
-                }
-                candidate = values[i];
-                found = true;
-            }
-            value = candidate;
-            ambiguous = false;
-            return found;
-        }
-
-        private static bool IsEmptyOrWhitespace(ReadOnlySpan<char> text)
-        {
-            if (text.IsEmpty)
-            {
-                return true;
-            }
-
-            foreach (char character in text)
-            {
-                if (!char.IsWhiteSpace(character))
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
-        private static bool HasAmbiguousCaseInsensitiveName(ReadOnlySpan<char> text)
-        {
-            int start = 0;
-            for (int index = 0; index <= text.Length; ++index)
-            {
-                if (index != text.Length && text[index] != ',')
-                {
-                    continue;
-                }
-                ReadOnlySpan<char> token = TrimWhitespace(text.Slice(start, index - start));
-                start = index + 1;
-                if (token.IsEmpty)
-                {
-                    continue;
-                }
-                bool found = false;
-                T candidate = default;
-                ReadOnlySpan<T> values = EnumValues<T>.Values;
-                int nameCount = DeclaredNames.Length;
-                for (int i = 0; i < nameCount; ++i)
-                {
-                    if (
-                        !token.Equals(DeclaredNames[i].AsSpan(), StringComparison.OrdinalIgnoreCase)
-                    )
-                    {
-                        continue;
-                    }
-                    if (found && !EqualityComparer<T>.Default.Equals(candidate, values[i]))
-                    {
-                        return true;
-                    }
-                    candidate = values[i];
-                    found = true;
-                }
-            }
-            return false;
-        }
-
-        private static ReadOnlySpan<char> TrimWhitespace(ReadOnlySpan<char> text)
-        {
-            int start = 0;
-            while (start < text.Length && char.IsWhiteSpace(text[start]))
-            {
-                ++start;
-            }
-            int end = text.Length;
-            while (start < end && char.IsWhiteSpace(text[end - 1]))
-            {
-                --end;
-            }
-            return text.Slice(start, end - start);
+            return EnumValues.TryParseDeclaredName(
+                name,
+                comparison,
+                DeclaredNames,
+                EnumValues<T>.Values,
+                out value,
+                out ambiguous
+            );
         }
 
         private static bool TryParseFallback(ReadOnlySpan<char> text, bool ignoreCase, out T value)

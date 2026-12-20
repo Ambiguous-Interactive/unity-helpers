@@ -1,20 +1,21 @@
 <Project>
   <!-- Source selection for external compatibility projects that supply their own shims. -->
+  <Import Project="$(MSBuildThisFileDirectory)UnityHelpers.Enums.props" />
   <ItemGroup>
-    <Compile
-      Include="$(MSBuildThisFileDirectory)Core/Attributes/EnumDisplayNameAttribute.cs"
-      LinkBase="UnityHelpers"
-    />
-    <Compile
-      Include="$(MSBuildThisFileDirectory)Core/Extension/EnumExtensions.cs"
-      LinkBase="UnityHelpers"
-    />
     <Compile
       Include="$(MSBuildThisFileDirectory)Core/Extension/DictionaryExtensions.cs"
       LinkBase="UnityHelpers"
     />
     <Compile
       Include="$(MSBuildThisFileDirectory)Core/Extension/IEnumerableExtensions.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Extension/PartitionEnumerable.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Extension/PartitionEnumerator.cs"
       LinkBase="UnityHelpers"
     />
     <Compile
@@ -69,6 +70,14 @@
     />
     <Compile
       Include="$(MSBuildThisFileDirectory)Core/Helper/ReflectionHelpers.TypeDiscovery.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Helper/AttributedPropertyEnumerable.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Helper/AttributedPropertyEnumerator.cs"
       LinkBase="UnityHelpers"
     />
     <Compile
@@ -204,18 +213,6 @@
     />
     <Compile
       Include="$(MSBuildThisFileDirectory)Core/Extension/IEnumerableExtensions.ValueEnumerable.cs"
-      LinkBase="UnityHelpers"
-    />
-    <Compile
-      Include="$(MSBuildThisFileDirectory)Core/Helper/EnumValues.cs"
-      LinkBase="UnityHelpers"
-    />
-    <Compile
-      Include="$(MSBuildThisFileDirectory)Core/Helper/EnumValuesCache.cs"
-      LinkBase="UnityHelpers"
-    />
-    <Compile
-      Include="$(MSBuildThisFileDirectory)Core/Helper/EnumMembershipCache.cs"
       LinkBase="UnityHelpers"
     />
     <Compile

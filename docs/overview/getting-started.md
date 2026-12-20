@@ -125,6 +125,8 @@ import the package's source list in their `.csproj`. Adjust the path to your pac
 
 The import supplies the random generators, WallstopProto runtime, and supporting helper sources
 used by this compatibility profile. It resolves the source paths from the installed package.
+Keep `UnityHelpers.Enums.props` next to `UnityHelpers.Compatibility.props`. The compatibility
+import includes the enum source list automatically, including the [runtime enum APIs](../features/utilities/math-and-extensions.md#runtime-type-parsing-and-coercion).
 Replace the corresponding package `Compile` entries and keep your project's references, the
 WallstopProto analyzer, and compatibility source files. The selected helpers still require
 compatibility types for Unity APIs and for the consumer's buffer and serializer implementations.
