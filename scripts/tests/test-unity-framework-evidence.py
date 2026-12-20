@@ -285,6 +285,7 @@ class FrameworkEvidenceTests(unittest.TestCase):
             env=self.environment,
             capture_output=True,
             text=True,
+            check=False,
             timeout=DRIVER_TIMEOUT_SECONDS,
         )
         assert result.returncode == 0, result.stdout + result.stderr
@@ -680,6 +681,7 @@ class FrameworkEvidenceTests(unittest.TestCase):
                 env=self.environment,
                 capture_output=True,
                 text=True,
+                check=False,
                 # Leave time for PowerShell and verification after all driver launches.
                 timeout=(launches + 1) * DRIVER_TIMEOUT_SECONDS,
             )
