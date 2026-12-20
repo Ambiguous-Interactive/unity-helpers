@@ -106,9 +106,11 @@ versions cannot read the new protobuf subtype (121).
 ### Saving and restoring a generator
 
 Managed generators expose `InternalState` as a `RandomState` snapshot and accept a snapshot in
-their constructors. Capture that state mid-stream and store it in your save file to resume later.
-Use the same generator type when restoring it. `NativePcgRandom` is a separate value type: copy
-its value to copy its state; it has no `RandomState` API.
+their constructors. Save the snapshot with the package's JSON or protobuf serializer. Restore it
+with the same generator type. Avoid .NET's `DataContractSerializer` for generators and snapshots.
+It can write an empty XML element and silently reset the sequence on load.
+
+`NativePcgRandom` is a value type without a `RandomState` API. Copy its value to copy its state.
 
 <!-- doc-sample: compiles -->
 

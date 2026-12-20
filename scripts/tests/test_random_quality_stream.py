@@ -173,8 +173,17 @@ def test_philox_benchmark_checks_controls_without_timing(host: list[str]) -> Non
     assert b"D0446E08 dense, C46D6CD1 sparse" in smoke.stdout
     assert b"Checksum and allocation controls passed." in smoke.stdout
     assert b"words/s" not in smoke.stdout
-    for invalid in (["--dense", "-1"], ["--sparse", "NaN"], ["--all"], ["--smoke", "0"]):
-        assert run_process([*command, *invalid]).status == 2
+    for invalid in (
+        ["--dense", "-1"],
+        ["--sparse", "NaN"],
+        ["--dense", "1e308"],
+        ["--sparse", "1e20"],
+        ["--all"],
+        ["--smoke", "0"],
+    ):
+        result = run_process([*command, *invalid])
+        assert result.status == 2, (invalid, result)
+        assert not result.stdout, invalid
 
 
 def test_proof_environment_policy() -> None:

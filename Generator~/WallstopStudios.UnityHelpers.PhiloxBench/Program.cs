@@ -45,6 +45,7 @@ namespace WallstopStudios.UnityHelpers.PhiloxBench
                     )
                     || !double.IsFinite(minimumSeconds)
                     || minimumSeconds < 0
+                    || long.MaxValue <= minimumSeconds * Stopwatch.Frequency
                 )
             )
             {
@@ -199,7 +200,7 @@ namespace WallstopStudios.UnityHelpers.PhiloxBench
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
             long start = Stopwatch.GetTimestamp();
-            int chunks = 0;
+            long chunks = 0;
             long elapsed;
             uint checksum = 0;
             do
