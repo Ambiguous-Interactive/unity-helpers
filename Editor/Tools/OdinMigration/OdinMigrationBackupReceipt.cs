@@ -132,7 +132,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
                     string name = GetNumberedBackupName(index);
                     files.Add(name, plans[index].OriginalBytes);
                 }
-                journal.BeginWrite(files);
+                journal.BeginWrite(files, createOnly: true);
                 journal.Complete();
             }
 

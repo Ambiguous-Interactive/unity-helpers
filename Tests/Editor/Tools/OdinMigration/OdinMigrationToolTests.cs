@@ -39,6 +39,72 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             );
         }
 
+        private static void AssertRejectedBackup(string name)
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                DurableFileJournal journal;
+                try
+                {
+                    journal = DurableFileJournal.Open(root);
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    Assert.Ignore("This test volume has no journal directory barrier.");
+                    return;
+                }
+                string workspace = Path.Combine(root, DurableFileJournal.WorkspaceDirectoryName);
+                string obstacle =
+                    name == null
+                        ? Path.Combine(workspace, DurableFileJournal.JournalDirectoryName)
+                        : Path.Combine(root, name);
+                using (journal)
+                {
+                    File.WriteAllText(obstacle, "occupied");
+                    FakeFileStore store = new FakeFileStore { Journal = journal };
+                    byte[] original = { 1 };
+                    store.Files["one"] = original;
+                    OdinMigrationFilePlan plan = CreatePlan("one", original, new byte[] { 2 });
+                    bool callback = false;
+                    bool applied = OdinMigrationFileTransaction.TryApply(
+                        new[] { plan },
+                        root,
+                        store,
+                        out string failure,
+                        () => callback = true
+                    );
+
+                    Assert.IsFalse(applied);
+                    Assert.IsFalse(string.IsNullOrWhiteSpace(failure));
+                    Assert.IsFalse(callback);
+                    Assert.AreEqual(0, store.Backups.Count);
+                    Assert.AreEqual(0, store.TargetWrites);
+                    CollectionAssert.AreEqual(original, store.ReadAllBytes("one"));
+                    Assert.AreEqual("occupied", File.ReadAllText(obstacle));
+                }
+                if (name != null)
+                {
+                    using DurableFileJournal recovery = DurableFileJournal.Open(root);
+                    recovery.Complete();
+                    Assert.AreEqual("occupied", File.ReadAllText(obstacle));
+                    return;
+                }
+
+                string staged = Path.Combine(
+                    workspace,
+                    DurableFileJournal.StagingDirectoryName,
+                    DurableFileJournal.ManifestName
+                );
+                Assert.IsTrue(File.Exists(staged), "The writer did not reach journal publication.");
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
         [Test]
         public void AnalyzerRewritesOnlyProvenInspectorEquivalents()
         {
@@ -1206,69 +1272,38 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             CollectionAssert.AreEqual(original, store.ReadAllBytes("one"));
         }
 
-        [Test]
-        public void JournalPublicationFailureNeverFallsBackOrStartsApply()
+        [TestCase("0000.bin")]
+        [TestCase(OdinMigrationBackupReceipt.ReceiptName)]
+        public void IndividualWritesNeverReplaceAnOccupiedBackupName(string name)
         {
             string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(root);
             try
             {
-                DurableFileJournal journal;
-                try
-                {
-                    journal = DurableFileJournal.Open(root);
-                }
-                catch (PlatformNotSupportedException)
-                {
-                    Assert.Ignore("This test volume has no journal directory barrier.");
-                    return;
-                }
-                using (journal)
-                {
-                    string workspace = Path.Combine(
-                        root,
-                        DurableFileJournal.WorkspaceDirectoryName
-                    );
-                    string obstacle = Path.Combine(
-                        workspace,
-                        DurableFileJournal.JournalDirectoryName
-                    );
-                    File.WriteAllText(obstacle, "occupied");
-                    FakeFileStore store = new FakeFileStore { Journal = journal };
-                    byte[] original = { 1 };
-                    store.Files["one"] = original;
-                    OdinMigrationFilePlan plan = CreatePlan("one", original, new byte[] { 2 });
-                    bool callback = false;
-                    bool applied = OdinMigrationFileTransaction.TryApply(
-                        new[] { plan },
-                        root,
-                        store,
-                        out string failure,
-                        () => callback = true
-                    );
-
-                    Assert.IsFalse(applied);
-                    Assert.IsFalse(string.IsNullOrWhiteSpace(failure));
-                    Assert.IsFalse(callback);
-                    Assert.AreEqual(0, store.Backups.Count);
-                    Assert.AreEqual(0, store.TargetWrites);
-                    CollectionAssert.AreEqual(original, store.ReadAllBytes("one"));
-                    Assert.AreEqual("occupied", File.ReadAllText(obstacle));
-                    string staged = Path.Combine(
-                        workspace,
-                        DurableFileJournal.StagingDirectoryName,
-                        DurableFileJournal.ManifestName
-                    );
-                    Assert.IsTrue(
-                        File.Exists(staged),
-                        "The writer did not reach journal publication."
-                    );
-                }
+                PhysicalOdinMigrationFileStore store = new PhysicalOdinMigrationFileStore();
+                string path = Path.Combine(root, name);
+                File.WriteAllText(path, "occupied");
+                Assert.Throws<IOException>(() => store.WriteBackup(path, new byte[] { 1 }));
+                Assert.AreEqual("occupied", File.ReadAllText(path));
+                Assert.AreEqual(1, Directory.GetFiles(root).Length);
             }
             finally
             {
                 Directory.Delete(root, true);
             }
+        }
+
+        [TestCase("0000.bin")]
+        [TestCase(OdinMigrationBackupReceipt.ReceiptName)]
+        public void JournalNeverReplacesAnOccupiedBackupName(string name)
+        {
+            AssertRejectedBackup(name);
+        }
+
+        [Test]
+        public void JournalPublicationFailureNeverFallsBackOrStartsApply()
+        {
+            AssertRejectedBackup(null);
         }
 
         private sealed class FakeFileStore : IOdinMigrationFileStore

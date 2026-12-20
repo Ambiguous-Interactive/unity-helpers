@@ -124,6 +124,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         bytes,
                         0,
                         bytes.Length,
+                        createOnly: false,
                         out error
                     );
                 }
@@ -244,16 +245,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return false;
             }
 
-            if (!TryNormalizePath(path, out path, out error))
-            {
-                return false;
-            }
-
-            string temporaryPath = path + TemporarySuffix;
-            using (EnterGate(path))
-            {
-                return TryWriteStagedBytes(path, temporaryPath, bytes, offset, count, out error);
-            }
+            return TryWriteByteRange(path, bytes, offset, count, createOnly: false, out error);
         }
 
         /// <summary>Applies a single-file change only when the current bytes match.</summary>
@@ -762,6 +754,29 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     ReleaseStagingOwnership(ownership);
                 }
             }
+        }
+
+        /// <summary>Stages new contents without replacing a file that appears during publication.</summary>
+        internal static bool TryWriteNewBytes(string path, byte[] contents, out Exception error)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                error = new ArgumentException("A destination path is required.", nameof(path));
+                return false;
+            }
+            if (contents == null)
+            {
+                error = new ArgumentNullException(nameof(contents));
+                return false;
+            }
+            return TryWriteByteRange(
+                path,
+                contents,
+                0,
+                contents.Length,
+                createOnly: true,
+                out error
+            );
         }
 
         internal static bool TryMoveWithSidecars(
@@ -2022,12 +2037,42 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        private static bool TryWriteByteRange(
+            string path,
+            byte[] bytes,
+            int offset,
+            int count,
+            bool createOnly,
+            out Exception error
+        )
+        {
+            if (!TryNormalizePath(path, out path, out error))
+            {
+                return false;
+            }
+
+            string temporaryPath = path + TemporarySuffix;
+            using (EnterGate(path))
+            {
+                return TryWriteStagedBytes(
+                    path,
+                    temporaryPath,
+                    bytes,
+                    offset,
+                    count,
+                    createOnly,
+                    out error
+                );
+            }
+        }
+
         private static bool TryWriteStagedBytes(
             string path,
             string temporaryPath,
             byte[] contents,
             int offset,
             int count,
+            bool createOnly,
             out Exception error
         )
         {
@@ -2058,7 +2103,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     DurableFileSync.FlushFileData(staging);
                 }
 
-                Swap(stagedPath, path);
+                if (createOnly)
+                {
+                    MoveStage(stagedPath, path);
+                }
+                else
+                {
+                    Swap(stagedPath, path);
+                }
 
                 error = null;
                 return true;

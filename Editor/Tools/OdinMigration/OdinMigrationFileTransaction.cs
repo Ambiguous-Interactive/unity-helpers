@@ -280,7 +280,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration
 
         public void WriteBackup(string path, byte[] bytes)
         {
-            WriteDurably(path, bytes);
+            if (!DurableFile.TryWriteNewBytes(path, bytes, out Exception error))
+            {
+                throw new IOException($"Could not create backup '{path}'. {error?.Message}", error);
+            }
         }
 
         public void VerifyBackup(string path, byte[] bytes)
