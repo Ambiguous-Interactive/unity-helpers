@@ -49,6 +49,9 @@ The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllB
 - On Windows, read and copy source handles permit replacement while retaining the original file
   for the reader. They deny in-place writes. `TryReadAllBytes` still serializes with same-process
   writes to its path. Comparisons and journal ownership keep stricter sharing.
+- On Windows, generated paths use extended path syntax when the extra suffix would exceed the
+  ordinary limit. A filename too long for the lock suffix uses a short lock derived from its
+  case-normalized name. The requested destination must itself be valid on the host.
 - On Windows, a sharing violation or error `1175` leaves the previous save in place. The caller
   receives the original error on the first failed replacement. Submit a fresh save after the
   competing handle closes. The helper releases staging and ownership without sleeping.

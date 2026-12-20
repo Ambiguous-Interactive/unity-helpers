@@ -150,6 +150,94 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             }
         }
 
+        [TestCase(250, false)]
+        [TestCase(251, false)]
+        [TestCase(259, false)]
+        [TestCase(251, true)]
+        [TestCase(259, true)]
+        public void LongGeneratedPathsKeepOneWriterAndPublishOnlyCompleteBytes(
+            int pathLength,
+            bool longDirectory
+        )
+        {
+            const int directoryLength = 244;
+            string folder = longDirectory
+                ? Path.Combine(_directory, new string('p', directoryLength - _directory.Length - 1))
+                : _directory;
+            Directory.CreateDirectory(folder);
+            string path = Path.Combine(folder, new string('a', pathLength - folder.Length - 1));
+            byte[] initial = { 7, 12 };
+            byte[] update = { 33, 14, 18 };
+            File.WriteAllBytes(path, initial);
+            CollectionAssert.AreEqual(initial, File.ReadAllBytes(path));
+            File.Delete(path);
+            Assert.IsTrue(
+                DurableFile.TryOpenStagingOwnership(
+                    path + DurableFile.TemporarySuffix,
+                    out FileStream ownership,
+                    out Exception lockError
+                ),
+                lockError?.ToString()
+            );
+            using (ownership)
+            {
+                Assert.IsFalse(FileHelper.InitializePath(path, update));
+                Assert.IsFalse(DurableFile.TryWriteAllBytes(path, update, out _));
+                Assert.IsFalse(File.Exists(path));
+            }
+            Assert.IsTrue(FileHelper.InitializePath(path, initial));
+            CollectionAssert.AreEqual(initial, File.ReadAllBytes(path));
+            Assert.IsTrue(
+                DurableFile.TryWriteAllBytes(path, update, out Exception error),
+                error?.ToString()
+            );
+            CollectionAssert.AreEqual(update, File.ReadAllBytes(path));
+            Assert.IsTrue(DurableFile.TryDelete(path));
+            Assert.IsFalse(File.Exists(path));
+            Assert.IsEmpty(Directory.GetFiles(folder, "*.tmp*"));
+            Assert.IsEmpty(Directory.GetFiles(folder, "*.bak"));
+        }
+
+        [TestCase(246)]
+        [TestCase(247)]
+        [TestCase(255)]
+        public void LongFilenameKeepsExclusiveOwnershipAcrossCaseAliases(int length)
+        {
+            string path = DurableFile.GetWindowsNativePath(
+                Path.Combine(_directory, new string('a', length))
+            );
+            string alias = DurableFile.GetWindowsNativePath(
+                Path.Combine(_directory, new string('A', length))
+            );
+            byte[] contents = { 12, 94 };
+            File.WriteAllBytes(path, contents);
+            CollectionAssert.AreEqual(contents, File.ReadAllBytes(path));
+            File.Delete(path);
+            Assert.IsTrue(
+                DurableFile.TryOpenStagingOwnership(
+                    path + DurableFile.TemporarySuffix,
+                    out FileStream owner,
+                    out Exception failure
+                ),
+                failure?.ToString()
+            );
+            using (owner)
+            {
+                Assert.IsFalse(FileHelper.InitializePath(alias, contents));
+                Assert.IsFalse(DurableFile.TryWriteAllBytes(alias, contents, out _));
+                Assert.IsFalse(File.Exists(path));
+            }
+            Assert.IsTrue(FileHelper.InitializePath(path, contents));
+            Assert.IsTrue(
+                DurableFile.TryWriteAllBytes(path, _priorBytes, out Exception error),
+                error?.ToString()
+            );
+            CollectionAssert.AreEqual(_priorBytes, File.ReadAllBytes(path));
+            Assert.IsTrue(DurableFile.TryDelete(path));
+            Assert.IsFalse(File.Exists(path));
+            CollectionAssert.AreEqual(new[] { _destination }, Directory.GetFiles(_directory));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void SnapshotAllowsReplacementButDeniesInPlaceWrites(bool useAsync)

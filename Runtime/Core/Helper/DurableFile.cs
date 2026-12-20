@@ -856,7 +856,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                             destinationPath + TemporarySuffix,
                             out ownership,
                             out Exception lockError
-                        ) && lockError is not PathTooLongException
+                        )
+                        && (
+                            lockError is not PathTooLongException
+                            || Path.DirectorySeparatorChar == '\\'
+                        )
                     )
                     {
                         return false;
@@ -1521,7 +1525,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             try
             {
-                string ownershipPath = temporaryPath + OwnershipSuffix;
+                string ownershipPath = GetOwnershipPath(temporaryPath);
                 ownership = DurableFileOwnershipStream.Acquire(ownershipPath);
                 error = null;
                 return true;
@@ -1588,6 +1592,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             if (
                 fullPath.Length < 260
+                || Path.DirectorySeparatorChar != '\\'
                 || fullPath.StartsWith(@"\\?\", StringComparison.Ordinal)
                 || fullPath.StartsWith(@"\\.\", StringComparison.Ordinal)
             )
@@ -1598,6 +1603,33 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return fullPath.StartsWith(@"\\", StringComparison.Ordinal)
                 ? @"\\?\UNC\" + fullPath.Substring(2)
                 : @"\\?\" + fullPath;
+        }
+
+        private static string GetOwnershipPath(string temporaryPath)
+        {
+            const int maximumWindowsComponentLength = 255;
+            int maximumTemporaryLength = maximumWindowsComponentLength - OwnershipSuffix.Length;
+            if (
+                Path.DirectorySeparatorChar == '\\'
+                && maximumTemporaryLength < temporaryPath.Length
+            )
+            {
+                string filename = Path.GetFileName(temporaryPath);
+                if (maximumTemporaryLength < filename.Length)
+                {
+                    // Extended paths lift the total path limit, but NTFS still limits each name.
+                    byte[] digest = new byte[Sha256Digest.Size];
+                    Sha256Digest.Compute(
+                        Encoding.Unicode.GetBytes(filename.ToUpperInvariant()),
+                        digest
+                    );
+                    return Path.Combine(
+                        Path.GetDirectoryName(temporaryPath),
+                        "." + BitConverter.ToString(digest) + TemporarySuffix + OwnershipSuffix
+                    );
+                }
+            }
+            return temporaryPath + OwnershipSuffix;
         }
 
         private static DurableFileSync OpenDirectoryForSync(string path)
@@ -1646,7 +1678,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
 
             // CreateNew is the ownership check. Never probe, reuse or delete a colliding name.
-            string candidate = Path.Combine(Path.GetDirectoryName(path), name);
+            string candidate = GetWindowsNativePath(
+                Path.Combine(Path.GetDirectoryName(path), name)
+            );
             FileStream stream = OpenStagingStream(candidate, useAsync);
             stagedPath = candidate;
             return stream;
@@ -2212,7 +2246,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             for (int index = 0; index < pathCount; ++index)
             {
-                string ownershipPath = paths[index] + TemporarySuffix + OwnershipSuffix;
+                string ownershipPath = GetOwnershipPath(paths[index] + TemporarySuffix);
                 if (
                     0
                     <= Array.BinarySearch(
@@ -2309,11 +2343,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 foreach ((string source, string destination, bool _, bool _) in moves)
                 {
                     heldOwnership[ownershipCount] = DurableFileOwnershipStream.Acquire(
-                        source + TemporarySuffix + OwnershipSuffix
+                        GetOwnershipPath(source + TemporarySuffix)
                     );
                     ++ownershipCount;
                     heldOwnership[ownershipCount] = DurableFileOwnershipStream.Acquire(
-                        destination + TemporarySuffix + OwnershipSuffix
+                        GetOwnershipPath(destination + TemporarySuffix)
                     );
                     ++ownershipCount;
                 }
@@ -2755,7 +2789,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 path = Path.GetFullPath(path);
                 string directory = Path.GetDirectoryName(path) ?? string.Empty;
                 string backupName = $".{Guid.NewGuid():N}.bak";
-                backupPath = Path.Combine(directory, backupName);
+                backupPath = GetWindowsNativePath(Path.Combine(directory, backupName));
             }
 
             try

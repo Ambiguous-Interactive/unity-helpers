@@ -41,6 +41,7 @@
       Link="SceneCanonicalizer.Scalars.cs"
     />
     <Compile Include="../../Runtime/Core/Helper/DurableFile.cs" Link="DurableFile.cs" />
+    <Compile Include="../../Runtime/Core/Helper/Sha256Digest.cs" Link="Sha256Digest.cs" />
     <Compile Include="../../Runtime/Core/Helper/DurableFileSync.cs" Link="DurableFileSync.cs" />
     <Compile
       Include="../../Runtime/Core/Helper/DurableFileOwnershipStream.cs"

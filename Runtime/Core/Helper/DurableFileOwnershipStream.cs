@@ -53,6 +53,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return AcquireUnix(lockPath, isMac);
             }
 #endif
+            // A valid Windows destination can need an extended path for the longer lock name.
+            lockPath = DurableFile.GetWindowsNativePath(lockPath);
             try
             {
                 return new FileStream(
