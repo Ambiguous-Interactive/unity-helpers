@@ -116,12 +116,14 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         }
 
         // Capture engine state at serialization time because other callers can advance the shared generator.
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [WProtoMember(7)]
         internal string _engineState;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
@@ -212,6 +214,16 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         {
             // Protobuf bypasses constructors, so apply its restored engine position here.
             ApplyEngineState();
+        }
+
+        internal override void ValidateDataContractState()
+        {
+            if (!StateConverter.TryDeserialize(_engineState, out _))
+            {
+                throw new SerializationException(
+                    "UnityRandom requires a complete engine state from a supported Unity version."
+                );
+            }
         }
 
         private void ApplyEngineState()

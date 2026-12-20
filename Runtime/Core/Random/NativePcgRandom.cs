@@ -21,6 +21,10 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     /// it is copied by value; take care to pass by ref where you want a single advancing sequence. Not wired into
     /// <see cref="IRandom"/>; use this when allocations or interface dispatch must be avoided.
     /// </para>
+    /// <para>
+    /// On managed runtimes, <c>DataContractSerializer</c> saves the entire value, including
+    /// any buffered coin flips. This struct has no protobuf contract.
+    /// </para>
     /// <para>Pros:</para>
     /// <list type="bullet">
     /// <item><description>No allocations, tiny footprint; suitable for tight inner loops.</description></item>
@@ -60,6 +64,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     /// double d = rng.NextDouble();
     /// </code>
     /// </example>
+    // DataContract would also enable protobuf-net without any numbered fields.
+    [Serializable]
     public struct NativePcgRandom : global::System.IEquatable<NativePcgRandom>
     {
         // Tests use the actual sampling scale so a rounded constant cannot evade the precision check.

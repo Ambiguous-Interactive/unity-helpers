@@ -114,30 +114,35 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             }
         }
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         private uint _a;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [WProtoMember(7)]
         private uint _b;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif
         [WProtoMember(8)]
         private uint _c;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(9)]
 #endif
         [WProtoMember(9)]
         private uint _d;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(10)]
 #endif

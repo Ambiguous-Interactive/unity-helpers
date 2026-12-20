@@ -104,18 +104,21 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             }
         }
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         internal ulong _key;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [WProtoMember(7)]
         internal ulong _stream;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif

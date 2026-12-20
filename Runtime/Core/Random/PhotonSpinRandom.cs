@@ -107,36 +107,42 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             }
         }
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         private uint[] _elements = new uint[BlockSize];
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [WProtoMember(7)]
         private uint _a;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif
         [WProtoMember(8)]
         private uint _b;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(9)]
 #endif
         [WProtoMember(9)]
         private uint _c;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(10)]
 #endif
         [WProtoMember(10)]
         private int _index;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(11)]
 #endif
@@ -327,6 +333,16 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             EnsureElements();
             NormalizeIndex();
             EnsurePrimed();
+        }
+
+        internal override void ValidateDataContractState()
+        {
+            if (_elements == null || _elements.Length != BlockSize)
+            {
+                throw new SerializationException(
+                    $"PhotonSpinRandom requires exactly {BlockSize} state words."
+                );
+            }
         }
 
         private void EnsureElements()

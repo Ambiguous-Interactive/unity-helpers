@@ -94,55 +94,28 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             }
         }
 
-        private static (ulong, ulong) ReadPayload(IReadOnlyList<byte> payload)
-        {
-            if (payload == null || payload.Count < PayloadByteCount)
-            {
-                return (0UL, 0UL);
-            }
-
-            if (payload is byte[] payloadArray)
-            {
-                ulong cValue = BinaryPrimitives.ReadUInt64LittleEndian(
-                    payloadArray.AsSpan(0, sizeof(ulong))
-                );
-                ulong dValue = BinaryPrimitives.ReadUInt64LittleEndian(
-                    payloadArray.AsSpan(sizeof(ulong), sizeof(ulong))
-                );
-                return (cValue, dValue);
-            }
-
-            Span<byte> buffer = stackalloc byte[PayloadByteCount];
-            for (int i = 0; i < PayloadByteCount; ++i)
-            {
-                buffer[i] = payload[i];
-            }
-
-            ulong c = BinaryPrimitives.ReadUInt64LittleEndian(buffer.Slice(0, sizeof(ulong)));
-            ulong d = BinaryPrimitives.ReadUInt64LittleEndian(
-                buffer.Slice(sizeof(ulong), sizeof(ulong))
-            );
-            return (c, d);
-        }
-
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         private ulong _a;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [WProtoMember(7)]
         private ulong _b;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif
         [WProtoMember(8)]
         private ulong _c;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(9)]
 #endif
@@ -176,6 +149,37 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             _c = payloadC;
             _d = payloadD;
             RestoreCommonState(internalState);
+        }
+
+        private static (ulong, ulong) ReadPayload(IReadOnlyList<byte> payload)
+        {
+            if (payload == null || payload.Count < PayloadByteCount)
+            {
+                return (0UL, 0UL);
+            }
+
+            if (payload is byte[] payloadArray)
+            {
+                ulong cValue = BinaryPrimitives.ReadUInt64LittleEndian(
+                    payloadArray.AsSpan(0, sizeof(ulong))
+                );
+                ulong dValue = BinaryPrimitives.ReadUInt64LittleEndian(
+                    payloadArray.AsSpan(sizeof(ulong), sizeof(ulong))
+                );
+                return (cValue, dValue);
+            }
+
+            Span<byte> buffer = stackalloc byte[PayloadByteCount];
+            for (int i = 0; i < PayloadByteCount; ++i)
+            {
+                buffer[i] = payload[i];
+            }
+
+            ulong c = BinaryPrimitives.ReadUInt64LittleEndian(buffer.Slice(0, sizeof(ulong)));
+            ulong d = BinaryPrimitives.ReadUInt64LittleEndian(
+                buffer.Slice(sizeof(ulong), sizeof(ulong))
+            );
+            return (c, d);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

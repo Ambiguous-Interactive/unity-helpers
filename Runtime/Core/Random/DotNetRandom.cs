@@ -126,6 +126,22 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 payload: CaptureSerializedState()
             );
 
+        [DataMember(Name = nameof(SerializedState), IsRequired = true)]
+        [JsonIgnore]
+        private byte[] DataContractState
+        {
+            get
+            {
+                byte[] snapshot = CaptureSerializedState();
+                if (snapshot == null)
+                {
+                    EnsureReplayIsBounded();
+                }
+                return snapshot;
+            }
+            set => _pendingStatePayload = value;
+        }
+
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif
@@ -137,12 +153,14 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             set => _pendingStatePayload = value;
         }
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         private ulong _numberGenerated;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
@@ -468,6 +486,15 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 _pendingStatePayload = null;
             }
 
+            EnsureReplayIsBounded();
+            for (ulong i = 0; i < _numberGenerated; ++i)
+            {
+                _ = _random.Next(int.MinValue, int.MaxValue);
+            }
+        }
+
+        private void EnsureReplayIsBounded()
+        {
             // Bound replay for older snapshots so an untrusted counter cannot cause unlimited work.
             if (MaximumDeserializationReplayCount < _numberGenerated)
             {
@@ -475,11 +502,6 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                     $"A DotNetRandom without a usable state snapshot cannot replay more than "
                         + $"{MaximumDeserializationReplayCount:N0} draws during deserialization."
                 );
-            }
-
-            for (ulong i = 0; i < _numberGenerated; ++i)
-            {
-                _ = _random.Next(int.MinValue, int.MaxValue);
             }
         }
 

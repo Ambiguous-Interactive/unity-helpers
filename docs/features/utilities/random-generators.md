@@ -107,10 +107,22 @@ versions cannot read the new protobuf subtype (121).
 
 Managed generators expose `InternalState` as a `RandomState` snapshot and accept a snapshot in
 their constructors. Save the snapshot with the package's JSON or protobuf serializer. Restore it
-with the same generator type. Avoid .NET's `DataContractSerializer` for generators and snapshots.
-It can write an empty XML element and silently reset the sequence on load.
+with the same generator type. For IL2CPP players, use WallstopProto.
 
-`NativePcgRandom` is a value type without a `RandomState` API. Copy its value to copy its state.
+On managed runtimes with reflection, .NET's `DataContractSerializer` can also save a concrete
+generator or a `RandomState` snapshot. Use the same type when reading the XML. The data contract
+includes the current position, partly consumed bits and bytes, and the exact bits of any cached
+Gaussian sample. Saving or loading a `UnityRandom` requires a readable engine position. If the
+Unity version uses an unsupported state layout, the XML operation fails. On runtimes without
+access to the underlying `System.Random` state, `DotNetRandom` can replay up to 1,000,000 draws
+from its seed. An XML save beyond that limit fails when no state snapshot is available.
+`NativePcgRandom` has no `RandomState` API. Copy its value or save the struct itself with
+`DataContractSerializer` to keep its position and buffered bits.
+
+Versions through 3.8.0 wrote empty XML elements. Reading one now throws `SerializationException`.
+The missing position cannot be recovered from that XML. Restore another save or replay the original
+draws from the seed. Older readers ignore the new XML fields and can silently reset the sequence.
+Use the package's JSON or protobuf snapshots if older versions must read your saves.
 
 <!-- doc-sample: compiles -->
 

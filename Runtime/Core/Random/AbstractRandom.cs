@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     using System.Collections.Generic;
     using System.Runtime.CompilerServices;
     using System.Runtime.Serialization;
+    using System.Text.Json.Serialization;
     using DataStructure;
     using DataStructure.Adapters;
     using Extension;
@@ -29,6 +30,11 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     /// Common abstract base for all <see cref="IRandom"/> implementations with protobuf support.
     /// </summary>
     /// <remarks>
+    /// <para>
+    /// On managed runtimes with reflection, <see cref="DataContractSerializer"/> preserves the
+    /// concrete generator and its cached draws. Older empty XML elements contain no replay state
+    /// and throw <see cref="SerializationException"/> on read.
+    /// </para>
     /// <para>
     /// Polymorphic serialization needs each subtype to carry a stable field number. WallstopProto
     /// takes that number from <see cref="WProtoSubtypeAttribute"/> on the generator itself, so a new
@@ -158,6 +164,21 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public abstract RandomState InternalState { get; }
 
+        // Mono can round a decimal Gaussian to a neighboring double when reading XML.
+        [DataMember(IsRequired = true)]
+        [JsonIgnore]
+        private long? CachedGaussianBits
+        {
+            get =>
+                _cachedGaussian.HasValue
+                    ? BitConverter.DoubleToInt64Bits(_cachedGaussian.Value)
+                    : null;
+            set =>
+                _cachedGaussian = value.HasValue
+                    ? BitConverter.Int64BitsToDouble(value.Value)
+                    : null;
+        }
+
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(1)]
 #endif
@@ -165,24 +186,28 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         protected double? _cachedGaussian;
 
         // Serialize bit and byte reservoirs to preserve exact stream continuation.
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(2)]
 #endif
         [WProtoMember(2)]
         protected uint _bitBuffer;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(3)]
 #endif
         [WProtoMember(3)]
         protected int _bitCount;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(4)]
 #endif
         [WProtoMember(4)]
         protected uint _byteBuffer;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(5)]
 #endif
@@ -1557,6 +1582,12 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             return CreateSnapshot(state1, state2, payload.ToArray());
         }
 
+        /*
+            A required XML element can still be nil. Reject lost state before any repair
+            or engine write, while retaining the established protobuf fallback behavior.
+        */
+        internal virtual void ValidateDataContractState() { }
+
         private RandomState CreateSnapshot(ulong state1, ulong state2, byte[] payload)
         {
             return new RandomState(
@@ -1580,6 +1611,20 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 2 => NextBool() ? values[0] : values[1],
                 _ => values[Next(values.Length)],
             };
+        }
+
+        [OnSerializing]
+        private void OnDataContractSerializing(StreamingContext context)
+        {
+            OnProtoSerialize();
+            ValidateDataContractState();
+        }
+
+        [OnDeserialized]
+        private void OnDataContractDeserialized(StreamingContext context)
+        {
+            ValidateDataContractState();
+            OnProtoDeserialize();
         }
 
 #if !WALLSTOP_PROTO_ONLY

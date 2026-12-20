@@ -98,18 +98,21 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             same across platforms, a fact which defeats the purpose of these serializable
             randoms.
          */
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(6)]
 #endif
         [WProtoMember(6)]
         private int _inext;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(7)]
 #endif
         [WProtoMember(7)]
         private int _inextp;
 
+        [DataMember(IsRequired = true)]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(8)]
 #endif
@@ -228,6 +231,16 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         {
             EnsureSeedArray();
             EnsureValidIndices();
+        }
+
+        internal override void ValidateDataContractState()
+        {
+            if (_seedArray == null || _seedArray.Length != SeedArraySize)
+            {
+                throw new SerializationException(
+                    $"SystemRandom requires exactly {SeedArraySize} state words."
+                );
+            }
         }
 
         private void InitializeSeedArray(int seed)

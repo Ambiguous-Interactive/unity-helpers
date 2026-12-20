@@ -6,6 +6,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
     using System;
     using System.Collections.Generic;
     using System.IO;
+    using System.Reflection;
+    using System.Runtime.Serialization;
+    using System.Text;
+    using System.Xml;
     using NUnit.Framework;
     using UnityEngine.Scripting;
     using WallstopStudios.UnityHelpers.Core.Random;
@@ -20,6 +24,59 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
     public sealed class RandomProtoSerializationTests
     {
         private const int NumGenerations = 1000;
+        private const string DataContractRequiresReflection =
+            "DataContractSerializer requires runtime reflection on the managed backend.";
+
+        internal static void AssertInvalidDataContractMember(
+            IRandom random,
+            Predicate<XmlElement> matchesMember,
+            string value
+        )
+        {
+            DataContractSerializer serializer = new(random.GetType());
+            using MemoryStream stream = new();
+            serializer.WriteObject(stream, random);
+            stream.Position = 0;
+            XmlDocument document = new();
+            document.Load(stream);
+            XmlElement root = document.DocumentElement;
+            XmlElement element = null;
+            int matchCount = 0;
+            foreach (XmlNode node in root.ChildNodes)
+            {
+                if (
+                    node is XmlElement member
+                    && string.Equals(
+                        member.NamespaceURI,
+                        root.NamespaceURI,
+                        StringComparison.Ordinal
+                    )
+                    && matchesMember(member)
+                )
+                {
+                    element = member;
+                    ++matchCount;
+                }
+            }
+            Assert.AreEqual(
+                1,
+                matchCount,
+                $"Expected one state member for {random.GetType().Name}."
+            );
+
+            element.RemoveAll();
+            if (value == null)
+            {
+                element.SetAttribute("nil", "http://www.w3.org/2001/XMLSchema-instance", "true");
+            }
+            else if (value.Length != 0)
+            {
+                element.InnerText = value;
+            }
+
+            using XmlNodeReader reader = new(document);
+            AssertDataContractFailure(() => serializer.ReadObject(reader));
+        }
 
         private static T SerializeDeserialize<T>(T original)
             where T : IRandom
@@ -184,6 +241,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         private static IEnumerable<TestCaseData> EveryMixedJsonContinuation()
         {
             return MixedContinuationCases(nameof(MixedContinuationSurvivesJsonRestore));
+        }
+
+        [Preserve]
+        private static IEnumerable<TestCaseData> EveryMixedDataContractContinuation()
+        {
+            const string TestName = nameof(MixedContinuationSurvivesDataContractRestore);
+            foreach (TestCaseData test in MixedContinuationCases(TestName))
+            {
+                yield return test;
+            }
+
+            foreach (TestCaseData generator in EveryAllDefaultGenerator())
+            {
+                yield return new TestCaseData(generator.Arguments[0], false).SetName(
+                    TestName + "-" + generator.TestName
+                );
+            }
+        }
+
+        private static T DataContractRoundTrip<T>(T original)
+        {
+            DataContractSerializer serializer = new(original.GetType());
+            using MemoryStream stream = new();
+            serializer.WriteObject(stream, original);
+            stream.Position = 0;
+            return (T)serializer.ReadObject(stream);
+        }
+
+        private static void AssertDataContractFailure(TestDelegate action)
+        {
+            // Mono invokes the serialization callbacks through reflection.
+            Exception error = Assert.Catch<Exception>(action);
+            Assert.IsInstanceOf<SerializationException>(
+                error is TargetInvocationException ? error.InnerException : error
+            );
         }
 
         private static IEnumerable<TestCaseData> MixedContinuationCases(string testName)
@@ -1036,6 +1128,146 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             Assert.IsTrue(restored != null);
             Assert.AreEqual(saved, restored.InternalState);
             AssertMixedContinuation(random, new[] { restored });
+        }
+
+        [TestCaseSource(nameof(EveryMixedDataContractContinuation))]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(DataContractRequiresReflection)]
+        public void MixedContinuationSurvivesDataContractRestore(IRandom random, bool primeCaches)
+        {
+            RandomState saved = PrepareMixedContinuation(random, primeCaches);
+            RandomState snapshot = DataContractRoundTrip(saved);
+            Assert.AreEqual(saved, snapshot);
+            IRandom direct = DataContractRoundTrip(random);
+            Assert.AreEqual(saved, direct.InternalState);
+            IRandom fromSnapshot = RestoreFromState(random, snapshot);
+            AssertMixedContinuation(random, new[] { direct, fromSnapshot });
+            Assert.AreEqual(random.NextGuid(), direct.NextGuid());
+        }
+
+        // XML floating-point text can change the last bit on Mono or discard signed zero.
+        [TestCase(unchecked((long)0xBFEC36344DEAA4C3UL))]
+        [TestCase(0x3FFD062D92115272L)]
+        [TestCase(long.MinValue)]
+        [TestCase(0L)]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(DataContractRequiresReflection)]
+        public void DataContractRetainsExactGaussianBits(long bits)
+        {
+            RandomState snapshot = new(42, 7, BitConverter.Int64BitsToDouble(bits));
+            RandomState restored = DataContractRoundTrip(snapshot);
+            PcgRandom random = DataContractRoundTrip(new PcgRandom(snapshot));
+            Assert.AreEqual(bits, BitConverter.DoubleToInt64Bits(restored.Gaussian.Value));
+            Assert.AreEqual(
+                bits,
+                BitConverter.DoubleToInt64Bits(random.InternalState.Gaussian.Value)
+            );
+        }
+
+        [Test]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(DataContractRequiresReflection)]
+        public void DataContractHonorsDotNetReplayLimit()
+        {
+            const int MaximumReplay = 1_000_000;
+            DotNetRandom random = new(Guid.Empty);
+            for (int i = 0; i < MaximumReplay; ++i)
+            {
+                random.NextUint();
+            }
+
+            DotNetRandom atLimit = DataContractRoundTrip(random);
+            Assert.AreEqual(random.NextUint(), atLimit.NextUint());
+            if (random.InternalState.PayloadBytes == null)
+            {
+                DataContractSerializer serializer = new(typeof(DotNetRandom));
+                using MemoryStream stream = new();
+                AssertDataContractFailure(() => serializer.WriteObject(stream, random));
+                return;
+            }
+
+            DotNetRandom withSnapshot = DataContractRoundTrip(random);
+            Assert.AreEqual(random.NextUint(), withSnapshot.NextUint());
+        }
+
+        [TestCase(typeof(SystemRandom), null)]
+        [TestCase(typeof(SystemRandom), "")]
+        [TestCase(typeof(StormDropRandom), null)]
+        [TestCase(typeof(StormDropRandom), "")]
+        [TestCase(typeof(PhotonSpinRandom), null)]
+        [TestCase(typeof(PhotonSpinRandom), "")]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(DataContractRequiresReflection)]
+        public void DataContractRejectsMissingArrayState(Type type, string value)
+        {
+            IRandom random =
+                type == typeof(SystemRandom) ? new SystemRandom(42)
+                : type == typeof(StormDropRandom) ? new StormDropRandom(42u)
+                : new PhotonSpinRandom(42u);
+            AssertInvalidDataContractMember(
+                random,
+                static member => member.FirstChild is XmlElement,
+                value
+            );
+        }
+
+        [TestCase(false, 0UL)]
+        [TestCase(true, 0UL)]
+        [TestCase(true, 42UL)]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(DataContractRequiresReflection)]
+        public void DataContractSnapshotRetainsProtobufBytes(bool constructed, ulong seed)
+        {
+            RandomState original = constructed ? new RandomState(seed) : default;
+            RandomState restored = DataContractRoundTrip(original);
+            using MemoryStream before = new();
+            using MemoryStream after = new();
+            ProtoBuf.Serializer.Serialize(before, original);
+            ProtoBuf.Serializer.Serialize(after, restored);
+
+            CollectionAssert.AreEqual(before.ToArray(), after.ToArray());
+            CollectionAssert.AreEqual(
+                WProtoFacade.Serialize(original),
+                WProtoFacade.Serialize(restored)
+            );
+        }
+
+        [TestCase(0)]
+        [TestCase(42)]
+        [TestCase(int.MinValue)]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(DataContractRequiresReflection)]
+        public void NativePcgDataContractResumesBufferedBits(int seed)
+        {
+            NativePcgRandom original = new(seed);
+            original.NextBool();
+            NativePcgRandom restored = DataContractRoundTrip(original);
+            Assert.AreEqual(original, restored);
+            for (int i = 0; i < 64; ++i)
+            {
+                Assert.AreEqual(original.NextBool(), restored.NextBool());
+                Assert.AreEqual(original.NextUint(), restored.NextUint());
+            }
+        }
+
+        [Test]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
+        public void NativePcgWithoutProtobufFieldsRejectsAnEmptyContract()
+        {
+            NativePcgRandom random = new(42);
+            using MemoryStream stream = new();
+            Assert.Throws<InvalidOperationException>(() =>
+                ProtoBuf.Serializer.Serialize(stream, random)
+            );
+        }
+
+        [TestCase(typeof(PcgRandom))]
+        [TestCase(typeof(Philox4x32))]
+        [TestCase(typeof(RandomState))]
+        [TestCase(typeof(NativePcgRandom))]
+        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP(DataContractRequiresReflection)]
+        public void EmptyLegacyDataContractRejectsMissingState(Type type)
+        {
+            const string ContractNamespace =
+                "http://schemas.datacontract.org/2004/07/WallstopStudios.UnityHelpers.Core.Random";
+            byte[] xml = Encoding.UTF8.GetBytes($"<{type.Name} xmlns=\"{ContractNamespace}\"/>");
+            using MemoryStream stream = new(xml);
+            DataContractSerializer serializer = new(type);
+            Assert.Throws<SerializationException>(() => serializer.ReadObject(stream));
         }
 
         [Test]
