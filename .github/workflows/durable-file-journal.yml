@@ -1,0 +1,70 @@
+name: Durable file journal
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/durable-file-journal.yml
+      - Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests/**
+      - Runtime/Core/Helper/DurableFile*.cs
+      - Runtime/Core/Helper/Sha256Digest.cs
+
+permissions:
+  contents: read
+
+jobs:
+  apfs:
+    name: Recover interrupted saves on Apple Silicon
+    runs-on: macos-26
+    timeout-minutes: 8
+    steps:
+      - name: Check out the integration tree
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/unity-helpers-dotnet
+        with:
+          dotnet-version: "9.0.320"
+
+      - name: Exercise recovery on a bounded APFS image
+        shell: bash
+        env:
+          DOTNET_ROLL_FORWARD: Major
+        run: |
+          set -euo pipefail
+          scratch="$(mktemp -d "${RUNNER_TEMP:?}/journal.XXXXXX")"
+          export WALLSTOP_JOURNAL_TEST_VOLUME="$scratch/mounted"
+          mkdir "$WALLSTOP_JOURNAL_TEST_VOLUME"
+          hdiutil create -size 64m -type SPARSE -fs APFS -volname JournalTests "$scratch/test.sparseimage"
+          hdiutil attach -nobrowse -noverify -mountpoint "$WALLSTOP_JOURNAL_TEST_VOLUME" "$scratch/test.sparseimage"
+          trap 'hdiutil detach "$WALLSTOP_JOURNAL_TEST_VOLUME" && rm -f "$scratch/test.sparseimage"' EXIT
+          dotnet test 'Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests' \
+            -c Release --nologo --filter FullyQualifiedName~DurableFileJournalTests \
+            --logger 'console;verbosity=normal' --logger "trx;LogFileName=$RUNNER_TEMP/journal.trx"
+          hdiutil detach "$WALLSTOP_JOURNAL_TEST_VOLUME"
+          trap - EXIT
+          rm -f "$scratch/test.sparseimage"
+
+      - name: Require native coverage
+        shell: pwsh
+        run: |
+          $report = Join-Path $env:RUNNER_TEMP 'journal.trx'
+          $results = ([xml](Get-Content -Raw -LiteralPath $report)).TestRun.Results.UnitTestResult
+          $passed = @($results | Where-Object outcome -eq 'Passed')
+          $required = @{
+            KilledWriterRecoversTheWholeOldOrNewSaveSet = 14
+            KilledRecoveryCanRepeatEveryRestorationStep = 8
+            ThreadsUsingEquivalentRootPathsWaitForTheSameOwner = 4
+            MacJournalLeavesPublicDirectorySynchronizationUnavailable = 1
+            MacJournalCannotDowngradeTheHardwareBarrier = 5
+            FullApfsImagePreservesOriginalsAcrossRetry = 2
+          }
+          foreach ($name in $required.Keys) {
+            $count = @($passed.testName -like "$name*").Count
+            if ($count -lt $required[$name]) {
+              throw "Expected $($required[$name]) passes for $name, got $count."
+            }
+          }

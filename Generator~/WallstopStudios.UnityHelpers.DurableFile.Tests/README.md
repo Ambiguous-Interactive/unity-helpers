@@ -59,3 +59,29 @@ dotnet test Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests/WallstopSt
 
 Native Unity tests retain responsibility for Unity-runtime and player-platform behavior. This project
 covers the deterministic exception path without claiming native platform qualification.
+
+## Rollback journal
+
+Run the internal v1 journal tests on Linux, local Windows NTFS or local Apple Silicon APFS
+with a writable temporary directory on that file system.
+
+```bash
+npm run test:durable-file -- --filter FullyQualifiedName~DurableFileJournalTests
+```
+
+Each writer and recovery checkpoint uses a separate process. Termination tests check that reopening
+recovers a complete old or committed set and that another interruption during rollback is safe.
+They do not simulate loss of power. Keep the owned root and its ancestors stable throughout a
+transaction. The process gate uses the open directory's file identity, so alternate spellings of
+the same root wait together. Other processes still contend on the writer file.
+
+The Apple Silicon journal requires a local APFS mount and a successful hardware flush
+(`F_FULLFSYNC`) on files and directories. A rejected root barrier stops opening before publication.
+An error after publication can require recovery. Reopen under the same ownership protocol before
+reading the set. Ordinary writes retain their file flush fallback. Public single-file operations
+still refuse `syncParentDirectory` on macOS. No mobile, browser or Intel Mac journal support is implied.
+
+The macOS workflow mounts a disposable 64 MiB APFS image and points
+`WALLSTOP_JOURNAL_TEST_VOLUME` at its root. Leave this variable unset for ordinary local tests.
+The two capacity cases deliberately fill the image, check for a disk-full error during writing
+or recovery, release space and reopen twice. The workflow detaches the image on exit.

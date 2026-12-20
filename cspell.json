@@ -1004,7 +1004,10 @@
         "tmpfs",
         "moz",
         "mcr",
-        "esbenp"
+        "esbenp",
+        "FULLFSYNC",
+        "fstypename",
+        "statfs"
       ]
     }
   ],

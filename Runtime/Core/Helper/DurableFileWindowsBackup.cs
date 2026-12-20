@@ -37,6 +37,27 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _previous = previous;
         }
 
+        internal static (ulong Volume, ulong High, ulong Low) GetDirectoryOwnershipKey(
+            SafeFileHandle handle,
+            string path
+        )
+        {
+            if (
+                !GetFileInformationByHandleEx(
+                    handle,
+                    FileIdInfo,
+                    out FileIdentity identity,
+                    (uint)Marshal.SizeOf<FileIdentity>()
+                )
+            )
+            {
+                throw new IOException(
+                    $"Could not identify directory '{path}' (OS error {Marshal.GetLastWin32Error()})."
+                );
+            }
+            return (identity.Volume, identity.IdHigh, identity.IdLow);
+        }
+
         internal static void ReplaceOnce(string staged, string destination, string backup)
         {
             SafeFileHandle previous = OpenPrevious(destination);

@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
     using System.Diagnostics;
     using System.Globalization;
     using System.IO;
+    using System.Runtime.InteropServices;
     using System.Security.Cryptography;
     using System.Text;
     using System.Threading;
@@ -16,6 +17,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Utils;
     using RealFile = System.IO.File;
+    using RuntimeInformation = System.Runtime.InteropServices.RuntimeInformation;
     using SimulatedFile = WallstopStudios.UnityHelpers.Core.Helper.File;
 
     /// <summary>Exercises the journal across process termination and recovery.</summary>
@@ -37,6 +39,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         private const string OriginalRemoved = "Original secondary bytes";
         private const string UpdatedFirst = "Replacement bytes: Δ";
         private const string NewContents = "New save";
+        private const string ImageVariable = "WALLSTOP_JOURNAL_TEST_VOLUME";
         private const int TimeoutMilliseconds = 20000;
         private const int ReplacedCreatedAndDeleted = 7;
         private const int CommitMarkerPublished = 9;
@@ -138,6 +141,19 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             while (journal.Advance()) { }
         }
 
+        private static void AssertDiskFull(IOException failure)
+        {
+            Assert.IsTrue(
+                failure.HResult == 28
+                    || failure.Message.Contains("OS error 28", StringComparison.Ordinal)
+                    || failure.Message.Contains(
+                        "No space left on device",
+                        StringComparison.Ordinal
+                    ),
+                failure.ToString()
+            );
+        }
+
         private static void RequireCheckpoint(Process child)
         {
             Task<string> line = child.StandardOutput.ReadLineAsync();
@@ -166,13 +182,21 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         [SetUp]
         public void SetUp()
         {
-            if (!OperatingSystem.IsLinux() && !OperatingSystem.IsWindows())
+            if (
+                !OperatingSystem.IsLinux()
+                && !OperatingSystem.IsWindows()
+                && !(
+                    OperatingSystem.IsMacOS()
+                    && RuntimeInformation.ProcessArchitecture == Architecture.Arm64
+                )
+            )
             {
                 Assert.Ignore("The prototype requires a supported directory barrier.");
             }
 
             SimulatedFile.Reset();
-            _root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            string volume = Environment.GetEnvironmentVariable(ImageVariable) ?? Path.GetTempPath();
+            _root = Path.Combine(volume, "journal-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_root);
             RealFile.WriteAllText(Path.Combine(_root, First), OriginalFirst);
             RealFile.WriteAllText(Path.Combine(_root, Removed), OriginalRemoved);
@@ -496,8 +520,163 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         }
 
         [Test]
-        public void ThreadsUsingEquivalentRootPathsWaitForTheSameOwner()
+        public void MacJournalLeavesPublicDirectorySynchronizationUnavailable()
         {
+            if (!OperatingSystem.IsMacOS())
+            {
+                Assert.Ignore("Requires Apple Silicon and local APFS.");
+            }
+
+            using (DurableFileJournal journal = DurableFileJournal.Open(_root))
+            {
+                Assert.Throws<PlatformNotSupportedException>(() => DurableFileSync.Open(_root));
+            }
+
+            Assert.IsFalse(
+                DurableFile.TryCompareExchangeBytes(
+                    Path.Combine(_root, First),
+                    Encoding.UTF8.GetBytes(OriginalFirst),
+                    Encoding.UTF8.GetBytes(UpdatedFirst),
+                    syncParentDirectory: true,
+                    out bool exchanged,
+                    out Exception error
+                )
+            );
+            Assert.IsFalse(exchanged);
+            Assert.IsNotNull(error);
+            AssertSaveSet(committed: false);
+        }
+
+        [TestCase(22, true)]
+        [TestCase(25, true)]
+        [TestCase(45, true)]
+        [TestCase(102, true)]
+        [TestCase(5, false)]
+        public void MacJournalCannotDowngradeTheHardwareBarrier(int error, bool ordinaryFallback)
+        {
+            Assert.AreEqual(ordinaryFallback, DurableFileSync.CanUseMacSyncFallback(error, false));
+            Assert.IsFalse(DurableFileSync.CanUseMacSyncFallback(error, true));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FullApfsImagePreservesOriginalsAcrossRetry(bool recovering)
+        {
+            string volume = Environment.GetEnvironmentVariable(ImageVariable);
+            if (!OperatingSystem.IsMacOS() || string.IsNullOrWhiteSpace(volume))
+            {
+                Assert.Ignore("Requires the disposable APFS image.");
+            }
+
+            const int chunk = 1 << 20;
+            DriveInfo image = new(volume);
+            Assert.That(image.TotalSize, Is.InRange(1L, 128L * chunk));
+            Assert.AreNotEqual(
+                image.TotalSize,
+                new DriveInfo(Path.GetDirectoryName(volume)).TotalSize
+            );
+            byte[] before = RandomNumberGenerator.GetBytes(8 * chunk);
+            string destination = Path.Combine(_root, First);
+            RealFile.WriteAllBytes(destination, before);
+            if (recovering)
+            {
+                CrashAt(Write, ReplacedCreatedAndDeleted);
+                AssertSaveSet(committed: true);
+            }
+
+            string pressure = Path.Combine(_root, "pressure");
+            try
+            {
+                using DurableFileJournal journal = DurableFileJournal.Open(_root);
+                if (!recovering)
+                {
+                    journal.BeginWrite(Changes());
+                }
+                using (FileStream stream = new(pressure, FileMode.CreateNew, FileAccess.Write))
+                {
+                    IOException full = Assert.Catch<IOException>(() =>
+                    {
+                        for (int i = 0; i < 128; ++i)
+                        {
+                            stream.Write(before, 0, chunk);
+                            stream.Flush(flushToDisk: true);
+                        }
+                    });
+                    AssertDiskFull(full);
+                }
+
+                AssertDiskFull(Assert.Catch<IOException>(() => Complete(journal)));
+                if (recovering)
+                {
+                    string active = WorkspacePath(DurableFileJournal.JournalDirectoryName);
+                    Assert.AreEqual(2, Directory.GetFiles(active, "*.before").Length);
+                }
+                else
+                {
+                    Assert.IsTrue(
+                        before.AsSpan().SequenceEqual(RealFile.ReadAllBytes(destination))
+                    );
+                    Assert.AreEqual(OriginalRemoved, Read(Removed));
+                    Assert.IsNull(Read(New));
+                }
+            }
+            finally
+            {
+                RealFile.Delete(pressure);
+            }
+
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                using DurableFileJournal journal = DurableFileJournal.Open(_root);
+                Complete(journal);
+                Assert.IsTrue(before.AsSpan().SequenceEqual(RealFile.ReadAllBytes(destination)));
+                Assert.AreEqual(OriginalRemoved, Read(Removed));
+                Assert.IsNull(Read(New));
+                AssertWorkspaceClean();
+            }
+        }
+
+        [TestCase("dot")]
+        [TestCase("alias")]
+        [TestCase("case")]
+        [TestCase("direct")]
+        public void ThreadsUsingEquivalentRootPathsWaitForTheSameOwner(string spelling)
+        {
+            string equivalent = Path.Combine(_root, ".");
+            if (string.Equals(spelling, "case", StringComparison.Ordinal))
+            {
+                equivalent = Path.Combine(
+                    Path.GetDirectoryName(_root),
+                    Path.GetFileName(_root).ToUpperInvariant()
+                );
+                if (!Directory.Exists(equivalent))
+                {
+                    Assert.Ignore("Requires a case-insensitive directory.");
+                }
+            }
+            else if (string.Equals(spelling, "direct", StringComparison.Ordinal))
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    Assert.Ignore("Creating symbolic links requires Windows privileges.");
+                }
+                equivalent = Path.Combine(_root, "linked");
+                Directory.CreateSymbolicLink(equivalent, _root);
+            }
+            else if (string.Equals(spelling, "alias", StringComparison.Ordinal))
+            {
+                if (OperatingSystem.IsWindows())
+                {
+                    equivalent = @"\\?\" + _root;
+                }
+                else
+                {
+                    string alias = Path.Combine(_root, "alias");
+                    Directory.CreateSymbolicLink(alias, Path.GetDirectoryName(_root));
+                    equivalent = Path.Combine(alias, Path.GetFileName(_root));
+                }
+            }
+
             using ManualResetEventSlim started = new();
             using ManualResetEventSlim opened = new();
             Task waiter;
@@ -512,9 +691,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                 waiter = Task.Run(() =>
                 {
                     started.Set();
-                    using DurableFileJournal competing = DurableFileJournal.Open(
-                        Path.Combine(_root, ".")
-                    );
+                    using DurableFileJournal competing = DurableFileJournal.Open(equivalent);
                     Complete(competing);
                     AssertSaveSet(committed: true);
                     opened.Set();
@@ -767,16 +944,21 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
                     Complete(journal);
                     AssertSaveSet(committed);
                 }
-                Assert.IsFalse(
-                    Directory.Exists(WorkspacePath(DurableFileJournal.StagingDirectoryName))
-                );
-                Assert.IsFalse(
-                    Directory.Exists(WorkspacePath(DurableFileJournal.JournalDirectoryName))
-                );
-                Assert.IsFalse(
-                    Directory.Exists(WorkspacePath(DurableFileJournal.RetiredDirectoryName))
-                );
+                AssertWorkspaceClean();
             }
+        }
+
+        private void AssertWorkspaceClean()
+        {
+            Assert.IsFalse(
+                Directory.Exists(WorkspacePath(DurableFileJournal.StagingDirectoryName))
+            );
+            Assert.IsFalse(
+                Directory.Exists(WorkspacePath(DurableFileJournal.JournalDirectoryName))
+            );
+            Assert.IsFalse(
+                Directory.Exists(WorkspacePath(DurableFileJournal.RetiredDirectoryName))
+            );
         }
 
         private void AssertSaveSet(bool committed)

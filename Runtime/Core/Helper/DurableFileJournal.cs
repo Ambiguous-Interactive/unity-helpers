@@ -7,11 +7,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System.Collections.Generic;
     using System.Globalization;
     using System.IO;
-    using System.Runtime.InteropServices;
     using System.Security.Cryptography;
     using System.Text;
     using System.Threading;
     using WallstopStudios.UnityHelpers.Utils;
+    using DirectoryIdentity = System.ValueTuple<ulong, ulong, ulong>;
 
     internal sealed class DurableFileJournal : IDisposable
     {
@@ -68,13 +68,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             root = Path.GetFullPath(root);
             string lockPath = Path.Combine(root, LockName);
-            RootGate gate = RootGate.Enter(lockPath);
+            RootGate gate = null;
             DurableFileSync directory = null;
             FileStream owner = null;
             DurableFileJournal journal = null;
             try
             {
-                directory = DurableFileSync.Open(root);
+                directory = DurableFileSync.OpenJournalDirectory(root, isRoot: true);
+                gate = RootGate.Enter(directory.GetOwnershipKey());
                 directory.Flush();
                 owner = DurableFileOwnershipStream.Acquire(lockPath);
                 journal = new DurableFileJournal(root, directory, owner, gate);
@@ -107,7 +108,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             finally
             {
-                gate.Exit();
+                gate?.Exit();
             }
         }
 
@@ -168,7 +169,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private static void FlushDirectory(string path)
         {
-            using DurableFileSync directory = DurableFileSync.Open(path);
+            using DurableFileSync directory = DurableFileSync.OpenJournalDirectory(
+                path,
+                isRoot: false
+            );
             directory.Flush();
         }
 
@@ -223,7 +227,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 FileShare.None
             );
             stream.Write(contents, 0, contents.Length);
-            DurableFileSync.FlushFileData(stream);
+            DurableFileSync.FlushFileData(stream, requireMacFullSync: true);
         }
 
         private static bool ExistsDirectory(string path)
@@ -435,7 +439,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     bufferSize: 1
                 );
                 string digest = DigestStream(source, destination);
-                DurableFileSync.FlushFileData(destination);
+                DurableFileSync.FlushFileData(destination, requireMacFullSync: true);
                 return digest;
             }
         }
@@ -738,30 +742,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private sealed class RootGate
         {
-            private static readonly Dictionary<string, RootGate> Gates = new(
-                RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
-                    ? StringComparer.OrdinalIgnoreCase
-                    : StringComparer.Ordinal
-            );
+            private static readonly Dictionary<DirectoryIdentity, RootGate> Gates = new();
 
-            private readonly string _path;
+            private readonly DirectoryIdentity _key;
             private readonly SemaphoreSlim _semaphore = new(1, 1);
             private int _users;
 
-            private RootGate(string path)
+            private RootGate(DirectoryIdentity key)
             {
-                _path = path;
+                _key = key;
             }
 
-            internal static RootGate Enter(string path)
+            internal static RootGate Enter(DirectoryIdentity key)
             {
                 RootGate gate;
                 lock (Gates)
                 {
-                    if (!Gates.TryGetValue(path, out gate))
+                    if (!Gates.TryGetValue(key, out gate))
                     {
-                        gate = new RootGate(path);
-                        Gates.Add(path, gate);
+                        gate = new RootGate(key);
+                        Gates.Add(key, gate);
                     }
                     ++gate._users;
                 }
@@ -796,7 +796,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     if (--_users == 0)
                     {
-                        Gates.Remove(_path);
+                        Gates.Remove(_key);
                         _semaphore.Dispose();
                     }
                 }
