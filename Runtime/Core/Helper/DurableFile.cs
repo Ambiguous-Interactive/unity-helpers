@@ -1598,6 +1598,58 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        /// <summary>Renames an entry without replacing another entry or copying file data.</summary>
+        internal static void MoveExclusively(string source, string destination, bool directory)
+        {
+#if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                // Zero flags forbid both replacement and the cross-volume copy/delete fallback.
+                if (
+                    MoveFileExWindows(
+                        GetWindowsNativePath(source),
+                        GetWindowsNativePath(destination),
+                        0
+                    )
+                )
+                {
+                    return;
+                }
+
+                int error = Marshal.GetLastWin32Error();
+                throw new IOException(
+                    $"Could not rename '{source}' to '{destination}' (OS error {error}).",
+                    unchecked((int)0x80070000) | (error & 0xFFFF)
+                );
+            }
+
+#endif
+            bool isMac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+            if (
+                (isMac || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+                && TryRenameUnixWithoutOverwrite(source, destination, isMac, out bool renamed)
+            )
+            {
+                if (renamed)
+                {
+                    return;
+                }
+
+                throw new IOException($"The destination already exists at '{destination}'.");
+            }
+
+            if (directory)
+            {
+                // Older Unix hosts can move directories in the owned workspace without copying.
+                Directory.Move(source, destination);
+                return;
+            }
+
+            throw new PlatformNotSupportedException(
+                $"The filesystem cannot exclusively rename '{source}' to '{destination}'."
+            );
+        }
+
         /// <summary>Publishes a flushed stage without copying into the final name on desktop.</summary>
         internal static void MoveStage(string source, string destination)
         {
@@ -2518,58 +2570,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
                 move.Present = source.HasValue;
             }
-        }
-
-        /// <summary>Renames an entry without replacing another entry or copying file data.</summary>
-        internal static void MoveExclusively(string source, string destination, bool directory)
-        {
-#if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
-            {
-                // Zero flags forbid both replacement and the cross-volume copy/delete fallback.
-                if (
-                    MoveFileExWindows(
-                        GetWindowsNativePath(source),
-                        GetWindowsNativePath(destination),
-                        0
-                    )
-                )
-                {
-                    return;
-                }
-
-                int error = Marshal.GetLastWin32Error();
-                throw new IOException(
-                    $"Could not rename '{source}' to '{destination}' (OS error {error}).",
-                    unchecked((int)0x80070000) | (error & 0xFFFF)
-                );
-            }
-
-#endif
-            bool isMac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
-            if (
-                (isMac || RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                && TryRenameUnixWithoutOverwrite(source, destination, isMac, out bool renamed)
-            )
-            {
-                if (renamed)
-                {
-                    return;
-                }
-
-                throw new IOException($"The destination already exists at '{destination}'.");
-            }
-
-            if (directory)
-            {
-                // Older Unix hosts can move directories in the owned workspace without copying.
-                Directory.Move(source, destination);
-                return;
-            }
-
-            throw new PlatformNotSupportedException(
-                $"The filesystem cannot exclusively rename '{source}' to '{destination}'."
-            );
         }
 
 #if DURABLE_FILE_WINDOWS_BACKUP_CLEANUP
