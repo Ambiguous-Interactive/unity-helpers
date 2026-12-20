@@ -72,7 +72,30 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
                 return Fail("Invalid or missing --bytes. Expected a non-negative integer.");
             }
 
-            if (!TryCreate(generatorName, seed, out IRandom random))
+            const string wordIndexOption = "--word-index";
+            int position = Array.IndexOf(args, wordIndexOption);
+            IRandom random;
+            if (0 <= position)
+            {
+                if (
+                    !string.Equals(generatorName, nameof(Philox4x32), StringComparison.Ordinal)
+                    || position != Array.LastIndexOf(args, wordIndexOption)
+                    || args.Length <= position + 1
+                    || !ulong.TryParse(
+                        args[position + 1],
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out ulong wordIndex
+                    )
+                )
+                {
+                    return Fail("Supply one unsigned 64-bit --word-index for Philox4x32 only.");
+                }
+
+                (ulong key, ulong stream) = RandomUtilities.GuidToUInt64Pair(seed);
+                random = new Philox4x32(key, stream, wordIndex);
+            }
+            else if (!TryCreate(generatorName, seed, out random))
             {
                 return Fail($"Unknown generator '{generatorName}'. Use --list for exact names.");
             }

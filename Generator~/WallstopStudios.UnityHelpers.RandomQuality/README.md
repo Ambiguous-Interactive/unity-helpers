@@ -40,6 +40,24 @@ Write each block's words little-endian in order 0, 1, 2, 3 for width 32 and 1, 0
 width 64. The latter order follows from putting the first word in the high half of each
 `NextUlong()` result before emitting its low byte first.
 
+## Replay a Philox stream in Rust
+
+The [Rust crate](../philox4x32/Cargo.toml) uses no external crates. To verify parity, install
+stable Rust with Cargo and the .NET 9 SDK. From the repository root, run the following command.
+Cargo works offline. The first .NET build can still need NuGet access.
+
+```bash
+cargo test --manifest-path Generator~/philox4x32/Cargo.toml --locked --offline
+```
+
+The test checks the [Random123 vectors](https://github.com/DEShawResearch/random123/blob/9545ff6413f258be2f04c1d319d99aaef7521150/tests/kat_vectors)
+and compares both raw widths against the C# host. It changes one word in each stream and
+checks that the comparison reports the exact position.
+
+For `--generator Philox4x32`, add `--word-index` with an unsigned decimal index to start the host
+at any 32-bit word. Index zero is the default. With `--width 64`, the first draw uses that word
+as its upper half and the next word as its lower half, even when the index wraps.
+
 ## Scheduled battery runs
 
 [`.github/workflows/random-quality.yml`](../../.github/workflows/random-quality.yml) runs this host
