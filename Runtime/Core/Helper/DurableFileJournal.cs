@@ -27,6 +27,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private const string LockName = ".wallstop-durable-journal-lock";
         private const string ManifestVersion = "WallstopDurableFile 1";
         private const string Missing = "-";
+        private const int ManifestFieldCount = 3;
         private const int MaximumFiles = 64;
         private const int MaximumNameLength = 96;
         private const int MaximumManifestBytes = 12 * 1024;
@@ -224,7 +225,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 path,
                 FileMode.CreateNew,
                 FileAccess.Write,
-                FileShare.None
+                FileShare.None,
+                bufferSize: 1
             );
             stream.Write(contents, 0, contents.Length);
             DurableFileSync.FlushFileData(stream, requireMacFullSync: true);
@@ -572,8 +574,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 KeyValuePair<string, byte[]> file = _files[index];
                 string name = file.Key;
+                string destination = Path.Combine(_root, name);
                 string before = CopyData(
-                    Path.Combine(_root, name),
+                    destination,
                     ContentPath(_staging, index, restore: true),
                     allowMissing: true
                 );
@@ -585,26 +588,37 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     after = DigestPayload(bytes);
                 }
 
-                _entries.Add(new JournalEntry(name, before, after));
+                _entries.Add(new JournalEntry(name, destination, before, after));
             }
         }
 
         private void WriteManifest()
         {
-            StringBuilder manifest = new();
-            manifest.Append(ManifestVersion).Append('\n');
+            int length = ManifestVersion.Length + 1;
             foreach (JournalEntry entry in _entries)
             {
-                manifest
-                    .Append(entry.Name)
-                    .Append('\t')
-                    .Append(entry.Before)
-                    .Append('\t')
-                    .Append(entry.After)
-                    .Append('\n');
+                length +=
+                    entry.Name.Length
+                    + entry.Before.Length
+                    + entry.After.Length
+                    + ManifestFieldCount;
             }
 
-            byte[] encodedManifest = Encoding.ASCII.GetBytes(manifest.ToString());
+            if (MaximumManifestBytes < length)
+            {
+                throw new InvalidDataException("Transaction record exceeds its format limit.");
+            }
+
+            byte[] encodedManifest = new byte[length];
+            int offset = 0;
+            AppendField(ManifestVersion, '\n');
+            foreach (JournalEntry entry in _entries)
+            {
+                AppendField(entry.Name, '\t');
+                AppendField(entry.Before, '\t');
+                AppendField(entry.After, '\n');
+            }
+
             _manifestDigest = DigestRecord(encodedManifest);
             WriteData(Path.Combine(_staging, ManifestName), encodedManifest);
             WriteData(
@@ -613,6 +627,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             );
             FlushDirectory(_staging);
             FlushDirectory(_workspace);
+
+            void AppendField(string value, char separator)
+            {
+                offset += Encoding.ASCII.GetBytes(value, 0, value.Length, encodedManifest, offset);
+                encodedManifest[offset++] = (byte)separator;
+            }
         }
 
         private void ReadManifest()
@@ -639,7 +659,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 string[] fields = lines[line].Split('\t');
                 if (
-                    fields.Length != 3
+                    fields.Length != ManifestFieldCount
                     || !ValidName(fields[0])
                     || !names.Add(fields[0])
                     || !ValidDigest(fields[1])
@@ -649,13 +669,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     throw new InvalidDataException("Invalid transaction manifest entry.");
                 }
 
-                _entries.Add(new JournalEntry(fields[0], fields[1], fields[2]));
+                string destination = Path.Combine(_root, fields[0]);
+                _entries.Add(new JournalEntry(fields[0], destination, fields[1], fields[2]));
             }
         }
 
         private void Apply(JournalEntry entry, int index, bool restore)
         {
-            string destination = Path.Combine(_root, entry.Name);
+            string destination = entry.Destination;
             string expected = restore ? entry.Before : entry.After;
             if (
                 restore
@@ -697,10 +718,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             foreach (JournalEntry entry in _entries)
             {
-                VerifyDigest(
-                    restore ? entry.Before : entry.After,
-                    ReadDigest(Path.Combine(_root, entry.Name))
-                );
+                VerifyDigest(restore ? entry.Before : entry.After, ReadDigest(entry.Destination));
             }
         }
 
@@ -729,12 +747,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private readonly struct JournalEntry
         {
             internal readonly string Name;
+            internal readonly string Destination;
             internal readonly string Before;
             internal readonly string After;
 
-            internal JournalEntry(string name, string before, string after)
+            internal JournalEntry(string name, string destination, string before, string after)
             {
                 Name = name;
+                Destination = destination;
                 Before = before;
                 After = after;
             }

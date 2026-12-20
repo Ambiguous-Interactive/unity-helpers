@@ -94,3 +94,20 @@ The macOS workflow mounts a disposable 64 MiB APFS image and points
 `WALLSTOP_JOURNAL_TEST_VOLUME` at its root. Leave this variable unset for ordinary local tests.
 The two capacity cases deliberately fill the image, check for a disk-full error during writing
 or recovery, release space and reopen twice. The workflow detaches the image on exit.
+
+### Measure publication and recovery
+
+Run the explicit measurement on the file system used for temporary files.
+
+```bash
+npm run test:durable-file -- --filter Name~MeasurePublicationAndRecovery --logger "console;verbosity=detailed"
+```
+
+The fixture compares direct writes with journal publication and rollback after all destinations
+have changed. It reports elapsed time, managed bytes allocated on the calling thread and total
+staged file lengths. Each case warms up twice and records seven samples. It checks the resulting
+bytes and workspace cleanup outside each timed operation.
+
+Use the same runtime, temporary path and storage for both builds. Alternate build order and retain
+all samples. A memory file system can help isolate CPU and allocation costs. Use separate measurements
+on the target storage to assess flush latency.
