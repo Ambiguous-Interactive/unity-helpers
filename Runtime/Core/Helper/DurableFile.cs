@@ -1700,14 +1700,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             /*
                 The parent can leave just one byte. Exclude siblings in one directory pass.
-                Two spares keep all 64 choices when reserving both cases of the destination.
+                Reserve both spellings of the destination even on case-folding mounts.
                 Only CreateNew grants ownership, even if the directory changes during the scan.
             */
-            const int choiceCount = 64;
-            const string alphabet =
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_+~";
+            string available = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_+~";
             string suffix = compact.Substring(1, filename.Length - 1);
-            string available = alphabet;
             if (filename.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
             {
                 available = available.Replace(
@@ -1716,7 +1713,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     StringComparison.OrdinalIgnoreCase
                 );
             }
-            available = available.Substring(0, choiceCount);
             StringComparison comparison = RuntimeInformation.IsOSPlatform(OSPlatform.OSX)
                 ? StringComparison.OrdinalIgnoreCase
                 : StringComparison.Ordinal;

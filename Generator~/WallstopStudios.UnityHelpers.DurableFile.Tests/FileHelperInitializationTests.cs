@@ -143,8 +143,13 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
         [TestCase("!", 0, true, true)]
         [TestCase("!", 0, false, true)]
         [TestCase("!", 63, true, true)]
-        [TestCase("!", 64, true, false)]
+        [TestCase("!", 64, true, true)]
+        [TestCase("!", 65, true, true)]
+        [TestCase("!", 66, true, false)]
         [TestCase("A", 62, true, true)]
+        [TestCase("A", 63, true, true)]
+        [TestCase("A", 64, true, false)]
+        [TestCase("-", 64, true, true)]
         [Platform("Linux")]
         public void InitializeAtPathLimitPreservesOccupiedStagingNames(
             string filename,
@@ -167,7 +172,7 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             Directory.CreateDirectory(parent);
             string destination = Path.Combine(parent, filename);
             const string alphabet =
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_+~";
             string occupied = alphabet
                 .Replace(filename, string.Empty, StringComparison.OrdinalIgnoreCase)
                 .Substring(0, occupiedCount);
