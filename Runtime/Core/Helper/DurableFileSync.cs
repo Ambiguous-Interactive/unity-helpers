@@ -518,12 +518,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             throw DirectorySyncUnavailable();
         }
 
+        public void Dispose() { }
+
         internal (ulong Volume, ulong High, ulong Low) GetOwnershipKey()
         {
             throw DirectorySyncUnavailable();
         }
-
-        public void Dispose() { }
 
         internal void Flush()
         {
