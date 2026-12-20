@@ -9,7 +9,6 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
     using System.IO;
     using System.Runtime.InteropServices;
     using System.Text;
-    using System.Threading;
     using System.Threading.Tasks;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -109,16 +108,19 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
 
         private static IEnumerable<TestCaseData> SharingFailureCases()
         {
-            foreach (string operation in Operations)
+            List<string> publications = new(Operations)
             {
-                foreach (int errorCode in new[] { 32, 1175, 29 })
+                nameof(DurableFile.TryCompareExchangeBytes),
+                nameof(DurableFile.TryCompareThenReplaceBytes),
+                nameof(DurableFile.TryCompareThenReplaceAllText),
+            };
+            foreach (string operation in publications)
+            {
+                foreach (int errorCode in new[] { 32, 33, 1175, 29 })
                 {
-                    foreach (int failures in new[] { 1, 2, 3, 4, 5, 6 })
-                    {
-                        yield return new TestCaseData(operation, errorCode, failures).SetName(
-                            $"Replacement.{operation}.Error{errorCode}.Failures{failures}"
-                        );
-                    }
+                    yield return new TestCaseData(operation, errorCode).SetName(
+                        $"Replacement.{operation}.Error{errorCode}"
+                    );
                 }
             }
         }
@@ -905,48 +907,122 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             AssertPublicationCleanup();
         }
 
-        [TestCaseSource(nameof(SharingFailureCases))]
-        public async Task ReplacementContentionIsBoundedAndPreservesPublication(
-            string operation,
-            int errorCode,
-            int failures
-        )
+        [TestCase(0)]
+        [TestCase(32)]
+        [TestCase(33)]
+        [TestCase(1175)]
+        [Explicit("Measures real staging with a controlled replacement outcome.")]
+        public void MeasureWriteLatency(int code)
         {
             RealFile.WriteAllBytes(_destination, OriginalBytes);
+            byte[] payload = new byte[4096];
+            if (code != 0)
+            {
+                SimulatedFile.ReplacementFailure = new IOException(
+                    "Busy.",
+                    unchecked((int)0x80070000) | code
+                );
+            }
+            int rounds = code == 0 ? 1024 : 9;
+            long[] samples = new long[rounds];
+            long bytes = 0;
+            for (int i = code == 0 ? -256 : -1; i < rounds; ++i)
+            {
+                long initial = GC.GetAllocatedBytesForCurrentThread();
+                long start = Stopwatch.GetTimestamp();
+                bool success = DurableFile.TryWriteAllBytes(
+                    _destination,
+                    payload,
+                    out Exception error
+                );
+                long elapsed = Stopwatch.GetTimestamp() - start;
+                long allocated = GC.GetAllocatedBytesForCurrentThread() - initial;
+                if (0 <= i)
+                {
+                    samples[i] = elapsed;
+                    bytes += allocated;
+                }
+                Assert.AreEqual(code == 0, success);
+                Assert.AreSame(SimulatedFile.ReplacementFailure, error);
+            }
+            Array.Sort(samples);
+            double scale = 1000000d / Stopwatch.Frequency;
+            TestContext.WriteLine(
+                $"error={code} n={rounds} medianUs={samples[rounds / 2] * scale:F3} p95Us={samples[rounds * 95 / 100] * scale:F3} bytes={bytes / (double)rounds:F2}"
+            );
+            CollectionAssert.AreEqual(
+                code == 0 ? payload : OriginalBytes,
+                RealFile.ReadAllBytes(_destination)
+            );
+        }
+
+        [TestCaseSource(nameof(SharingFailureCases))]
+        public async Task ReplacementRefusesContentionOnceAndAllowsFreshPublication(
+            string operation,
+            int errorCode
+        )
+        {
+            bool text = string.Equals(
+                operation,
+                nameof(DurableFile.TryCompareThenReplaceAllText),
+                StringComparison.Ordinal
+            );
+            byte[] original = text ? Encoding.UTF8.GetBytes("original") : OriginalBytes;
+            RealFile.WriteAllBytes(_destination, original);
             IOException failure = new IOException(
                 "Simulated Windows replacement failure.",
                 unchecked((int)0x80070000) | errorCode
             );
             SimulatedFile.ReplacementFailure = failure;
-            SimulatedFile.ReplacementFailuresRemaining = failures;
+            SimulatedFile.ReplacementFailuresRemaining = 1;
 
             Exception error = await Execute(operation);
 
-            bool retryable = errorCode == 32 || errorCode == 1175;
-            bool recovered = retryable && failures < 6;
-            if (recovered)
-            {
-                Assert.IsTrue(error == null, error?.ToString());
-            }
-            else
-            {
-                Assert.AreSame(failure, error);
-            }
-            CollectionAssert.AreEqual(
-                recovered ? ExpectedBytes(operation) : OriginalBytes,
-                RealFile.ReadAllBytes(_destination)
-            );
-            Assert.AreEqual(
-                retryable ? Math.Min(failures + 1, 6) : 1,
-                SimulatedFile.ReplacementCalls
-            );
+            Assert.AreEqual(1, SimulatedFile.ReplacementCalls);
+            Assert.AreSame(failure, error);
+            CollectionAssert.AreEqual(original, RealFile.ReadAllBytes(_destination));
             Assert.AreEqual(0, SimulatedFile.DestinationDeleteCalls);
             Assert.AreEqual(0, SimulatedFile.MoveCalls);
+            AssertPublicationCleanup();
+            CollectionAssert.AreEquivalent(
+                new[] { _source, _destination },
+                Directory.GetFiles(_directory)
+            );
+
+            Assert.IsNull(await Execute(operation));
+            Assert.AreEqual(2, SimulatedFile.ReplacementCalls);
+            CollectionAssert.AreEqual(
+                text ? Encoding.UTF8.GetBytes(ReplacementText) : ExpectedBytes(operation),
+                RealFile.ReadAllBytes(_destination)
+            );
+            AssertPublicationCleanup();
+        }
+
+        [TestCase(nameof(DurableFile.TryCopy))]
+        [TestCase(nameof(DurableFile.CopyAsync))]
+        public async Task CopyKeepsItsSnapshotWhenSourceIsReplaced(string operation)
+        {
+            string replacement = Path.Combine(_directory, "next.save");
+            RealFile.WriteAllBytes(replacement, OriginalBytes);
+            SimulatedFile.BeforeExists = path =>
+            {
+                if (string.Equals(path, _destination, StringComparison.Ordinal))
+                {
+                    SimulatedFile.BeforeExists = null;
+                    RealFile.Replace(replacement, _source, null);
+                }
+            };
+
+            Exception error = await Execute(operation);
+            Assert.IsNull(error, error?.ToString());
+            Assert.IsNull(SimulatedFile.BeforeExists);
+            CollectionAssert.AreEqual(OriginalBytes, RealFile.ReadAllBytes(_source));
+            CollectionAssert.AreEqual(ReplacementBytes, RealFile.ReadAllBytes(_destination));
             AssertPublicationCleanup();
         }
 
         [Test]
-        public async Task ReplacementRecoversWhenAnExternalHandleReleasesWithinTheRetryWindow()
+        public async Task WindowsReplacementReturnsWhileTheExternalHandleIsStillHeld()
         {
             if (!OperatingSystem.IsWindows())
             {
@@ -954,38 +1030,23 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             }
 
             RealFile.WriteAllBytes(_destination, OriginalBytes);
-            using ManualResetEventSlim opened = new(false);
-            using ManualResetEventSlim release = new(false);
-            Task holder = Task.Run(() =>
-            {
-                using FileStream stream = new(
+            using (
+                FileStream holder = new(
                     _destination,
                     FileMode.Open,
                     FileAccess.Read,
                     FileShare.Read
-                );
-                opened.Set();
-                release.Wait();
-            });
-            try
+                )
+            )
             {
-                Assert.IsTrue(opened.Wait(TimeSpan.FromSeconds(5)), "The holder did not open.");
-                Task releaser = Task.Run(async () =>
-                {
-                    await Task.Delay(150).ConfigureAwait(false);
-                    release.Set();
-                });
                 Exception error = await Execute(nameof(DurableFile.TryWriteAllBytes));
-
-                Assert.IsTrue(error == null, error?.ToString());
-                CollectionAssert.AreEqual(ReplacementBytes, RealFile.ReadAllBytes(_destination));
-                await releaser.ConfigureAwait(false);
+                Assert.IsInstanceOf<IOException>(error);
+                Assert.AreEqual(1, SimulatedFile.ReplacementCalls);
+                CollectionAssert.AreEqual(OriginalBytes, RealFile.ReadAllBytes(_destination));
+                AssertPublicationCleanup();
             }
-            finally
-            {
-                release.Set();
-                await holder.ConfigureAwait(false);
-            }
+            Assert.IsNull(await Execute(nameof(DurableFile.TryWriteAllBytes)));
+            CollectionAssert.AreEqual(ReplacementBytes, RealFile.ReadAllBytes(_destination));
         }
 
         [TestCaseSource(nameof(WindowsPublicationFailureCases))]
@@ -1065,6 +1126,35 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             bool success;
             switch (operation)
             {
+                case nameof(DurableFile.TryCompareExchangeBytes):
+                    success = DurableFile.TryCompareExchangeBytes(
+                        _destination,
+                        OriginalBytes,
+                        ReplacementBytes,
+                        out bool exchanged,
+                        out error
+                    );
+                    Assert.AreEqual(success, exchanged);
+                    break;
+                case nameof(DurableFile.TryCompareThenReplaceBytes):
+                    success = DurableFile.TryCompareThenReplaceBytes(
+                        _destination,
+                        OriginalBytes,
+                        ReplacementBytes,
+                        out error
+                    );
+                    break;
+                case nameof(DurableFile.TryCompareThenReplaceAllText):
+                    success = DurableFile.TryCompareThenReplaceAllText(
+                        _destination,
+                        true,
+                        "original",
+                        ReplacementText,
+                        out bool replaced,
+                        out error
+                    );
+                    Assert.AreEqual(success, replaced);
+                    break;
                 case nameof(DurableFile.TryWriteAllText):
                     success = DurableFile.TryWriteAllText(_destination, ReplacementText, out error);
                     break;

@@ -91,7 +91,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
-        internal static FileStream OpenRegularSource(string path, int bufferSize, bool useAsync)
+        internal static FileStream OpenRegularSource(
+            string path,
+            int bufferSize,
+            bool useAsync,
+            bool allowReplacement = false
+        )
         {
 #if DURABLE_FILE_DESKTOP_OWNERSHIP
             bool mac = RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
@@ -104,7 +109,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 path,
                 FileMode.Open,
                 FileAccess.Read,
-                FileShare.Read,
+                allowReplacement && RuntimeInformation.IsOSPlatform(OSPlatform.Windows)
+                    ? FileShare.Read | FileShare.Delete
+                    : FileShare.Read,
                 bufferSize,
                 useAsync
             );

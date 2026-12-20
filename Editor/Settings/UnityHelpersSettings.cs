@@ -137,6 +137,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         internal const string PoolPurgingFoldoutKey = "PoolPurging";
         internal const string ProjectSettingsPath = "ProjectSettings/UnityHelpersSettings.asset";
 
+        private const double ContendedSaveDelaySeconds = 1.25;
+        private const int SharingViolation = 32;
+        private const int LockViolation = 33;
+        private const int UnableToRemoveReplaced = 1175;
         private const float SettingsLabelWidth = 260f;
         private const float SettingsMinFieldWidth = 110f;
         private const float CustomColorDrawerMinColorFieldWidth = 42f;
@@ -815,6 +819,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             set => _wbuttonCustomColorSkipAutoSuggest = value;
         }
 
+        internal bool HasDeferredSave => _deferredSaveTime != 0;
+
         [SerializeField]
         [Tooltip(
             "Enable intelligent pool purging globally. When enabled, pools automatically trim idle items based on usage patterns."
@@ -1356,6 +1362,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
 
         [NonSerialized]
         private bool _saveAfterLoadQueued;
+
+        [NonSerialized]
+        private double _deferredSaveTime;
 
 #if UNITY_6000_0_OR_NEWER
         /// <summary>Returns whether inherited build profiles synchronize after global scene-list changes.</summary>
@@ -3848,7 +3857,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         }
 
         /// <summary>
-        /// Persists any modifications to disk.
+        /// Applies modifications immediately. If Windows blocks publication, the editor
+        /// makes one deferred save of the current settings without blocking the caller.
         /// </summary>
         public void SaveSettings()
         {
@@ -3861,7 +3871,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             EnsureWButtonCustomColorDefaults();
             EnsureWEnumToggleButtonsCustomColorDefaults();
             ApplyRuntimeConfiguration();
-            PersistToProjectSettings();
+            CancelDeferredSave();
+            PersistToProjectSettings(allowDeferral: true);
             OnSettingsSaved?.Invoke();
         }
 
@@ -4232,14 +4243,62 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             SaveSettings();
         }
 
-        private void PersistToProjectSettings()
+        private void PersistToProjectSettings(bool allowDeferral)
         {
+            if (SettingsAssetPersistence.TryPersist(this, ProjectSettingsPath, out Exception error))
+            {
+                return;
+            }
             if (
-                !SettingsAssetPersistence.TryPersist(this, ProjectSettingsPath, out Exception error)
+                allowDeferral
+                && Application.platform == RuntimePlatform.WindowsEditor
+                && error is IOException
+                && (error.HResult & 0xFFFF)
+                    is SharingViolation
+                        or LockViolation
+                        or UnableToRemoveReplaced
             )
             {
-                this.LogError($"Could not write {ProjectSettingsPath}.", error);
+                _deferredSaveTime = EditorApplication.timeSinceStartup + ContendedSaveDelaySeconds;
+                EditorApplication.update += CheckDeferredSave;
+                EditorApplication.quitting += FlushDeferredSave;
+                AssemblyReloadEvents.beforeAssemblyReload += FlushDeferredSave;
+                return;
             }
+            this.LogError($"Could not write {ProjectSettingsPath}.", error);
+        }
+
+        private void CheckDeferredSave()
+        {
+            if (_deferredSaveTime <= EditorApplication.timeSinceStartup)
+            {
+                FlushDeferredSave();
+            }
+        }
+
+        private void FlushDeferredSave()
+        {
+            if (!HasDeferredSave)
+            {
+                return;
+            }
+            CancelDeferredSave();
+            if (this != null)
+            {
+                PersistToProjectSettings(allowDeferral: false);
+            }
+        }
+
+        private void CancelDeferredSave()
+        {
+            if (!HasDeferredSave)
+            {
+                return;
+            }
+            _deferredSaveTime = 0;
+            EditorApplication.update -= CheckDeferredSave;
+            EditorApplication.quitting -= FlushDeferredSave;
+            AssemblyReloadEvents.beforeAssemblyReload -= FlushDeferredSave;
         }
 
         private void InvalidateSerializableTypePatternCache()

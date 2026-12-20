@@ -23,6 +23,11 @@ The `UnityHelpersSettings` asset provides project-wide configuration for paginat
 
 **Location:** `ProjectSettings/UnityHelpersSettings.asset`
 
+Settings take effect in memory immediately. If Windows temporarily blocks replacement, the editor
+schedules one save of the current values after 1.25 seconds. A new save supersedes the pending one.
+The editor flushes a pending save before assembly reload or shutdown. Check the Console for errors
+if the file remains locked.
+
 **Access in Unity:**
 
 1. Open Project Settings window (`Edit > Project Settings`)

@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Return Windows replacement contention after one `DurableFile` attempt. Editor settings defer one save without blocking the editor ([#1142](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1142), [#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
+
 ## [3.8.0] - 2026-12-19
 
 ### Added

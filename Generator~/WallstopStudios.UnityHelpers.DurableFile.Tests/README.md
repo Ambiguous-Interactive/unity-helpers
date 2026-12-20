@@ -23,12 +23,21 @@ linked. No Unity objects or Unity APIs are involved.
 
 The nonparallel fixture exercises eight public publication paths: text, encoded text, whole and
 ranged bytes, copy, async text, async bytes, and async copy. It checks both unsupported exception forms, whether a later
-move would succeed or fail, supported existing-file replacement, first creation, and supported retry
+move would succeed or fail, supported existing-file replacement, first creation, and a fresh operation
 following a rejected replacement. It asserts exact previous bytes, returned errors, absence of
 fallback deletion, staged-file cleanup, and release of staging ownership. The Windows controls
 check that a failed replacement leaves the old file in place, restores the backup, or retains the
 backup when a competing destination blocks restoration. They also check that another write
 leaves the retained backup intact.
+
+Sharing, locking and replacement refusal cases also cover conditional writes. Each call must
+stop on the first replacement error. The Windows controls hold a reader open until the call
+returns and replace a copy source during publication. The optional latency probe uses actual
+4 KiB staging writes with a controlled replacement failure. Run it separately in Release mode.
+
+```bash
+npm run test:durable-file -- --filter FullyQualifiedName~MeasureWriteLatency --logger "console;verbosity=normal"
+```
 
 On Windows, the linked backup fixture holds an image mapping on a disposable PE file.
 It checks that subsequent writes preserve the new bytes, honor delete-sharing restrictions,

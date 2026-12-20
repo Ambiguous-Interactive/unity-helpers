@@ -150,6 +150,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SnapshotAllowsReplacementButDeniesInPlaceWrites(bool useAsync)
+        {
+            using (FileStream reader = DurableFile.OpenReadSnapshot(_destination, useAsync))
+            {
+                Assert.Throws<IOException>(() =>
+                {
+                    using FileStream writer = File.Open(
+                        _destination,
+                        FileMode.Open,
+                        FileAccess.Write,
+                        FileShare.ReadWrite | FileShare.Delete
+                    );
+                });
+                Publish("new bytes");
+                using MemoryStream captured = new();
+                reader.CopyTo(captured);
+                CollectionAssert.AreEqual(_priorBytes, captured.ToArray());
+            }
+            Assert.That(Directory.GetFiles(_directory, "*.bak"), Is.Empty);
+        }
+
         private void Publish(string contents)
         {
             Assert.That(
