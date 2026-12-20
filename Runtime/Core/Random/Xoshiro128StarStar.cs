@@ -215,17 +215,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public bool Equals(Xoshiro128StarStar other)
         {
-            if (other == null)
-            {
-                return false;
-            }
-
-            return _s0 == other._s0 && _s1 == other._s1 && _s2 == other._s2 && _s3 == other._s3;
+            return CompareTo(other) == 0;
         }
 
         public override int GetHashCode()
         {
-            return Objects.HashCode(_s0, _s1, _s2, _s3);
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_s0, _s1, _s2, _s3, cachedDraws);
         }
 
         public override string ToString()
@@ -235,7 +231,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as Xoshiro128StarStar);
+            return CompareGenerator(this, obj);
         }
 
         public int CompareTo(Xoshiro128StarStar other)
@@ -263,7 +259,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return comparison;
             }
 
-            return _s3.CompareTo(other._s3);
+            comparison = _s3.CompareTo(other._s3);
+            return comparison != 0 ? comparison : CompareCachedDraws(other);
         }
 
         protected override void OnAfterDeserialization()

@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     using System.Runtime.CompilerServices;
     using System.Runtime.Serialization;
     using System.Text.Json.Serialization;
+    using Helper;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
 #if !WALLSTOP_PROTO_ONLY
     using ProtoBuf;
@@ -133,12 +134,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public bool Equals(SplitMix64 other)
         {
-            if (other == null)
-            {
-                return false;
-            }
-
-            return _state == other._state;
+            return CompareTo(other) == 0;
         }
 
         public override bool Equals(object obj)
@@ -148,7 +144,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as SplitMix64);
+            return CompareGenerator(this, obj);
         }
 
         public int CompareTo(SplitMix64 other)
@@ -158,12 +154,14 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return 1;
             }
 
-            return _state.CompareTo(other._state);
+            int comparison = _state.CompareTo(other._state);
+            return comparison != 0 ? comparison : CompareCachedDraws(other);
         }
 
         public override int GetHashCode()
         {
-            return _state.GetHashCode();
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_state, cachedDraws);
         }
 
         public override string ToString()

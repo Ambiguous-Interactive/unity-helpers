@@ -232,24 +232,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public bool Equals(FlurryBurstRandom other)
         {
-            if (other == null)
-            {
-                return false;
-            }
-
-            // ReSharper disable once CompareOfFloatsByEqualityOperator
-            return _a == other._a
-                && _b == other._b
-                && _c == other._c
-                && _d == other._d
-                && _e == other._e
-                && _f == other._f
-                && _cachedGaussian == other._cachedGaussian;
+            return CompareTo(other) == 0;
         }
 
         public override int GetHashCode()
         {
-            return Objects.HashCode(_a, _b, _c, _d, _e, _f);
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_a, _b, _c, _d, _e, _f, cachedDraws);
         }
 
         public override string ToString()
@@ -259,7 +248,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as FlurryBurstRandom);
+            return CompareGenerator(this, obj);
         }
 
         public int CompareTo(FlurryBurstRandom other)
@@ -299,7 +288,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return comparison;
             }
 
-            return _f.CompareTo(other._f);
+            comparison = _f.CompareTo(other._f);
+            return comparison != 0 ? comparison : CompareCachedDraws(other);
         }
 
         private void InitializeFromGuid(Guid guid)

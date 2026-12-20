@@ -207,15 +207,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public bool Equals(PcgRandom other)
         {
-            if (ReferenceEquals(other, null))
-            {
-                return false;
-            }
-
-            // ReSharper disable once CompareOfFloatsByEqualityOperator
-            return _increment == other._increment
-                && _state == other._state
-                && _cachedGaussian == other._cachedGaussian;
+            return CompareTo(other) == 0;
         }
 
         public override bool Equals(object obj)
@@ -223,6 +215,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             return Equals(obj as PcgRandom);
         }
 
+        /// <summary>Orders generators by increment, state and cached draws.</summary>
         public int CompareTo(PcgRandom other)
         {
             if (ReferenceEquals(other, null))
@@ -230,48 +223,25 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return 1;
             }
 
-            if (_increment == other._increment)
+            int comparison = _increment.CompareTo(other._increment);
+            if (comparison != 0)
             {
-                if (_state == other._state)
-                {
-                    return 0;
-                }
-
-                if (_state < other._state)
-                {
-                    return -1;
-                }
-
-                return 1;
+                return comparison;
             }
 
-            if (_increment < other._increment)
-            {
-                return -1;
-            }
-
-            if (_cachedGaussian.HasValue != other._cachedGaussian.HasValue)
-            {
-                return _cachedGaussian.HasValue ? -1 : 1;
-            }
-
-            if (!_cachedGaussian.HasValue)
-            {
-                return 0;
-            }
-
-            // ReSharper disable once PossibleInvalidOperationException
-            return _cachedGaussian.Value.CompareTo(other._cachedGaussian.Value);
+            comparison = _state.CompareTo(other._state);
+            return comparison != 0 ? comparison : CompareCachedDraws(other);
         }
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as PcgRandom);
+            return CompareGenerator(this, obj);
         }
 
         public override int GetHashCode()
         {
-            return Objects.HashCode(_increment, _state, _cachedGaussian);
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_increment, _state, cachedDraws);
         }
 
         public override string ToString()

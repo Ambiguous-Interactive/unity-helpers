@@ -209,7 +209,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return false;
             }
 
-            return _cachedGaussian == other._cachedGaussian;
+            return CompareCachedDraws(other) == 0;
         }
 
         public override bool Equals(object obj)
@@ -219,7 +219,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as StormDropRandom);
+            return CompareGenerator(this, obj);
         }
 
         public int CompareTo(StormDropRandom other)
@@ -253,12 +253,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 }
             }
 
-            return 0;
+            return CompareCachedDraws(other);
         }
 
         public override int GetHashCode()
         {
-            return Objects.HashCode(_a, _b);
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_a, _b, cachedDraws);
         }
 
         public override string ToString()
