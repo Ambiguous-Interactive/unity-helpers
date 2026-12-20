@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `Philox4x32` to replay a random word by key, stream and index or draw in order through `IRandom` ([#1598](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1598)).
+- Add the `Philox4x32` random number generator ([#1598](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1598)).
 
 ### Changed
 

@@ -12,9 +12,9 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
         private const int OutputBufferSize = 64 * 1024;
 
         /*
-         * Some generators expose raw bits only through their 64-bit APIs; stdin32 quality tests cannot cover
-         * those bits.
-         */
+            A stream built from NextUint() alone would miss bits that some
+            generators expose through NextUlong().
+        */
         internal static void Write(
             IRandom random,
             long byteCount,
