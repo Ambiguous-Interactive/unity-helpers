@@ -245,7 +245,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             );
         }
 
-        private static double GaussianHashContribution(bool hasGaussian, double gaussian)
+        internal static double GaussianHashContribution(bool hasGaussian, double gaussian)
         {
             if (!hasGaussian)
             {

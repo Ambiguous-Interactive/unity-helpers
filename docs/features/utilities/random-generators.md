@@ -109,6 +109,12 @@ Managed generators expose `InternalState` as a `RandomState` snapshot and accept
 their constructors. Save the snapshot with the package's JSON or protobuf serializer. Restore it
 with the same generator type. For IL2CPP players, use WallstopProto.
 
+Generators that implement value comparison use their full replay state. Two copies can have the same
+next raw word and different next coin flips if one has consumed more cached bits. Sets and dictionaries
+keep those copies distinct. Sorted collections compare generator types before their replay state.
+`PcgRandom` compares the stream increment first, then the state and cached draws. If you use a
+generator as a key, store a copy and leave it unchanged while it is in the collection.
+
 On managed runtimes with reflection, .NET's `DataContractSerializer` can also save a concrete
 generator or a `RandomState` snapshot. Use the same type when reading the XML. The data contract
 includes the current position, partly consumed bits and bytes, and the exact bits of any cached

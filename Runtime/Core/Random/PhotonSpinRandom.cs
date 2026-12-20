@@ -257,13 +257,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return false;
             }
 
-            // ReSharper disable once CompareOfFloatsByEqualityOperator
-            return _cachedGaussian == other._cachedGaussian;
+            return CompareCachedDraws(other) == 0;
         }
 
         public override int GetHashCode()
         {
-            return Objects.HashCode(_a, _b, _c, _index, _hasPrimed);
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_a, _b, _c, _index, _hasPrimed, cachedDraws);
         }
 
         public override string ToString()
@@ -273,7 +273,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as PhotonSpinRandom);
+            return CompareGenerator(this, obj);
         }
 
         public int CompareTo(PhotonSpinRandom other)
@@ -325,7 +325,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 }
             }
 
-            return 0;
+            return CompareCachedDraws(other);
         }
 
         protected override void OnAfterDeserialization()

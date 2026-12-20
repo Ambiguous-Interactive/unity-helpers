@@ -31,6 +31,11 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     /// </summary>
     /// <remarks>
     /// <para>
+    /// Generators that support value comparison include cached bits, bytes and Gaussian samples.
+    /// Sorted collections order comparable generators by type before comparing their state.
+    /// Drawing changes this state. Keep a generator unchanged while it is a set member or dictionary key.
+    /// </para>
+    /// <para>
     /// On managed runtimes with reflection, <see cref="DataContractSerializer"/> preserves the
     /// concrete generator and its cached draws. Older empty XML elements contain no replay state
     /// and throw <see cref="SerializationException"/> on read.
@@ -272,6 +277,37 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         {
             const double scale = 1.0 / 9007199254740992.0;
             return (sample >> 11) * scale;
+        }
+
+        internal static int CompareGenerator<T>(T generator, object obj)
+            where T : AbstractRandom, IComparable<T>
+        {
+            if (obj is T other)
+            {
+                return generator.CompareTo(other);
+            }
+
+            return GeneratorOrder(generator).CompareTo(GeneratorOrder(obj));
+        }
+
+        // Keep null and unsupported types below every comparable generator.
+        private static int GeneratorOrder(object generator)
+        {
+            return generator switch
+            {
+                FlurryBurstRandom => 1,
+                PcgRandom => 2,
+                PhotonSpinRandom => 3,
+                RomuDuo => 4,
+                Sfc64Random => 5,
+                SplitMix64 => 6,
+                StormDropRandom => 7,
+                WDoomRandom => 8,
+                XoroShiroRandom => 9,
+                Xoshiro128StarStar => 10,
+                Xoshiro256StarStar => 11,
+                _ => 0,
+            };
         }
 
         private static uint ToOrderedFloat(float value)
@@ -1571,6 +1607,47 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 2 => NextBool() ? values[0] : values[1],
                 _ => values[Next(count)],
             };
+        }
+
+        internal int CompareCachedDraws(AbstractRandom other)
+        {
+            int comparison = _bitCount.CompareTo(other._bitCount);
+            if (comparison != 0)
+            {
+                return comparison;
+            }
+
+            comparison = _bitBuffer.CompareTo(other._bitBuffer);
+            if (comparison != 0)
+            {
+                return comparison;
+            }
+
+            comparison = _byteCount.CompareTo(other._byteCount);
+            if (comparison != 0)
+            {
+                return comparison;
+            }
+
+            comparison = _byteBuffer.CompareTo(other._byteBuffer);
+            return comparison != 0
+                ? comparison
+                : Nullable.Compare(_cachedGaussian, other._cachedGaussian);
+        }
+
+        internal int GetCachedDrawsHashCode()
+        {
+            bool hasGaussian = _cachedGaussian.HasValue;
+            double value = _cachedGaussian.GetValueOrDefault();
+            double gaussian = RandomState.GaussianHashContribution(hasGaussian, value);
+            return Objects.HashCode(
+                _bitCount,
+                _bitBuffer,
+                _byteCount,
+                _byteBuffer,
+                hasGaussian,
+                gaussian
+            );
         }
 
         internal RandomState BuildStateFromSpan(

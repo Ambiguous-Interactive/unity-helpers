@@ -163,17 +163,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public bool Equals(RomuDuo other)
         {
-            if (other == null)
-            {
-                return false;
-            }
-
-            return _x == other._x && _y == other._y;
+            return CompareTo(other) == 0;
         }
 
         public override int GetHashCode()
         {
-            return Objects.HashCode(_x, _y);
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_x, _y, cachedDraws);
         }
 
         public override string ToString()
@@ -183,7 +179,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as RomuDuo);
+            return CompareGenerator(this, obj);
         }
 
         public int CompareTo(RomuDuo other)
@@ -199,7 +195,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return comparison;
             }
 
-            return _y.CompareTo(other._y);
+            comparison = _y.CompareTo(other._y);
+            return comparison != 0 ? comparison : CompareCachedDraws(other);
         }
 
         protected override void OnAfterDeserialization()

@@ -262,17 +262,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public bool Equals(Sfc64Random other)
         {
-            if (other == null)
-            {
-                return false;
-            }
-
-            return _a == other._a && _b == other._b && _c == other._c && _counter == other._counter;
+            return CompareTo(other) == 0;
         }
 
         public override int GetHashCode()
         {
-            return Objects.HashCode(_a, _b, _c, _counter);
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_a, _b, _c, _counter, cachedDraws);
         }
 
         public override string ToString()
@@ -282,7 +278,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as Sfc64Random);
+            return CompareGenerator(this, obj);
         }
 
         public int CompareTo(Sfc64Random other)
@@ -310,7 +306,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return comparison;
             }
 
-            return _counter.CompareTo(other._counter);
+            comparison = _counter.CompareTo(other._counter);
+            return comparison != 0 ? comparison : CompareCachedDraws(other);
         }
 
         protected override void OnAfterDeserialization()

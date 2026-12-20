@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix sets and dictionaries losing random generator keys with different cached draws, PCG streams or generator types ([#1616](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1616)).
 - Restore the `UnityHelpers.Compatibility.props` source import for projects that use enum flags, collection partitions and attributed properties ([#1610](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1610)).
 - Fix random generators and snapshots losing their position in XML saves with `DataContractSerializer`. Reading an old empty element now throws `SerializationException` ([#1605](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1605)).
 

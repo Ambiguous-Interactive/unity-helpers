@@ -181,17 +181,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public bool Equals(WDoomRandom other)
         {
-            if (other == null)
-            {
-                return false;
-            }
-
-            return _index == other._index;
+            return CompareTo(other) == 0;
         }
 
         public override int GetHashCode()
         {
-            return Objects.HashCode(_index);
+            int cachedDraws = GetCachedDrawsHashCode();
+            return Objects.HashCode(_index, cachedDraws);
         }
 
         public override string ToString()
@@ -201,7 +197,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public int CompareTo(object obj)
         {
-            return CompareTo(obj as WDoomRandom);
+            return CompareGenerator(this, obj);
         }
 
         public int CompareTo(WDoomRandom other)
@@ -211,7 +207,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return 1;
             }
 
-            return _index.CompareTo(other._index);
+            int comparison = _index.CompareTo(other._index);
+            return comparison != 0 ? comparison : CompareCachedDraws(other);
         }
     }
 }
