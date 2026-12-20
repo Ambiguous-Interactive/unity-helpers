@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
     using System.Text;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration;
 
     [TestFixture]
@@ -1006,7 +1007,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
         {
             FakeFileStore store = new FakeFileStore
             {
-                FailBackupPath = Path.Combine("backup", "two.cs"),
+                FailBackupPath = Path.Combine("backup", "0001.bin"),
             };
             store.Files["one"] = new byte[] { 1 };
             store.Files["two"] = new byte[] { 3 };
@@ -1033,7 +1034,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
         {
             FakeFileStore store = new FakeFileStore
             {
-                MutateAfterBackupPath = Path.Combine("backup", "two.cs"),
+                MutateAfterBackupPath = Path.Combine("backup", "0001.bin"),
                 MutateFileDuringBackup = "one",
             };
             store.Files["one"] = new byte[] { 1 };
@@ -1051,11 +1052,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             );
             StringAssert.Contains("changed after preview", failure);
             Assert.AreEqual(0, store.TargetWrites);
-            Assert.AreEqual(2, store.Backups.Count);
+            Assert.AreEqual(3, store.Backups.Count);
+            Assert.IsTrue(
+                store.Backups.ContainsKey(
+                    Path.Combine("backup", OdinMigrationBackupReceipt.ReceiptName)
+                )
+            );
             CollectionAssert.AreEqual(new byte[] { 99 }, store.ReadAllBytes("one"));
             CollectionAssert.AreEqual(new byte[] { 3 }, store.ReadAllBytes("two"));
             Assert.IsTrue(
-                store.Backups.TryGetValue(Path.Combine("backup", "one.cs"), out byte[] backup)
+                store.Backups.TryGetValue(Path.Combine("backup", "0000.bin"), out byte[] backup)
             );
             CollectionAssert.AreEqual(new byte[] { 1 }, backup);
         }
@@ -1081,7 +1087,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 )
             );
             StringAssert.Contains("Recovery record", failure);
-            Assert.AreEqual(2, store.Backups.Count);
+            Assert.AreEqual(3, store.Backups.Count);
+            Assert.IsTrue(
+                store.Backups.ContainsKey(
+                    Path.Combine("backup", OdinMigrationBackupReceipt.ReceiptName)
+                )
+            );
             Assert.AreEqual(0, store.TargetWrites);
             CollectionAssert.AreEqual(new byte[] { 1 }, store.ReadAllBytes("one"));
             CollectionAssert.AreEqual(new byte[] { 3 }, store.ReadAllBytes("two"));
@@ -1092,7 +1103,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
         {
             FakeFileStore store = new FakeFileStore
             {
-                FailBackupPath = Path.Combine("backup", "one.cs"),
+                FailBackupPath = Path.Combine("backup", "0000.bin"),
             };
             store.Files["one"] = new byte[] { 1 };
             OdinMigrationFilePlan plan = CreatePlan("one", new byte[] { 1 }, new byte[] { 2 });
@@ -1129,7 +1140,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             Assert.IsFalse(applied);
             CollectionAssert.AreEqual(new byte[] { 1 }, store.ReadAllBytes("one"));
             CollectionAssert.AreEqual(new byte[] { 3 }, store.ReadAllBytes("two"));
-            Assert.AreEqual(2, store.Backups.Count);
+            Assert.AreEqual(3, store.Backups.Count);
+            Assert.IsTrue(
+                store.Backups.ContainsKey(
+                    Path.Combine("backup", OdinMigrationBackupReceipt.ReceiptName)
+                )
+            );
         }
 
         [Test]
@@ -1157,6 +1173,104 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             CollectionAssert.AreEqual(new byte[] { 99 }, store.ReadAllBytes("one"));
         }
 
+        [TestCase("0000.bin")]
+        [TestCase(OdinMigrationBackupReceipt.ReceiptName)]
+        public void BackupChangedAtEndOfPublicationPreventsEveryWrite(string changed)
+        {
+            string receipt = Path.Combine("backup", OdinMigrationBackupReceipt.ReceiptName);
+            string path = Path.Combine("backup", changed);
+            FakeFileStore store = new FakeFileStore
+            {
+                MutateAfterBackupPath = receipt,
+                MutateFileDuringBackup = path,
+            };
+            byte[] original = { 1 };
+            store.Files["one"] = original;
+            OdinMigrationFilePlan plan = CreatePlan("one", original, new byte[] { 2 });
+            bool callback = false;
+
+            Assert.IsFalse(
+                OdinMigrationFileTransaction.TryApply(
+                    new[] { plan },
+                    "backup",
+                    store,
+                    out string failure,
+                    () => callback = true
+                )
+            );
+            Assert.IsFalse(string.IsNullOrWhiteSpace(failure));
+            Assert.IsFalse(callback);
+            Assert.AreEqual(0, store.TargetWrites);
+            Assert.IsTrue(store.Backups.TryGetValue(path, out byte[] backup));
+            CollectionAssert.AreEqual(new byte[] { 99 }, backup);
+            CollectionAssert.AreEqual(original, store.ReadAllBytes("one"));
+        }
+
+        [Test]
+        public void JournalPublicationFailureNeverFallsBackOrStartsApply()
+        {
+            string root = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            try
+            {
+                DurableFileJournal journal;
+                try
+                {
+                    journal = DurableFileJournal.Open(root);
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    Assert.Ignore("This test volume has no journal directory barrier.");
+                    return;
+                }
+                using (journal)
+                {
+                    string workspace = Path.Combine(
+                        root,
+                        DurableFileJournal.WorkspaceDirectoryName
+                    );
+                    string obstacle = Path.Combine(
+                        workspace,
+                        DurableFileJournal.JournalDirectoryName
+                    );
+                    File.WriteAllText(obstacle, "occupied");
+                    FakeFileStore store = new FakeFileStore { Journal = journal };
+                    byte[] original = { 1 };
+                    store.Files["one"] = original;
+                    OdinMigrationFilePlan plan = CreatePlan("one", original, new byte[] { 2 });
+                    bool callback = false;
+                    bool applied = OdinMigrationFileTransaction.TryApply(
+                        new[] { plan },
+                        root,
+                        store,
+                        out string failure,
+                        () => callback = true
+                    );
+
+                    Assert.IsFalse(applied);
+                    Assert.IsFalse(string.IsNullOrWhiteSpace(failure));
+                    Assert.IsFalse(callback);
+                    Assert.AreEqual(0, store.Backups.Count);
+                    Assert.AreEqual(0, store.TargetWrites);
+                    CollectionAssert.AreEqual(original, store.ReadAllBytes("one"));
+                    Assert.AreEqual("occupied", File.ReadAllText(obstacle));
+                    string staged = Path.Combine(
+                        workspace,
+                        DurableFileJournal.StagingDirectoryName,
+                        DurableFileJournal.ManifestName
+                    );
+                    Assert.IsTrue(
+                        File.Exists(staged),
+                        "The writer did not reach journal publication."
+                    );
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
         private sealed class FakeFileStore : IOdinMigrationFileStore
         {
             internal readonly Dictionary<string, byte[]> Backups = new Dictionary<string, byte[]>();
@@ -1167,6 +1281,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
             internal string MutateAfterBackupPath;
             internal string MutateFileDuringBackup;
             internal int TargetWrites;
+            internal DurableFileJournal Journal;
+
+            public DurableFileJournal BeginBackups(string root, int fileCount)
+            {
+                return Journal;
+            }
 
             public byte[] ReadAllBytes(string path)
             {
@@ -1191,7 +1311,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 Backups[path] = bytes;
                 if (string.Equals(path, MutateAfterBackupPath, System.StringComparison.Ordinal))
                 {
-                    Files[MutateFileDuringBackup] = new byte[] { 99 };
+                    if (Backups.ContainsKey(MutateFileDuringBackup))
+                    {
+                        Backups[MutateFileDuringBackup] = new byte[] { 99 };
+                    }
+                    else
+                    {
+                        Files[MutateFileDuringBackup] = new byte[] { 99 };
+                    }
+                }
+            }
+
+            public void VerifyBackup(string path, byte[] bytes)
+            {
+                if (
+                    !Backups.TryGetValue(path, out byte[] backup)
+                    || !bytes.AsSpan().SequenceEqual(backup)
+                )
+                {
+                    throw new IOException("The backup changed before verification.");
                 }
             }
 

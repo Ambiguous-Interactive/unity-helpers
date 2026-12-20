@@ -80,6 +80,23 @@ exist before Apply.
 Recovery records support source and Unity text assets under `Assets`, with 16 MiB per file,
 256 MiB of combined original and replacement bytes, and 10,000 asset/metadata entries per batch.
 
+### Backup publication and recovery
+
+Apply verifies the saved bytes before changing any project file. For up to 31 assets on
+[supported local storage](../features/utilities/durable-file-guarantees.md#odin-migration-backups),
+it writes the backups and recovery record as one transaction. Each asset needs two files, one for
+its original bytes and one for its metadata. The recovery record needs one more file. The journal
+holds up to 64 files. Larger batches and unsupported volumes use individual verified writes.
+
+Keep the whole backup folder, including hidden files. If the editor stopped during publication,
+`TryRestoreBackup` first finishes journal recovery. It keeps a committed set and removes files
+from an unfinished set. An unfinished backup cannot restore a project. If recovery reports a
+damaged record or a storage error, keep the folder for inspection. The tool stops before writing
+targets. It never retries a failed transaction with individual writes.
+
+The transaction covers the private backups only. Live source and asset changes, dictionary
+migration status and the active marker still use separate writes.
+
 **Unity Undo does not cover this filesystem operation.** Commit or stash your work
 before Apply, keep the backup until the project has compiled and assets have been validated, and use
 version control for the authoritative rollback. The tool preserves each supported file's encoding,
@@ -164,7 +181,8 @@ Editor scripts can use `OdinMigrationTool` in
   the same transaction as the menu tool. A successful preview can be applied once. A failure
   reports any attempted backup location and rollback failures; keep those backups for review.
 - `TryRestoreBackup(backupRoot, out failure)` restores the recorded bytes after a reload or restart.
-  Call on the editor thread when compilation and import have finished. It first validates the entire
+  Call on the editor thread when compilation and import have finished. After
+  [backup recovery](./odin-migration-guide.md#backup-publication-and-recovery), it validates the entire
   recovery record, backups, target bytes, and unchanged metadata. Changed or missing files prevent
   recovery before writes. A write failure during recovery can leave a partially restored batch;
   the reported failure and retained backups support manual recovery. Repeating successful recovery

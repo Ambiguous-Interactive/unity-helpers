@@ -13,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
     using UnityEditor;
     using UnityEngine;
     using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.Tools.OdinMigration;
 
     [TestFixture]
@@ -395,6 +396,291 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools.OdinMigration
                 _plans[0].OriginalBytes,
                 File.ReadAllBytes(_plans[0].FullPath)
             );
+        }
+
+        [TestCase(1, TestName = "Backup.OneAsset.VerifiesReceiptBeforeAnyTargetWrite")]
+        [TestCase(31, TestName = "Backup.LastJournalBatch.VerifiesReceiptBeforeAnyTargetWrite")]
+        [TestCase(32, TestName = "Backup.FirstLargerBatch.VerifiesReceiptBeforeAnyTargetWrite")]
+        public void BackupBatchIsCompleteBeforeTheApplyCallback(int count)
+        {
+            OdinMigrationFilePlan[] plans = new OdinMigrationFilePlan[count];
+            for (int index = 0; index < count; ++index)
+            {
+                plans[index] = CreatePlan("part" + index + ".asset");
+            }
+            bool journaled = count <= 31 && SupportsJournal();
+            int callbacks = 0;
+            bool applied = OdinMigrationBackupReceipt.TryApply(
+                plans,
+                _backup,
+                out string failure,
+                () =>
+                {
+                    ++callbacks;
+                    string workspace = Path.Combine(
+                        _backup,
+                        DurableFileJournal.WorkspaceDirectoryName
+                    );
+                    Assert.AreEqual(journaled, Directory.Exists(workspace), "journal selection");
+                    Assert.IsFalse(
+                        Directory.Exists(
+                            Path.Combine(workspace, DurableFileJournal.JournalDirectoryName)
+                        )
+                    );
+                    string record = Path.Combine(_backup, OdinMigrationBackupReceipt.ReceiptName);
+                    string[] lines = File.ReadAllText(record).Split('\n');
+                    Assert.AreEqual("WallstopOdinMigrationBackup:2", lines[0]);
+                    Assert.AreEqual(count * 2 + 4, lines.Length);
+                    int index = 0;
+                    foreach (OdinMigrationFilePlan plan in plans)
+                    {
+                        CollectionAssert.AreEqual(
+                            plan.OriginalBytes,
+                            File.ReadAllBytes(plan.FullPath)
+                        );
+                        string original = OdinMigrationBackupReceipt.GetNumberedBackupPath(
+                            _backup,
+                            index
+                        );
+                        string meta = OdinMigrationBackupReceipt.GetNumberedBackupPath(
+                            _backup,
+                            index + 1
+                        );
+                        CollectionAssert.AreEqual(plan.OriginalBytes, File.ReadAllBytes(original));
+                        CollectionAssert.AreEqual(
+                            File.ReadAllBytes(plan.FullPath + ".meta"),
+                            File.ReadAllBytes(meta)
+                        );
+                        Assert.AreEqual(plan.AssetPath, lines[index + 2].Split('\t')[0]);
+                        Assert.AreEqual(plan.AssetPath + ".meta", lines[index + 3].Split('\t')[0]);
+                        index += 2;
+                    }
+                }
+            );
+            Assert.IsTrue(applied, failure);
+            Assert.AreEqual(1, callbacks);
+            foreach (OdinMigrationFilePlan plan in plans)
+            {
+                CollectionAssert.AreEqual(plan.UpgradedBytes, File.ReadAllBytes(plan.FullPath));
+            }
+            Assert.IsTrue(OdinMigrationTool.TryRestoreBackup(_backup, out failure), failure);
+            foreach (OdinMigrationFilePlan plan in plans)
+            {
+                CollectionAssert.AreEqual(plan.OriginalBytes, File.ReadAllBytes(plan.FullPath));
+            }
+        }
+
+        [TestCase(false, false, TestName = "Recovery.UncommittedReceipt.RollsBackBeforeRead")]
+        [TestCase(true, false, TestName = "Recovery.CommittedReceipt.KeepsCompleteSet")]
+        [TestCase(true, true, TestName = "Recovery.DamagedCommit.RefusesVisibleReceipt")]
+        public void RecoveryResolvesJournalBeforeTrustingVisibleReceipt(
+            bool committed,
+            bool damaged
+        )
+        {
+            Dictionary<string, byte[]> bundle = CaptureRecoverySet();
+            string active = InterruptPublication(bundle, committed);
+            string marker = Path.Combine(active, DurableFileJournal.CommitName);
+            bool supported = SupportsJournal();
+            if (damaged)
+            {
+                File.WriteAllText(marker, "invalid commit");
+            }
+            bool callback = false;
+            Assert.IsFalse(
+                OdinMigrationBackupReceipt.TryApply(_plans, _backup, out string failure, () =>
+                    callback = true
+                )
+            );
+            Assert.IsFalse(callback);
+            Assert.IsFalse(string.IsNullOrWhiteSpace(failure));
+            Assert.IsTrue(Directory.Exists(active));
+            OdinMigrationFilePlan target = _plans[0];
+            CollectionAssert.AreEqual(target.OriginalBytes, File.ReadAllBytes(target.FullPath));
+
+            File.WriteAllBytes(target.FullPath, target.UpgradedBytes);
+            bool canRestore = supported && committed && !damaged;
+            for (int attempt = 0; attempt < 2; ++attempt)
+            {
+                Assert.AreEqual(
+                    canRestore,
+                    OdinMigrationTool.TryRestoreBackup(_backup, out failure),
+                    failure
+                );
+                Assert.AreEqual(canRestore, string.IsNullOrWhiteSpace(failure));
+                CollectionAssert.AreEqual(
+                    canRestore ? target.OriginalBytes : target.UpgradedBytes,
+                    File.ReadAllBytes(target.FullPath)
+                );
+                Assert.AreEqual(!supported || damaged, Directory.Exists(active));
+                foreach (KeyValuePair<string, byte[]> file in bundle)
+                {
+                    string path = Path.Combine(_backup, file.Key);
+                    Assert.AreEqual(!supported || committed, File.Exists(path), path);
+                    if (!supported || committed)
+                    {
+                        CollectionAssert.AreEqual(file.Value, File.ReadAllBytes(path), path);
+                    }
+                }
+            }
+        }
+
+        [TestCase(false, TestName = "Recovery.UnknownWorkspace.RefusesVisibleReceipt")]
+        [TestCase(true, TestName = "Recovery.OccupiedWorkspace.RefusesVisibleReceipt")]
+        public void RecoveryFailsClosedOnUnexpectedJournalEntry(bool ordinaryFile)
+        {
+            Assert.IsTrue(
+                OdinMigrationBackupReceipt.TryApply(_plans, _backup, out string failure),
+                failure
+            );
+            string workspace = Path.Combine(_backup, DurableFileJournal.WorkspaceDirectoryName);
+            if (Directory.Exists(workspace))
+            {
+                Directory.Delete(workspace, true);
+            }
+            if (!ordinaryFile)
+            {
+                Directory.CreateDirectory(workspace);
+            }
+            string evidence = ordinaryFile ? workspace : Path.Combine(workspace, "unknown");
+            File.WriteAllText(evidence, "keep");
+            Assert.IsFalse(OdinMigrationTool.TryRestoreBackup(_backup, out failure));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(failure));
+            Assert.AreEqual("keep", File.ReadAllText(evidence));
+            foreach (OdinMigrationFilePlan plan in _plans)
+            {
+                CollectionAssert.AreEqual(plan.UpgradedBytes, File.ReadAllBytes(plan.FullPath));
+            }
+        }
+
+        [TestCase(0, TestName = "Recovery.SiblingRecord.PreservesForeignJournal")]
+        [TestCase(1, TestName = "Recovery.Replacement.PreservesForeignJournal")]
+        [TestCase(2, TestName = "Recovery.MissingPair.PreservesForeignJournal")]
+        [TestCase(3, TestName = "Recovery.ReplacedPayload.RefusesEveryDeletion")]
+        [TestCase(4, TestName = "Recovery.ReplacedReceipt.RefusesEveryDeletion")]
+        [TestCase(5, TestName = "Recovery.RenamedWorkspace.RefusesUncommittedReceipt")]
+        public void RecoveryOnlyRollsBackFreshBackupCreations(int shape)
+        {
+            Dictionary<string, byte[]> bundle = CaptureRecoverySet();
+            if (shape == 1)
+            {
+                File.WriteAllText(
+                    OdinMigrationBackupReceipt.GetNumberedBackupPath(_backup, 0),
+                    "prior"
+                );
+            }
+            else if (shape < 3)
+            {
+                bundle.Remove("0000.bin");
+                if (shape == 0)
+                {
+                    bundle.Add(OdinMigrationApplyRecord.FileName, new byte[] { 17 });
+                }
+            }
+            string active = InterruptPublication(bundle, committed: false);
+            if (shape == 3 || shape == 4)
+            {
+                string name = shape == 3 ? "0000.bin" : OdinMigrationBackupReceipt.ReceiptName;
+                byte[] changed = { 47 };
+                bundle[name] = changed;
+                File.WriteAllBytes(Path.Combine(_backup, name), changed);
+            }
+            if (shape == 5)
+            {
+                string renamed = active + "-renamed";
+                Directory.Move(active, renamed);
+                active = renamed;
+            }
+            OdinMigrationFilePlan target = _plans[0];
+            File.WriteAllBytes(target.FullPath, target.UpgradedBytes);
+            Assert.IsFalse(OdinMigrationTool.TryRestoreBackup(_backup, out string failure));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(failure));
+            foreach (KeyValuePair<string, byte[]> file in bundle)
+            {
+                string path = Path.Combine(_backup, file.Key);
+                CollectionAssert.AreEqual(file.Value, File.ReadAllBytes(path), path);
+            }
+            Assert.IsTrue(Directory.Exists(active));
+            CollectionAssert.AreEqual(target.UpgradedBytes, File.ReadAllBytes(target.FullPath));
+        }
+
+        private string InterruptPublication(Dictionary<string, byte[]> bundle, bool committed)
+        {
+            string workspace = Path.Combine(_backup, DurableFileJournal.WorkspaceDirectoryName);
+            string active = Path.Combine(workspace, DurableFileJournal.JournalDirectoryName);
+            string marker = Path.Combine(active, DurableFileJournal.CommitName);
+            string receipt = Path.Combine(_backup, OdinMigrationBackupReceipt.ReceiptName);
+            if (SupportsJournal())
+            {
+                using DurableFileJournal writer = DurableFileJournal.Open(_backup);
+                writer.BeginWrite(bundle);
+                while (!File.Exists(committed ? marker : receipt))
+                {
+                    Assert.IsTrue(writer.Advance(), "Writer skipped the interruption point.");
+                }
+            }
+            else
+            {
+                // A journal brought from another volume must block ordinary recovery here.
+                Directory.CreateDirectory(active);
+                if (committed)
+                {
+                    File.WriteAllText(marker, "foreign commit");
+                }
+                foreach (KeyValuePair<string, byte[]> file in bundle)
+                {
+                    File.WriteAllBytes(Path.Combine(_backup, file.Key), file.Value);
+                }
+            }
+            Assert.AreEqual(committed, File.Exists(marker));
+            foreach (KeyValuePair<string, byte[]> file in bundle)
+            {
+                CollectionAssert.AreEqual(
+                    file.Value,
+                    File.ReadAllBytes(Path.Combine(_backup, file.Key))
+                );
+            }
+            return active;
+        }
+
+        private bool SupportsJournal()
+        {
+            string parent = Path.GetDirectoryName(_backup);
+            Directory.CreateDirectory(parent);
+            try
+            {
+                using DurableFileSync directory = DurableFileSync.OpenJournalDirectory(
+                    parent,
+                    isRoot: true
+                );
+                return true;
+            }
+            catch (PlatformNotSupportedException)
+            {
+                return false;
+            }
+        }
+
+        private Dictionary<string, byte[]> CaptureRecoverySet()
+        {
+            Assert.IsTrue(
+                OdinMigrationBackupReceipt.TryApply(_plans, _backup, out string failure),
+                failure
+            );
+            Dictionary<string, byte[]> bundle = new Dictionary<string, byte[]>(
+                StringComparer.Ordinal
+            );
+            string receipt = OdinMigrationBackupReceipt.ReceiptName;
+            bundle.Add(receipt, File.ReadAllBytes(Path.Combine(_backup, receipt)));
+            for (int index = 0; index < _plans.Length * 2; ++index)
+            {
+                string path = OdinMigrationBackupReceipt.GetNumberedBackupPath(_backup, index);
+                bundle.Add(Path.GetFileName(path), File.ReadAllBytes(path));
+            }
+            Assert.IsTrue(OdinMigrationTool.TryRestoreBackup(_backup, out failure), failure);
+            Directory.Delete(_backup, true);
+            Directory.CreateDirectory(_backup);
+            return bundle;
         }
 
         private void ConvertBackupToLegacyLayout()
