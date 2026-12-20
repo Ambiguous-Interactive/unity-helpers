@@ -96,6 +96,32 @@ threshold for a default replacement. Keep `PRNG.Instance` for general use.
 The sparse run remained inconclusive. The benefit established for indexed replay is constant
 work per address regardless of distance. These results cannot establish a sparse speedup.
 
+### Reproduce the indexed replay comparison
+
+Build the [isolated host](../../Generator~/WallstopStudios.UnityHelpers.PhiloxBench/Program.cs)
+from the repository root. `--smoke` checks the allocation control, compares dense and sparse
+checksums across the Philox entry points and exercises the default generator without timing.
+The pinned C++ reference gives `D0446E08` for the dense chunk and `C46D6CD1` for the sparse
+chunk when summing the requested words modulo 2^32. The thread-local default uses a fresh seed,
+so its checksum varies between runs.
+
+Each measured pair warms both arms for one full chunk before `BenchmarkProtocol.MeasurePaired`
+settles the heap for each slot. The host prints every slot's checksum and managed allocation count.
+
+```bash
+project=Generator~/WallstopStudios.UnityHelpers.PhiloxBench
+dotnet build "$project" -c Release
+bench="$project/bin/Release/net9.0/WallstopStudios.UnityHelpers.PhiloxBench"
+"$bench" --smoke
+DOTNET_TieredCompilation=0 taskset -c 4 "$bench" --all 0
+DOTNET_TieredCompilation=0 taskset -c 4 "$bench" --all 3.5
+DOTNET_TieredCompilation=0 taskset -c 4 "$bench" --sparse 12
+```
+
+The commands above use Linux CPU 4. Select an available CPU on your machine. The numeric argument
+sets minimum seconds per slot. Zero runs one chunk. `--dense` selects the adapter, `Draw` and
+`DrawBlock` comparisons. `--sparse` selects the stride test. `--all` runs both groups in that order.
+
 <!-- RANDOM_BENCHMARKS_START -->
 
 ## Summary (fastest first)

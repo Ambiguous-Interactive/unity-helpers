@@ -158,6 +158,25 @@ def host() -> list[str]:
     ]
 
 
+def test_philox_benchmark_checks_controls_without_timing(host: list[str]) -> None:
+    dotnet = host[0]
+    project = ROOT / "Generator~/WallstopStudios.UnityHelpers.PhiloxBench"
+    built = run_process(
+        [dotnet, "build", str(project), "-c", "Release", "--nologo", "-v", "quiet"], timeout=180
+    )
+    assert built.status == 0, (built.stdout + built.stderr).decode(errors="replace")
+    command = [dotnet, str(project / f"bin/Release/net9.0/{project.name}.dll")]
+    smoke = run_process([*command, "--smoke"])
+    assert smoke.status == 0, (smoke.stdout + smoke.stderr).decode(errors="replace")
+    assert b"ABBABAAB" in smoke.stdout
+    # Sums modulo 2^32 from the pinned Random123 C++ implementation.
+    assert b"D0446E08 dense, C46D6CD1 sparse" in smoke.stdout
+    assert b"Checksum and allocation controls passed." in smoke.stdout
+    assert b"words/s" not in smoke.stdout
+    for invalid in (["--dense", "-1"], ["--sparse", "NaN"], ["--all"], ["--smoke", "0"]):
+        assert run_process([*command, *invalid]).status == 2
+
+
 def test_proof_environment_policy() -> None:
     policy = (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
     assert (
