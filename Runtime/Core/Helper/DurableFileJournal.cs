@@ -200,6 +200,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return Convert.ToBase64String(digest);
         }
 
+        /// <summary>Opens a regular file for journal recovery or verification.</summary>
+        /// <remarks>Reject either a directory or a reparse point. Calling <c>HasFlagNoAlloc</c> with the combined mask would require both flags.</remarks>
         private static FileStream OpenJournalFile(string path)
         {
             if (
@@ -382,7 +384,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         internal void Complete()
         {
-            while (Advance()) { }
+            while (Advance())
+            {
+                // Advance performs one journal step per call and returns false when idle.
+            }
         }
 
         internal bool Advance()
