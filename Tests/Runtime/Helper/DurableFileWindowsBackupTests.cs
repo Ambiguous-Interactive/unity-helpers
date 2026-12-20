@@ -212,6 +212,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             byte[] contents = { 12, 94 };
             File.WriteAllBytes(path, contents);
             CollectionAssert.AreEqual(contents, File.ReadAllBytes(path));
+            // A case-sensitive NTFS directory can treat the second spelling as a separate file.
+            string contender = File.Exists(alias) ? alias : path;
             File.Delete(path);
             Assert.IsTrue(
                 DurableFile.TryOpenStagingOwnership(
@@ -223,8 +225,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             );
             using (owner)
             {
-                Assert.IsFalse(FileHelper.InitializePath(alias, contents));
-                Assert.IsFalse(DurableFile.TryWriteAllBytes(alias, contents, out _));
+                Assert.IsFalse(FileHelper.InitializePath(contender, contents));
+                Assert.IsFalse(DurableFile.TryWriteAllBytes(contender, contents, out _));
                 Assert.IsFalse(File.Exists(path));
             }
             Assert.IsTrue(FileHelper.InitializePath(path, contents));
