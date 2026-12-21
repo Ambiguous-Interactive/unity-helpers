@@ -21,7 +21,10 @@ appears in no 32-bit stream. The scheduled workflow and
 [`expected-outcomes.json`](../../scripts/random-quality/expected-outcomes.json) cover both widths in
 PractRand. TestU01 consumes the 32-bit stream.
 
-Use `--list` for the explicit generator inventory. `UnityRandom` is deliberately absent because its
+Pass each option once, with a space before its value. The host rejects missing values, unknown
+options and duplicates before writing any bytes.
+
+Use `--list` by itself for the explicit generator inventory. `UnityRandom` is deliberately absent because its
 state belongs to a live Unity player; the standalone host cannot reproduce that engine-owned stream.
 `NativePcgRandom` is deliberately absent because it is a Unity-native value type rather than an
 `IRandom` implementation. Unity runtime tests cover its numeric behavior; this host exposes managed

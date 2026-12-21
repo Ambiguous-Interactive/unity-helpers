@@ -484,6 +484,33 @@ def test_word_index_rejects_invalid_requests(
     assert b"--word-index" in invalid.stderr
 
 
+@pytest.mark.parametrize(
+    "options",
+    [
+        ["--word-index=1"],
+        ["--word-index", "1", "--word-index=2"],
+        ["--word-index", "1", "2"],
+        ["--wordIndex", "1"],
+        ["--width"],
+        ["--width=64"],
+        ["--width", "32", "--width", "64"],
+        ["--seed"],
+        [f"--seed={SEED}"],
+        ["--seed", SEED, "--seed", SEED],
+        ["--generator", "PcgRandom"],
+        ["--bytes", "8"],
+        ["--list"],
+    ],
+)
+def test_ambiguous_stream_arguments_never_emit_default_bytes(
+    host: list[str], options: list[str]
+) -> None:
+    result = run_process([*host, "--generator", "Philox4x32", "--bytes", "4", *options])
+    assert result.status == 2
+    assert result.stdout == b""
+    assert result.stderr
+
+
 def test_invalid_generator_keeps_binary_output_clean(host: list[str]) -> None:
     invalid = run_process([*host, "--generator", "NotAGenerator", "--bytes", "4"])
     assert invalid.status == 2
