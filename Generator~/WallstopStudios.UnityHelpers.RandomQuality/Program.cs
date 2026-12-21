@@ -39,28 +39,64 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
 
         public static int Main(string[] args)
         {
-            if (HasFlag(args, "--list"))
+            if (args.Length == 1 && string.Equals(args[0], "--list", StringComparison.Ordinal))
             {
                 Console.Out.WriteLine(string.Join(Environment.NewLine, GeneratorNames));
                 return 0;
             }
 
-            if (!TryOption(args, "--generator", out string generatorName))
+            string generatorName = null;
+            string seedText = null;
+            string byteCountText = null;
+            string widthText = null;
+            string wordIndexText = null;
+            for (int index = 0; index < args.Length; index += 2)
+            {
+                string option = args[index];
+                if (
+                    args.Length <= index + 1
+                    || args[index + 1].StartsWith("--", StringComparison.Ordinal)
+                )
+                {
+                    return Fail($"Missing value for '{option}'.");
+                }
+
+                string value = args[index + 1];
+                switch (option)
+                {
+                    case "--generator" when generatorName == null:
+                        generatorName = value;
+                        break;
+                    case "--seed" when seedText == null:
+                        seedText = value;
+                        break;
+                    case "--bytes" when byteCountText == null:
+                        byteCountText = value;
+                        break;
+                    case "--width" when widthText == null:
+                        widthText = value;
+                        break;
+                    case "--word-index" when wordIndexText == null:
+                        wordIndexText = value;
+                        break;
+                    default:
+                        return Fail($"Unknown or repeated option '{option}'.");
+                }
+            }
+
+            if (generatorName == null)
             {
                 return Fail("Missing --generator. Use --list to see the supported names.");
             }
 
-            string seedText = TryOption(args, "--seed", out string suppliedSeed)
-                ? suppliedSeed
-                : DefaultSeed;
+            seedText ??= DefaultSeed;
             if (!Guid.TryParse(seedText, out Guid seed))
             {
                 return Fail($"Invalid --seed '{seedText}'. Expected a GUID.");
             }
 
             if (
-                !TryOption(args, "--bytes", out string byteCountText)
-                || !long.TryParse(
+                !long.TryParse(
                     byteCountText,
                     NumberStyles.None,
                     CultureInfo.InvariantCulture,
@@ -72,13 +108,32 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
                 return Fail("Invalid or missing --bytes. Expected a non-negative integer.");
             }
 
-            if (!TryCreate(generatorName, seed, out IRandom random))
+            IRandom random;
+            if (wordIndexText != null)
+            {
+                if (
+                    !string.Equals(generatorName, nameof(Philox4x32), StringComparison.Ordinal)
+                    || !ulong.TryParse(
+                        wordIndexText,
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out ulong wordIndex
+                    )
+                )
+                {
+                    return Fail("Supply one unsigned 64-bit --word-index for Philox4x32 only.");
+                }
+
+                (ulong key, ulong stream) = RandomUtilities.GuidToUInt64Pair(seed);
+                random = new Philox4x32(key, stream, wordIndex);
+            }
+            else if (!TryCreate(generatorName, seed, out random))
             {
                 return Fail($"Unknown generator '{generatorName}'. Use --list for exact names.");
             }
 
             bool sixtyFourBit = false;
-            if (TryOption(args, "--width", out string widthText))
+            if (widthText != null)
             {
                 if (string.Equals(widthText, "64", StringComparison.Ordinal))
                 {
@@ -173,34 +228,6 @@ namespace WallstopStudios.UnityHelpers.RandomQuality
         {
             byte[] bytes = seed.ToByteArray();
             return bytes[0] | (bytes[1] << 8) | (bytes[2] << 16) | (bytes[3] << 24);
-        }
-
-        private static bool HasFlag(string[] args, string name)
-        {
-            foreach (string argument in args)
-            {
-                if (string.Equals(argument, name, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
-        private static bool TryOption(string[] args, string name, out string value)
-        {
-            for (int index = 0; index + 1 < args.Length; ++index)
-            {
-                if (string.Equals(args[index], name, StringComparison.Ordinal))
-                {
-                    value = args[index + 1];
-                    return true;
-                }
-            }
-
-            value = null;
-            return false;
         }
 
         private static int Fail(string message)

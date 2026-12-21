@@ -38,7 +38,8 @@
     "Samples~/**/obj/**",
     "perf-results/**",
     "Generator~/**/obj/**",
-    "Generator~/**/bin/**"
+    "Generator~/**/bin/**",
+    "Generator~/philox4x32/target/**"
   ],
   "files": [
     "**/*.{md,markdown}",

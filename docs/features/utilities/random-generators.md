@@ -103,6 +103,37 @@ recomputes any partially consumed 16-byte block.
 Save `InternalState` to preserve pending bits, bytes and Gaussian samples as well. Older package
 versions cannot read the new protobuf subtype (121).
 
+#### Replay the same words in Rust
+
+The [Rust crate](https://github.com/Ambiguous-Interactive/unity-helpers/tree/main/Generator~/philox4x32)
+has no dependencies and lives outside the Unity package. For a checkout beside your Rust project,
+add this path to your Cargo manifest.
+
+```toml
+[dependencies]
+unity-helpers-philox = { path = "../unity-helpers/Generator~/philox4x32" }
+```
+
+Use the same key, stream and next word index on both sides. A 64-bit draw advances the index by two.
+
+```rust
+use unity_helpers_philox::Philox4x32;
+
+fn main() {
+    let mut replay = Philox4x32::new(42, 7, 123);
+    assert_eq!(replay.next_u32(), Philox4x32::draw(42, 7, 123));
+    let pair = replay.next_u64();
+    let block = Philox4x32::draw_block(42, 7, 31);
+    assert_eq!(pair, (u64::from(block[0]) << 32) | u64::from(block[1]));
+    assert_eq!(replay.next_word_index(), 126);
+}
+```
+
+For a GUID seed, pass the 16 bytes from `Guid.ToByteArray()` to `Philox4x32::from_guid_bytes`.
+The first three GUID fields use a different byte order in the printed string.
+Replay covers raw `NextUint()` and `NextUlong()` draws. Keep the full C# snapshot if you also need
+cached bits, bytes or Gaussian samples.
+
 ### Saving and restoring a generator
 
 Managed generators expose `InternalState` as a `RandomState` snapshot and accept a snapshot in
