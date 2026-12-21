@@ -32,8 +32,13 @@ SPEED = r"(?:speed[ -]?ups?|slow[ -]?downs?|speed (?:increase|improvement)|throu
 CLAIM = re.compile(
     rf"{QUANTITY}\s*(?:{RATE}|(?P<duration>{UNIT})\b|"
     rf"{FACTOR}\s*(?:faster|slower|quicker|cheaper|{SPEED}|as\s+(?:fast|slow)|"
+    r"[\w-]+\s+throughput|of\s+(?:the\s+)?(?:former|prior|previous|original|baseline)\s+time|"
     r"the\s+(?:cost|speed|time)|(?:more|less)\s+expensive|"
     r"(?:higher|lower|more|less)\s+(?:throughput|latency|time))\b)"
+    rf"|\btook\s+(?:about\s+)?{QUANTITY}\s*{FACTOR}\s+(?:longer|shorter)\b"
+    rf"|\b(?:took|takes?)\s+(?:about\s+)?{QUANTITY}\s*(?:times|[x\u00d7])\s+"
+    r"(?:current\s+)?(?:main|baseline)(?=[,.;:!?)]|$|\s+(?:time|latency|on|in)\b)"
+    rf"|\bmeasured\s+at\s+{QUANTITY}\s*[x\u00d7](?=\s+(?:on|against|under|vs)\b|[.,;]|$)"
     rf"|\b(?:{SPEED}|latency|time)(?:\s+(?:was|is))?"
     r"(?:\s+(?:higher|lower|reduced|improved|increased|decreased|dropped|fell|rose))?"
     rf"\s*(?::|of|by)?\s*(?:up to\s+)?{QUANTITY}\s*{FACTOR}(?!\w)"
@@ -89,7 +94,11 @@ def _prose(token: Token) -> str:
             parts.append("\n" * child.content.count("\n"))
         elif child.type == "code_inline":
             # Preserve a metric styled as code without scanning sample expressions.
-            metric = re.match(r"[~.\d]", child.content) or METRIC_HEADER.fullmatch(child.content)
+            metric = (
+                re.match(r"[~.\d]", child.content)
+                or METRIC_HEADER.fullmatch(child.content)
+                or child.content in {"main", "baseline"}
+            )
             parts.append(child.content if metric else " ")
     return URL.sub(" ", "".join(parts))
 

@@ -139,6 +139,14 @@ def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> Non
         "The new path handles 1.5M assignments per second.",
         "Rates reach 10 MB/sec.",
         "Throughput hit 500k/s.",
+        "Lookups reached 2.34x and 2.90x Dictionary throughput.",
+        "Construction took 24\u201329% longer.",
+        "Lookup medians take 1.56\u20132.00 times current main.",
+        "Construction took about 24\u201329% longer.",
+        "Lookup medians take 1.56\u20132.00 times current `main`.",
+        "Loop takes 0.5x baseline time.",
+        "A random draw measured at **2.49x** on Mono.",
+        "The controls take about 1\u20133% of the former time.",
         "It runs 3 times faster.",
         "The lookup is 3-fold faster.",
         "Run time dropped by 75%.",
@@ -223,6 +231,10 @@ Frame budget (ms): 16. Timeout (ms): 500. Delay [s] = 8.\nSet speed to 3 m/s. Co
 
 The landing keyframe has index `45` and time `3.75` seconds.
 The authored clip length is `5.25` seconds.
+Apply haste 3 times. Increase movement to 150% of base speed.
+The haste buff runs 25% longer with each stack. It was observed 3 times at 10% health.
+An armored enemy takes 50% baseline damage. A shielded enemy takes 0.5x baseline damage.
+The widest sprite measured at 2x scale.
 Grow 1.5x up to 4000. Keep a 2x buffer. Sprites at 1024\u00d71024 need more memory.
 The grid costs 2.5x the anchored one. Spatial trees need 10-100x fewer checks.
 Use `Wait(12 ns)` only in tests. [Details](https://example.org/12ms)
