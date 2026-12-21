@@ -866,6 +866,7 @@ module.exports = {
   headerLabel,
   isDividerRow,
   splitRow,
+  splitDataRow,
   metricsFromMarkdownTables,
   metricsFromTimingLines,
   collectSampleGroups,

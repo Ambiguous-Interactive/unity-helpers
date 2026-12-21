@@ -10,7 +10,7 @@ It is referenced by the `runner-preflight` job in `.github/workflows/unity-tests
 
 - A queued Unity workflow run (for example **Unity Tests** or **Unity Benchmarks**) stays queued indefinitely.
 - The GitHub Actions UI shows the job waiting for a runner. There is no error, no warning, and the run never starts.
-- The organization's self-hosted runners report Online and Idle in the GitHub UI, with labels that exactly match the workflow's `runs-on` request (`self-hosted`, `Windows`, `RAM-64GB`).
+- The GitHub UI shows an online, idle runner with every requested label. Ordinary Unity tests request `self-hosted`, `Windows`, and `RAM-64GB`. [Licensed benchmarks](#licensed-benchmarks) also require `fast`.
 - The watchdog defined in `.github/workflows/stuck-job-watchdog.yml` does not recover the run because no idle runner is visible to the repository, so the watchdog's label-matching rule never fires.
 
 ## Root cause
@@ -144,6 +144,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unity\install-wind
   -RegistrationUrl https://github.com/Ambiguous-Interactive `
   -RegistrationToken <short-lived-token> -RunnerName DAD-MACHINE
 ```
+
+For a new `ELI-MACHINE` registration, use `-RunnerName ELI-MACHINE -Labels 'RAM-64GB,fast'`
+in the `AdminConfigure` command. Include any other required custom labels in the same
+comma-separated list. The installer adds the runner name automatically. It leaves an
+existing registration unchanged. For an existing `ELI-MACHINE`, add `fast` in
+**Settings → Actions → Runners** and keep its other labels. Leave `fast` off every other runner.
 
 Once the agent reports online, dispatch **Runner Bootstrap (Windows)** in maintenance mode. That installs the host prerequisites and every Unity editor from `.github/unity-versions.json`, including all supported build-target components. Host preparation runs once, then each editor runs in its own serialized six-hour job. A slow editor therefore cannot consume the timeout for later versions, and GitHub can rerun only the failed version leg.
 
@@ -931,12 +937,22 @@ settings; it does not prove pixels, mouse hit testing, focus, graph dragging or 
 
 ## Licensed benchmarks
 
-**Unity Benchmarks** accepts manual dispatch. The hosted weekly scheduler dispatches the same
-workflow on protected main; both workflows must be enabled in repository settings. The benchmark
-job runs the Performance and Random assemblies in PlayMode on the latest supported editor.
-It acquires the organization lock, returns the license, classifies cleanup, and releases the lock
-before reporting and artifact uploads. Hosted fallback and an always-reporting aggregate reject
-incomplete cleanup or missing execution.
+**Schedule Unity Benchmarks** requests a run on protected main every Saturday at 02:13
+(`America/Los_Angeles`). Enable both the scheduler and **Unity Benchmarks** in repository
+settings. You can also dispatch **Unity Benchmarks** manually.
+
+Every dispatch measures the Performance and Random assemblies together in PlayMode on
+`ELI-MACHINE` with the latest supported editor. The hosted preflight and the measurement
+job both require `[self-hosted, Windows, RAM-64GB, fast]`. Keep `fast` on `ELI-MACHINE` only.
+If it goes offline, restore it before dispatching again. Ordinary Unity tests keep using
+the shared Windows runner pool.
+
+The organization requires the pinned editor check first. The next step checks
+`[Environment]::MachineName`. A missing or wrong host name stops the job before checkout,
+lock acquisition or license use. If the check fails, verify the labels in
+**Settings → Actions → Runners**. After measurements, the job returns the license,
+classifies cleanup and releases the lock before reporting and artifact uploads.
+An always-reporting aggregate rejects incomplete cleanup or missing execution.
 
 The benchmark lane streams each test start and completion. Its no-output guard allows 35 minutes
 of silence because individual performance cases allow up to 30 minutes. The overall Unity pass
@@ -946,8 +962,16 @@ tests retain their shorter default silence guard.
 Superseded runs cancel within their ref group. Unity Tests uses separate groups for distinct
 pushed commits, preserving the exact validation required by automatic release publication.
 The central enrollment audit requires literal cancellation settings for the licensed queues.
-A benchmark branch dispatch records diagnostic results without replacing the canonical baseline;
-only complete successful measurements on main can refresh the published report.
+A benchmark branch dispatch retains diagnostics. Only complete successful measurements on
+main can open a pull request to refresh the published report. The baseline stays unchanged.
+
+Review and merge or close any older `benchmark-results/` pull request targeting main
+before publishing another run. If publication fails, download
+`benchmark-publication-<run>-<attempt>` from that run in Actions within 90 days.
+Use the publication attempt number for the download. Verify the report's measured commit
+and compare the XML with the staged results from the measurement attempt. If the baseline
+comparison fails, the workflow reports failure and the results pull request proposes
+removing stale comparisons. Investigate the failure before merging.
 
 The metric extractor retains dataset and operation labels for repeated tables. It accepts
 Markdown headers followed by HTML data rows, as emitted by the sorting benchmarks, and keeps

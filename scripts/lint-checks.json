@@ -437,6 +437,12 @@
     "inputs": ["@tooling", "@documentation"]
   },
   {
+    "id": "benchmark-tables",
+    "name": "Generated benchmark tables and feature page measurements",
+    "run": "npm run lint:benchmark-tables",
+    "inputs": ["@tooling", "docs/features/**", "perf-results/**"]
+  },
+  {
     "id": "markdown",
     "name": "Markdownlint",
     "run": "npm run lint:markdown",

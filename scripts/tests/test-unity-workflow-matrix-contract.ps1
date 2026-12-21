@@ -961,17 +961,19 @@ $benchmarkBaselineRequiresCompleteFreshMatrix = (
     $benchmarksWorkflowContent.Contains('complete_matrix="$(jq -r ''.complete'' "${decision}")"') -and
     $benchmarksWorkflowContent.Contains('complete-matrix=true') -and
     $benchmarksWorkflowContent.Contains('complete-matrix=false') -and
-    $benchmarksWorkflowContent.Contains('partial-${result_file}') -and
-    $benchmarksWorkflowContent.Contains('invalid_successful_matrix') -and
-    $benchmarksWorkflowContent.Contains('- name: Upload invalid matrix diagnostics') -and
-    $benchmarksWorkflowContent.Contains("if: `${{ always() && steps.assemble.outcome == 'failure' }}") -and
-    $benchmarksWorkflowContent.Contains('path: perf-results/partial-results-*.xml') -and
+    $benchmarkJob.Contains('required-test-name: WallstopStudios.UnityHelpers.Tests.Runtime.Performance.RelationalComponentBenchmarkTests.Benchmark') -and
+    $benchmarksWorkflowContent.Contains('artifact-ids: ${{ needs.benchmarks.outputs.staged-results-id }}') -and
+    $benchmarksWorkflowContent.Contains('--candidate-dir perf-download') -and
+    $benchmarksWorkflowContent.Contains('- name: Upload incomplete matrix diagnostics') -and
+    $benchmarksWorkflowContent.Contains("if: `${{ !cancelled() && steps.assemble.outputs.complete-matrix != 'true' }}") -and
+    $benchmarksWorkflowContent.Contains('path: perf-download/results-*.xml') -and
+    $benchmarksWorkflowContent.Contains('run: npm run sync:benchmark-tables') -and
     $benchmarksWorkflowContent.Contains("if: `${{ steps.assemble.outputs.complete-matrix == 'true' }}") -and
     $benchmarksWorkflowContent.Contains('--require-complete-baseline') -and
     (-not $benchmarksWorkflowContent.Contains('--update-baseline'))
 )
 if (-not $benchmarkBaselineRequiresCompleteFreshMatrix) {
-    Write-Host '::error file=.github/workflows/unity-benchmarks.yml::Advance the result/report only after a successful benchmark aggregate with every exact expected result identity, per-file metrics, and no removed baseline keys; retain failures separately and never automatically promote the baseline.'
+    Write-Host '::error file=.github/workflows/unity-benchmarks.yml::Require the exact benchmark test, artifact and metrics before updating the reports. Keep diagnostics separate and preserve the acceptance baseline.'
     $failed = $true
 } elseif ($VerboseOutput) {
     Write-Info 'Checked partial benchmark runs cannot mix stale XML into reports or automatically promote baselines.'
@@ -1946,12 +1948,13 @@ if (-not $runnerBootstrapPinsRequestedMachine) {
 }
 
 function Test-UnityRunnerPreflightLabels {
-    param([string]$JobText, [switch]$AllowHistoricalReadback)
+    param([string]$JobText, [switch]$AllowHistoricalReadback, [switch]$Benchmark)
 
     $labels = [regex]::Matches($JobText, '(?m)^          required-label-sets: (?<value>>-\r?\n(?:            [^\r\n]+\r?\n)+|[^\r\n]+)')
     if ($labels.Count -ne 1) { return $false }
     $value = $labels[0].Groups['value'].Value
     if ($value.StartsWith('>-')) { $value = [regex]::Replace($value.Substring(2), '\s+', ' ').Trim() }
+    if ($Benchmark) { return $value -ceq '''[["self-hosted","Windows","RAM-64GB","fast"]]''' }
     return $value -ceq '''[["self-hosted","Windows","RAM-64GB"]]''' -or ($AllowHistoricalReadback -and
         $value -ceq '${{ format(''[["self-hosted","Windows","RAM-64GB"{0}]]'', github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && format('',{0}'', toJSON(inputs.native-readback-runner)) || '''') }}')
 }
@@ -2030,7 +2033,7 @@ $unityWorkflowRunnerPreflightsFailClosed = (
     $unityTestsRunnerPreflightJob -match $readerAppCredentialsPattern -and
     $benchmarksRunnerPreflightJob -match $readerAppCredentialsPattern -and
     (Test-UnityRunnerPreflightLabels -JobText $unityTestsRunnerPreflightJob -AllowHistoricalReadback) -and
-    (Test-UnityRunnerPreflightLabels -JobText $benchmarksRunnerPreflightJob) -and
+    (Test-UnityRunnerPreflightLabels -JobText $benchmarksRunnerPreflightJob -Benchmark) -and
     -not $workflowContent.Contains('RUNNER_AUDIT_PAT') -and
     -not $benchmarksWorkflowContent.Contains('RUNNER_AUDIT_PAT') -and
     -not $runnerBootstrapContent.Contains('RUNNER_AUDIT_PAT') -and
@@ -2129,6 +2132,37 @@ if (-not $computeUnityAssembliesActionUsesBootstrapSafeShell) {
     Write-Info "Checked compute-unity-assemblies can run before runner maintenance bootstraps PowerShell 7."
 }
 
+function Test-BenchmarkRunner {
+    param([string]$JobText)
+
+    $requiredHostCheck = @'
+name: Require ELI-MACHINE for benchmarks
+        shell: powershell
+        run: |
+          $machine = [Environment]::MachineName
+          if ($machine -ne 'ELI-MACHINE') {
+            throw "Unity benchmarks require ELI-MACHINE. This host is '$machine'."
+          }
+'@
+    $sections = [regex]::Split($JobText, '(?m)^    steps:\n')
+    if ($sections.Count -ne 2) { return $false }
+    $steps = [regex]::Split($sections[1], '(?m)^      - ')
+    if ($JobText -match '(?m)^    (?:if|continue-on-error):' -or
+        $JobText -cnotmatch '(?m)^      - runner-preflight$' -or
+        $JobText -cnotmatch '(?m)^    runs-on: \[self-hosted, Windows, RAM-64GB, fast\]$' -or
+        $steps.Count -lt 3 -or $steps[0] -ne '' -or
+        $steps[1] -cnotmatch '^name: Require manually installed Unity editor\n' -or
+        $steps[1] -match '(?m)^        continue-on-error:' -or
+        $steps[2].TrimEnd() -cne $requiredHostCheck.Replace("`r", '')) {
+        return $false
+    }
+    foreach ($name in @('Checkout', 'Validate Unity license secrets', 'Acquire organization Unity lock', 'Run Unity Test Runner')) {
+        $step = Get-UnityWorkflowStepText -JobText $JobText -StepName $name
+        if ([string]::IsNullOrWhiteSpace($step) -or $step -match '(?m)^        if:') { return $false }
+    }
+    return $true
+}
+
 function Test-UnityJobUsesCentralEditorGate {
     param(
         [Parameter(Mandatory = $true)][string]$JobText,
@@ -2210,6 +2244,37 @@ foreach ($playerGate in @(
 }
 
 $benchmarksMatrixJob = if ($benchmarksJobTexts.ContainsKey('benchmarks')) { $benchmarksJobTexts['benchmarks'] } else { '' }
+
+if ((Test-UnityRunnerPreflightLabels -JobText $benchmarksRunnerPreflightJob -AllowHistoricalReadback) -or
+    (Test-UnityRunnerPreflightLabels -JobText $benchmarksRunnerPreflightJob.Replace(',"fast"', '') -Benchmark) -or
+    (Test-UnityRunnerPreflightLabels -JobText $readbackLabelLine -Benchmark)) {
+    throw 'The benchmark preflight must require fast. Ordinary Unity CI must keep its shared runner pool.'
+}
+if (-not (Test-BenchmarkRunner -JobText $benchmarksMatrixJob)) {
+    throw 'Benchmarks must require fast, verify the installed editor first, then require ELI-MACHINE before checkout and licensed work.'
+}
+$benchmarkEditorStep = Get-UnityWorkflowStepText -JobText $benchmarksMatrixJob -StepName 'Require manually installed Unity editor'
+$benchmarkHostStep = Get-UnityWorkflowStepText -JobText $benchmarksMatrixJob -StepName 'Require ELI-MACHINE for benchmarks'
+foreach ($control in @(
+        @("      $benchmarkHostStep", ''),
+        @("      $benchmarkEditorStep      $benchmarkHostStep", "      $benchmarkHostStep      $benchmarkEditorStep"),
+        @(', fast]', ']'),
+        @('      - runner-preflight', ''),
+        @('[Environment]::MachineName', '$env:RUNNER_NAME'),
+        @(" -ne 'ELI-MACHINE'", " -ne 'DAD-MACHINE'"),
+        @('throw "Unity benchmarks', 'Write-Warning "Unity benchmarks'),
+        @('      - name: Require ELI-MACHINE', "      - run: echo early`n      - name: Require ELI-MACHINE"),
+        @('        shell: powershell', "        continue-on-error: true`n        shell: powershell"),
+        @('    runs-on:', "    if: always()`n    runs-on:"),
+        @('        id: checkout', "        if: always()`n        id: checkout"),
+        @('        id: unity_lock', "        if: always()`n        id: unity_lock"),
+        @('        id: run_tests', "        if: always()`n        id: run_tests")
+    )) {
+    if (-not $benchmarksMatrixJob.Contains($control[0]) -or
+        (Test-BenchmarkRunner -JobText $benchmarksMatrixJob.Replace($control[0], $control[1]))) {
+        throw "Benchmark runner contract did not detect a change to '$($control[0])'."
+    }
+}
 
 $defaultModeContracts = @(
     @{ Label = 'EditMode'; Key = 'editmode'; Timeout = 40; AssemblyOutput = 'editmode-integration-assemblies' },
@@ -4534,6 +4599,8 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
     $releaseTokenStep = Get-UnityWorkflowStepText -JobText $releaseContent -StepName 'Generate auto-commit GitHub App token'
     $wikiContent = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/deploy-wiki.yml') -Raw
     $wikiTokenStep = Get-UnityWorkflowStepText -JobText $wikiContent -StepName 'Generate wiki publisher token'
+    $benchmarkTokenStep = Get-UnityWorkflowStepText -JobText $benchmarksWorkflowContent -StepName 'Generate benchmark publisher token'
+    $deprecatedBenchmarkStep = $benchmarkTokenStep.Replace('client-id:', 'app-id:')
     $deprecatedWikiStep = $wikiTokenStep.Replace('client-id:', 'app-id:')
     $deprecatedReaderStep = $readerTokenStep.Replace('client-id:', 'app-id:')
     $deprecatedReleaseStep = $releaseTokenStep.Replace('client-id:', 'app-id:')
@@ -4556,7 +4623,9 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
         @{
             Name = 'all pinned App token actions avoid the deprecated identity input'
             Ok = (
-                $appTokenActionCount -eq 3 -and
+                $appTokenActionCount -eq 4 -and
+                (Test-GitHubAppTokenIdentityStepText -StepText $benchmarkTokenStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
+                -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedBenchmarkStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
                 (Test-GitHubAppTokenIdentityStepText -StepText $readerTokenStep -IdentitySecret 'BUILD_LOCK_READER_APP_ID') -and
                 (Test-GitHubAppTokenIdentityStepText -StepText $releaseTokenStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
                 (Test-GitHubAppTokenIdentityStepText -StepText $wikiTokenStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
@@ -4566,8 +4635,25 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
                 -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedReaderStep -IdentitySecret 'BUILD_LOCK_READER_APP_ID') -and
                 -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedReleaseStep -IdentitySecret 'AUTO_COMMIT_APP_ID')
             )
-            Message = 'All three pinned token actions must use client-id with the existing App ID and private-key secrets, and the wiki publisher must request only contents write. The pinned implementation accepts the numeric App ID as a JWT issuer; prior app-id input shapes must fail this contract because they emit the deprecation warning.'
+            Message = 'All four pinned token actions must use client-id with the existing App ID and private-key secrets, and the wiki publisher must request only contents write. The pinned implementation accepts the numeric App ID as a JWT issuer; prior app-id input shapes must fail this contract because they emit the deprecation warning.'
             File = '.github/workflows/stuck-job-watchdog.yml'
+        },
+        @{
+            Name = 'only a complete protected main benchmark can request publication access'
+            Ok = (
+                $benchmarkTokenStep.Contains("github.event_name == 'workflow_dispatch'") -and
+                $benchmarkTokenStep.Contains("github.repository_id == '737391131'") -and
+                $benchmarkTokenStep.Contains("github.ref == 'refs/heads/main' && github.ref_protected") -and
+                $benchmarkTokenStep.Contains("needs.benchmarks-aggregate.result == 'success'") -and
+                $benchmarkTokenStep.Contains("steps.assemble.outputs.complete-matrix == 'true'") -and
+                $benchmarkTokenStep -match '(?m)^\s+permission-contents: write\s*$' -and
+                $benchmarkTokenStep -match '(?m)^\s+permission-pull-requests: write\s*$' -and
+                [regex]::Matches($benchmarkTokenStep, '(?m)^\s+permission-').Count -eq 2 -and
+                $benchmarksWorkflowContent.Contains('github-token: ${{ steps.app-token.outputs.token }}') -and
+                $benchmarksWorkflowContent -notmatch '(?m)^\s+(?:contents: write|persist-credentials: true)\s*$'
+            )
+            Message = 'Require successful canonical benchmark evidence before using the App for the results PR. Limit its grants to contents and pull requests and keep checkout credentials read-only and ephemeral.'
+            File = '.github/workflows/unity-benchmarks.yml'
         },
         @{
             Name = 'App input migration retains inventory fallback and release permission boundaries'

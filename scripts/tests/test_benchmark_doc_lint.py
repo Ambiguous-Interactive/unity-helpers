@@ -1,0 +1,248 @@
+"""Exercise the generated region and hand-entered benchmark checks together."""
+
+from __future__ import annotations
+
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from benchmark_doc_lint import check_feature_docs
+
+GUIDE = "docs/features/relational-components/relational-components.md"
+OTHER = "docs/features/utilities/nested/other.md"
+START = "<!-- BENCHMARK_TABLE_START: relational-assignment-throughput -->"
+END = "<!-- BENCHMARK_TABLE_END: relational-assignment-throughput -->"
+TABLE = "| Lookup | Ops/s |\n| --- | ---: |\n| Warm | 1,234 |\n\nMeasured in 2 ms."
+REGION = f"{START}\n\n{TABLE}\n\n{END}"
+
+
+def page(root: Path, relative: str, text: str) -> Path:
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode())
+    return path
+
+
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_sync_changes_only_stale_content_and_leaves_current_file_untouched(
+    tmp_path: Path, newline: str
+) -> None:
+    before, after = "# Guide\r\n\n", "\n\n## Notes\r\nUnicode · Ω"
+    stale = f"{before}{START}{newline}stale{newline}{END}{after}"
+    guide = page(tmp_path, GUIDE, stale)
+    with pytest.raises(ValueError, match=rf"{GUIDE}:3: .*stale"):
+        check_feature_docs(tmp_path, TABLE)
+    assert guide.read_bytes() == stale.encode()
+
+    check_feature_docs(tmp_path, TABLE, write=True)
+    assert guide.read_bytes() == (before + REGION.replace("\n", newline) + after).encode()
+    os.utime(guide, (100, 100))
+    modified = guide.stat().st_mtime_ns
+    check_feature_docs(tmp_path, TABLE)
+    check_feature_docs(tmp_path, TABLE, write=True)
+    assert guide.stat().st_mtime_ns == modified
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# No markers",
+        f"Lead <div hidden>\n\n{REGION}\n\n</div>",
+        f"Previous <template>\n\n{REGION}\n\n</template>",
+        f"<div hidden>\n\n{REGION}\n\n</div>",
+        f"<template>\n\n{REGION}\n\n</template>",
+        f"<section style='display: none'>\n\n{REGION}\n\n</section>",
+        START,
+        END,
+        f"{END}\n{START}",
+        f"{REGION}\n{REGION}",
+        f"{START}\n{REGION}\n{END}",
+        REGION.replace("relational-assignment-throughput", "unknown"),
+        f"Paragraph {REGION}",
+        f"{REGION} trailing prose",
+        f"```markdown\n{REGION}\n```",
+        f"~~~text\n{REGION}\n~~~",
+        f"<!-- hidden\n{REGION}",
+        f"{START}\n```text\n{END}\n```",
+    ],
+)
+def test_sync_requires_one_visible_standalone_marker_pair(tmp_path: Path, text: str) -> None:
+    guide = page(tmp_path, GUIDE, text)
+    with pytest.raises(ValueError, match=rf"{GUIDE}:\d+: .*marker"):
+        check_feature_docs(tmp_path, TABLE, write=True)
+    assert guide.read_bytes() == text.encode()
+
+
+@pytest.mark.parametrize("directory", ["", "docs/features", "docs/features/other"])
+def test_missing_required_guide_fails(tmp_path: Path, directory: str) -> None:
+    if directory:
+        page(tmp_path, f"{directory}/other.md", "Text.")
+    with pytest.raises(ValueError, match="docs/features"):
+        check_feature_docs(tmp_path, TABLE)
+
+
+@pytest.mark.parametrize(
+    "table",
+    [
+        "",
+        "No results",
+        "| Lookup | Ops/s |\n| --- | ---: |",
+        "| Lookup | Ops/s |\n| --- | ---: |\n| Scenario 12 | n/a |",
+    ],
+)
+def test_empty_renderer_output_cannot_replace_a_table(tmp_path: Path, table: str) -> None:
+    guide = page(tmp_path, GUIDE, REGION)
+    with pytest.raises(ValueError, match="numeric"):
+        check_feature_docs(tmp_path, table, write=True)
+    assert guide.read_bytes() == REGION.encode()
+
+
+@pytest.mark.parametrize("other", [REGION.encode(), b"Measured 4 ms.", b"\xff"])
+def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> None:
+    stale = f"{START}\n{END}"
+    guide = page(tmp_path, GUIDE, stale)
+    page(tmp_path, OTHER, "").write_bytes(other)
+    with pytest.raises(ValueError, match=OTHER):
+        check_feature_docs(tmp_path, TABLE, write=True)
+    assert guide.read_bytes() == stale.encode()
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Rebuild takes 1.2 seconds.",
+        "<p>Rebuild took 5 ms.</p>",
+        "<!-- ignored --> Sort took 4 ms.",
+        "The benchmark measured a duration of 2 seconds.",
+        "Calls take 3 msecs.",
+        "Measured **100** `ms`.",
+        "Latency was lower by 12%.",
+        "Throughput improved by 10%.",
+        "Time reduced by 13%.",
+        "Ops/s: 1234",
+        "A 50% speed increase.",
+        "The build completed after 3 seconds.",
+        "The test ran for 12 ms.",
+        "Each frame takes about 6 milliseconds.",
+        "Completed in 1.2 s per operation.",
+        "Lookups cost ~1\u20133ms per image.",
+        "Warm cache: **12** ns.",
+        "One call measured 178.4 µs.",
+        "A read takes .4 μs.",
+        "A write took 4us/op.",
+        "Sort time: 98 microseconds.",
+        "The budget is 4 ms, but sorting took 12 ms.",
+        "Lookup sustains 42,000 ops/s.",
+        "The new path handles 1.5M assignments per second.",
+        "Rates reach 10 MB/sec.",
+        "Throughput hit 500k/s.",
+        "It runs 3 times faster.",
+        "The lookup is 3-fold faster.",
+        "Run time dropped by 75%.",
+        "The speed improvement is 3x.",
+        "Lookup (ms): 123.",
+        "<table><tr><th>Time (ms)</th></tr><tr><td>120</td></tr></table>",
+        "It is [1.5x faster](https://example.org).",
+        "It is **2\u00d7** as fast.",
+        "This is 12% faster.",
+        "The rewrite gives a 2x speedup.",
+        "A speed-up of 4.5x.",
+        "Speedup: **2\u00d7**.",
+        "The capture is 13.4x the cost of the log.",
+        "Queries run 10-100x\nfaster.",
+        "Lookups are `1.5x` faster.",
+        "Lookup took `3 ms`.",
+    ],
+)
+def test_hand_entered_claim_in_nested_guide_reports_its_line(tmp_path: Path, claim: str) -> None:
+    page(tmp_path, GUIDE, REGION)
+    page(tmp_path, OTHER, f"# Guide\n\n```text\nLine\n```\n\nContext.\n{claim}")
+    with pytest.raises(ValueError, match=rf"{OTHER}:8: .*benchmark"):
+        check_feature_docs(tmp_path, TABLE)
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "Elapsed",
+        "**Mean** (ms)",
+        "Latency",
+        "Speed-up",
+        "Throughput",
+        "Ops/s",
+        "Time",
+        "Median [ms]",
+        "`ms`",
+        "Duration",
+    ],
+)
+def test_unitless_data_in_measurement_columns_fails(tmp_path: Path, header: str) -> None:
+    page(tmp_path, GUIDE, f"{REGION}\n\nName | {header}\n:-- | --:\nWarm | **1,234**")
+    with pytest.raises(ValueError, match=rf"{GUIDE}:13: .*benchmark"):
+        check_feature_docs(tmp_path, TABLE)
+
+
+def test_directory_access_failure_prevents_sync(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    guide = page(tmp_path, GUIDE, REGION)
+    denied = page(tmp_path, OTHER, "Guide").parent
+    iterdir = Path.iterdir
+
+    def list_directory(path: Path) -> list[Path]:
+        if path == denied:
+            raise PermissionError(f"Cannot read {path}")
+        return list(iterdir(path))
+
+    monkeypatch.setattr(Path, "iterdir", list_directory)
+    with pytest.raises(ValueError, match=r"Cannot read .*nested"):
+        check_feature_docs(tmp_path, TABLE.replace("1,234", "4,321"), write=True)
+    assert guide.read_bytes() == REGION.encode()
+
+
+def test_examples_settings_and_unrelated_numbers_are_allowed(tmp_path: Path) -> None:
+    page(tmp_path, GUIDE, REGION)
+    page(tmp_path, "docs/contributing/other.md", "Lookup takes 2 ms.")
+    page(
+        tmp_path,
+        OTHER,
+        """# Quick Start (60 Seconds)
+
+`DefaultBudgetMilliseconds` (4 ms) budget. The frame budget accepts 1\u2013100 ms.
+Replacement waits 10 ms and 20 ms between attempts. Retry after a 250 ms timeout.
+Apply the buff for 5 seconds, then refresh every 10s. Use 100s of agents.
+Frame budget (ms): 16. Timeout (ms): 500. Delay [s] = 8.\nSet speed to 3 m/s. Cover 2 meters per second. The effect lasts 2 seconds. Set the effect duration to 5 seconds.
+
+| Timeout (ms) | Interval (s) |
+| ------------ | ------------ |
+| 5 ms | 8s |
+
+
+The landing keyframe has index `45` and time `3.75` seconds.
+The authored clip length is `5.25` seconds.
+Grow 1.5x up to 4000. Keep a 2x buffer. Sprites at 1024\u00d71024 need more memory.
+The grid costs 2.5x the anchored one. Spatial trees need 10-100x fewer checks.
+Use `Wait(12 ns)` only in tests. [Details](https://example.org/12ms)
+https://example.org/12ms and <https://example.org/12ms>
+
+<!-- Timing was 8 ms. -->
+
+~~~text
+Measured 12 ms.
+~~~
+
+    var t = 3; // 3 ms
+
+| Speed | Samples |
+| --- | ---: |
+| Fast | 25 |
+
+| Frame budget (ms) | Timeout (s) |
+| ---: | ---: |
+| 4 | 30 |
+""",
+    )
+    check_feature_docs(tmp_path, TABLE)

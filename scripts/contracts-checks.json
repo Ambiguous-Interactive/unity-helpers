@@ -913,7 +913,7 @@
     "id": "perf-tools",
     "name": "Performance report tooling",
     "run": "npm run test:perf-tools",
-    "inputs": ["@tooling"]
+    "inputs": ["@tooling", "perf-results/**"]
   },
   {
     "id": "random-quality-stream",

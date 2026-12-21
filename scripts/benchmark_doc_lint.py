@@ -1,0 +1,274 @@
+"""Keep measured figures in the generated relational assignment table."""
+
+from __future__ import annotations
+
+import re
+from html.parser import HTMLParser
+from typing import TYPE_CHECKING
+
+from csharp_sources import is_link
+from markdown_it import MarkdownIt
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from markdown_it.token import Token
+
+GUIDE = "docs/features/relational-components/relational-components.md"
+MARKERS = (
+    "<!-- BENCHMARK_TABLE_START: relational-assignment-throughput -->",
+    "<!-- BENCHMARK_TABLE_END: relational-assignment-throughput -->",
+)
+MARKDOWN = MarkdownIt("commonmark").enable("table")
+
+NUMBER = r"(?:\d[\d,]*(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?"
+QUANTITY = rf"(?<!\w)~?{NUMBER}(?:\s*(?:[-\u2013\u2014]|to)\s*~?{NUMBER})?"
+UNIT = r"(?:[numµμ]?s(?:ecs?)?|(?:nano|micro|milli)?seconds?)"
+PER_UNIT = rf"(?:/\s*|per\s+){UNIT}\b"
+RATE = rf"(?!(?:mm|cm|m|km|ft|mi|(?:kilo|centi|milli)?met(?:er|re)s?|feet|miles?)\s*{PER_UNIT})(?:(?:[kmgt]|thousand|million|billion)\s*)?(?:[a-z]+\s*)?{PER_UNIT}"
+FACTOR = r"(?:[x\u00d7%]|times|percent|[- ]?fold)"
+SPEED = r"(?:speed[ -]?ups?|slow[ -]?downs?|speed (?:increase|improvement)|throughput)"
+CLAIM = re.compile(
+    rf"{QUANTITY}\s*(?:{RATE}|(?P<duration>{UNIT})\b|"
+    rf"{FACTOR}\s*(?:faster|slower|quicker|cheaper|{SPEED}|as\s+(?:fast|slow)|"
+    r"the\s+(?:cost|speed|time)|(?:more|less)\s+expensive|"
+    r"(?:higher|lower|more|less)\s+(?:throughput|latency|time))\b)"
+    rf"|\b(?:{SPEED}|latency|time)(?:\s+(?:was|is))?"
+    r"(?:\s+(?:higher|lower|reduced|improved|increased|decreased|dropped|fell|rose))?"
+    rf"\s*(?::|of|by)?\s*(?:up to\s+)?{QUANTITY}\s*{FACTOR}(?!\w)"
+    rf"|[\[(](?P<unit_first>{UNIT})[\])]\s*[:=]\s*{QUANTITY}"
+    rf"|\b\w+\s*{PER_UNIT}\s*[:=]\s*{QUANTITY}",
+    re.IGNORECASE,
+)
+METRIC_HEADER = re.compile(
+    rf"(?<![\w-])(?:{UNIT}|{SPEED}|speed|time|timing|elapsed|duration|latency|faster|slower)\b",
+    re.IGNORECASE,
+)
+SETTING = r"(?:budget|wait|timeout|interval|delay|cooldown|debounce|ttl)s?"
+SETTING_HEADER = re.compile(rf"\b{SETTING}\b", re.IGNORECASE)
+BEFORE_SETTING = re.compile(
+    rf"\b{SETTING}\s*(?:is|of|accepts|below|for|to)?\s*[:=(]?\s*$", re.IGNORECASE
+)
+AFTER_SETTING = re.compile(rf"^\s*\)?\s*(?:{SETTING}|between attempts)\b", re.IGNORECASE)
+SCHEDULE = re.compile(
+    r"\b(?:after|every|for|tag|(?:clip|effect|animation|buff) (?:lasts|(?:length|duration) (?:is|to))|keyframe has index \d+\s+and time)\s*$"
+    r"|(?:^|:)\s*duration:?\s*$|^(?:quick start|step \d+).*\($",
+    re.IGNORECASE,
+)
+MEASUREMENT = re.compile(
+    r"\b(?:ran|runs?|finished|completed|ended|measured|elapsed)\s+(?:for|after)\s*$",
+    re.IGNORECASE,
+)
+URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+
+
+def _is_setting(text: str, claim: re.Match[str]) -> bool:
+    if not (claim["duration"] or claim["unit_first"]):
+        return False
+    before = text[: claim.start()]
+    after = text[claim.end() :]
+    return bool(
+        BEFORE_SETTING.search(before)
+        or AFTER_SETTING.match(after)
+        or (SCHEDULE.search(before) and not MEASUREMENT.search(before))
+        or (claim[0].endswith("00s") and after.startswith(" of "))
+    )
+
+
+def _prose(token: Token) -> str:
+    if token.type == "html_block":
+        token = MARKDOWN.parseInline(token.content)[0]
+    parts: list[str] = []
+    for child in token.children or ():
+        if child.type == "text":
+            parts.append(child.content)
+        elif child.type in ("softbreak", "hardbreak"):
+            parts.append("\n")
+        elif child.type == "html_inline":
+            parts.append("\n" * child.content.count("\n"))
+        elif child.type == "code_inline":
+            # Preserve a metric styled as code without scanning sample expressions.
+            metric = re.match(r"[~.\d]", child.content) or METRIC_HEADER.fullmatch(child.content)
+            parts.append(child.content if metric else " ")
+    return URL.sub(" ", "".join(parts))
+
+
+def _metric_header(text: str) -> bool:
+    return bool(METRIC_HEADER.search(text) and not SETTING_HEADER.search(text))
+
+
+class _RawHtml(HTMLParser):
+    """CommonMark ends an HTML block at a blank line, even inside a hidden element."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.containers: list[str] = []
+        self.metrics: set[int] = set()
+        self.column = 0
+        self.text = ""
+        self.measurement = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        del attrs  # Any surrounding element can hide a marker, regardless of its attributes.
+        if tag not in {
+            "area",
+            "base",
+            "br",
+            "col",
+            "embed",
+            "hr",
+            "img",
+            "input",
+            "link",
+            "meta",
+            "source",
+            "track",
+            "wbr",
+        }:
+            self.containers.append(tag)
+        if tag == "table":
+            self.metrics.clear()
+        elif tag == "tr":
+            self.column = 0
+        elif tag in ("th", "td"):
+            self.column += 1
+            self.text = ""
+
+    def handle_data(self, data: str) -> None:
+        self.text += data
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self.containers:
+            del self.containers[len(self.containers) - 1 - self.containers[::-1].index(tag) :]
+        if tag == "th" and _metric_header(self.text):
+            self.metrics.add(self.column)
+        if tag == "td" and self.column in self.metrics and re.search(QUANTITY, self.text):
+            self.measurement = True
+
+
+def _table_cells(tokens: list[Token]) -> Iterator[tuple[Token, bool, bool]]:
+    metrics: set[int] = set()
+    settings: set[int] = set()
+    column = 0
+    for index, token in enumerate(tokens):
+        if token.type == "table_open":
+            metrics.clear()
+            settings.clear()
+        elif token.type == "tr_open":
+            column = 0
+        elif token.type == "inline" and token.map:
+            container = tokens[index - 1].type
+            if container == "th_open":
+                column += 1
+                text = _prose(token)
+                if _metric_header(text):
+                    metrics.add(column)
+                if SETTING_HEADER.search(text):
+                    settings.add(column)
+            elif container == "td_open":
+                column += 1
+                yield (
+                    token,
+                    column in metrics and bool(re.search(QUANTITY, _prose(token))),
+                    column in settings,
+                )
+
+
+def _check_claims(page: str, tokens: list[Token], start: int, end: int) -> None:
+    settings: set[int] = set()
+    for cell, numeric, setting in _table_cells(tokens):
+        if cell.map and numeric and not start < cell.map[0] < end:
+            raise ValueError(
+                f"{page}:{cell.map[0] + 1}: hand-entered benchmark cell {_prose(cell)!r}"
+            )
+        if setting:
+            settings.add(id(cell))
+    for token in tokens:
+        if token.type not in ("inline", "html_block") or not token.map:
+            continue
+        if start < token.map[0] < end:
+            continue
+        text = _prose(token)
+        for claim in CLAIM.finditer(text):
+            if not _is_setting(text, claim) and not (claim["duration"] and id(token) in settings):
+                line = token.map[0] + 1 + text.count("\n", 0, claim.start())
+                raise ValueError(f"{page}:{line}: hand-entered benchmark figure {claim[0]!r}")
+
+
+def _region(page: str, lines: list[str], tokens: list[Token]) -> tuple[int, int]:
+    visible: set[int] = set()
+    html = _RawHtml()
+    for token in tokens:
+        if token.type == "inline":
+            for child in token.children or ():
+                if child.type == "html_inline":
+                    html.feed(child.content)
+        if token.type == "html_block" and token.map:
+            if not html.containers and token.level == 0 and token.content.rstrip("\n") in MARKERS:
+                visible.add(token.map[0])
+            html.feed(token.content)
+            if html.measurement:
+                raise ValueError(f"{page}:{token.map[0] + 1}: hand-entered benchmark cell in HTML")
+    required = MARKERS if page == GUIDE else ()
+    positions: list[int] = []
+    for index, line in enumerate(lines):
+        if "BENCHMARK_TABLE" not in line.upper():
+            continue
+        if (
+            index not in visible
+            or len(positions) == len(required)
+            or line.rstrip("\r\n") != required[len(positions)]
+        ):
+            raise ValueError(f"{page}:{index + 1}: unexpected or hidden benchmark marker")
+        positions.append(index)
+    if len(positions) != len(required):
+        raise ValueError(f"{page}:1: missing benchmark marker {required[len(positions)]}")
+    return (positions[0], positions[1]) if positions else (-1, -1)
+
+
+def _pages(directory: Path) -> Iterator[Path]:
+    for path in sorted(directory.iterdir()):
+        if is_link(path):
+            raise ValueError(f"{path}: linked feature document or directory")
+        if path.is_dir():
+            yield from _pages(path)
+        elif path.suffix.lower() == ".md":
+            if not path.is_file():
+                raise ValueError(f"{path}: expected a regular Markdown file")
+            yield path
+
+
+def check_feature_docs(root: Path, expected_table: str, *, write: bool = False) -> None:
+    """Check every guide before optionally replacing only the generated table."""
+    if not any(numeric for _, numeric, _ in _table_cells(MARKDOWN.parse(expected_table))):
+        raise ValueError(f"{GUIDE}: generated benchmark table has no numeric data")
+    updated = ""
+    page = "docs/features"
+    try:
+        if is_link(root / "docs") or is_link(root / page):
+            raise ValueError(f"{page}: linked documentation directory")
+        pages = [path.relative_to(root).as_posix() for path in _pages(root / page)]
+        if GUIDE not in pages:
+            raise ValueError(f"{GUIDE}: missing required feature guide")
+        for page in pages:
+            with (root / page).open(encoding="utf-8", newline="") as source:
+                lines = source.readlines()
+            tokens = MARKDOWN.parse("".join(lines))
+            start, end = _region(page, lines, tokens)
+            _check_claims(page, tokens, start, end)
+            if page != GUIDE:
+                continue
+            newline = lines[start].removeprefix(MARKERS[0])
+            body = newline + expected_table.replace("\n", newline) + newline * 2
+            if "".join(lines[start + 1 : end]) == body:
+                continue
+            if not write:
+                raise ValueError(f"{page}:{start + 1}: stale generated benchmark table")
+            lines[start + 1 : end] = [body]
+            updated = "".join(lines)
+        if updated:
+            page = GUIDE
+            (root / page).write_text(updated, encoding="utf-8", newline="")
+    except (OSError, UnicodeError) as error:
+        raise ValueError(f"{page}: {error}") from error
