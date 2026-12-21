@@ -13,8 +13,11 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "unity"))
+import frozen_files
 import resolve_test_matrix as resolver
 from check_runner import resolve_bash
 from github_expression import evaluate, truthy
@@ -27,6 +30,8 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW_FILE = ROOT / ".github/workflows/unity-tests.yml"
 PARITY_FIXTURE = ROOT / "scripts/tests/fixtures/unity-acceptance-workflow-parity.json"
+MEASUREMENTS = {"intmap", "all", "borrowed", "wproto"}
+VERSIONS = ("2021.3.45f1", "2022.3.45f1", "6000.5.2f1", "6000.6.0f1")
 ATTACHMENT_FIELDS = (
     ("UH_NATIVE_DIAGNOSTICS", "native-diagnostics", "true"),
     ("UH_NATIVE_MODE", "test-mode", "standalone"),
@@ -159,20 +164,20 @@ def job_gate(block: str) -> Callable[[Mapping[str, object]], Value]:
     return expression(match[1])
 
 
-def folded_group(block: str, indentation: int) -> str:
-    header = " " * indentation + "group: >-\n"
+def folded_scalar(block: str, key: str, indentation: int) -> str:
+    header = " " * indentation + key + ": >-\n"
     start = block.find(header)
-    assert start >= 0, "Concurrency group uses a folded scalar"
+    assert start >= 0, f"{key} uses a folded scalar"
     prefix = " " * (indentation + 2)
     lines = block[start + len(header) :].split("\n")
     content: list[str] = []
     for line in lines:
         if not line.startswith(prefix):
             break
-        assert len(line) > len(prefix), "Folded group has no blank lines"
-        assert line[len(prefix)] != " ", "Folded group has no extra-indented lines"
+        assert len(line) > len(prefix), "Folded scalar has no blank lines"
+        assert line[len(prefix)] != " ", "Folded scalar has no extra-indented lines"
         content.append(line[len(prefix) :])
-    assert len(content) > 1, "Folded group requires several lines"
+    assert len(content) > 1, "Folded scalar requires several lines"
     return " ".join(content)
 
 
@@ -257,6 +262,200 @@ def test_evaluator_matches_frozen_javascript_decisions() -> None:
         )
 
 
+def assert_measurement_job(job: str) -> None:
+    steps = split_steps(job)
+    assert "    runs-on: [self-hosted, Windows, RAM-64GB, fast]\n" in job
+    assert "      - runner-preflight\n" in steps[0]
+    assert "      - matrix-config\n" in steps[0]
+    assert "      fail-fast: false\n" in steps[0]
+    assert re.findall(r"^          - (\S+)$", steps[0], re.MULTILINE) == list(VERSIONS)
+    assert (
+        "        exclude: ${{ fromJSON(needs.matrix-config.outputs.measurement-exclusions) }}"
+        in steps[0]
+    )
+    assert steps[1] == named_step(steps, "Require current PR head before setup")
+    assert steps[2] == identified_step(steps, "ensure_unity_editor")
+    assert (
+        steps[3].rstrip()
+        == """      - name: Require ELI-MACHINE for benchmarks
+        shell: powershell
+        run: |
+          $machine = [Environment]::MachineName
+          if ($machine -ne 'ELI-MACHINE') {
+            throw "Unity benchmarks require ELI-MACHINE. This host is '$machine'."
+          }"""
+    )
+    assert "continue-on-error:" not in "".join(steps[:4])
+    for name in ("Checkout", "Validate Unity license secrets", "Acquire organization Unity lock"):
+        setup = named_step(steps, name)
+        assert "        if:" not in setup
+        assert "continue-on-error:" not in setup
+    assert job.count("holder-id-suffix: ${{ matrix.unity-version }}-measured\n") == 2
+    assert "          evidence-suffix: measured\n" in identified_step(steps, "return_unity_license")
+    assert "          ACQUIRED: ${{ steps.unity_lock.outputs.acquired }}" in identified_step(
+        steps, "require_unity_lock"
+    )
+    assert "steps.unity_lock.outputs.acquired == 'true'" in identified_step(steps, "run_acceptance")
+    cleanup = named_step(steps, "Require confirmed Unity cleanup")
+    assert cleanup == steps[-1]
+    assert "        if: always()" in cleanup
+    assert "continue-on-error:" not in cleanup
+
+
+def test_measurement_job_rejects_runner_and_lock_drift() -> None:
+    source = workflow_source()
+    job = workflow_job(source, "unity-measurements")
+    assert_measurement_job(job)
+    for before, after in (
+        ("RAM-64GB, fast", "RAM-64GB"),
+        ("      - runner-preflight", "      - other-job"),
+        ("measurement-exclusions", "unity-exclusions"),
+        ("[Environment]::MachineName", "$env:RUNNER_NAME"),
+        ("-ne 'ELI-MACHINE'", "-eq 'ELI-MACHINE'"),
+        ("        shell: powershell", "        continue-on-error: true\n        shell: powershell"),
+        ("      - name: Checkout", "      - name: Checkout\n        if: always()"),
+        (
+            "      - name: Acquire organization Unity lock",
+            "      - name: Acquire organization Unity lock\n        if: always()",
+        ),
+        (
+            "holder-id-suffix: ${{ matrix.unity-version }}-measured",
+            "holder-id-suffix: ${{ matrix.unity-version }}",
+        ),
+        ("steps.unity_lock.outputs.acquired == 'true'", "true"),
+        ("        if: always()", "        if: success()"),
+    ):
+        assert before in job
+        with pytest.raises(AssertionError):
+            assert_measurement_job(job.replace(before, after))
+    for name in ("unity-tests", "unity-tests-single-threaded"):
+        ordinary = workflow_job(source, name)
+        assert "    runs-on: [self-hosted, Windows, RAM-64GB]\n" in ordinary
+        assert "ELI-MACHINE" not in ordinary
+    compatibility = (WORKFLOW_FILE.parent / "unity-compatibility.yml").read_text(encoding="utf-8")
+    assert "  unity-measurements:" not in compatibility
+    assert "ELI-MACHINE" not in compatibility
+
+
+def test_redaction_keeps_wproto_source_inventory_frozen(tmp_path: Path) -> None:
+    steps = split_steps(workflow_job(workflow_source(), "unity-measurements"))
+    for step_id in (
+        "run_acceptance",
+        "verify_acceptance",
+        "redact_acceptance",
+        "reverify_wproto_acceptance",
+    ):
+        assert '          PYTHONDONTWRITEBYTECODE: "1"' in identified_step(steps, step_id)
+
+    # A clean runner has no bytecode cache. Redaction imports a sibling module in the
+    # same tree the verifier compares to the original declaration after redaction.
+    for root in frozen_files.SOURCE_ROOTS:
+        (tmp_path / root).mkdir(parents=True, exist_ok=True)
+    redactor = "scripts/unity/redact_unity_artifacts.py"
+    for name in (*frozen_files.EXPLICIT_SOURCES, redactor, "scripts/unity/credential_patterns.py"):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, tmp_path / name)
+    output = tmp_path / ".artifacts" / "unity.log"
+    output.parent.mkdir()
+    output.write_text("SC-FAKE-FAKE-FAKE-FAKE-FAKE", encoding="utf-8")
+    before = frozen_files.source_files(tmp_path)
+    subprocess.run(
+        [sys.executable, redactor, str(output.parent)],
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
+        cwd=tmp_path,
+        check=True,
+        timeout=20,
+    )
+    assert output.read_text(encoding="utf-8") == "<redacted:unity-serial>"
+    assert frozen_files.source_files(tmp_path) == before
+
+
+def test_measurement_routing_and_qualification_agree() -> None:
+    source = workflow_source()
+    job = workflow_job(source, "unity-measurements")
+    queue = job_gate(job)
+    assert (
+        "measurement-exclusions: ${{ steps.resolve.outputs.measurement-exclusions }}"
+        in workflow_job(source, "matrix-config")
+    )
+    aggregate = workflow_job(source, "unity-measurements-aggregate")
+    assert "    if: ${{ always() }}" in aggregate
+    assert "      - unity-measurements\n" in aggregate
+    assert "      - matrix-config\n" in aggregate
+    assert "      - runner-preflight\n" in aggregate
+    assert (
+        aggregate.split("        run: |\n")[1]
+        == workflow_job(source, "unity-tests-single-threaded-aggregate").split("        run: |\n")[
+            1
+        ]
+    )
+    final = workflow_job(source, "unity-ci-success")
+    assert "      - unity-measurements\n" in final
+    labels = expression(
+        folded_scalar(workflow_job(source, "runner-preflight"), "required-label-sets", 10)
+    )
+    selected = expression(folded_scalar(aggregate, "LANE_SELECTED", 10))
+    required = expression(folded_scalar(final, "MEASUREMENTS_SELECTED", 10))
+    final_gate = job_gate(final)
+    for event in ("workflow_dispatch", "push", "pull_request"):
+        for acceptance in (
+            "none",
+            "sentinel",
+            "serialization",
+            "nullableconsumer",
+            *sorted(MEASUREMENTS),
+        ):
+            for readback in ("", "123"):
+                inputs = {
+                    "acceptance": acceptance,
+                    "native-readback-run-id": readback,
+                    "native-readback-runner": "original",
+                }
+                expected = (
+                    event == "workflow_dispatch" and not readback and acceptance in MEASUREMENTS
+                )
+                label = (
+                    "original"
+                    if event == "workflow_dispatch" and readback
+                    else "fast"
+                    if expected
+                    else ""
+                )
+                context: dict[str, object] = {"github": {"event_name": event}, "inputs": inputs}
+                assert labels(context) == json.dumps(
+                    [["self-hosted", "Windows", "RAM-64GB", *([label] if label else [])]],
+                    separators=(",", ":"),
+                )
+                assert (truthy(final_gate(context)) and truthy(required(context))) == expected
+                for matrix, runner, cancelled, superseded, exclusions in (
+                    ("success", "success", False, "false", "[]"),
+                    ("success", "success", False, "false", ""),
+                    ("skipped", "success", False, "false", "[]"),
+                    ("success", "failure", False, "false", "[]"),
+                    ("success", "success", True, "false", "[]"),
+                    ("success", "success", False, "true", "[]"),
+                ):
+                    context["cancelled"] = cancelled
+                    context["needs"] = {
+                        "matrix-config": {
+                            "result": matrix,
+                            "outputs": {
+                                "measurement-exclusions": exclusions,
+                                "superseded": superseded,
+                            },
+                        },
+                        "runner-preflight": {"result": runner},
+                    }
+                    assert selected(context) == required(context) == expected
+                    assert queue(context) == (
+                        expected
+                        and exclusions != ""
+                        and not cancelled
+                        and superseded == "false"
+                        and matrix == runner == "success"
+                    )
+
+
 def test_acceptance_workflow_controls() -> None:
     source = workflow_source()
     direct_option = input_option(
@@ -283,7 +482,18 @@ def test_acceptance_workflow_controls() -> None:
         "wproto",
         "all",
     ], "Manual acceptance choices must stay pinned"
-    job = workflow_job(source, "unity-tests")
+    normal = workflow_job(source, "unity-tests")
+    ordinary_steps = split_steps(normal)
+    ordinary_run = identified_step(ordinary_steps, "run_acceptance")
+    ordinary_gate = named_step(ordinary_steps, "Require requested native acceptance")
+    ordinary_predicates = [
+        predicate(ordinary_run),
+        predicate(identified_step(ordinary_steps, "verify_acceptance")),
+        predicate(identified_step(ordinary_steps, "redact_acceptance")),
+        predicate(identified_step(ordinary_steps, "upload_acceptance")),
+        predicate(ordinary_gate),
+    ]
+    job = workflow_job(source, "unity-measurements")
     steps = split_steps(job)
     run = identified_step(steps, "run_acceptance")
     acceptance_node = identified_step(steps, "acceptance_node")
@@ -342,16 +552,12 @@ def test_acceptance_workflow_controls() -> None:
         "Acceptance upload requires its directory and conditional summary exclusion"
     )
     assert upload_paths[0] == ".artifacts/unity/${{ matrix.unity-version }}-acceptance"
-    assert re.search(
-        r"^          name: unity-\$\{\{ matrix\.unity-version \}\}-acceptance$",
-        upload,
-        re.MULTILINE,
-    )
     summary_exclusion = expression(upload_paths[1])
     gate = named_step(steps, "Require requested native acceptance")
     selected_steps = [run, verify, redact, reverify, upload, gate]
     predicates = [predicate(step) for step in selected_steps]
-    acceptance_node_predicate = predicate(acceptance_node)
+    assert "if:" not in acceptance_node
+    assert steps.index(acceptance_node) < steps.index(identified_step(steps, "unity_lock"))
     controls = diagnostic_controls
     for event in ("pull_request", "push", "schedule", "workflow_dispatch"):
         for acceptance in (
@@ -365,12 +571,17 @@ def test_acceptance_workflow_controls() -> None:
             "wproto",
             "all",
         ):
-            for unity_version in (
-                "2021.3.45f1",
-                "2022.3.45f1",
-                "6000.5.2f1",
-                "6000.6.0f1",
-            ):
+            excluded = (
+                resolver.select_matrix(
+                    list(VERSIONS),
+                    {"GITHUB_EVENT_NAME": event, "INPUT_ACCEPTANCE": acceptance},
+                    ROOT,
+                ).get("measurement-exclusions")
+                if event == "workflow_dispatch"
+                else None
+            )
+            for unity_version in VERSIONS:
+                measured = excluded is not None and {"unity-version": unity_version} not in excluded
                 for cancelled in (False, True):
                     for acquired in ("true", "false", ""):
                         for redaction in ("success", "failure", "skipped"):
@@ -423,12 +634,15 @@ def test_acceptance_workflow_controls() -> None:
                                     requested and redaction == "success",
                                     requested and not cancelled,
                                 ]
-                                assert truthy(acceptance_node_predicate(context)) == (
-                                    requested
-                                    and acceptance == "wproto"
-                                    and not cancelled
-                                    and acquired == "true"
-                                ), f"acceptance_node predicate: {json_text(context)}"
+                                assert measured == (requested and acceptance in MEASUREMENTS)
+                                for index, test in zip(
+                                    (0, 1, 2, 4, 5), ordinary_predicates, strict=True
+                                ):
+                                    assert truthy(test(context)) == (
+                                        acceptance_expected[index] and not measured
+                                    ), (
+                                        f"Wrong ordinary acceptance predicate {index}: {json_text(context)}"
+                                    )
                                 for outcome in ("failure", "skipped", "cancelled"):
                                     failed_setup = {
                                         **context,
@@ -440,21 +654,21 @@ def test_acceptance_workflow_controls() -> None:
                                             "acceptance_node": {"outcome": outcome},
                                         },
                                     }
-                                    assert truthy(predicates[0](failed_setup)) == (
-                                        acceptance_expected[0] and acceptance != "wproto"
-                                    ), f"failed setup run predicate: {json_text(failed_setup)}"
+                                    assert not truthy(predicates[0](failed_setup)), (
+                                        f"failed setup run predicate: {json_text(failed_setup)}"
+                                    )
                                 names = ["run", "verify", "redact", "reverify", "upload", "gate"]
                                 for index, test in enumerate(predicates):
-                                    assert truthy(test(context)) == acceptance_expected[index], (
-                                        f"Wrong predicate for {names[index]}: {json_text(context)}"
-                                    )
+                                    assert (measured and truthy(test(context))) == (
+                                        acceptance_expected[index] and acceptance in MEASUREMENTS
+                                    ), f"Wrong predicate for {names[index]}: {json_text(context)}"
                                 acceptance_summary = summary_exclusion(context)
                                 assert acceptance_summary == (
                                     "!**/corpus-summary.json"
                                     if acceptance == "wproto" and reverification != "success"
                                     else ""
                                 ), f"Wrong rejected-capture summary exclusion: {json_text(context)}"
-                                controls += len(predicates) + 5
+                                controls += len(predicates) + len(ordinary_predicates) + 5
     assert require_match(
         r"^          provisioning-profile: StandaloneWindowsIl2Cpp$",
         named_step(steps, "Require manually installed Unity editor"),
@@ -480,35 +694,50 @@ def test_acceptance_workflow_controls() -> None:
     assert job.index(identified_step(steps, "unity_lock")) < job.index(run), (
         "Acceptance requires the existing lease"
     )
-    assert job.index(identified_step(steps, "run_standalone")) < job.index(run), (
-        "Acceptance must retain standard correctness attempts"
-    )
+    assert (
+        normal.index(identified_step(ordinary_steps, "unity_lock"))
+        < normal.index(identified_step(ordinary_steps, "run_standalone"))
+        < normal.index(ordinary_run)
+        < normal.index(identified_step(ordinary_steps, "return_unity_license"))
+    ), "Ordinary acceptance must retain standard correctness attempts and share the lease"
+    assert normal.count(".github/actions/acquire-build-lock@") == 1
+    assert "run_standalone" not in job
+    assert "timeout-minutes: 120" in ordinary_run
     assert job.index(run) < job.index(identified_step(steps, "return_unity_license")), (
         "Acceptance must finish before returning its license"
     )
     assert job.count(".github/actions/acquire-build-lock@") == 1, "No second lease acquisition"
-    assert 'UH_CENTRAL_LICENSE_RETURN: "true"' in run
-    assert "UH_ACCEPTANCE: ${{ inputs.acceptance }}" in run
-    assert "UH_ACCEPTANCE: ${{ inputs.acceptance }}" in verify
-    assert "./scripts/unity/run-acceptance.ps1" in run
-    assert "./scripts/unity/verify-acceptance.ps1" in verify
-    assert "UNITY_EDITOR_PATH: ${{ steps.ensure_unity_editor.outputs.editor-path }}" in run
-    for step in (run, verify, redact, upload):
-        assert re.search(r"continue-on-error: true", step), (
-            "Optional acceptance step must fail soft"
-        )
-    assert re.search(r"continue-on-error:", gate) is None
-    assert re.search(r"if-no-files-found: error", upload)
+    for lane in (ordinary_steps, steps):
+        execute = identified_step(lane, "run_acceptance")
+        check = identified_step(lane, "verify_acceptance")
+        sanitize = identified_step(lane, "redact_acceptance")
+        publish = identified_step(lane, "upload_acceptance")
+        assert 'UH_CENTRAL_LICENSE_RETURN: "true"' in execute
+        assert "UNITY_EDITOR_PATH: ${{ steps.ensure_unity_editor.outputs.editor-path }}" in execute
+        assert "UH_ACCEPTANCE: ${{ inputs.acceptance }}" in execute
+        assert "UH_ACCEPTANCE: ${{ inputs.acceptance }}" in check
+        assert execute.count("./scripts/unity/run-acceptance.ps1") == 1
+        assert "./scripts/unity/verify-acceptance.ps1" in check
+        assert "name: unity-${{ matrix.unity-version }}-acceptance" in publish
+        assert ".artifacts/unity/${{ matrix.unity-version }}-acceptance" in publish
+        assert "if-no-files-found: error" in publish
+        assert lane.index(check) < lane.index(sanitize) < lane.index(publish)
+        for evidence_step in (execute, check, sanitize, publish):
+            assert "continue-on-error: true" in evidence_step
+        assert "continue-on-error:" not in named_step(lane, "Require requested native acceptance")
     assert job.index(redact) < job.index(reverify) < job.index(upload)
     assert "./scripts/unity/verify-acceptance.ps1" in reverify
     assert "-Acceptance 'wproto'" in reverify
     assert re.search(r"timeout-minutes: 5", reverify)
-    node_setup = named_step(steps, "Setup Node.js for native acceptance verification")
-    assert job.index(node_setup) < job.index(verify), (
-        "Node must be installed before the raw evidence verifier"
-    )
-    assert re.search(r"if:.*always\(\)", node_setup)
-    assert re.search(r"uses: actions/setup-node@", node_setup)
+    node_setup = named_step(ordinary_steps, "Setup Node.js for release package staging")
+    stage_package = named_step(ordinary_steps, "Stage release package payload")
+    assert ordinary_steps.index(node_setup) < ordinary_steps.index(stage_package)
+    assert "uses: actions/setup-node@" in node_setup
+    for step in (node_setup, stage_package):
+        assert (
+            "if: ${{ !cancelled() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version }}"
+            in step
+        )
     for phase, step_id in (
         ("RUN", "run_acceptance"),
         ("VERIFY", "verify_acceptance"),
@@ -516,9 +745,11 @@ def test_acceptance_workflow_controls() -> None:
         ("REVERIFY", "reverify_wproto_acceptance"),
         ("UPLOAD", "upload_acceptance"),
     ):
-        assert f"ACCEPTANCE_{phase}: ${{{{ steps.{step_id}.outcome }}}}" in gate, (
-            f"Gate must inspect raw {phase} outcome"
-        )
+        binding = f"ACCEPTANCE_{phase}: ${{{{ steps.{step_id}.outcome }}}}"
+        assert binding in gate, f"Gate must inspect raw {phase} outcome"
+        if phase != "REVERIFY":
+            assert binding in ordinary_gate
+    assert gate.rstrip().endswith(ordinary_gate.split("        run: |\n")[1].rstrip())
     body_match = require_match(
         r"^        run: \|\n((?:          [^\n]*\n|\n)+)",
         gate,
@@ -644,7 +875,9 @@ def test_acceptance_workflow_controls() -> None:
                         context = {
                             "github": {"event_name": "workflow_dispatch"},
                             "inputs": {
-                                "acceptance": "all",
+                                "acceptance": "all"
+                                if job_name == "unity-measurements"
+                                else "sentinel",
                                 "latest-mode-scheduling": "combined",
                             },
                             "needs": {
@@ -686,9 +919,9 @@ def test_acceptance_workflow_controls() -> None:
     assert diagnostic_subjects == declared_diagnostics, (
         "Every declared diagnostic action must be exercised"
     )
-    assert diagnostic_subjects == 35, "The sweep pins all 35 diagnostic/redaction subjects"
-    assert controls == 143083, (
-        "Optional acceptance workflow controls must preserve 143083 decisions"
+    assert diagnostic_subjects == 36, "The sweep pins all 36 diagnostic/redaction subjects"
+    assert controls == 207895, (
+        "Optional acceptance workflow controls must preserve 207895 decisions"
     )
     print(f"{diagnostic_subjects} local action checkout dependencies checked.")
     print(
@@ -789,6 +1022,99 @@ def test_wproto_only_workflow_controls() -> None:
     print(f"{only_controls} WProto-only player workflow controls passed.")
 
 
+@pytest.mark.parametrize("source", [None, "both", "acceptance", "standalone", "unknown"])
+@pytest.mark.parametrize("build_hash", ["", "a" * 64])
+@pytest.mark.parametrize("run_id", ["", "39132725629"])
+def test_historical_readback_sources(source: str | None, build_hash: str, run_id: str) -> None:
+    workflow = workflow_source()
+    option = input_option(workflow, "native-readback-source", "Select the original artifact host")
+    assert 'default: "both"' in option
+    assert "required: false" in option
+    assert "type: choice" in option
+    assert re.findall(r"^          - (\w+)$", option, re.MULTILINE) == [
+        "both",
+        "acceptance",
+        "standalone",
+    ]
+    preflight = workflow_job(workflow, "runner-preflight")
+    validate = named_step(
+        split_steps(preflight), "Require the original runner for historical readback"
+    )
+    historical = workflow_job(workflow, "native-historical-readback")
+    steps = split_steps(historical)
+    machine = "DAD-MACHINE" if source == "standalone" else "ELI-MACHINE"
+    runner = "original-" + machine
+    inputs = {
+        "native-readback-run-id": run_id,
+        "native-readback-runner": runner,
+        "native-readback-machine": machine,
+        "native-readback-build-receipt-sha256": build_hash,
+    }
+    if source is not None:
+        inputs["native-readback-source"] = source
+    context: dict[str, object] = {
+        "github": {"event_name": "workflow_dispatch"},
+        "inputs": inputs,
+        "cancelled": False,
+        "steps": {
+            name: {"outcome": "success"}
+            for name in (
+                "readback_selection",
+                "readback_acceptance_input",
+                "readback_standalone_input",
+                "readback_host_idle",
+            )
+        },
+    }
+    requested = source or "both"
+    valid = requested == "both" or (
+        requested in {"acceptance", "standalone"} and bool(run_id) and not build_hash
+    )
+    guard = require_match(r"^        if: (.+)$", validate, "Expected readback guard")
+    if truthy(expression(guard[1])(context)):
+        program = re.sub(r"^ {10}", "", validate.split("        run: |\n")[1], flags=re.MULTILINE)
+        bindings = re.findall(r"^          (\w+): (\$\{\{.+\}\})$", validate, re.MULTILINE)
+        result = subprocess.run(
+            [resolve_bash(), "-e", "-u", "-c", program],
+            env={
+                **os.environ,
+                **{name: str(expression(value)(context)) for name, value in bindings},
+            },
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        assert (result.returncode == 0) == valid, result.stdout + result.stderr
+    else:
+        assert valid
+    if not valid or not run_id:
+        return
+    runs_on = expression(
+        require_match(r"^    runs-on: (.+)$", historical, "Missing original runner")[1]
+    )
+    assert runs_on(context) == ("self-hosted", "Windows", "RAM-64GB", runner)
+    selector = identified_step(steps, "readback_selection")
+    source_binding = require_match(
+        r"^          UH_READBACK_SOURCE: (.+)$", selector, "Select artifacts by source"
+    )
+    assert expression(source_binding[1])(context) == requested
+    assert "-ArtifactSource $env:UH_READBACK_SOURCE" in selector
+    for kind, name in (
+        ("acceptance", "Read historical acceptance process evidence"),
+        ("standalone", "Read historical standalone process and package sources"),
+    ):
+        download = identified_step(steps, f"readback_{kind}_input")
+        collect = named_step(steps, name)
+        selected = requested in {"both", kind}
+        assert truthy(predicate(download)(context)) == (
+            selected and (not build_hash or kind == "standalone")
+        )
+        assert truthy(predicate(collect)(context)) == (selected and not build_hash)
+    build = named_step(steps, "Read exact historical native Build evidence")
+    assert truthy(predicate(build)(context)) == bool(build_hash)
+
+
 def test_historical_readback_controls() -> None:
     source = workflow_source()
     historical_job = workflow_job(source, "native-historical-readback")
@@ -883,7 +1209,7 @@ def test_historical_readback_controls() -> None:
                                 requested and not cancelled and result == "success"
                             )
                             job_controls += 1
-    concurrency_group = folded_group(source, 2)
+    concurrency_group = folded_scalar(source, "group", 2)
     group_inputs: dict[str, object] = {"native-readback-run-id": ""}
     group_context: dict[str, object] = {
         "github": {
@@ -1005,7 +1331,14 @@ def test_historical_readback_controls() -> None:
     assert re.search(
         r"READBACK_MACHINE: \$\{\{ inputs\.native-readback-machine \}\}", preflight_block
     )
-    assert re.search(r"\b(?:DAD|ELI)-MACHINE\b", source, re.IGNORECASE) is None
+    measured_host = named_step(
+        split_steps(workflow_job(source, "unity-measurements")),
+        "Require ELI-MACHINE for benchmarks",
+    )
+    assert (
+        re.search(r"\b(?:DAD|ELI)-MACHINE\b", source.replace(measured_host, "", 1), re.IGNORECASE)
+        is None
+    )
     for build_hash in ("", "a" * 64):
         for name, allowed in (
             ("Download original latest acceptance evidence", build_hash == ""),
@@ -1024,7 +1357,7 @@ def test_historical_readback_controls() -> None:
                 == allowed
             )
             job_controls += 1
-    preflight_group = folded_group(preflight_block, 6)
+    preflight_group = folded_scalar(preflight_block, "group", 6)
     preflight_context: dict[str, object] = {
         "github": {
             "event_name": "workflow_dispatch",

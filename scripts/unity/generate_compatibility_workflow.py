@@ -29,6 +29,7 @@ READBACK_GUARD = (
 DISPATCH_DEFAULTS = {
     "unity-version": "''",
     "native-readback-run-id": "''",
+    "native-readback-source": "'both'",
     "native-readback-build-receipt-sha256": "''",
     "native-readback-runner": "''",
     "native-readback-machine": "''",

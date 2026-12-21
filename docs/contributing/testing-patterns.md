@@ -206,8 +206,16 @@ accept those skips; for Dependabot, `Unity CI Success` also requires the hosted 
 pass. Pushes and Unity
 Compatibility keep full coverage. A manual dispatch keeps full coverage with default inputs.
 Setting `test-mode` limits the parallel test jobs to that mode, while the single-threaded variant
-still runs every mode. To read historical native evidence, set `native-readback-run-id` to the source run ID, `native-readback-runner` to the registered runner label,
-and `native-readback-machine` to the original Windows machine name from the evidence. This dispatch skips licensed Unity tests.
+still runs every mode. Timed acceptance and allocation checks selected with `intmap`,
+`wproto`, `borrowed` or `all` run separately on `ELI-MACHINE`. Ordinary Unity tests
+continue to use the shared runner pool.
+
+To read historical native evidence, set `native-readback-run-id` to the source run ID,
+`native-readback-runner` to the registered runner label and `native-readback-machine`
+to the Windows machine name in the evidence. If WProto and Standalone ran on different
+hosts, dispatch once per host with `native-readback-source` set to `acceptance` or
+`standalone` respectively. Keep the default `both` for a shared host or a Build
+receipt. These diagnostic dispatches skip licensed Unity tests.
 
 Repository check processes disable automatic Python bytecode cache writes. This keeps parallel checks
 from changing inputs while the acceptance runner records its strict source census.

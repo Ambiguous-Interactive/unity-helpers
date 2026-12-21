@@ -312,7 +312,14 @@ function Get-NativeTestFrameworkSources {
 }
 
 function Get-NativeReadbackArtifactSelection {
-    param([string]$Repository, [string]$SourceRunId, [string]$ArtifactsPath, [string]$Token, [switch]$BuildReceipt)
+    param(
+        [string]$Repository,
+        [string]$SourceRunId,
+        [string]$ArtifactsPath,
+        [string]$Token,
+        [switch]$BuildReceipt,
+        [string]$ArtifactSource = 'both'
+    )
     $output = [IO.Path]::GetFullPath($ArtifactsPath)
     if (Test-Path -LiteralPath $output) { throw 'Readback selection output must be fresh.' }
     $null = New-Item -ItemType Directory -Path $output -ErrorAction Stop
@@ -322,6 +329,9 @@ function Get-NativeReadbackArtifactSelection {
         Artifacts = @(); StartedUtc = [DateTime]::UtcNow.ToString('o'); EndedUtc = $null; ErrorType = $null; Error = $null
     }
     try {
+        if ($ArtifactSource -cnotin @('both', 'acceptance', 'standalone') -or ($BuildReceipt -and $ArtifactSource -cne 'both')) {
+            throw 'Invalid readback source. Build receipts require the default source.'
+        }
         $runNumber = 0L
         if ($Repository -cnotmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' -or $SourceRunId -cnotmatch '^[1-9][0-9]{0,19}$' -or
             -not [long]::TryParse($SourceRunId, [ref]$runNumber) -or [string]::IsNullOrWhiteSpace($Token)) { throw 'Readback requires a current-repository name, positive run ID, and Actions read token.' }
@@ -333,7 +343,10 @@ function Get-NativeReadbackArtifactSelection {
         $record.RunId = $run.id; $record.HeadSha = $run.head_sha; $record.RunAttempt = $run.run_attempt
         $response = Invoke-RestMethod -Method Get -Uri ($base + '/artifacts?per_page=100') -Headers $headers -TimeoutSec 30
         if (($response.total_count -isnot [int] -and $response.total_count -isnot [long]) -or $response.total_count -lt 1 -or $response.total_count -gt 100 -or @($response.artifacts).Count -ne $response.total_count) { throw 'Readback artifact inventory is empty, truncated, or exceeds its bound.' }
-        $requiredNames = if ($BuildReceipt) { @('unity-6000.6.0f1-standalone') } else { @('unity-6000.6.0f1-acceptance', 'unity-6000.6.0f1-standalone') }
+        $requiredNames = @(
+            if (-not $BuildReceipt -and $ArtifactSource -cne 'standalone') { 'unity-6000.6.0f1-acceptance' }
+            if ($ArtifactSource -cne 'acceptance') { 'unity-6000.6.0f1-standalone' }
+        )
         foreach ($name in $requiredNames) {
             $matches = @($response.artifacts | Where-Object { $_.name -ceq $name })
             if ($matches.Count -ne 1) { throw "Readback requires exactly one artifact named $name." }

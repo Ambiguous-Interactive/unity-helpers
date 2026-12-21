@@ -448,19 +448,26 @@ checks for active Unity Editors; that check does not detect a standalone player
 that continues after its Editor exits. Separate diagnostic concurrency prevents
 cancelling qualification work, but does not serialize execution with it.
 
-This route requests `[self-hosted, Windows, RAM-64GB, fast]` in both runner-access
-preflight and job scheduling. The registered ELI-MACHINE runner carries `fast`;
-its runner name is not itself a scheduling label. The job separately requires
-`[Environment]::MachineName` to equal `ELI-MACHINE` before reading evidence.
-It selects a completed
-run from the current repository with exactly one attempt, verifies unique latest
-acceptance and standalone artifact identities against that run and its source
-revision, and downloads by artifact ID. Repeated attempts and missing, expired,
-duplicate or truncated selections fail explicitly. Normal Unity jobs and success
-aggregates skip in this diagnostic mode. Failure diagnostics remain available in
-a separate artifact; they do not qualify the original run.
+Set `native-readback-machine` to the Windows machine name in the saved evidence and
+`native-readback-runner` to a label that selects that host. For `ELI-MACHINE`, use the
+`fast` label. Both preflight and the diagnostic job request the selected label.
+The reader requires the saved machine name, requested name and actual host to match.
 
-For a prior direct-start/attach **Build** capture on DAD, also set
+For WProto, leave `native-readback-source` at `both` when the two processes ran on
+one machine. If the performance job ran on ELI and the normal Standalone job ran on
+another machine, dispatch twice with the same source run ID. Choose `acceptance`
+on ELI and `standalone` on the original Standalone host. Select the corresponding
+runner label and machine name each time.
+
+The reader requires a completed run in this repository with exactly one attempt.
+It checks each requested latest-editor artifact against the run and commit, then
+downloads it by ID. Missing, expired or duplicate requested artifacts and truncated
+inventories fail explicitly. Standalone expires after 14 days. You can still read the
+acceptance artifact independently during its 30-day retention period. This diagnostic
+route skips licensed Unity jobs. Its evidence cannot qualify the original run.
+
+For a prior direct-start/attach **Build** capture on DAD, keep
+`native-readback-source` at its default and set
 `native-readback-build-receipt-sha256` to the SHA256 of the original
 `build-only-diagnostics/wproto/native-build-diagnostics/receipt.json`. This route
 requires the `DAD-MACHINE` scheduling label in both preflight and the job. If that
@@ -474,8 +481,7 @@ text and file metadata plus matching Windows events. Dump bodies stay private.
 The old process must be terminal, and the output directory must be fresh and
 outside the original capture. An exit code with no collector kill does not prove
 natural termination; absent files or events do not establish the cause or healthy
-completion. The ordinary ELI readback remains the default when the Build hash is
-empty.
+completion.
 
 The same reader can run directly on the original DAD account:
 
@@ -813,13 +819,23 @@ closed.
 
 ## Focused native acceptance
 
-Manually dispatch **Unity Tests** with `acceptance` set to `sentinel`, `intmap`, or `all`.
-The default is `none`. The selected normal test modes still run; acceptance adds work under the
-same organization license lease. The licensed workflow retains its static four-version matrix;
-`unity-version` validates the requested version but does not reduce those jobs.
+Manual **Unity Tests** runs use `acceptance: none` by default. Selecting an extra
+campaign keeps the normal test modes on the shared Windows pool and includes
+Standalone. Set `unity-version` to select one supported editor. Leave it empty to
+run the full matrix.
+
+- `sentinel`, `serialization` and `nullableconsumer` share the normal job's license.
+  The nullable consumer runs on the pinned floor and latest editor only.
+- `intmap`, `wproto`, `borrowed` and `all` run in a separate job per eligible
+  version on `ELI-MACHINE`. Each job requires the `fast` label, verifies the
+  machine name, acquires its own organization lock and confirms license cleanup.
+  The borrowed-buffer preflight checks allocation and clock controls.
+  The `all` campaign includes IntMap, Sentinel and serialization checks.
+  Select `wproto`, `borrowed` or `nullableconsumer` separately.
+
 Artifacts named `unity-<version>-acceptance` contain separate result directories and a summary.
-Each requested test, verification, credential redaction and upload must succeed. These optional
-runs are separate from the benchmark dispatch and release export workflows.
+Each requested test, verification, credential redaction and upload must succeed.
+These manual runs do not publish the weekly benchmark tables.
 
 For the frozen seven-family WProto synthetic baseline, dispatch **Unity Tests** on the feature
 branch with `acceptance: wproto` and `test-mode: standalone`. No pull request is required. This
