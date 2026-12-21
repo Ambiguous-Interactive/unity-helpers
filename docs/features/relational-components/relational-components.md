@@ -428,6 +428,10 @@ Measured on 2026-12-16 UTC in Unity 6000.6.0f1 PlayMode on Windows (ELI-MACHINE)
 
 <!-- BENCHMARK_TABLE_END: relational-assignment-throughput -->
 
+The [current benchmark report](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/baseline-tests-performance.md#current-benchmark-measurements)
+links to the source run and identifies the measured commit. Check that run for editor
+exit warnings and profile your own scene on the target device before choosing an approach.
+
 ## Recipes
 
 - UI hierarchy references

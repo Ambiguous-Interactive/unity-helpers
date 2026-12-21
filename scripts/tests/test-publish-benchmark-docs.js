@@ -79,6 +79,8 @@ test("complete measurements publish all values with provenance while baseline re
     "6000.6.0f1",
     "playmode",
     "Single aggregate",
+    "complete NUnit results",
+    "editor exit warnings",
     "Historical results stay intact.",
     "Acceptance policy stays intact.",
     "https://github.com/wallstop/unity-helpers/blob/main/perf-results/" + file

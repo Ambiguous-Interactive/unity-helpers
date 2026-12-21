@@ -22,10 +22,13 @@ Published: 2026-12-21T00:42:55.022Z
 Source: [Unity Benchmarks run](https://github.com/Ambiguous-Interactive/unity-helpers/actions/runs/49776348116), attempt 1.
 Measured commit: `13e10783d7a47fd20ec294dd690a8f1c158a4458`.
 
-These are measured results from the latest complete successful benchmark run. Single
-aggregates are recorded values, not sampled medians. Distribution rows retain the reported
-median and sample count. Missing counters are unavailable, never zero. These measurements
-do not seed the acceptance baseline or establish calibrated optimization acceptance.
+This report uses the complete NUnit results from the linked PlayMode job. Check the run
+for editor exit warnings. Unity can report a native error even when the test runner
+records completion.
+
+Each single aggregate is one recorded value. Distribution rows retain the reported
+median and sample count. A missing counter means its value was unavailable.
+Publishing these measurements leaves the acceptance baseline unchanged.
 
 Raw NUnit evidence: [results-6000.6.0f1-playmode.xml](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/perf-results/results-6000.6.0f1-playmode.xml).
 

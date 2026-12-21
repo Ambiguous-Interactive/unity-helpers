@@ -109,10 +109,13 @@ function renderMeasurements(metrics, provenance, expectedFiles) {
     `Source: [Unity Benchmarks run](${provenance.runUrl}), attempt ${provenance.runAttempt}.`,
     `Measured commit: \`${provenance.commit}\`.`,
     "",
-    "These are measured results from the latest complete successful benchmark run. Single",
-    "aggregates are recorded values, not sampled medians. Distribution rows retain the reported",
-    "median and sample count. Missing counters are unavailable, never zero. These measurements",
-    "do not seed the acceptance baseline or establish calibrated optimization acceptance.",
+    "This report uses the complete NUnit results from the linked PlayMode job. Check the run",
+    "for editor exit warnings. Unity can report a native error even when the test runner",
+    "records completion.",
+    "",
+    "Each single aggregate is one recorded value. Distribution rows retain the reported",
+    "median and sample count. A missing counter means its value was unavailable.",
+    "Publishing these measurements leaves the acceptance baseline unchanged.",
     "",
     "Raw NUnit evidence: " +
       expectedFiles
