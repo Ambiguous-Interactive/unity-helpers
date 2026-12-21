@@ -312,10 +312,10 @@ measured catalogue loading at 0.11 → 0.59 ms, a tiny scan at 4.09 → 49.90 ms
 these observations do not establish Windows, full-job or statistically significant
 improvements. The owned Windows writer-sharing control requires Windows CI.
 
-Windows tool validation runs metadata and process-orchestration suites in two isolated
-phases, with at most two phases active. Each retains a ten-minute job limit. The
-`Assembly tools (Windows)` aggregate requires both phases to succeed; cancellation,
-skips and failures cannot pass it. All previously selected suites remain registered.
+Windows tool validation runs up to four jobs in parallel. The two longest pytest commands
+run in their own jobs, `metadata-validation` and `process-orchestration`. The remaining checks
+run in `metadata` and `orchestration`. Each job has a 15-minute limit. The
+`Assembly tools (Windows)` gate requires all four jobs to succeed.
 
 Unity 6 projects that seed scripting defines also select the legacy Input Manager
 used by their generated package manifest. The generation fingerprint includes this
