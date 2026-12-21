@@ -1308,6 +1308,35 @@ if (DurableFile.TryReadAllBytes(savePath, out PooledArray<byte> lease, out Excep
 }
 ```
 
+The default uses `ArrayPool<byte>.Shared`. Reuse varies by runtime. On Linux Mono,
+repeated reads just above 1 MiB allocated a fresh buffer each time. For large saves,
+create a pool once and pass it to each read. This example retains at most one returned
+array per size bucket, with a largest bucket of 4 MiB.
+
+```csharp
+using System.Buffers;
+
+ArrayPool<byte> pool = ArrayPool<byte>.Create(4 * 1024 * 1024, maxArraysPerBucket: 1);
+foreach (string path in savePaths)
+{
+    if (DurableFile.TryReadAllBytes(path, pool, out PooledArray<byte> lease, out Exception error))
+    {
+        using (lease)
+        {
+            LoadSave(lease.array.AsSpan(0, lease.length));
+        }
+    }
+}
+```
+
+Larger files and simultaneous leases can still allocate additional buffers. Keep the pool
+available until all leases are disposed. Never access the bytes after disposal. An empty
+file skips the rent. If a read fails after renting, the reader attempts to return the
+buffer once and gives you no lease. After a successful read, if a custom pool throws
+from `Return`, the first call to `Dispose` propagates that exception. Later calls on the
+lease or its copies never retry the return. Custom pools must avoid calling `DurableFile`
+from `Rent`, which runs under the path gate.
+
 The read holds the same-path gate until its file handle closes. Other DurableFile writes on
 that path can proceed while the caller retains the buffer. A detected length change fails
 the read. An external writer that can modify the file in place may still change bytes

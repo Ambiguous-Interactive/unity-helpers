@@ -8,6 +8,7 @@
 namespace WallstopStudios.UnityHelpers.Core.Helper
 {
     using System;
+    using System.Buffers;
     using System.Collections.Generic;
     using System.IO;
     using System.Runtime.CompilerServices;
@@ -320,6 +321,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// failure. External in-place writers can still change
         /// bytes while the stream is open on platforms that permit them. Read only the logical
         /// <see cref="PooledArray{T}.length"/> bytes and dispose the lease after use.
+        /// The shared pool may allocate on every read, as observed above 1 MiB on Linux Mono.
+        /// Supply a bounded pool to control retention across repeated large reads.
         /// </remarks>
         /// <param name="path">The path of a file with a known length.</param>
         /// <param name="contents">The owned buffer on success; default on failure.</param>
@@ -331,17 +334,47 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             out Exception error
         )
         {
+            return TryReadAllBytes(path, ArrayPool<byte>.Shared, out contents, out error);
+        }
+
+        /// <summary>Reads a file into a buffer rented from the caller's pool.</summary>
+        /// <remarks>
+        /// Reads one open handle and fails on a detected length change. An empty file needs no rent.
+        /// Reuse a pool created with <see cref="ArrayPool{T}.Create(int, int)"/> to bound retention.
+        /// The pool controls retention. Rent runs under the path gate and must
+        /// not reenter DurableFile. A failed read attempts to return its buffer once.
+        /// </remarks>
+        /// <param name="path">The path of a file with a known length that fits in a byte array.</param>
+        /// <param name="pool">The pool to rent from and return to. Must remain usable until disposal.</param>
+        /// <param name="contents">On success, read only <see cref="PooledArray{T}.length"/> bytes and dispose the lease. Default on failure.</param>
+        /// <param name="error">The failure when this returns false; null otherwise.</param>
+        /// <returns>True when the complete file was read.</returns>
+        public static bool TryReadAllBytes(
+            string path,
+            ArrayPool<byte> pool,
+            out PooledArray<byte> contents,
+            out Exception error
+        )
+        {
             if (string.IsNullOrWhiteSpace(path))
             {
                 contents = default;
                 error = new ArgumentException("A source path is required.", nameof(path));
                 return false;
             }
+            if (pool == null)
+            {
+                contents = default;
+                error = new ArgumentNullException(nameof(pool));
+                return false;
+            }
 
-            PooledArray<byte> rental = default;
+            byte[] rented = null;
+            Exception failure = null;
             try
             {
                 path = NormalizePath(path);
+                int length;
                 using (EnterGate(path))
                 {
                     using FileStream stream = OpenReadSnapshot(path, useAsync: false);
@@ -353,47 +386,52 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                         return false;
                     }
 
-                    int length = (int)fileLength;
-                    rental = SystemArrayPool<byte>.Get(length, out byte[] buffer);
-                    int offset = 0;
-                    while (offset < length)
+                    length = (int)fileLength;
+                    if (0 < length)
                     {
-                        int read = stream.Read(buffer, offset, length - offset);
-                        if (read == 0)
-                        {
-                            contents = default;
-                            error = new EndOfStreamException(
-                                "The file ended before its original length."
-                            );
-                            return false;
-                        }
-                        offset += read;
+                        rented = pool.Rent(length);
                     }
-                    int nextByte = stream.ReadByte();
-                    if (0 <= nextByte)
-                    {
-                        contents = default;
-                        error = new IOException("The file grew while it was being read.");
-                        return false;
-                    }
+                    failure = ReadSnapshotBytes(stream, rented, length);
                 }
 
-                PooledArray<byte> result = rental;
-                rental = default;
-                contents = result;
-                error = null;
-                return true;
+                if (failure == null)
+                {
+                    Action<byte[]> returnBuffer = null;
+                    if (rented != null && pool != ArrayPool<byte>.Shared)
+                    {
+                        ArrayPool<byte> owner = pool;
+                        returnBuffer = array => owner.Return(array);
+                    }
+                    byte[] buffer = rented ?? Array.Empty<byte>();
+                    PooledArray<byte> result = new(buffer, length, returnBuffer);
+                    rented = null;
+                    contents = result;
+                    error = null;
+                    return true;
+                }
             }
-            catch (Exception failure)
+            catch (Exception readFailure)
             {
-                contents = default;
-                error = failure;
-                return false;
+                failure = readFailure;
             }
             finally
             {
-                rental.Dispose();
+                if (rented != null)
+                {
+                    try
+                    {
+                        pool.Return(rented);
+                    }
+                    catch (Exception returnFailure)
+                    {
+                        failure = new AggregateException(failure, returnFailure);
+                    }
+                }
             }
+
+            contents = default;
+            error = failure;
+            return false;
         }
 
         /// <summary>
@@ -2874,6 +2912,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             int hash = StringComparer.OrdinalIgnoreCase.GetHashCode(path);
             return hash.PositiveMod(GateCount);
+        }
+
+        private static Exception ReadSnapshotBytes(FileStream stream, byte[] buffer, int length)
+        {
+            int offset = 0;
+            while (offset < length)
+            {
+                int read = stream.Read(buffer, offset, length - offset);
+                if (read == 0)
+                {
+                    return new EndOfStreamException("The file ended before its original length.");
+                }
+                offset += read;
+            }
+            int nextByte = stream.ReadByte();
+            return 0 <= nextByte ? new IOException("The file grew while it was being read.") : null;
         }
 
         private static FileStream OpenCopySourceStream(

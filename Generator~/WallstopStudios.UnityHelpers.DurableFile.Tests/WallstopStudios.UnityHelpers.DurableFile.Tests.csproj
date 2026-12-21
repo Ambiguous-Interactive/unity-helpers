@@ -21,6 +21,14 @@
     />
     <Compile Include="../../Runtime/Core/Helper/DurableFileSync.cs" Link="DurableFileSync.cs" />
     <Compile
+      Include="../../Tests/Runtime/Helper/DurableFileReadTests.cs"
+      Link="DurableFileReadTests.cs"
+    />
+    <Compile
+      Include="../../Tests/Runtime/Utils/BorrowedBufferTrackingPool.cs"
+      Link="BorrowedBufferTrackingPool.cs"
+    />
+    <Compile
       Include="../../Tests/Runtime/Helper/DurableFileCompareExchangeTests.cs"
       Link="DurableFileCompareExchangeTests.cs"
     />
