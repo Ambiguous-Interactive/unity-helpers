@@ -73,7 +73,9 @@
  *        "Foo took 12.34 ms"
  *        "Bar: 1234 ns"
  *        "Baz elapsed 0.50s"
- *    We key on the documented regex TIMING_LINE_RE below: a label, then a
+ *    Sample records carry a batch count followed by ns=<duration>. Use the
+ *    duration and retain the scenario and round as the label. Other lines
+ *    use the documented regex TIMING_LINE_RE below: a label, then a
  *    number, then a recognized time unit (ns|us|µs|ms|s) at a word boundary.
  *    These become sampleGroup = "<label>" with the parsed unit + median.
  *    Markdown table rows are matched FIRST and excluded from this fallback so a
@@ -101,6 +103,8 @@ const path = require("path");
 // it matches "Foo took 12.34 ms", "Bar: 1,234 ns", "Baz elapsed 0.5s".
 const TIMING_LINE_RE =
   /^(?<label>.*?\S)\s*[:=]?\s*(?<value>[-+]?\d[\d,]*(?:\.\d+)?)\s*(?<unit>ns|us|µs|ms|s)\b/i;
+const SAMPLE_LINE_RE =
+  /^(?<label>\S+-sample\s+.+?)\s+batch=\d+\s+ns=(?<value>\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s|$)/;
 
 // File name like results-6000.3.16f1-playmode.xml -> { version, mode }.
 const RESULT_FILE_RE = /^results-(?<version>.+?)-(?<mode>editmode|playmode)\.xml$/i;
@@ -273,14 +277,18 @@ function splitDataRow(line) {
 
 // Parse a unit out of a column header. "Optimized ProtoEquals (ms)" -> "ms";
 // "Size (bytes)" -> "bytes"; "Speedup" -> null.
+const HEADER_UNIT = /\((ns|us|µs|ms|s|sec|bytes?|b|kb|mb|gb|ops\/s|%|ms,\s*KB)\)\s*$/i;
 function unitFromHeader(header) {
-  const match = header.match(/\(([^)]+)\)\s*$/);
-  return match ? match[1].trim() : null;
+  const match = header.match(HEADER_UNIT);
+  if (match) {
+    return match[1];
+  }
+  return /\bOps\/s$/i.test(header) ? "ops/s" : null;
 }
 
 // Strip the trailing "(...)" unit annotation from a header to get a clean label.
 function headerLabel(header) {
-  return header.replace(/\s*\([^)]*\)\s*$/, "").trim();
+  return header.replace(HEADER_UNIT, "").trim();
 }
 
 // Parse the leading numeric value out of a markdown cell. Handles thousands
@@ -336,6 +344,10 @@ function metricsFromMarkdownTables(lines, context, consumedLineSet) {
 
     // First column is the row label; the rest are metric columns.
     for (let r = i + 2; r < lines.length; r++) {
+      if (lines[r].startsWith("WPROTO_WARM_SAMPLES ")) {
+        consumedLineSet.add(r);
+        continue;
+      }
       const rowCells = splitDataRow(lines[r]);
       if (!rowCells || isDividerRow(rowCells)) {
         break; // table ended
@@ -343,21 +355,27 @@ function metricsFromMarkdownTables(lines, context, consumedLineSet) {
       consumedLineSet.add(r);
       const rowLabel = rowCells[0] || `row${r}`;
       for (let c = 1; c < headerCells.length && c < rowCells.length; c++) {
-        const parsed = parseCell(rowCells[c]);
-        if (!parsed) {
-          continue;
-        }
         const header = headerCells[c];
-        const unit = unitFromHeader(header) || parsed.suffixUnit;
         const columnLabel = headerLabel(header);
         const sampleGroup = section
           ? `${section} / ${headerCells[0]} / ${rowLabel} / ${columnLabel}`
           : `${rowLabel} / ${columnLabel}`;
-        metrics.push(makeMetric(context, sampleGroup, unit, parsed.value));
+        const rate = section && /^SpatialTree[23]D Benchmarks - /.test(section);
+        const units = unitFromHeader(header)?.split(/,\s*/) ?? [rate ? "ops/s" : null];
+        const values = units.length === 1 ? [rowCells[c]] : rowCells[c].split(/,\s+/);
+        if (values.length !== units.length) {
+          continue;
+        }
+        for (const [index, value] of values.entries()) {
+          const parsed = parseCell(value);
+          if (parsed) {
+            metrics.push(
+              makeMetric(context, sampleGroup, units[index] || parsed.suffixUnit, parsed.value)
+            );
+          }
+        }
       }
     }
-    // Continue scanning AFTER this table for additional tables in the same log.
-    i = i; // (loop increments i; tables can be adjacent)
   }
   return metrics;
 }
@@ -369,13 +387,17 @@ function metricsFromTimingLines(lines, context, consumedLineSet) {
     if (consumedLineSet.has(i)) {
       continue;
     }
-    const line = lines[i];
-    // Skip lines that are clearly markdown table rows (defensive; tables are
-    // handled above) so we never double-count.
-    if (line.trim().startsWith("|") || line.trim().startsWith("<")) {
+    const line = lines[i].trim();
+    if (
+      line.startsWith("|") ||
+      line.startsWith("<") ||
+      line.startsWith("[uh-test-stream]") ||
+      line.startsWith("WPROTO_CLOCK_CONTROL ")
+    ) {
       continue;
     }
-    const match = line.match(TIMING_LINE_RE);
+    const sample = /^\S+-sample\s/.test(line);
+    const match = line.match(sample ? SAMPLE_LINE_RE : TIMING_LINE_RE);
     if (!match || !match.groups) {
       continue;
     }
@@ -384,7 +406,9 @@ function metricsFromTimingLines(lines, context, consumedLineSet) {
     if (!Number.isFinite(value) || label === "") {
       continue;
     }
-    metrics.push(makeMetric(context, label, normalizeUnit(match.groups.unit), value));
+    metrics.push(
+      makeMetric(context, label, sample ? "ns" : normalizeUnit(match.groups.unit), value)
+    );
   }
   return metrics;
 }
@@ -508,6 +532,9 @@ function inferFromFileName(filePath) {
 function extractFromXml(xml, defaults) {
   const metrics = [];
   forEachTestCase(xml, (attrText, body) => {
+    if (readAttr(attrText, "result") !== "Passed") {
+      return;
+    }
     const test = readAttr(attrText, "fullname") || readAttr(attrText, "name") || "Unknown";
     const context = {
       test,
@@ -654,6 +681,78 @@ function runSelfTest() {
     "free-form 'Sort took 12.34 ms' must parse"
   );
 
+  const samples = extractFromXml(
+    [
+      '<test-case fullname="Samples" result="Passed"><output><![CDATA[',
+      "[uh-test-stream] Passed Samples (0.27s)",
+      "WPROTO_CLOCK_CONTROL requested=20ms measured=20.4559ms frequency=10000000",
+      "intmap-clear-sample hint=64 round=0 batch=1048576 ns=43.663787841796875",
+      "relational-child-sample round=1 batch=4096 ns=4238.159 unity=6000.6.0f1",
+      "invalid-sample round=2 batch=1000 ns=missing",
+      "| Construction | Tree (Balanced) | Tree (Unbalanced) |",
+      "| --- | --- | --- |",
+      "| Build | 123 | 456 |",
+      "]]></output></test-case>",
+      ...["Failed", "Skipped", "Inconclusive"].map(
+        (result) => `<test-case result="${result}"><output>Sort took 8 ms</output></test-case>`
+      )
+    ].join("\n"),
+    { unityVersion: "6000.6.0f1", testMode: "playmode" }
+  );
+  assert(samples.length === 4, "only passed measurements belong in benchmark results");
+  assert(
+    findMetric(samples, "intmap-clear-sample hint=64 round=0")?.median === 43.663787841796875 &&
+      findMetric(samples, "relational-child-sample round=1")?.median === 4238.159,
+    "sample durations must come from ns, not batch size"
+  );
+  assert(
+    findMetric(samples, "Build / Tree (Balanced)")?.unit === null &&
+      findMetric(samples, "Build / Tree (Unbalanced)")?.median === 456,
+    "tree construction variants identify distinct columns, not units"
+  );
+
+  const mixed = extractFromXml(
+    [
+      '<test-case fullname="Warm" result="Passed"><output><![CDATA[',
+      "| Payload | Serialize (ns) | Size (bytes) |",
+      "| --- | --- | --- |",
+      "WPROTO_WARM_SAMPLES Serialize Small {}",
+      "| Small | 375.44 | 12 |",
+      "WPROTO_WARM_SAMPLES Serialize Large {}",
+      "| Large | 5533.36 | 8877 |",
+      "",
+      "| Scenario | Relational Ops/s |",
+      "| --- | --- |",
+      "| Assignment | 565,673 |",
+      "",
+      "| Payload | Classic (ms, KB) |",
+      "| --- | --- |",
+      "| Small | 1,225, 1,300 |",
+      "Round 1: 90us = 100 ops",
+      "invalid-sample round=2 batch=1000 ns=missing someTime=8ms",
+      "]]></output></test-case>"
+    ].join("\n"),
+    { unityVersion: "6000.6.0f1", testMode: "playmode" }
+  );
+  assert(
+    findMetric(mixed, "Small / Serialize")?.median === 375.44 &&
+      findMetric(mixed, "Large / Size")?.median === 8877,
+    "recorded warm samples between rows must not truncate the table"
+  );
+  assert(
+    build.unit === "ops/s" && findMetric(mixed, "Assignment / Relational Ops/s")?.unit === "ops/s",
+    "construction and assignment throughput are rates"
+  );
+  assert(
+    mixed.some((row) => row.unit === "ms" && row.median === 1225) &&
+      mixed.some((row) => row.unit === "KB" && row.median === 1300),
+    "combined cells carry separate time and memory readings"
+  );
+  assert(
+    mixed.length === 8 && findMetric(mixed, "Round 1")?.median === 90,
+    "ordinary timing lines must parse without inferring a duration from a malformed sample"
+  );
+
   // No metric should be double-counted from the table via the timing-line path.
   const buildDupes = metrics.filter(
     (m) => m.sampleGroup === "SpatialTree2D Benchmarks - Tiny / Construction / Build / RTree"
@@ -744,7 +843,7 @@ function runSelfTest() {
   );
 
   process.stdout.write(
-    `extract-perf-metrics self-test passed (${metrics.length + perfMetrics.length} metrics across fixtures).\n`
+    `extract-perf-metrics self-test passed (${metrics.length + samples.length + mixed.length + scoped.length + perfMetrics.length} metrics across fixtures).\n`
   );
   return 0;
 }
