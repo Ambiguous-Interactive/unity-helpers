@@ -452,10 +452,10 @@
     "test:agent-check": "uv run --quiet --project scripts/python~ --locked pytest scripts/tests/test_agent_check.py -q"
   },
   "devDependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "cspell": "10.7.0",
     "markdownlint-cli": "0.50.1",
-    "oxfmt": "0.82.0",
+    "oxfmt": "0.83.0",
     "smol-toml": "1.9.1"
   },
   "overrides": {
