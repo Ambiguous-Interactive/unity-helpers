@@ -141,7 +141,7 @@ jobs:
         # is an upgrade to the inventory lookup, and the unreadable-inventory
         # guard below is what decides whether the run can proceed.
         continue-on-error: true
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
         with:
           # The retained App ID is an accepted JWT issuer for this pinned action.
           client-id: ${{ secrets.BUILD_LOCK_READER_APP_ID }}
