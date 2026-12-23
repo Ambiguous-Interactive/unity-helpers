@@ -169,6 +169,12 @@ def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> Non
         "Queries run 10-100x\nfaster.",
         "Lookups are `1.5x` faster.",
         "Lookup took `3 ms`.",
+        "`Run(10s) mean(12 ms)`",
+        "`Run(10s) took 5.1 ms`",
+        "`Lookup took 5.1 ms`",
+        "`Math.Max(1, Math.Round(2.5))` took 5 ms.",
+        "<code>Run(10s) mean(12 ms)</code>",
+        "<pre>median(12ms)</pre>",
         "<pre>Lookup took 12 ms.</pre>",
     ],
 )
@@ -195,6 +201,10 @@ def test_hand_entered_claim_in_nested_guide_reports_its_line(tmp_path: Path, cla
         "`Rel`/`Manual`",
         "<code>Time (ms)</code>",
         "<code>Time(ms)</code>",
+        "<code>Cost(ms)</code>",
+        "`Cost(ms)`",
+        "<code>Lookup2D(ms)</code>",
+        "`P95Cost(ns)`",
     ],
 )
 def test_unitless_data_in_measurement_columns_fails(tmp_path: Path, header: str) -> None:
@@ -249,6 +259,10 @@ def test_html_measurement_columns_distinguish_code_samples_from_values(
         "Run(10s)",
         "var timeout = TimeSpan.FromSeconds(2);",
         "Task.Delay(TimeSpan.FromSeconds(2));",
+        "Math.Max(1, Math.Round(2.5))",
+        "var ms = Max(1, 2);",
+        "Task.FromResult&lt;int&gt;(2)",
+        "TimeSpan.FromSeconds(1).Add(TimeSpan.FromSeconds(2))",
     ):
         page(tmp_path, OTHER, table.format(example))
         check_feature_docs(tmp_path, TABLE)
@@ -259,12 +273,33 @@ def test_html_measurement_columns_distinguish_code_samples_from_values(
         "&lt;1 ms",
         "≈1.2 ms",
         "mean: 5.1",
+        "Latency(12.5 ms)",
+        "Throughput(500 ops/s)",
+        "Speedup(1.5x)",
+        "Run(10s) mean(12 ms)",
+        "Median(12.5)",
+        "Max(12 ms)",
+        "p95(12)",
         "Run(10s) took 5.1 ms",
         "12.5 <span>Task.Delay(2)</span>",
     ):
         page(tmp_path, OTHER, table.format(measurement))
         with pytest.raises(ValueError, match=rf"{OTHER}:1: .*benchmark"):
             check_feature_docs(tmp_path, TABLE)
+
+
+def test_inline_timing_column_allows_source_expressions(tmp_path: Path) -> None:
+    page(tmp_path, GUIDE, REGION)
+    page(
+        tmp_path,
+        OTHER,
+        "| Time (ms) |\n| --- |\n"
+        "| `var ms = Max(1, 2);` |\n"
+        "| `var task = Task.FromResult<int>(2);` |\n"
+        "| `new List<int>(4)` |\n"
+        "| `var count = 42;` |",
+    )
+    check_feature_docs(tmp_path, TABLE)
 
 
 def test_directory_access_failure_prevents_sync(

@@ -66,6 +66,8 @@ MEASUREMENT = re.compile(
     r"\b(?:ran|runs?|finished|completed|ended|measured|elapsed)\s+(?:for|after)\s*$",
     re.IGNORECASE,
 )
+CALL_OR_PAREN = re.compile(r"(?<![\w.])(\.?[A-Za-z_][\w.]*)(?:<[\w.,?\[\] ]+>)?\(|[()]")
+STATISTIC = re.compile(r"\b(?:mean|median|avg|average|min|max|p\d{1,3})\b", re.IGNORECASE)
 URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 
 
@@ -82,11 +84,45 @@ def _is_setting(text: str, claim: re.Match[str]) -> bool:
     )
 
 
+def _without_calls(text: str) -> str:
+    # Keep labels like mean(12 ms) and ignore arguments even in nested API examples.
+    parts: list[str] = []
+    cursor = 0
+    tokens = CALL_OR_PAREN.finditer(text)
+    for call in tokens:
+        name = call[1]
+        if not name or METRIC_HEADER.fullmatch(name):
+            continue
+        depth = 1
+        for token in tokens:
+            depth += -1 if token[0] == ")" else 1
+            if depth == 0:
+                break
+        else:
+            break  # Leave an incomplete expression visible to the timing checks.
+        arguments = text[call.end() : token.start()]
+        if not re.search(r"\d", arguments):
+            continue
+        if STATISTIC.fullmatch(name) and (
+            re.fullmatch(QUANTITY, arguments.strip()) or CLAIM.search(arguments)
+        ):
+            continue
+        parts.append(text[cursor : call.start()])
+        cursor = token.end()
+        parts.append(" " + "\n" * arguments.count("\n"))
+    parts.append(text[cursor:])
+    return "".join(parts)
+
+
 def _code_prose(text: str) -> str:
     # Preserve metrics and split headings like `Rel`/`Manual` without scanning sample expressions.
+    if "(" in text:
+        text = _without_calls(text)
     if (
-        re.match(r"[~.\d]", text)
+        re.match(r"[~.\d]", text.lstrip())
+        or CLAIM.search(text)
         or METRIC_HEADER.fullmatch(text)
+        or ("(" in text and (METRIC_HEADER.search(text) or STATISTIC.search(text)))
         or text.casefold() in {"main", "baseline", "rel", "relational", "manual"}
     ):
         return text
@@ -173,13 +209,7 @@ class _RawHtml(HTMLParser):
             # Syntax highlighting and line breaks can split one call across several callbacks.
             sample = "".join(self.code)
             self.code.clear()
-            # Remove only calls with numeric arguments. Keep Time(ms) and adjacent measurements.
-            sample = re.sub(
-                r"(?<![\w.])[A-Za-z_][\w.]*\([^()\d]*\d[^()]*\)",
-                lambda call: " " + "\n" * call[0].count("\n"),
-                sample,
-            )
-            self._append(sample)
+            self._append(_without_calls(sample))
 
     def handle_data(self, data: str) -> None:
         if "code" in self.containers or "pre" in self.containers:
