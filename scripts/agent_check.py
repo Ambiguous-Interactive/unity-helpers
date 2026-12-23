@@ -145,7 +145,7 @@ class Selection(TypedDict):
     omitted: list[str]
 
 
-def changed_files(base: str, cwd: Path = ROOT) -> list[str]:
+def changed_files(base: str, cwd: Path = ROOT, *, committed_only: bool = False) -> list[str]:
     if not base or base.startswith("-"):
         raise ValueError("An explicit base revision is required")
     git = shutil.which("git")
@@ -168,14 +168,18 @@ def changed_files(base: str, cwd: Path = ROOT) -> list[str]:
             raise ValueError("Affected inventory timed out") from error
 
     revision = query(["rev-parse", "--verify", f"{base}^{{commit}}"]).strip()
-    commands = [
-        ["diff", "--name-only", "--no-renames", "-z", f"{revision}...HEAD", "--"],
-        ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"],
-        ["ls-files", "--others", "--exclude-standard", "-z"],
-    ]
-    # Overlap the read-only working tree scans on shared filesystems.
-    with ThreadPoolExecutor(max_workers=len(commands)) as executor:
-        inventories = list(executor.map(query, commands))
+    committed = ["diff", "--name-only", "--no-renames", "-z", f"{revision}...HEAD", "--"]
+    if committed_only:
+        inventories = [query(committed)]
+    else:
+        commands = [
+            committed,
+            ["diff", "--name-only", "--no-renames", "-z", "HEAD", "--"],
+            ["ls-files", "--others", "--exclude-standard", "-z"],
+        ]
+        # Overlap the read-only working tree scans on shared filesystems.
+        with ThreadPoolExecutor(max_workers=len(commands)) as executor:
+            inventories = list(executor.map(query, commands))
     return sorted(
         {file for inventory in inventories for file in inventory.split("\0") if file},
         key=lambda file: file.encode("utf-16-be", errors="surrogatepass"),

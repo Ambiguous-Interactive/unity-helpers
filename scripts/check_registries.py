@@ -305,7 +305,8 @@ def main(argv: list[str] | None = None) -> int:
             checks = affected_checks(checks_for(registry), arguments[2:], direct_inputs_only=True)
             print(json.dumps([check.id for check in checks]))
             return 0
-        if "--ci" in arguments:
+        ci = "--ci" in arguments
+        if ci:
             arguments.remove("--ci")
             if "--base" in arguments or "--files" in arguments:
                 raise ValueError("--ci cannot be combined with explicit source selection")
@@ -356,7 +357,8 @@ def main(argv: list[str] | None = None) -> int:
             del arguments[index : index + 2]
             from agent_check import changed_files
 
-            selected_files = changed_files(base)
+            # Runner setup files must not change the partition between PR shards.
+            selected_files = changed_files(base, committed_only=ci)
             checks = affected_checks(checks, selected_files)
             if not checks:
                 print("Not applicable: no affected checks selected; no validation performed.")
