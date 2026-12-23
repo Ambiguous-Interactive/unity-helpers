@@ -52,7 +52,7 @@ CLAIM = re.compile(
     rf"{FACTOR}\s*(?:faster|slower|quicker|cheaper|{SPEED}|as\s+(?:fast|slow)|"
     rf"[\w-]+\s+throughput|of\s+(?:the\s+)?(?:former|prior|previous|original|baseline)\s+{ELAPSED_TIME}|"
     rf"the\s+(?:cost|speed|{ELAPSED_TIME})|(?:more|less)\s+expensive|"
-    rf"{CHANGE}\s+in\s+{TIMING}|{TIMING}\s+{CHANGE}|"
+    rf"{CHANGE}\s+in\s+(?P<metric>{TIMING})|{TIMING}\s+{CHANGE}|"
     rf"(?:higher|lower|more|less)\s+(?:throughput|latency|{ELAPSED_TIME}))\b)"
     rf"|\btook\s+(?:about\s+)?{QUANTITY}\s*{FACTOR}\s+(?:longer|shorter)\b"
     rf"|\b(?:took|takes?)\s+(?:about\s+)?{QUANTITY}\s*(?:times|[x\u00d7])\s+"
@@ -73,6 +73,9 @@ METRIC_HEADER = re.compile(
 SETTING_HEADER = re.compile(rf"\b{SETTING_LABEL}\b", re.IGNORECASE)
 HEADER_NOTE = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 CONTROL_LABEL = re.compile(rf"\b{TIME_CONTROL}\b{UNIT_LABEL}", re.IGNORECASE)
+CONTROL_INSTRUCTION = re.compile(
+    r"(?:^|[.!?:;])\s*(?:use|apply|set|choose|select)\s+(?:an?\s+)?$", re.IGNORECASE
+)
 BEFORE_SETTING = re.compile(
     rf"\b{SETTING_LABEL}\b{UNIT_LABEL}\s*(?:is|of|accepts|below|for|to|lasts)?\s*[:=(]?\s*$",
     re.IGNORECASE,
@@ -94,7 +97,13 @@ URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
 
 def _is_setting(text: str, claim: re.Match[str]) -> bool:
     if not (claim["duration"] or claim["unit_first"]):
-        return False
+        # In "Use 50% of the time offset the designer configured", the control is
+        # the object of the instruction. Only exempt the control at this figure.
+        return bool(
+            CONTROL_INSTRUCTION.search(text, 0, claim.start())
+            and (not claim["metric"] or claim["metric"].casefold() == "time")
+            and CONTROL_LABEL.match(text, claim.end() - len("time"))
+        )
     before = text[: claim.start()]
     after = text[claim.end() :]
     return bool(

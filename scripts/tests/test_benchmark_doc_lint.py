@@ -128,6 +128,11 @@ def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> Non
         "At half time scale we measured a 30% reduction in latency.",
         "A 30% reduction in time offset the higher startup cost.",
         "Using 50% of the former time offsets the setup cost.",
+        "Changes that use 50% of the original time offset the higher startup cost.",
+        "Use 2x the time to complete the benchmark.",
+        "Use 50% of the former time. Check the time offset.",
+        "Use a 30% reduction in measured load time offset by extra allocations as the baseline.",
+        "Use a 30% reduction in median lookup time offset by larger tables as the baseline.",
         "A 20% decrease in time offsets an initial delay.",
         "A 15% reduction in time scales with input size.",
         "Using 50% of the original time scales linearly with input size.",
@@ -386,7 +391,12 @@ def test_control_before_a_claim_reports_the_measurement(tmp_path: Path) -> None:
     for setting in (
         "Use 50% of the original time scale with this effect",
         "Use 25% less time offset this frame",
+        "Use 50% of the original time offset the designer configured",
+        "Check the animation. Apply 2x the time offsets a designer specified",
+        "Apply a 30% reduction in time offset the designer configured",
     ):
+        page(tmp_path, OTHER, f"{setting}.")
+        check_feature_docs(tmp_path, TABLE)
         page(tmp_path, OTHER, f"{setting} for a 12% speedup.")
         with pytest.raises(ValueError, match="12% speedup"):
             check_feature_docs(tmp_path, TABLE)
