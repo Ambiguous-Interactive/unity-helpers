@@ -486,6 +486,7 @@ jobs:
         run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py publish
 
       - name: Refresh benchmark tables from the assembled XML
+        id: sync_tables
         if: ${{ steps.assemble.outputs.complete-matrix == 'true' }}
         run: npm run sync:benchmark-tables
 
@@ -496,8 +497,9 @@ jobs:
         shell: bash
         run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py compare
 
+      # Failed generators can leave the previous run's tracked files in place.
       - name: Retain generated results for recovery
-        if: ${{ steps.assemble.outputs.complete-matrix == 'true' }}
+        if: ${{ !cancelled() && steps.assemble.outputs.complete-matrix == 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: benchmark-publication-${{ github.run_id }}-${{ github.run_attempt }}
@@ -505,8 +507,8 @@ jobs:
             perf-results/${{ env.BENCHMARK_RESULT_FILE }}
             perf-results/${{ env.BENCHMARK_RESULT_FILE }}.meta
             ${{ steps.perf_deltas.outcome == 'success' && env.COMPARISON_FILES || '' }}
-            Tests/PerformanceEvidence/baseline-tests-performance.md
-            docs/features/relational-components/relational-components.md
+            ${{ steps.publish_measurements.outcome == 'success' && 'Tests/PerformanceEvidence/baseline-tests-performance.md' || '' }}
+            ${{ steps.sync_tables.outcome == 'success' && 'docs/features/relational-components/relational-components.md' || '' }}
           if-no-files-found: error
           retention-days: 90
 

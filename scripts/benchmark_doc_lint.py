@@ -97,15 +97,20 @@ def _prose(token: Token) -> str:
     if token.type == "html_block":
         token = MARKDOWN.parseInline(token.content)[0]
     parts: list[str] = []
+    html = _RawHtml(parts) if "<" in token.content else None
+    append = html.handle_data if html else parts.append
     for child in token.children or ():
         if child.type == "text":
-            parts.append(child.content)
+            append(child.content)
         elif child.type in ("softbreak", "hardbreak"):
-            parts.append("\n")
-        elif child.type == "html_inline":
-            parts.append("\n" * child.content.count("\n"))
+            append("\n")
+        elif child.type == "html_inline" and html:
+            html.feed(child.content)
+            append("\n" * child.content.count("\n"))
         elif child.type == "code_inline":
-            parts.append(_code_prose(child.content))
+            append(_code_prose(child.content))
+    if html:
+        html.flush_code()
     return URL.sub(" ", "".join(parts))
 
 
@@ -116,8 +121,10 @@ def _metric_header(text: str) -> bool:
 class _RawHtml(HTMLParser):
     """CommonMark ends an HTML block at a blank line, even inside a hidden element."""
 
-    def __init__(self) -> None:
+    def __init__(self, parts: list[str] | None = None) -> None:
         super().__init__()
+        self.parts = parts
+        self.code: list[str] = []
         self.containers: list[str] = []
         self.metrics: set[int] = set()
         self.column = 0
@@ -161,15 +168,44 @@ class _RawHtml(HTMLParser):
             self.column += 1
             self.text = ""
 
+    def flush_code(self) -> None:
+        if self.code:
+            # Syntax highlighting and line breaks can split one call across several callbacks.
+            sample = "".join(self.code)
+            self.code.clear()
+            # Remove only calls with numeric arguments. Keep Time(ms) and adjacent measurements.
+            sample = re.sub(
+                r"(?<![\w.])[A-Za-z_][\w.]*\([^()\d]*\d[^()]*\)",
+                lambda call: " " + "\n" * call[0].count("\n"),
+                sample,
+            )
+            self._append(sample)
+
     def handle_data(self, data: str) -> None:
+        if "code" in self.containers or "pre" in self.containers:
+            self.code.append(data)
+        else:
+            self._append(data)
+
+    def _append(self, data: str) -> None:
+        if self.parts is not None:
+            self.parts.append(data)
         if "th" in self.containers or "td" in self.containers:
             self.text += data
 
     def handle_endtag(self, tag: str) -> None:
         if tag in ("tr", "thead", "tbody", "tfoot", "table"):
             self._close_cell()
+        if tag in ("th", "td"):
+            self.flush_code()
         if tag in self.containers:
             del self.containers[len(self.containers) - 1 - self.containers[::-1].index(tag) :]
+        if (
+            tag in ("code", "pre")
+            and "code" not in self.containers
+            and "pre" not in self.containers
+        ):
+            self.flush_code()
         if tag == "th" and _metric_header(self.text):
             self.metrics.add(self.column)
         if tag == "td" and self.column in self.metrics and re.search(QUANTITY, self.text):
@@ -240,6 +276,7 @@ def _region(page: str, lines: list[str], tokens: list[Token]) -> tuple[int, int]
                         break
                     line_number += child.content.count("\n")
                 elif child.type in ("softbreak", "hardbreak"):
+                    html.handle_data("\n")
                     line_number += 1
                 elif child.type == "text":
                     html.handle_data(child.content)

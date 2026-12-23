@@ -2,19 +2,23 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPT_DIRECTORY = Path(__file__).resolve().parents[1] / "unity"
+sys.path.insert(0, str(SCRIPT_DIRECTORY.parent))
 sys.path.insert(0, str(SCRIPT_DIRECTORY))
 sys.path.insert(0, str(SCRIPT_DIRECTORY.parent / "ci"))
 
 import benchmark_results  # noqa: E402
 from evaluate_perf_refresh import evaluate_refresh, inventory  # noqa: E402
+from github_expression import evaluate, text  # noqa: E402
 
 EDIT = "results-6000.6.7f1-editmode.xml"
 PLAY = "results-6000.6.7f1-playmode.xml"
@@ -27,6 +31,51 @@ TIMING = """
 </test-run>
 """
 NO_TIMING = '<test-run><test-case fullname="Benchmark.Fixture" result="Passed" /></test-run>'
+
+
+@pytest.mark.parametrize(
+    ("report", "guide", "comparison", "expected_count"),
+    [
+        ("failure", "skipped", "skipped", 2),
+        ("success", "failure", "skipped", 3),
+        ("success", "success", "failure", 4),
+        ("success", "success", "success", 8),
+    ],
+)
+def test_recovery_excludes_stale_files_after_generation_failure(
+    report: str, guide: str, comparison: str, expected_count: int
+) -> None:
+    workflow = SCRIPT_DIRECTORY.parents[1] / ".github/workflows/unity-benchmarks.yml"
+    job = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]["commit-perf-results"]
+    upload = next(s for s in job["steps"] if s["name"] == "Retain generated results for recovery")
+    context = {
+        "env": {**job["env"], "BENCHMARK_RESULT_FILE": PLAY},
+        "steps": {
+            "assemble": {"outputs": {"complete-matrix": "true"}},
+            "publish_measurements": {"outcome": report},
+            "sync_tables": {"outcome": guide},
+            "perf_deltas": {"outcome": comparison},
+        },
+    }
+    assert evaluate(upload["if"], context) is True
+    assert evaluate(upload["if"], {**context, "cancelled": True}) is False
+    assert evaluate(upload["if"], {**context, "steps": {}}) is False
+    paths = re.sub(
+        r"\$\{\{[^}]+\}\}",
+        lambda match: text(evaluate(match[0], context)),
+        upload["with"]["path"],
+    )
+    outputs = [
+        f"perf-results/{PLAY}",
+        f"perf-results/{PLAY}.meta",
+        "Tests/PerformanceEvidence/baseline-tests-performance.md",
+        "docs/features/relational-components/relational-components.md",
+        "perf-results/perf-deltas.json",
+        "perf-results/perf-deltas.json.meta",
+        "perf-results/perf-deltas.md",
+        "perf-results/perf-deltas.md.meta",
+    ]
+    assert sorted(filter(None, paths.splitlines())) == sorted(outputs[:expected_count])
 
 
 @pytest.mark.parametrize(

@@ -467,9 +467,16 @@ test("workflow retains the reviewed files before requesting a narrowly scoped Ap
   const compare = step("Compute perf deltas vs baseline");
   const token = step("Generate benchmark publisher token");
   const pull = step("Open benchmark results pull request");
-  for (const gated of [publish, sync, compare, retain]) {
+  for (const gated of [publish, sync, compare]) {
     assert.equal(gated.if, "${{ steps.assemble.outputs.complete-matrix == 'true' }}");
   }
+  assert.equal(
+    retain.if,
+    "${{ !cancelled() && steps.assemble.outputs.complete-matrix == 'true' }}"
+  );
+  assert.equal(publish.id, "publish_measurements");
+  assert.equal(publish["continue-on-error"], undefined);
+  assert.equal(sync.id, "sync_tables");
   assert.equal(sync.run, "npm run sync:benchmark-tables");
   assert.equal(sync["continue-on-error"], undefined);
   assert.equal(retain.with["if-no-files-found"], "error");
@@ -693,18 +700,6 @@ test("a new App branch proposes only the reviewed files and starts normal checks
   assert.equal(tree.base_tree, input.baseTree);
   const allowed = [...evidence, ...deltas].sort();
   assert.deepEqual(tree.tree.map((entry) => entry.path).sort(), allowed);
-  const recovery = step("Retain generated results for recovery").with.path.replaceAll(
-    "${{ env.BENCHMARK_RESULT_FILE }}",
-    file
-  );
-  const comparison = "${{ steps.perf_deltas.outcome == 'success' && env.COMPARISON_FILES || '' }}";
-  for (const success of [true, false]) {
-    const retained = recovery.replace(comparison, success ? publisher.env.COMPARISON_FILES : "");
-    assert.deepEqual(
-      retained.split("\n").filter(Boolean).sort(),
-      success ? allowed : [...evidence].sort()
-    );
-  }
   for (const entry of tree.tree) {
     assert.equal(entry.content, undefined);
     assert.equal(input.blobs.get(entry.sha), entry.path === evidence[1] ? "old\n" : "fresh\n");

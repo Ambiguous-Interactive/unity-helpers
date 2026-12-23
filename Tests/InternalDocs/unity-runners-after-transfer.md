@@ -10,7 +10,7 @@ It is referenced by the `runner-preflight` job in `.github/workflows/unity-tests
 
 - A queued Unity workflow run (for example **Unity Tests** or **Unity Benchmarks**) stays queued indefinitely.
 - The GitHub Actions UI shows the job waiting for a runner. There is no error, no warning, and the run never starts.
-- The GitHub UI shows an online, idle runner with every requested label. Ordinary Unity tests request `self-hosted`, `Windows`, and `RAM-64GB`. [Licensed benchmarks](#licensed-benchmarks) also require `fast`.
+- The GitHub UI shows an online, idle runner with every requested label. Ordinary Unity tests request `self-hosted`, `Windows`, and `RAM-64GB`. [Licensed benchmarks](./unity-runners-after-transfer.md#licensed-benchmarks) also require `fast`.
 - The watchdog defined in `.github/workflows/stuck-job-watchdog.yml` does not recover the run because no idle runner is visible to the repository, so the watchdog's label-matching rule never fires.
 
 ## Root cause
@@ -982,12 +982,16 @@ A benchmark branch dispatch retains diagnostics. Only complete successful measur
 main can open a pull request to refresh the published report. The baseline stays unchanged.
 
 Review and merge or close any older `benchmark-results/` pull request targeting main
-before publishing another run. If publication fails, download
-`benchmark-publication-<run>-<attempt>` from that run in Actions within 90 days.
-Use the publication attempt number for the download. Verify the report's measured commit
-and compare the XML with the staged results from the measurement attempt. If the baseline
-comparison fails, the workflow reports failure and the results pull request proposes
-removing stale comparisons. Investigate the failure before merging.
+before publishing another run. After assembly, the workflow saves the XML and its metadata in
+`benchmark-publication-<run>-<attempt>` for 90 days. Use the publication attempt number.
+The archive includes the measurement report, guide and comparisons only when their respective
+steps succeeded. If a report or guide failed, fix the failing step before retrying publication.
+
+Compare the XML with the staged results from the measurement attempt and check the measured commit
+in the report. If the recovery upload failed, the staged XML is still available in the
+`perf-results-6000.6.0f1-playmode` artifact. If the baseline comparison fails, the workflow
+reports failure and the results pull request proposes removing stale comparisons.
+Investigate the failure before merging.
 
 The metric extractor retains dataset and operation labels for repeated tables. It accepts
 Markdown headers followed by HTML data rows, as emitted by the sorting benchmarks, and keeps

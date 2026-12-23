@@ -169,6 +169,7 @@ def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> Non
         "Queries run 10-100x\nfaster.",
         "Lookups are `1.5x` faster.",
         "Lookup took `3 ms`.",
+        "<pre>Lookup took 12 ms.</pre>",
     ],
 )
 def test_hand_entered_claim_in_nested_guide_reports_its_line(tmp_path: Path, claim: str) -> None:
@@ -192,6 +193,8 @@ def test_hand_entered_claim_in_nested_guide_reports_its_line(tmp_path: Path, cla
         "`ms`",
         "Duration",
         "`Rel`/`Manual`",
+        "<code>Time (ms)</code>",
+        "<code>Time(ms)</code>",
     ],
 )
 def test_unitless_data_in_measurement_columns_fails(tmp_path: Path, header: str) -> None:
@@ -228,6 +231,40 @@ def test_handwritten_ratio_prevents_refresh(
     with pytest.raises(ValueError, match=rf"{OTHER}:\d+: .*benchmark"):
         check_feature_docs(tmp_path, TABLE, write=True)
     assert guide.read_bytes() == stale.encode()
+
+
+@pytest.mark.parametrize("prefix", ["", "See "])
+@pytest.mark.parametrize("tag", ["code", "pre"])
+def test_html_measurement_columns_distinguish_code_samples_from_values(
+    tmp_path: Path, prefix: str, tag: str
+) -> None:
+    page(tmp_path, GUIDE, REGION)
+    table = (
+        f"{prefix}<table><tr><th>Time (ms)</th></tr><tr><td><{tag}>{{}}</{tag}></td></tr></table>"
+    )
+    for example in (
+        "TimeSpan.FromSeconds(2)",
+        "TimeSpan.FromSeconds(\n  2\n)",
+        "TimeSpan.FromSeconds(<span>2</span>)",
+        "Run(10s)",
+        "var timeout = TimeSpan.FromSeconds(2);",
+        "Task.Delay(TimeSpan.FromSeconds(2));",
+    ):
+        page(tmp_path, OTHER, table.format(example))
+        check_feature_docs(tmp_path, TABLE)
+    for measurement in (
+        "12.5",
+        " 12.5 ",
+        "12 ms",
+        "&lt;1 ms",
+        "≈1.2 ms",
+        "mean: 5.1",
+        "Run(10s) took 5.1 ms",
+        "12.5 <span>Task.Delay(2)</span>",
+    ):
+        page(tmp_path, OTHER, table.format(measurement))
+        with pytest.raises(ValueError, match=rf"{OTHER}:1: .*benchmark"):
+            check_feature_docs(tmp_path, TABLE)
 
 
 def test_directory_access_failure_prevents_sync(
