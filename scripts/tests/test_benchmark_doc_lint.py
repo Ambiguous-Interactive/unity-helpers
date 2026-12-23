@@ -125,6 +125,11 @@ def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> Non
         "The benchmark showed a 30% reduction in measured latency.",
         "We saw a 20% reduction in median lookup latency.",
         "A 30% reduction in load time to reach the title screen.",
+        "At half time scale we measured a 30% reduction in latency.",
+        "A 30% reduction in load time offset the higher startup cost.",
+        "A 30% reduction in elapsed time scales with input size.",
+        "A 30% reduction in measured time offset the initial penalty.",
+        "A 30% reduction in median time scales linearly with input size.",
         "<p>A <strong>17 percent</strong> reduction in lookup time.</p>",
         "We observed a **10%** latency reduction.",
         "A 25% increase in throughput.",
@@ -236,6 +241,9 @@ def test_settings_annotations_do_not_hide_measured_cells(tmp_path: Path, kind: s
         "Mean (ms) (timeout [ms]: 5)",
         "Mean (timeout: 5 ms) [ms]",
         "Time [budget: 16 ms]",
+        "Latency (time scale: 0.5)",
+        "Latency at time scale 0.5",
+        "Mean [ms] at time scale 0.5",
     ):
         page(tmp_path, OTHER, table.format(label))
         with pytest.raises(ValueError, match=rf"{OTHER}:\d+: .*benchmark cell"):
@@ -248,6 +256,8 @@ def test_settings_annotations_do_not_hide_measured_cells(tmp_path: Path, kind: s
         "Time budget (ms)",
         "Size (timeout: 5 ms)",
         "Size (timeout [ms]: 5)",
+        "Time step (ms)",
+        "Time offset [s]",
     ):
         page(tmp_path, OTHER, table.format(label))
         check_feature_docs(tmp_path, TABLE)
@@ -342,6 +352,27 @@ def test_inline_timing_column_allows_source_expressions(tmp_path: Path) -> None:
     check_feature_docs(tmp_path, TABLE)
 
 
+@pytest.mark.parametrize(
+    "setting",
+    ["time scale", "time scales", "time-scale", "Time.timeScale", "time window", "time offset"],
+)
+def test_gameplay_time_settings_are_not_elapsed_measurements(tmp_path: Path, setting: str) -> None:
+    page(tmp_path, GUIDE, REGION)
+    for example in (
+        f"The slow-motion effect applies a 30% reduction in {setting}.",
+        f"<p>Use 50% of the original {setting}.</p>",
+        f"Use 2x the {setting}.",
+        f"Use 25% more {setting}.",
+        f"| {setting} |\n| --- |\n| 0.5 |",
+        f"<table><tr><th>{setting}</th></tr><tr><td>0.5</td></tr></table>",
+    ):
+        page(tmp_path, OTHER, example)
+        check_feature_docs(tmp_path, TABLE)
+    page(tmp_path, OTHER, f"A 30% reduction in {setting} led to a 15% reduction in elapsed time.")
+    with pytest.raises(ValueError, match="15% reduction in elapsed time"):
+        check_feature_docs(tmp_path, TABLE)
+
+
 def test_directory_access_failure_prevents_sync(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -383,6 +414,8 @@ The authored clip length is `5.25` seconds.
 Apply haste 3 times. Increase movement to 150% of base speed.
 The shield grants a 30% reduction in damage and a 20% reduction in cooldown time.
 The player earns a 30% increase in time budget and a 15% reduction in time to respawn.
+The time window lasts 2 seconds.
+Each input opens a 12 ms time window. Use a 5 ms time offset.
 The haste buff runs 25% longer with each stack. It was observed 3 times at 10% health.
 An armored enemy takes 50% baseline damage. A shielded enemy takes 0.5x baseline damage.
 The widest sprite measured at 2x scale.
@@ -412,6 +445,8 @@ Measured 12 ms.
 | Retina | 2x | 0.5 | 1 |
 
 <table><tr><th>Dimensions</th><th>Pixel ratio</th></tr><tr><td>1024x1024</td><td>2x</td></tr></table>
+
+<table><tr><th>Time window (ms)</th></tr><tr><td>12 ms</td></tr></table>
 
 See <table><tr><th>Time (ms)</th></tr><tr><td>`TimeSpan.FromSeconds(2)`</td></tr></table>
 
