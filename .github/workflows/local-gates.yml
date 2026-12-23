@@ -158,46 +158,8 @@ jobs:
 
       - name: Select GNU timeout for process-group controls
         timeout-minutes: 3
-        shell: bash
-        run: |
-          set -euo pipefail
-          verify_gnu_timeout() {
-            local version status=0
-            version="$("$1" --version 2>/dev/null)" || return 1
-            version="${version%%$'\n'*}"
-            [[ "$version" == *"(GNU coreutils)"* ]] || return 1
-            # Check that the wrapper actually runs the command and propagates its failure.
-            "$1" --signal=TERM --kill-after=1s 2s /bin/sh -c 'exit 42' || status=$?
-            [[ "$status" == 42 ]] || return 1
-            printf '%s\n' "$version"
-          }
-          if verify_gnu_timeout timeout; then
-            exit 0
-          fi
-
-          # Ubuntu can ship the GNU binary alongside a non-GNU default.
-          if ! verify_gnu_timeout gnutimeout >/dev/null; then
-            # GNU coreutils comes from Ubuntu. Leave third-party feeds and their cached lists alone.
-            ubuntu_only=(
-              -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
-              -o Dir::Etc::sourceparts=-
-              -o APT::Get::List-Cleanup=false
-            )
-            sudo timeout --kill-after=5s 60s apt-get "${ubuntu_only[@]}" update -qq --error-on=any
-            sudo timeout --kill-after=5s 60s apt-get "${ubuntu_only[@]}" install -y --no-install-recommends gnu-coreutils
-          fi
-          gnu_tools="$RUNNER_TEMP/unity-helpers-gnu-tools"
-          mkdir -p "$gnu_tools"
-          if ! gnu_timeout="$(type -P gnutimeout)"; then
-            echo "gnu-coreutils did not supply gnutimeout" >&2
-            exit 1
-          fi
-          ln -s "$gnu_timeout" "$gnu_tools/timeout"
-          if ! verify_gnu_timeout "$gnu_tools/timeout"; then
-            echo "GNU coreutils timeout is required for process-group controls" >&2
-            exit 1
-          fi
-          printf '%s\n' "$gnu_tools" >> "$GITHUB_PATH"
+        working-directory: unity-helpers
+        run: python scripts/ci/select_gnu_timeout.py
 
       - name: Run bounded-random arithmetic proof
         timeout-minutes: 3
