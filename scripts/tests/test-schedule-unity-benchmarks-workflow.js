@@ -17,7 +17,7 @@ const benchmark = yaml.parse(
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
 assert.deepEqual(Object.keys(workflow.on), ["schedule"]);
-assert.deepEqual(workflow.on.schedule, [{ cron: "29 10 * * 3" }]);
+assert.deepEqual(workflow.on.schedule, [{ cron: "13 2 * * 6", timezone: "America/Los_Angeles" }]);
 assert.deepEqual(Object.keys(benchmark.on), ["workflow_dispatch"]);
 assert.deepEqual(workflow.permissions, {});
 assert.deepEqual(Object.keys(workflow.jobs), ["dispatch"]);
@@ -46,7 +46,7 @@ function event(overrides = {}) {
     repository_id: "737391131",
     ref: "refs/heads/main",
     ref_protected: true,
-    event: { schedule: "29 10 * * 3" },
+    event: { schedule: workflow.on.schedule[0].cron },
     ...overrides
   };
 }

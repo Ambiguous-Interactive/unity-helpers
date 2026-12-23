@@ -6,15 +6,10 @@ on:
   # Enrollment contract: direct scheduled runs are not eligible for licensed
   # Unity work. The separate hosted weekly scheduler requests this controlled
   # dispatch on protected main; manual dispatch is also available. Complete
-  # measurements and raw evidence are committed after successful execution.
+  # measurements and raw evidence go through a reviewed pull request.
   workflow_dispatch:
 
-# Top-level permissions are least-privilege and mirror unity-tests.yml. The
-# licensed benchmark jobs (matrix-config, runner-preflight, benchmarks) only need
-# read access plus checks:write for NUnit annotations and issues:write for
-# benchmark-failure notifications; they must NOT inherit write scope. The
-# dedicated commit-perf-results job below opts into contents:write at the JOB
-# level so it (and only it) can push the refreshed perf artifacts.
+# Only the publication step uses an App token with repository write access.
 permissions:
   contents: read
   checks: write
@@ -34,6 +29,7 @@ jobs:
     outputs:
       expected-result-count: ${{ steps.resolve.outputs.expected-result-count }}
       expected-result-files: ${{ steps.resolve.outputs.expected-result-files }}
+      result-file: ${{ fromJSON(steps.resolve.outputs.expected-result-files)[0] }}
       allow-baseline-refresh: ${{ steps.resolve.outputs.allow-baseline-refresh }}
     steps:
       - name: Checkout
@@ -46,6 +42,10 @@ jobs:
           node-version: "22.23.4"
       - name: Resolve benchmark target
         id: resolve
+        env:
+          CAN_PUBLISH: >-
+            ${{ github.event_name == 'workflow_dispatch' && github.repository_id == '737391131' &&
+                github.ref == 'refs/heads/main' && github.ref_protected }}
         # Benchmarks measure one stable environment: the latest version in the
         # canonical source. Keep the literal central-editor pin below synchronized
         # so a version bump fails here instead of benchmarking a stale editor.
@@ -86,7 +86,7 @@ jobs:
           {
             echo "expected-result-count=1"
             echo "expected-result-files=[\"results-${latest}-playmode.xml\"]"
-            echo "allow-baseline-refresh=true"
+            echo "allow-baseline-refresh=${CAN_PUBLISH}"
           } >> "${GITHUB_OUTPUT}"
 
       # NOTE: this job deliberately holds NO `secrets.*` reference, for the reason
@@ -118,15 +118,19 @@ jobs:
         with:
           reader-app-id: ${{ secrets.BUILD_LOCK_READER_APP_ID }}
           reader-app-private-key: ${{ secrets.BUILD_LOCK_READER_APP_PRIVATE_KEY }}
-          required-label-sets: '[["self-hosted","Windows","RAM-64GB"]]'
+          required-label-sets: '[["self-hosted","Windows","RAM-64GB","fast"]]'
 
   benchmarks:
     name: Benchmarks 6000.6.0f1 playmode
     needs:
       - matrix-config
       - runner-preflight
-    runs-on: [self-hosted, Windows, RAM-64GB]
+    runs-on: [self-hosted, Windows, RAM-64GB, fast]
     timeout-minutes: 1200
+    outputs:
+      staged-results-id: ${{ steps.upload_perf_results.outputs.artifact-id }}
+      measurement-attempt: ${{ steps.stage_perf_results.outputs.measurement-attempt }}
+      measurement-commit: ${{ steps.stage_perf_results.outputs.measurement-commit }}
     steps:
       - name: Require manually installed Unity editor
         id: ensure_unity_editor
@@ -139,6 +143,14 @@ jobs:
           diagnostics-path: unity-editor-check.json
           ci-managed-only: true
           require-healthy-existing: true
+
+      - name: Require ELI-MACHINE for benchmarks
+        shell: powershell
+        run: |
+          $machine = [Environment]::MachineName
+          if ($machine -ne 'ELI-MACHINE') {
+            throw "Unity benchmarks require ELI-MACHINE. This host is '$machine'."
+          }
 
       - name: Enable Git long paths
         shell: powershell
@@ -293,22 +305,17 @@ jobs:
           results-dir: .artifacts/unity/benchmarks/6000.6.0f1-playmode
           label: Benchmarks 6000.6.0f1 playmode
           expected-empty: false
+          required-test-name: WallstopStudios.UnityHelpers.Tests.Runtime.Performance.RelationalComponentBenchmarkTests.Benchmark
 
       # Retain raw NUnit evidence for the downstream publication job. Complete
       # successful runs also refresh the current measurements in the performance guide.
-      - name: Stage perf results for commit
+      - name: Stage perf results for publication
+        id: stage_perf_results
+        env:
+          BENCHMARK_RESULT_FILE: ${{ needs.matrix-config.outputs.result-file }}
         if: ${{ !cancelled() && steps.run_tests.outcome == 'success' }}
         shell: pwsh
-        run: |
-          $src = '.artifacts/unity/benchmarks/6000.6.0f1-playmode/results.xml'
-          $stageDir = 'perf-staging'
-          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
-          if (Test-Path -LiteralPath $src -PathType Leaf) {
-            Copy-Item -LiteralPath $src -Destination (Join-Path $stageDir 'results-6000.6.0f1-playmode.xml') -Force
-            Write-Host "::notice::Staged perf results for 6000.6.0f1 playmode."
-          } else {
-            Write-Host "::warning::No results.xml to stage for 6000.6.0f1 playmode."
-          }
+        run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py stage
 
       # LEAK GUARD: Unity writes its license identity into unity.log and
       # configure.log while it activates. GitHub masks a registered secret in
@@ -332,14 +339,15 @@ jobs:
             perf-staging
 
       - name: Upload staged perf results
+        id: upload_perf_results
         if: >-
-          ${{ !cancelled() && steps.run_tests.outcome == 'success'
+          ${{ !cancelled() && steps.stage_perf_results.outcome == 'success'
           && steps.redact_unity_artifacts.outcome == 'success' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: perf-results-6000.6.0f1-playmode
-          path: perf-staging
-          if-no-files-found: warn
+          path: perf-staging/${{ needs.matrix-config.outputs.result-file }}
+          if-no-files-found: error
           retention-days: 90
 
       - name: Upload benchmark artifacts
@@ -405,33 +413,39 @@ jobs:
           fi
 
   commit-perf-results:
-    name: Commit refreshed perf results
+    name: Prepare benchmark results for review
     needs:
       - matrix-config
       - benchmarks
-    # workflow_dispatch only ever runs on the canonical repo (a dispatch
-    # requires write access), so no repo-slug guard is needed (avoids hardcoding
-    # a slug that breaks after an org transfer). The weekly cron was removed:
-    # scheduled runs are never an eligible trusted trigger for licensed Unity
-    # work. Run even if the benchmark failed (!cancelled, not success()) so a
-    # partial result is still captured; if there are no
-    # artifacts at all, git-auto-commit-action is a no-op.
-    if: ${{ !cancelled() }}
+      - benchmarks-aggregate
+    # Preserve diagnostics for failed and noncanonical runs without publishing them.
+    if: ${{ !cancelled() && needs.matrix-config.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+    # A publication-only retry uses the original measurement attempt and artifact.
+    env:
+      BENCHMARK_RESULT_FILE: ${{ needs.matrix-config.outputs.result-file }}
+      BENCHMARK_RUN_ATTEMPT: ${{ needs.benchmarks.outputs.measurement-attempt }}
+      BENCHMARK_COMMIT: ${{ needs.benchmarks.outputs.measurement-commit }}
+      STAGED_RESULTS_ID: ${{ needs.benchmarks.outputs.staged-results-id }}
+      COMPARISON_FILES: |
+        perf-results/perf-deltas.json
+        perf-results/perf-deltas.json.meta
+        perf-results/perf-deltas.md
+        perf-results/perf-deltas.md.meta
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          # Persist credentials so git-auto-commit-action can push.
-          persist-credentials: true
+          persist-credentials: false
 
       - name: Download staged perf results
+        if: ${{ needs.benchmarks.outputs.staged-results-id != '' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: perf-results-*
+          artifact-ids: ${{ needs.benchmarks.outputs.staged-results-id }}
           path: perf-download
           merge-multiple: true
 
@@ -451,169 +465,85 @@ jobs:
           EXPECTED_RESULT_FILES: ${{ needs.matrix-config.outputs.expected-result-files }}
           BENCHMARKS_RESULT: ${{ needs.benchmarks.result }}
           ALLOW_BASELINE_REFRESH: ${{ needs.matrix-config.outputs.allow-baseline-refresh }}
-        run: |
-          set -euo pipefail
-          # Commit raw NUnit results to a TOP-LEVEL perf-results/ dir (NOT under
-          # docs/ or any other Unity-asset source root), so they need no Unity
-          # .meta companions and fall outside the oxfmt/markdown/cspell scan
-          # globs (none scan .xml). Committing under docs/** would break
-          # meta-file-lint (every tracked docs file/dir requires a .meta) on the
-          # next push; perf-results/ sidesteps that entirely.
-          dest="perf-results"
-          candidate="$(mktemp -d "${RUNNER_TEMP}/perf-candidate.XXXXXX")"
-          mkdir -p "${dest}"
-          find perf-download -type f -name 'results-*.xml' -exec cp -f {} "${candidate}/" \; 2>/dev/null || true
-          decision="${RUNNER_TEMP}/perf-refresh-decision.json"
-          uv run --quiet --project scripts/python~ --locked --no-dev python scripts/unity/evaluate_perf_refresh.py \
-            --benchmark-result "${BENCHMARKS_RESULT}" \
-            --allow-baseline-refresh "${ALLOW_BASELINE_REFRESH}" \
-            --expected-files "${EXPECTED_RESULT_FILES}" \
-            --candidate-dir "${candidate}" \
-            --output "${decision}"
-          complete_matrix="$(jq -r '.complete' "${decision}")"
-          actual_count="$(jq -r '.actualCount' "${decision}")"
-          mapfile -t actual_files < <(jq -r '.actualFiles[]' "${decision}")
-          echo "Downloaded ${actual_count} result file(s); expected ${EXPECTED_RESULT_COUNT}."
-          if [ "${complete_matrix}" != "true" ]; then
-            jq -r '.reasons[] | "::warning::" + .' "${decision}"
-          fi
-          invalid_successful_matrix="$(jq -r '.invalidSuccessfulMatrix' "${decision}")"
+        run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py assemble
 
-          if [ "${complete_matrix}" = "true" ]; then
-            rm -f "${dest}"/results-*.xml "${dest}"/partial-results-*.xml
-            find "${candidate}" -maxdepth 1 -type f -name 'results-*.xml' -exec cp -f {} "${dest}/" \;
-            echo "complete-matrix=true" >> "${GITHUB_OUTPUT}"
-            echo "Assembled a fresh, successful benchmark result."
-          elif [ "${actual_count}" -gt 0 ]; then
-            rm -f "${dest}"/partial-results-*.xml
-            for result_file in "${actual_files[@]}"; do
-              cp -f "${candidate}/${result_file}" "${dest}/partial-${result_file}"
-            done
-            echo "complete-matrix=false" >> "${GITHUB_OUTPUT}"
-            echo "::warning::Benchmark run is incomplete or failed; diagnostic XML is retained separately and the canonical baseline/report will not change."
-          else
-            echo "complete-matrix=false" >> "${GITHUB_OUTPUT}"
-            echo "::notice::No staged perf results were downloaded; existing results remain untouched."
-          fi
-          if [ "${invalid_successful_matrix}" = "true" ]; then
-            echo "::error::A successful canonical benchmark run produced an invalid result identity or missing metrics."
-            exit 1
-          fi
-
-      # A canonical run with malformed output deliberately fails above. Preserve
-      # its XML as an artifact even though normal commit steps are then skipped,
-      # so the failed collector remains diagnosable without changing the last
-      # known-complete committed report.
-      - name: Upload invalid matrix diagnostics
-        if: ${{ always() && steps.assemble.outcome == 'failure' }}
+      - name: Upload incomplete matrix diagnostics
+        if: ${{ !cancelled() && steps.assemble.outputs.complete-matrix != 'true' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: invalid-perf-matrix-diagnostics
-          path: perf-results/partial-results-*.xml
+          name: incomplete-perf-matrix-diagnostics
+          path: perf-download/results-*.xml
           if-no-files-found: warn
           retention-days: 14
 
-      # Current measurements are committed; comparisons do not promote the acceptance
-      # baseline. Promotion requires calibrated player evidence and post-merge confirmation.
       - name: Publish current benchmark measurements
         id: publish_measurements
         if: ${{ steps.assemble.outputs.complete-matrix == 'true' }}
         shell: bash
         env:
           BENCHMARK_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          BENCHMARK_RUN_ATTEMPT: ${{ github.run_attempt }}
-          BENCHMARK_COMMIT: ${{ github.sha }}
           BENCHMARK_PUBLICATION_REF: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          results=(perf-results/results-*.xml)
-          if [ ${#results[@]} -eq 0 ]; then
-            echo "::notice::No perf results XML to analyze; leaving baseline untouched."
-            echo "regressed=false" >> "${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          node scripts/unity/lib/extract-perf-metrics.js "${results[@]}" \
-            --output perf-results/perf-current.json
-          metric_count="$(node -e 'const m=require("./perf-results/perf-current.json");process.stdout.write(String(m.length))')"
-          echo "Extracted ${metric_count} perf metric(s) from ${#results[@]} result file(s)."
-          if [ "${metric_count}" -eq 0 ]; then
-            echo "::error::Benchmark results contained no extractable performance metrics."
-            exit 1
-          fi
-          node scripts/unity/lib/publish-benchmark-docs.js \
-            --decision "${RUNNER_TEMP}/perf-refresh-decision.json" \
-            --current perf-results/perf-current.json \
-            --document Tests/PerformanceEvidence/baseline-tests-performance.md \
-            --run-url "${BENCHMARK_RUN_URL}" \
-            --run-attempt "${BENCHMARK_RUN_ATTEMPT}" \
-            --commit "${BENCHMARK_COMMIT}" \
-            --ref "${BENCHMARK_PUBLICATION_REF}"
+        run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py publish
+
+      - name: Refresh benchmark tables from the assembled XML
+        id: sync_tables
+        if: ${{ steps.assemble.outputs.complete-matrix == 'true' }}
+        run: npm run sync:benchmark-tables
 
       - name: Compute perf deltas vs baseline
         id: perf_deltas
         if: ${{ steps.assemble.outputs.complete-matrix == 'true' }}
         continue-on-error: true
         shell: bash
-        run: |
-          set -euo pipefail
-          trap 'rm -f perf-results/perf-current.json' EXIT
-          # A failed comparison cannot leave an older comparison labeled current.
-          rm -f perf-results/perf-deltas.md perf-results/perf-deltas.json
-          # render-perf-deltas.js always exits 0 in report-only mode and prints
-          # changed=/regressed= on stdout; capture regressed for the annotation.
-          render_args=(
-            --current perf-results/perf-current.json
-            --baseline perf-results/baseline.json
-            --out-md perf-results/perf-deltas.md
-            --out-json perf-results/perf-deltas.json
-            --require-complete-baseline
-          )
-          render_output="$(node scripts/unity/lib/render-perf-deltas.js "${render_args[@]}")"
-          echo "${render_output}"
-          regressed="$(printf '%s\n' "${render_output}" | sed -n 's/^regressed=//p' | tail -n1)"
-          regressed="${regressed:-false}"
-          echo "regressed=${regressed}" >> "${GITHUB_OUTPUT}"
-          if [ "${regressed}" = "true" ]; then
-            echo "::warning::Perf delta computed a significant regression; see perf-results/perf-deltas.md."
-          fi
+        run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py compare
 
-      # git-auto-commit-action is a no-op when there is no diff, so a run that
-      # produced no new results does not create an empty commit.
-      #
-      # A direct push to main is permitted today, and that was measured rather than
-      # assumed (#515). `"protected": true` on the branch object is set by ANY
-      # ruleset, including ones that allow pushes: GET /branches/main/protection
-      # returns 404 "Branch not protected", and the only rules on main come from
-      # ruleset 15358326 -- deletion, non_fast_forward and copilot_code_review.
-      # None of those blocks a fast-forward push, there is no pull_request rule
-      # and no required_status_checks rule, and 10 of the last 100 commits on main
-      # were pushed by bots.
-      #
-      # The moment a pull_request or required_status_checks rule is added, this
-      # push starts failing on the following Sunday. The fallback is DxMessaging's
-      # perf-numbers.yml: a GitHub App installation token
-      # (actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc)
-      # that opens an auto-merge PR. It has to be an App token, not the built-in
-      # one -- a pull request opened with GITHUB_TOKEN does not trigger workflows,
-      # so its required checks never start and auto-merge stalls forever.
-      - name: Commit perf results
-        uses: stefanzweifel/git-auto-commit-action@ba8f12b1ba51822476f48735ae8e6308bd9f8be6
+      # Failed generators can leave the previous run's tracked files in place.
+      - name: Retain generated results for recovery
+        if: ${{ !cancelled() && steps.assemble.outputs.complete-matrix == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          commit_message: "chore(perf): refresh CI perf results [skip ci]"
-          # Commit current measurement documentation, generated reports, and raw XML.
-          # The canonical acceptance baseline stays read-only.
-          # perf-results/** is in .oxfmtrc.json ignorePatterns and cspell's ignorePaths, so
-          # these generated files never trip the oxfmt/cspell CI checks.
-          file_pattern: perf-results/** Tests/PerformanceEvidence/baseline-tests-performance.md
-          commit_user_name: "github-actions[bot]"
-          commit_user_email: "41898282+github-actions[bot]@users.noreply.github.com"
-          commit_author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
+          name: benchmark-publication-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            perf-results/${{ env.BENCHMARK_RESULT_FILE }}
+            perf-results/${{ env.BENCHMARK_RESULT_FILE }}.meta
+            ${{ steps.perf_deltas.outcome == 'success' && env.COMPARISON_FILES || '' }}
+            ${{ steps.publish_measurements.outcome == 'success' && 'Tests/PerformanceEvidence/baseline-tests-performance.md' || '' }}
+            ${{ steps.sync_tables.outcome == 'success' && 'docs/features/relational-components/relational-components.md' || '' }}
+          if-no-files-found: error
+          retention-days: 90
+
+      # An installation token lets the results PR start the normal required checks.
+      - name: Generate benchmark publisher token
+        id: app-token
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' && github.repository_id == '737391131' &&
+              github.ref == 'refs/heads/main' && github.ref_protected &&
+              needs.benchmarks-aggregate.result == 'success' &&
+              steps.assemble.outputs.complete-matrix == 'true' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ secrets.AUTO_COMMIT_APP_ID }}
+          private-key: ${{ secrets.AUTO_COMMIT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open benchmark results pull request
+        if: ${{ steps.app-token.outcome == 'success' }}
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3
+        env:
+          COMPARISON_OUTCOME: ${{ steps.perf_deltas.outcome }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token }}
+          script: |
+            const { openBenchmarkResultsPr } = require("./scripts/unity/lib/benchmark-publication.js");
+            const url = await openBenchmarkResultsPr({ github, context });
+            core.notice(`Review the benchmark results at ${url}`);
+            await core.summary.addLink("Review the benchmark results", url).write();
 
       - name: Require valid benchmark comparison
-        if: ${{ steps.perf_deltas.outcome == 'failure' }}
+        if: ${{ !cancelled() && steps.perf_deltas.outcome == 'failure' }}
         shell: bash
         run: |
           set -euo pipefail
-          echo "::error::Current measurements were published, but the baseline comparison contract failed."
+          echo "::error::The baseline comparison failed. Review the current measurements in the publication artifact."
           exit 1

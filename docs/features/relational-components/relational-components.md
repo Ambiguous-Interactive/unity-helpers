@@ -398,6 +398,40 @@ Relational fields support components, interfaces, and one-dimensional arrays, `L
 [ChildComponent] private HashSet<AudioSource> audioSources;
 ```
 
+### Assignment throughput
+
+Compare the two implementations within each row. Each operation assigns one field after warmup.
+The manual version calls Unity's component lookup methods directly. The number of colliders and
+the hierarchy vary by scenario, so these rows cannot tell you which collection is fastest.
+
+Higher operations per second mean more assignments in the same time. **Rel/Manual** divides
+relational throughput by manual throughput. A value below one favors the manual version.
+
+<!-- BENCHMARK_TABLE_START: relational-assignment-throughput -->
+
+Measured on 2026-12-16 UTC in Unity 6000.6.0f1 PlayMode on Windows (ELI-MACHINE).
+
+| Scenario          | Relational Ops/s | Manual Ops/s | Rel/Manual |
+| ----------------- | ---------------- | ------------ | ---------- |
+| Parent - Single   | 565,673          | 6,175,837    | 0.09x      |
+| Parent - Array    | 410,659          | 3,024,632    | 0.14x      |
+| Parent - List     | 481,028          | 5,689,475    | 0.08x      |
+| Parent - HashSet  | 429,580          | 2,656,359    | 0.16x      |
+| Child - Single    | 515,753          | 3,424,783    | 0.15x      |
+| Child - Array     | 194,263          | 2,187,848    | 0.09x      |
+| Child - List      | 175,640          | 2,454,692    | 0.07x      |
+| Child - HashSet   | 170,199          | 1,302,156    | 0.13x      |
+| Sibling - Single  | 2,979,561        | 16,927,048   | 0.18x      |
+| Sibling - Array   | 913,814          | 2,578,976    | 0.35x      |
+| Sibling - List    | 649,967          | 3,316,086    | 0.20x      |
+| Sibling - HashSet | 608,462          | 1,557,778    | 0.39x      |
+
+<!-- BENCHMARK_TABLE_END: relational-assignment-throughput -->
+
+The [current benchmark report](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/baseline-tests-performance.md#current-benchmark-measurements)
+links to the source run and identifies the measured commit. Check that run for editor
+exit warnings and profile your own scene on the target device before choosing an approach.
+
 ## Recipes
 
 - UI hierarchy references

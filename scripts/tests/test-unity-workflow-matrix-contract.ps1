@@ -158,14 +158,14 @@ function Test-WatchdogCadenceFitsRecoveryWindow {
     return ($slowestSeconds * $ThrottleFactor) -lt $windowSeconds
 }
 
-function Test-JobInstallsOnlyAcceptanceNode {
+function Test-JobInstallsOnlyRequiredNode {
     <#
         .SYNOPSIS
-        True when Node installations serve the native acceptance runner or verifier.
+        True when Node installations serve package staging, native acceptance or diagnostics.
 
         .DESCRIPTION
         Assembly profiles are computed on the hosted matrix job. Licensed jobs may
-        provision Node for native acceptance only. The WProto runner keeps its
+        use npm on the release editor for package staging. Build diagnostics keep the
         exact dispatch, mode, version and held-lock guard.
     #>
     param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$JobText)
@@ -177,39 +177,46 @@ function Test-JobInstallsOnlyAcceptanceNode {
         [regex]::Matches($verifierSteps[0].Value, '(?m)^        uses: actions/setup-node@').Count -ne 1) {
         return $false
     }
-    $nativeSteps = [regex]::Matches($JobText, '(?ms)^      - name: Setup Node\.js for WProto native acceptance\r?\n(?<body>.*?)(?=^      - name:|\z)')
+    $releaseSteps = [regex]::Matches($JobText, '(?ms)^      - name: Setup Node\.js for release package staging\r?\n.*?(?=^      - name:|\z)')
+    if ($releaseSteps.Count -gt 1 -or ($releaseSteps.Count -eq 1 -and
+        -not $releaseSteps[0].Value.Contains('if: ${{ !cancelled() && matrix.unity-version == needs.matrix-config.outputs.release-unity-version }}'))) {
+        return $false
+    }
+    $nativeSteps = [regex]::Matches($JobText, '(?ms)^      - name: Setup Node\.js for Standalone build diagnostics\r?\n(?<body>.*?)(?=^      - name:|\z)')
     if ($nativeSteps.Count -gt 1) { return $false }
     if ($nativeSteps.Count -eq 1) {
         $step = $nativeSteps[0].Value
         $guard = [regex]::Match($step, '(?ms)^        if: >-\r?\n(?<body>.*?)(?=^        [^ \r\n]|\z)')
         $folded = [regex]::Replace($guard.Groups['body'].Value, '\s+', ' ').Trim()
-        $expected = '${{ !cancelled() && github.event_name == ''workflow_dispatch'' && (inputs.acceptance == ''wproto'' || (inputs.native-diagnostics && inputs.test-mode == ''standalone'' && inputs.acceptance == ''none'' && matrix.unity-version == ''6000.6.0f1'')) && (matrix.unity-version == ''2021.3.45f1'' || matrix.unity-version == ''6000.6.0f1'') && steps.unity_lock.outputs.acquired == ''true'' }}'
+        $expected = '${{ !cancelled() && github.event_name == ''workflow_dispatch'' && inputs.native-diagnostics && inputs.test-mode == ''standalone'' && inputs.acceptance == ''none'' && matrix.unity-version == ''6000.6.0f1'' && steps.unity_lock.outputs.acquired == ''true'' }}'
         if ($folded -cne $expected -or [regex]::Matches($step, 'actions/setup-node@').Count -ne 1) { return $false }
     }
-    return ($setupNodeCount -eq ($verifierSteps.Count + $nativeSteps.Count))
+    return ($setupNodeCount -eq ($verifierSteps.Count + $releaseSteps.Count + $nativeSteps.Count))
 }
 
 $nativeNodeWorkflow = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../.github/workflows/unity-tests.yml') -Raw
-$nativeNodeSubject = [regex]::Match($nativeNodeWorkflow, '(?ms)^      - name: Setup Node\.js for WProto native acceptance\r?\n.*?(?=^      - name:|\z)').Value
-if ([string]::IsNullOrWhiteSpace($nativeNodeSubject) -or -not (Test-JobInstallsOnlyAcceptanceNode -JobText $nativeNodeSubject)) {
-    throw 'Actual guarded WProto Node step must be recognized.'
+$nativeNodeSubject = [regex]::Match($nativeNodeWorkflow, '(?ms)^      - name: Setup Node\.js for Standalone build diagnostics\r?\n.*?(?=^      - name:|\z)').Value
+if ([string]::IsNullOrWhiteSpace($nativeNodeSubject) -or -not (Test-JobInstallsOnlyRequiredNode -JobText $nativeNodeSubject)) {
+    throw 'Actual guarded build diagnostic Node step must be recognized.'
 }
 foreach ($control in @(
         @('github.event_name == ''workflow_dispatch''', 'github.event_name == ''push'''),
         @('steps.unity_lock.outputs.acquired == ''true''', 'true'),
+        @('inputs.native-diagnostics', 'true'),
+        @('inputs.acceptance == ''none''', 'true'),
         @('inputs.test-mode == ''standalone''', 'true'),
         @('matrix.unity-version == ''6000.6.0f1''', 'true')
     )) {
-    if (-not $nativeNodeSubject.Contains($control[0]) -or (Test-JobInstallsOnlyAcceptanceNode -JobText $nativeNodeSubject.Replace($control[0], $control[1]))) {
-        throw 'Weakened WProto Node guard must be rejected.'
+    if (-not $nativeNodeSubject.Contains($control[0]) -or (Test-JobInstallsOnlyRequiredNode -JobText $nativeNodeSubject.Replace($control[0], $control[1]))) {
+        throw 'Weakened build diagnostic Node guard must be rejected.'
     }
 }
 
 $verifierNodeSubject = [regex]::Match($nativeNodeWorkflow, '(?ms)^      - name: Setup Node\.js for native acceptance verification\r?\n.*?(?=^      - name:|\z)').Value
 if ([string]::IsNullOrWhiteSpace($verifierNodeSubject) -or
-    -not (Test-JobInstallsOnlyAcceptanceNode -JobText $verifierNodeSubject) -or
-    (Test-JobInstallsOnlyAcceptanceNode -JobText $verifierNodeSubject.Replace('native acceptance verification', 'assembly discovery'))) {
-    throw 'Only the reviewed native acceptance verifier may install Node.'
+    -not (Test-JobInstallsOnlyRequiredNode -JobText $verifierNodeSubject) -or
+    (Test-JobInstallsOnlyRequiredNode -JobText $verifierNodeSubject.Replace('native acceptance verification', 'assembly discovery'))) {
+    throw 'The native acceptance verifier must retain its reviewed Node setup.'
 }
 
 function Test-NativeBuildReadbackWorkflow {
@@ -722,6 +729,8 @@ function Test-UnityLockCleanupIsGated {
             )
             $hasPositiveTimeout = (
                 ([int]::TryParse($timeoutValue, [ref]$literalTimeout) -and $literalTimeout -gt 0) -or
+                ($job.Key -ceq 'unity-measurements' -and $licensedWorkStepName -ceq 'Run additional native acceptance' -and
+                    $timeoutValue -ceq '${{ inputs.acceptance == ''wproto'' && 150 || 120 }}') -or
                 ($conditionalTimeoutMatch.Success -and
                     [int]$conditionalTimeoutMatch.Groups['standalone'].Value -gt 0 -and
                     [int]$conditionalTimeoutMatch.Groups['default'].Value -gt 0)
@@ -926,7 +935,7 @@ $benchmarkAssemblyDiscoveryIsCentralized = (
     -not $benchmarkJob.Contains('strategy:') -and
     -not $benchmarkJob.Contains('matrix.') -and
     $benchmarkJob.Contains('expected-empty: false') -and
-    (Test-JobInstallsOnlyAcceptanceNode -JobText $benchmarkJob) -and
+    (Test-JobInstallsOnlyRequiredNode -JobText $benchmarkJob) -and
     -not $benchmarkJob.Contains('./.github/actions/compute-unity-assemblies') -and
     -not $benchmarkJob.Contains('steps.compute')
 )
@@ -948,30 +957,41 @@ if (-not $benchmarkExpectedResultFilesAreLatestOnly) {
     Write-Info 'Executed the benchmark expected-result-files jq program against a hyphenated-key fixture.'
 }
 
+$benchmarkScript = Get-Content -LiteralPath (Join-Path $repoRoot 'scripts/ci/benchmark_results.py') -Raw
+$benchmarkCommand = 'run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py'
 $benchmarkBaselineRequiresCompleteFreshMatrix = (
     $benchmarksWorkflowContent.Contains('expected-result-count: ${{ steps.resolve.outputs.expected-result-count }}') -and
     $benchmarksWorkflowContent.Contains('BENCHMARKS_RESULT: ${{ needs.benchmarks.result }}') -and
     $benchmarksWorkflowContent.Contains('ALLOW_BASELINE_REFRESH: ${{ needs.matrix-config.outputs.allow-baseline-refresh }}') -and
     $benchmarksWorkflowContent.Contains('EXPECTED_RESULT_FILES: ${{ needs.matrix-config.outputs.expected-result-files }}') -and
     $benchmarksWorkflowContent.Contains('uses: ./.github/actions/setup-python-tools') -and
-    $benchmarksWorkflowContent.Contains('uv run --quiet --project scripts/python~ --locked --no-dev python scripts/unity/evaluate_perf_refresh.py') -and
-    $benchmarksWorkflowContent.Contains('--benchmark-result "${BENCHMARKS_RESULT}"') -and
-    $benchmarksWorkflowContent.Contains('--allow-baseline-refresh "${ALLOW_BASELINE_REFRESH}"') -and
-    $benchmarksWorkflowContent.Contains('--expected-files "${EXPECTED_RESULT_FILES}"') -and
-    $benchmarksWorkflowContent.Contains('complete_matrix="$(jq -r ''.complete'' "${decision}")"') -and
-    $benchmarksWorkflowContent.Contains('complete-matrix=true') -and
-    $benchmarksWorkflowContent.Contains('complete-matrix=false') -and
-    $benchmarksWorkflowContent.Contains('partial-${result_file}') -and
-    $benchmarksWorkflowContent.Contains('invalid_successful_matrix') -and
-    $benchmarksWorkflowContent.Contains('- name: Upload invalid matrix diagnostics') -and
-    $benchmarksWorkflowContent.Contains("if: `${{ always() && steps.assemble.outcome == 'failure' }}") -and
-    $benchmarksWorkflowContent.Contains('path: perf-results/partial-results-*.xml') -and
+    $benchmarksWorkflowContent.Contains('EXPECTED_RESULT_COUNT: ${{ needs.matrix-config.outputs.expected-result-count }}') -and
+    $benchmarksWorkflowContent.Contains("$benchmarkCommand stage") -and
+    $benchmarksWorkflowContent.Contains("$benchmarkCommand assemble") -and
+    $benchmarksWorkflowContent.Contains("$benchmarkCommand publish") -and
+    $benchmarksWorkflowContent.Contains("$benchmarkCommand compare") -and
+    $benchmarkScript.Contains('required("BENCHMARKS_RESULT", "success|failure|cancelled|skipped")') -and
+    $benchmarkScript.Contains('required("ALLOW_BASELINE_REFRESH", "true|false") == "true"') -and
+    $benchmarkScript.Contains('required("EXPECTED_RESULT_COUNT", "1")') -and
+    $benchmarkScript.Contains('json.loads(os.environ.get("EXPECTED_RESULT_FILES", "null")) != [name]') -and
+    $benchmarkScript.Contains('evaluate_refresh(status, allowed, [name], files, count_metrics(str(DOWNLOAD), files))') -and
+    $benchmarkScript.Contains('if not decision["complete"]:') -and
+    $benchmarkScript.Contains('output("complete-matrix", "true")') -and
+    $benchmarkScript.Contains('output("complete-matrix", "false")') -and
+    $benchmarkJob.Contains('required-test-name: WallstopStudios.UnityHelpers.Tests.Runtime.Performance.RelationalComponentBenchmarkTests.Benchmark') -and
+    $benchmarksWorkflowContent.Contains('artifact-ids: ${{ needs.benchmarks.outputs.staged-results-id }}') -and
+    $benchmarkScript.Contains('DOWNLOAD = Path("perf-download")') -and
+    $benchmarksWorkflowContent.Contains('- name: Upload incomplete matrix diagnostics') -and
+    $benchmarksWorkflowContent.Contains("if: `${{ !cancelled() && steps.assemble.outputs.complete-matrix != 'true' }}") -and
+    $benchmarksWorkflowContent.Contains('path: perf-download/results-*.xml') -and
+    $benchmarksWorkflowContent.Contains('run: npm run sync:benchmark-tables') -and
     $benchmarksWorkflowContent.Contains("if: `${{ steps.assemble.outputs.complete-matrix == 'true' }}") -and
-    $benchmarksWorkflowContent.Contains('--require-complete-baseline') -and
+    $benchmarkScript.Contains('--require-complete-baseline') -and
+    (-not $benchmarkScript.Contains('--update-baseline')) -and
     (-not $benchmarksWorkflowContent.Contains('--update-baseline'))
 )
 if (-not $benchmarkBaselineRequiresCompleteFreshMatrix) {
-    Write-Host '::error file=.github/workflows/unity-benchmarks.yml::Advance the result/report only after a successful benchmark aggregate with every exact expected result identity, per-file metrics, and no removed baseline keys; retain failures separately and never automatically promote the baseline.'
+    Write-Host '::error file=.github/workflows/unity-benchmarks.yml::Require the exact benchmark test, artifact and metrics before updating the reports. Keep diagnostics separate and preserve the acceptance baseline.'
     $failed = $true
 } elseif ($VerboseOutput) {
     Write-Info 'Checked partial benchmark runs cannot mix stale XML into reports or automatically promote baselines.'
@@ -1946,14 +1966,15 @@ if (-not $runnerBootstrapPinsRequestedMachine) {
 }
 
 function Test-UnityRunnerPreflightLabels {
-    param([string]$JobText, [switch]$AllowHistoricalReadback)
+    param([string]$JobText, [switch]$AllowHistoricalReadback, [switch]$Benchmark)
 
     $labels = [regex]::Matches($JobText, '(?m)^          required-label-sets: (?<value>>-\r?\n(?:            [^\r\n]+\r?\n)+|[^\r\n]+)')
     if ($labels.Count -ne 1) { return $false }
     $value = $labels[0].Groups['value'].Value
     if ($value.StartsWith('>-')) { $value = [regex]::Replace($value.Substring(2), '\s+', ' ').Trim() }
+    if ($Benchmark) { return $value -ceq '''[["self-hosted","Windows","RAM-64GB","fast"]]''' }
     return $value -ceq '''[["self-hosted","Windows","RAM-64GB"]]''' -or ($AllowHistoricalReadback -and
-        $value -ceq '${{ format(''[["self-hosted","Windows","RAM-64GB"{0}]]'', github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && format('',{0}'', toJSON(inputs.native-readback-runner)) || '''') }}')
+        $value -ceq '${{ format(''[["self-hosted","Windows","RAM-64GB"{0}]]'', github.event_name == ''workflow_dispatch'' && inputs.native-readback-run-id != '''' && format('',{0}'', toJSON(inputs.native-readback-runner)) || github.event_name == ''workflow_dispatch'' && contains(fromJSON(''["intmap","all","borrowed","wproto"]''), inputs.acceptance) && '',"fast"'' || '''') }}')
 }
 
 function Test-UnityAggregateAlwaysGuard {
@@ -1985,6 +2006,9 @@ if ([string]::IsNullOrWhiteSpace($readbackLabelLine) -or [string]::IsNullOrWhite
     $failed = $true
 }
 foreach ($control in @(
+        @{ Kind = 'Labels'; Name = 'ordinary pool for measurements'; From = ',"fast"'; To = '' },
+        @{ Kind = 'Labels'; Name = 'omitted mixed acceptance'; From = '"all",'; To = '' },
+        @{ Kind = 'Labels'; Name = 'ordinary acceptance on fast host'; From = '"borrowed"'; To = '"serialization"' },
         @{ Kind = 'Labels'; Name = 'wrong target source'; From = 'inputs.native-readback-runner'; To = 'inputs.native-diagnostics' },
         @{ Kind = 'Labels'; Name = 'unescaped target label'; From = 'toJSON(inputs.native-readback-runner)'; To = 'inputs.native-readback-runner' },
         @{ Kind = 'Labels'; Name = 'wrong default labels'; From = '"self-hosted","Windows","RAM-64GB"{0}'; To = '"self-hosted","Linux","RAM-64GB"{0}' },
@@ -2030,7 +2054,7 @@ $unityWorkflowRunnerPreflightsFailClosed = (
     $unityTestsRunnerPreflightJob -match $readerAppCredentialsPattern -and
     $benchmarksRunnerPreflightJob -match $readerAppCredentialsPattern -and
     (Test-UnityRunnerPreflightLabels -JobText $unityTestsRunnerPreflightJob -AllowHistoricalReadback) -and
-    (Test-UnityRunnerPreflightLabels -JobText $benchmarksRunnerPreflightJob) -and
+    (Test-UnityRunnerPreflightLabels -JobText $benchmarksRunnerPreflightJob -Benchmark) -and
     -not $workflowContent.Contains('RUNNER_AUDIT_PAT') -and
     -not $benchmarksWorkflowContent.Contains('RUNNER_AUDIT_PAT') -and
     -not $runnerBootstrapContent.Contains('RUNNER_AUDIT_PAT') -and
@@ -2053,6 +2077,7 @@ $unityCiSuccessContract = (
     $unityCiSuccessJob.Contains('needs.runner-preflight.result') -and
     $unityCiSuccessJob.Contains('needs.unity-tests.result') -and
     $unityCiSuccessJob.Contains('needs.unity-tests-single-threaded.result') -and
+    $unityCiSuccessJob.Contains('MEASUREMENTS_RESULT: ${{ needs.unity-measurements.result }}') -and
     -not $unityCiSuccessJob.Contains('needs.unity-tests-standalone.result') -and
     $unityCiSuccessJob.Contains('Unexpected Unity CI job result')
 )
@@ -2129,6 +2154,37 @@ if (-not $computeUnityAssembliesActionUsesBootstrapSafeShell) {
     Write-Info "Checked compute-unity-assemblies can run before runner maintenance bootstraps PowerShell 7."
 }
 
+function Test-BenchmarkRunner {
+    param([string]$JobText)
+
+    $requiredHostCheck = @'
+name: Require ELI-MACHINE for benchmarks
+        shell: powershell
+        run: |
+          $machine = [Environment]::MachineName
+          if ($machine -ne 'ELI-MACHINE') {
+            throw "Unity benchmarks require ELI-MACHINE. This host is '$machine'."
+          }
+'@
+    $sections = [regex]::Split($JobText, '(?m)^    steps:\n')
+    if ($sections.Count -ne 2) { return $false }
+    $steps = [regex]::Split($sections[1], '(?m)^      - ')
+    if ($JobText -match '(?m)^    (?:if|continue-on-error):' -or
+        $JobText -cnotmatch '(?m)^      - runner-preflight$' -or
+        $JobText -cnotmatch '(?m)^    runs-on: \[self-hosted, Windows, RAM-64GB, fast\]$' -or
+        $steps.Count -lt 3 -or $steps[0] -ne '' -or
+        $steps[1] -cnotmatch '^name: Require manually installed Unity editor\n' -or
+        $steps[1] -match '(?m)^        continue-on-error:' -or
+        $steps[2].TrimEnd() -cne $requiredHostCheck.Replace("`r", '')) {
+        return $false
+    }
+    foreach ($name in @('Checkout', 'Validate Unity license secrets', 'Acquire organization Unity lock', 'Run Unity Test Runner')) {
+        $step = Get-UnityWorkflowStepText -JobText $JobText -StepName $name
+        if ([string]::IsNullOrWhiteSpace($step) -or $step -match '(?m)^        if:') { return $false }
+    }
+    return $true
+}
+
 function Test-UnityJobUsesCentralEditorGate {
     param(
         [Parameter(Mandatory = $true)][string]$JobText,
@@ -2194,6 +2250,7 @@ function Test-UnityJobUsesCentralEditorGate {
 }
 
 $unityTestsMatrixJob = if ($jobTexts.ContainsKey('unity-tests')) { $jobTexts['unity-tests'] } else { '' }
+$measurementsJob = if ($jobTexts.ContainsKey('unity-measurements')) { $jobTexts['unity-measurements'] } else { '' }
 $unityTestsSingleThreadedJob = if ($jobTexts.ContainsKey('unity-tests-single-threaded')) { $jobTexts['unity-tests-single-threaded'] } else { '' }
 foreach ($playerGate in @(
         @{ Job = $unityTestsMatrixJob; Step = 'Run Standalone tests' },
@@ -2210,6 +2267,37 @@ foreach ($playerGate in @(
 }
 
 $benchmarksMatrixJob = if ($benchmarksJobTexts.ContainsKey('benchmarks')) { $benchmarksJobTexts['benchmarks'] } else { '' }
+
+if ((Test-UnityRunnerPreflightLabels -JobText $benchmarksRunnerPreflightJob -AllowHistoricalReadback) -or
+    (Test-UnityRunnerPreflightLabels -JobText $benchmarksRunnerPreflightJob.Replace(',"fast"', '') -Benchmark) -or
+    (Test-UnityRunnerPreflightLabels -JobText $readbackLabelLine -Benchmark)) {
+    throw 'The benchmark preflight must require fast. Ordinary Unity CI must keep its shared runner pool.'
+}
+if (-not (Test-BenchmarkRunner -JobText $benchmarksMatrixJob)) {
+    throw 'Benchmarks must require fast, verify the installed editor first, then require ELI-MACHINE before checkout and licensed work.'
+}
+$benchmarkEditorStep = Get-UnityWorkflowStepText -JobText $benchmarksMatrixJob -StepName 'Require manually installed Unity editor'
+$benchmarkHostStep = Get-UnityWorkflowStepText -JobText $benchmarksMatrixJob -StepName 'Require ELI-MACHINE for benchmarks'
+foreach ($control in @(
+        @("      $benchmarkHostStep", ''),
+        @("      $benchmarkEditorStep      $benchmarkHostStep", "      $benchmarkHostStep      $benchmarkEditorStep"),
+        @(', fast]', ']'),
+        @('      - runner-preflight', ''),
+        @('[Environment]::MachineName', '$env:RUNNER_NAME'),
+        @(" -ne 'ELI-MACHINE'", " -ne 'DAD-MACHINE'"),
+        @('throw "Unity benchmarks', 'Write-Warning "Unity benchmarks'),
+        @('      - name: Require ELI-MACHINE', "      - run: echo early`n      - name: Require ELI-MACHINE"),
+        @('        shell: powershell', "        continue-on-error: true`n        shell: powershell"),
+        @('    runs-on:', "    if: always()`n    runs-on:"),
+        @('        id: checkout', "        if: always()`n        id: checkout"),
+        @('        id: unity_lock', "        if: always()`n        id: unity_lock"),
+        @('        id: run_tests', "        if: always()`n        id: run_tests")
+    )) {
+    if (-not $benchmarksMatrixJob.Contains($control[0]) -or
+        (Test-BenchmarkRunner -JobText $benchmarksMatrixJob.Replace($control[0], $control[1]))) {
+        throw "Benchmark runner contract did not detect a change to '$($control[0])'."
+    }
+}
 
 $defaultModeContracts = @(
     @{ Label = 'EditMode'; Key = 'editmode'; Timeout = 40; AssemblyOutput = 'editmode-integration-assemblies' },
@@ -2569,13 +2657,14 @@ $matrixConfigAssemblyDiscoveryIsCentralized = (
     $unityTestsSingleThreadedJob.Contains('UH_TEST_ASSEMBLIES: ${{ needs.matrix-config.outputs.editmode-core-assemblies }}') -and
     $unityTestsSingleThreadedJob.Contains('UH_TEST_ASSEMBLIES: ${{ needs.matrix-config.outputs.playmode-core-assemblies }}') -and
     $unityTestsSingleThreadedJob.Contains('UH_TEST_ASSEMBLIES: ${{ needs.matrix-config.outputs.standalone-core-assemblies }}') -and
-    (Test-JobInstallsOnlyAcceptanceNode -JobText $unityTestsMatrixJob) -and
-    (Test-JobInstallsOnlyAcceptanceNode -JobText $unityTestsSingleThreadedJob) -and
+    (Test-JobInstallsOnlyRequiredNode -JobText $unityTestsMatrixJob) -and
+    (Test-JobInstallsOnlyRequiredNode -JobText $unityTestsSingleThreadedJob) -and
+    (Test-JobInstallsOnlyRequiredNode -JobText $measurementsJob) -and
     -not $unityTestsMatrixJob.Contains('./.github/actions/compute-unity-assemblies') -and
     -not $unityTestsSingleThreadedJob.Contains('./.github/actions/compute-unity-assemblies')
 )
 if (-not $matrixConfigAssemblyDiscoveryIsCentralized) {
-    Write-Host "::error file=.github/workflows/unity-tests.yml::Compute integration and core assembly profiles once in hosted matrix-config, bind those outputs into the reviewed version-grouped Unity jobs, and restrict self-hosted Node setup to native acceptance."
+    Write-Host "::error file=.github/workflows/unity-tests.yml::Compute integration and core assembly profiles once in hosted matrix-config, bind those outputs into the reviewed version-grouped Unity jobs, and restrict self-hosted Node setup to release package staging, acceptance and build diagnostics."
     $failed = $true
 } elseif ($VerboseOutput) {
     Write-Info "Checked Unity test assembly discovery is centralized on the hosted matrix job."
@@ -2590,6 +2679,7 @@ $unityWorkflowsUseCentralEditorAuthority = (
     $runnerBootstrapContent -match '(?m)^\s+UNITY_EDITOR_INSTALL_ROOT:\s+\$\{\{ runner\.tool_cache \}\}\\u6-v3\s*$' -and
     (Test-UnityJobUsesCentralEditorGate -JobText $unityTestsMatrixJob -ProvisioningProfile $trustedEditorMatrixProfile) -and
     (Test-UnityJobUsesCentralEditorGate -JobText $unityTestsSingleThreadedJob -ProvisioningProfile $trustedEditorMatrixProfile) -and
+    (Test-UnityJobUsesCentralEditorGate -JobText $measurementsJob -ProvisioningProfile $trustedEditorMatrixProfile) -and
     (Test-UnityJobUsesCentralEditorGate -JobText $benchmarksMatrixJob -ProvisioningProfile 'EditorOnly' -UnityVersion '"6000.6.0f1"')
 )
 if (-not $unityWorkflowsUseCentralEditorAuthority) {
@@ -4119,6 +4209,7 @@ if (-not $cancelsSupersededBenchmarkRuns) {
 
 $currentPrHeadGuardUses = "Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/require-current-pr-head@$currentPrHeadGuardCommit"
 $licensedJobIds = @(
+    'unity-measurements',
     'unity-tests',
     'unity-tests-single-threaded'
 )
@@ -4489,9 +4580,10 @@ $supersededGateContracts = @(
         Ok = (
             (Test-TrustedSkipAggregateJobText -JobText $jobTexts['unity-tests-aggregate'] -LicensedJobResult "needs.unity-tests.result" -AllowHistoricalReadback) -and
             (Test-TrustedSkipAggregateJobText -JobText $jobTexts['unity-tests-single-threaded-aggregate'] -LicensedJobResult "needs.unity-tests-single-threaded.result" -AllowHistoricalReadback) -and
+            (Test-TrustedSkipAggregateJobText -JobText $jobTexts['unity-measurements-aggregate'] -LicensedJobResult "needs.unity-measurements.result") -and
             (Test-TrustedSkipAggregateJobText -JobText $benchmarksAggregateJobText -LicensedJobResult "needs.benchmarks.result")
         )
-        Message = 'unity-tests, unity-tests-single-threaded, and benchmarks must each be covered by a single-step always-reporting aggregate that binds RUNNER_PREFLIGHT_RESULT and UNITY_TESTS_RESULT to the exact needs results and green-reports only an exact untrusted skip (FORK_PR/DEPENDABOT_PR) or full success. Any other script shape hides a skipped or cancelled licensed tier.'
+        Message = 'Each licensed job must be covered by a single-step always-reporting aggregate that binds RUNNER_PREFLIGHT_RESULT and UNITY_TESTS_RESULT to the exact needs results and accepts only a selected success or an expected skip. Any other script shape hides a skipped or cancelled licensed tier.'
     },
     @{
         # A same-repository Dependabot PR skips runner-preflight (job-level
@@ -4534,6 +4626,8 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
     $releaseTokenStep = Get-UnityWorkflowStepText -JobText $releaseContent -StepName 'Generate auto-commit GitHub App token'
     $wikiContent = Get-Content -LiteralPath (Join-Path $repoRoot '.github/workflows/deploy-wiki.yml') -Raw
     $wikiTokenStep = Get-UnityWorkflowStepText -JobText $wikiContent -StepName 'Generate wiki publisher token'
+    $benchmarkTokenStep = Get-UnityWorkflowStepText -JobText $benchmarksWorkflowContent -StepName 'Generate benchmark publisher token'
+    $deprecatedBenchmarkStep = $benchmarkTokenStep.Replace('client-id:', 'app-id:')
     $deprecatedWikiStep = $wikiTokenStep.Replace('client-id:', 'app-id:')
     $deprecatedReaderStep = $readerTokenStep.Replace('client-id:', 'app-id:')
     $deprecatedReleaseStep = $releaseTokenStep.Replace('client-id:', 'app-id:')
@@ -4556,7 +4650,9 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
         @{
             Name = 'all pinned App token actions avoid the deprecated identity input'
             Ok = (
-                $appTokenActionCount -eq 3 -and
+                $appTokenActionCount -eq 4 -and
+                (Test-GitHubAppTokenIdentityStepText -StepText $benchmarkTokenStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
+                -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedBenchmarkStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
                 (Test-GitHubAppTokenIdentityStepText -StepText $readerTokenStep -IdentitySecret 'BUILD_LOCK_READER_APP_ID') -and
                 (Test-GitHubAppTokenIdentityStepText -StepText $releaseTokenStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
                 (Test-GitHubAppTokenIdentityStepText -StepText $wikiTokenStep -IdentitySecret 'AUTO_COMMIT_APP_ID') -and
@@ -4566,8 +4662,25 @@ if (-not (Test-Path -LiteralPath $watchdogPath)) {
                 -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedReaderStep -IdentitySecret 'BUILD_LOCK_READER_APP_ID') -and
                 -not (Test-GitHubAppTokenIdentityStepText -StepText $deprecatedReleaseStep -IdentitySecret 'AUTO_COMMIT_APP_ID')
             )
-            Message = 'All three pinned token actions must use client-id with the existing App ID and private-key secrets, and the wiki publisher must request only contents write. The pinned implementation accepts the numeric App ID as a JWT issuer; prior app-id input shapes must fail this contract because they emit the deprecation warning.'
+            Message = 'All four pinned token actions must use client-id with the existing App ID and private-key secrets, and the wiki publisher must request only contents write. The pinned implementation accepts the numeric App ID as a JWT issuer; prior app-id input shapes must fail this contract because they emit the deprecation warning.'
             File = '.github/workflows/stuck-job-watchdog.yml'
+        },
+        @{
+            Name = 'only a complete protected main benchmark can request publication access'
+            Ok = (
+                $benchmarkTokenStep.Contains("github.event_name == 'workflow_dispatch'") -and
+                $benchmarkTokenStep.Contains("github.repository_id == '737391131'") -and
+                $benchmarkTokenStep.Contains("github.ref == 'refs/heads/main' && github.ref_protected") -and
+                $benchmarkTokenStep.Contains("needs.benchmarks-aggregate.result == 'success'") -and
+                $benchmarkTokenStep.Contains("steps.assemble.outputs.complete-matrix == 'true'") -and
+                $benchmarkTokenStep -match '(?m)^\s+permission-contents: write\s*$' -and
+                $benchmarkTokenStep -match '(?m)^\s+permission-pull-requests: write\s*$' -and
+                [regex]::Matches($benchmarkTokenStep, '(?m)^\s+permission-').Count -eq 2 -and
+                $benchmarksWorkflowContent.Contains('github-token: ${{ steps.app-token.outputs.token }}') -and
+                $benchmarksWorkflowContent -notmatch '(?m)^\s+(?:contents: write|persist-credentials: true)\s*$'
+            )
+            Message = 'Require successful canonical benchmark evidence before using the App for the results PR. Limit its grants to contents and pull requests and keep checkout credentials read-only and ephemeral.'
+            File = '.github/workflows/unity-benchmarks.yml'
         },
         @{
             Name = 'App input migration retains inventory fallback and release permission boundaries'
@@ -4725,7 +4838,7 @@ foreach ($workflowJobSet in $licensedWorkflowJobSets) {
 # organization Unity lock acquired in 2-4 s on every leg, so the cap is the only
 # remaining explanation. The contract is now the inverse: no cap.
 $unityMatrixJobsWithParallelismCap = @()
-foreach ($capJob in @('unity-tests', 'unity-tests-single-threaded')) {
+foreach ($capJob in $licensedJobIds) {
     if (-not $jobTexts.ContainsKey($capJob)) {
         $unityMatrixJobsWithParallelismCap += "$capJob (missing)"
     }
@@ -4751,7 +4864,8 @@ $unityLockCleanupIsGated = (
             -Jobs $jobTexts `
             -WorkflowFile '.github/workflows/unity-tests.yml' `
             -LicensedWorkStepNames @{
-                'unity-tests' = @('Run EditMode tests', 'Run PlayMode tests', 'Run Standalone tests', 'Export Unity package smoke artifact')
+                'unity-tests' = @('Run EditMode tests', 'Run PlayMode tests', 'Run Standalone tests', 'Export Unity package smoke artifact', 'Run additional native acceptance')
+                'unity-measurements' = @('Run additional native acceptance')
                 'unity-tests-single-threaded' = @('Run EditMode tests (SINGLE_THREADED)', 'Run PlayMode tests (SINGLE_THREADED)')
             }) -and
     (Test-UnityLockCleanupIsGated `
@@ -4768,7 +4882,7 @@ if (-not $unityLockCleanupIsGated) {
 $centralReturnUses = "Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/return-unity-license@$centralReturnActionCommit"
 $testCentralReturnCalls = [regex]::Matches($workflowContent, [regex]::Escape("uses: $centralReturnUses")).Count
 $benchmarkCentralReturnCalls = [regex]::Matches(($benchmarksWorkflowLines -join "`n"), [regex]::Escape("uses: $centralReturnUses")).Count
-if ($testCentralReturnCalls -ne 2 -or $benchmarkCentralReturnCalls -ne 1) {
+if ($testCentralReturnCalls -ne $licensedJobIds.Count -or $benchmarkCentralReturnCalls -ne 1) {
     Write-Host "::error file=scripts/tests/test-unity-workflow-matrix-contract.ps1::All Windows licensed callers must use the immutable central return executor (tests=$testCentralReturnCalls, benchmarks=$benchmarkCentralReturnCalls)."
     $failed = $true
 } elseif ($VerboseOutput) {
@@ -4848,14 +4962,14 @@ foreach ($workflowJobSet in $licensedWorkflowJobSets) {
     }
 }
 if (
-    $licensedLifecycleCount -ne 3 -or
-    $centralLifecycleCount -ne 3 -or
+    $licensedLifecycleCount -ne ($licensedJobIds.Count + $benchmarkCentralReturnCalls) -or
+    $centralLifecycleCount -ne $licensedLifecycleCount -or
     $centralLifecycleFailures.Count -gt 0
 ) {
     Write-Host "::error file=scripts/tests/test-unity-workflow-matrix-contract.ps1::All licensed jobs must preserve central return -> digest classifier -> release -> gate with classifier-owned evidence deletion. Total=$licensedLifecycleCount Central=$centralLifecycleCount Failures=$($centralLifecycleFailures -join ', ')."
     $failed = $true
 } elseif ($VerboseOutput) {
-    Write-Info 'Checked all three central Windows cleanup lifecycles.'
+    Write-Info "Checked all $licensedLifecycleCount central Windows cleanup lifecycles."
 }
 
 $preActivationReturnGuardIndex = $runCiTestsContent.IndexOf('if ($hasLicenseCreds -and -not $reuseLicenseSession) {', [StringComparison]::Ordinal)

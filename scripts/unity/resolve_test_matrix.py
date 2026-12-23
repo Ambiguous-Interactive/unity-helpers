@@ -21,6 +21,7 @@ from stage_unitypackage import REQUIRED_ENTRIES
 ROOT = Path(__file__).resolve().parents[2]
 TEST_MODES = ("editmode", "playmode", "standalone")
 ACCEPTANCE_VERSIONS = {"2021.3.45f1", "6000.6.0f1"}
+MEASURED_ACCEPTANCE = {"intmap", "all", "borrowed", "wproto"}
 JS_WHITESPACE = "\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff"
 INVALID_VERSIONS = "Unity versions must be a nonempty list of distinct version strings."
 SUMMARY = (
@@ -53,6 +54,7 @@ Matrix = TypedDict(
     {
         "unity-versions": list[str],
         "unity-exclusions": list[Exclusion],
+        "measurement-exclusions": NotRequired[list[Exclusion]],
         "test-modes": list[str],
         "coverage": NotRequired[str],
         "reason": NotRequired[str],
@@ -258,6 +260,21 @@ def select_matrix(versions: object, environment: Mapping[str, str], root: Path) 
         if not re.fullmatch(r"[0-9a-f]{40}", base):
             raise ValueError("PR matrix selection requires the immutable PR base SHA")
         return resolve_pull_request_matrix(versions, changed_files(base, root), root=root)
+    if environment.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+        acceptance = environment.get("INPUT_ACCEPTANCE") or "none"
+        if acceptance in MEASURED_ACCEPTANCE:
+            selected = set(matrix["unity-versions"])
+            if acceptance == "wproto":
+                selected &= ACCEPTANCE_VERSIONS
+            if not selected:
+                raise ValueError(f"{acceptance} acceptance has no eligible Unity version.")
+            matrix["measurement-exclusions"] = [
+                {"unity-version": version}
+                for version in validated_versions(versions)
+                if version not in selected
+            ]
+        elif acceptance not in {"none", "sentinel", "serialization", "nullableconsumer"}:
+            raise ValueError(f"Unsupported Unity acceptance: {acceptance}")
     return matrix
 
 

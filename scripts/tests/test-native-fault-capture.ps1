@@ -182,12 +182,14 @@ try {
         ) }
     $oldRestFunction = Get-Item Function:Invoke-RestMethod -ErrorAction SilentlyContinue
     $script:selectionCalls = [Collections.Generic.List[object]]::new()
+    # The capture entry point owns a child script scope. Read the mock responses
+    # from this test's enclosing scope for both CLI and direct selector calls.
     function Invoke-RestMethod {
         param($Method, $Uri, $Headers, $TimeoutSec)
-        $script:selectionCalls.Add(@{ Method = $Method; Uri = $Uri; Timeout = $TimeoutSec; Token = $Headers.Authorization })
-        if ($script:selectionNetworkFailure) { throw 'controlled metadata unavailable' }
-        if ($Uri.EndsWith('/artifacts?per_page=100')) { return $script:selectionArtifactsResponse }
-        return $script:selectionRunResponse
+        $selectionCalls.Add(@{ Method = $Method; Uri = $Uri; Timeout = $TimeoutSec; Token = $Headers.Authorization })
+        if ($selectionNetworkFailure) { throw 'controlled metadata unavailable' }
+        if ($Uri.EndsWith('/artifacts?per_page=100')) { return $selectionArtifactsResponse }
+        return $selectionRunResponse
     }
     try {
         foreach ($buildReceipt in @($false, $true)) {
@@ -250,6 +252,56 @@ try {
                 }
             }
         }
+
+        # A split run can lose one upload, or outlive Standalone's shorter retention.
+        $savedToken = $env:GITHUB_TOKEN
+        try {
+            $env:GITHUB_TOKEN = 'controlled-actions-token'
+            $script:selectionRunResponse = $selectionRun
+            $script:selectionNetworkFailure = $false
+            foreach ($kind in @('acceptance', 'standalone')) {
+                $selectedIndex = if ($kind -ceq 'acceptance') { 0 } else { 1 }
+                $otherIndex = 1 - $selectedIndex
+                foreach ($scenario in @('expired-other', 'missing-other', 'expired-selected', 'duplicate-selected', 'wrong-head', 'build-conflict')) {
+                    $script:selectionArtifactsResponse = $selectionArtifacts | ConvertTo-Json -Depth 8 | ConvertFrom-Json -AsHashtable
+                    $inventory = $script:selectionArtifactsResponse
+                    $wanted = $inventory.artifacts[$selectedIndex]
+                    switch ($scenario) {
+                        'expired-other' { $inventory.artifacts[$otherIndex].expired = $true }
+                        'missing-other' { $inventory.artifacts = @($wanted); $inventory.total_count = 1 }
+                        'expired-selected' { $wanted.expired = $true }
+                        'duplicate-selected' { $inventory.artifacts += $wanted; $inventory.total_count++ }
+                        'wrong-head' { $wanted.workflow_run.head_sha = 'b' * 40 }
+                    }
+                    $selectionOutput = Join-Path $root "source-$kind-$scenario"
+                    $script:selectionCalls.Clear()
+                    $arguments = @{
+                        Repository = 'wallstop/unity-helpers'; SourceRunId = '39132725629'; ArtifactsPath = $selectionOutput
+                        ArtifactSource = $kind; BuildReceipt = $scenario -ceq 'build-conflict'
+                    }
+                    if ($scenario -in @('missing-other', 'expired-other')) {
+                        $selected = & $source @arguments
+                        $expectedAcceptance = if ($kind -ceq 'acceptance') { $wanted.id } else { $null }
+                        $expectedStandalone = if ($kind -ceq 'standalone') { $wanted.id } else { $null }
+                        Assert-Capture ($selected.State -ceq 'selected' -and $selected.Artifacts.Count -eq 1 -and
+                            $selected.AcceptanceArtifactId -eq $expectedAcceptance -and $selected.StandaloneArtifactId -eq $expectedStandalone -and
+                            $script:selectionCalls.Count -eq 2) "Independent $kind selection survives $scenario"
+                    } else {
+                        $refused = $false
+                        try { $null = & $source @arguments }
+                        catch {
+                            $errorText = $_.Exception.Message
+                            $refused = switch ($scenario) {
+                                'duplicate-selected' { $errorText -like "*exactly one artifact named $($wanted.name)*" }
+                                'build-conflict' { $errorText -like '*Invalid readback source*' -and $script:selectionCalls.Count -eq 0 }
+                                default { $errorText -like "*identity differs or has expired: $($wanted.name)*" }
+                            }
+                        }
+                        Assert-Capture ($refused) "Independent $kind selection refuses $scenario"
+                    }
+                }
+            }
+        } finally { $env:GITHUB_TOKEN = $savedToken }
     } finally {
         if ($null -eq $oldRestFunction) { Remove-Item Function:Invoke-RestMethod }
         else { Set-Item Function:Invoke-RestMethod -Value $oldRestFunction.ScriptBlock }

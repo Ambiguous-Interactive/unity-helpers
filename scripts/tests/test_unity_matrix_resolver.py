@@ -117,6 +117,61 @@ def test_frozen_javascript_results() -> None:
     assert hashlib.sha256(("\n".join(lines) + "\n").encode("utf-8")).hexdigest() == FIXTURE_HASH
 
 
+@pytest.mark.parametrize(
+    "acceptance",
+    [
+        "none",
+        "sentinel",
+        "serialization",
+        "nullableconsumer",
+        "intmap",
+        "all",
+        "borrowed",
+        "wproto",
+    ],
+)
+@pytest.mark.parametrize("version", ["", *CANONICAL])
+def test_manual_measurements_keep_ordinary_qualification(acceptance: str, version: str) -> None:
+    environment = {
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "INPUT_UNITY_VERSION": version,
+        "INPUT_TEST_MODE": "editmode",
+        "INPUT_ACCEPTANCE": acceptance,
+    }
+    endpoints = {CANONICAL[0], CANONICAL[-1]}
+    if acceptance in {"nullableconsumer", "wproto"} and version and version not in endpoints:
+        with pytest.raises(ValueError, match="requires its pinned floor or latest"):
+            resolver.select_matrix(CANONICAL, environment, ROOT)
+        return
+
+    matrix = resolver.select_matrix(CANONICAL, environment, ROOT)
+    ordinary = [version] if version else CANONICAL
+    assert matrix["unity-versions"] == ordinary
+    assert matrix["unity-exclusions"] == [
+        {"unity-version": candidate} for candidate in CANONICAL if candidate not in ordinary
+    ]
+    assert matrix["test-modes"] == (
+        ["editmode"] if acceptance == "none" else ["editmode", "standalone"]
+    )
+    if acceptance in {"intmap", "all", "borrowed", "wproto"}:
+        measured = set(ordinary)
+        if acceptance == "wproto":
+            measured &= endpoints
+        assert matrix.get("measurement-exclusions") == [
+            {"unity-version": candidate} for candidate in CANONICAL if candidate not in measured
+        ]
+    else:
+        assert "measurement-exclusions" not in matrix
+
+
+def test_measurement_selection_rejects_empty_and_unknown_campaigns() -> None:
+    environment = {"GITHUB_EVENT_NAME": "workflow_dispatch", "INPUT_ACCEPTANCE": "wproto"}
+    with pytest.raises(ValueError, match="no eligible"):
+        resolver.select_matrix(CANONICAL[1:-1], environment, ROOT)
+    with pytest.raises(ValueError, match="Unsupported Unity acceptance"):
+        resolver.select_matrix(CANONICAL, {**environment, "INPUT_ACCEPTANCE": "unlisted"}, ROOT)
+
+
 def run_cli(environment: dict[str, str], directory: Path) -> subprocess.CompletedProcess[bytes]:
     return subprocess.run(
         [sys.executable, str(CLI)],
@@ -554,6 +609,7 @@ INPUTS = json.dumps([[".llm/context.md", "agent guidance (.llm)"], ["docs/index.
         ({}, True),
         ({"UNITY_TESTS_RESULT": "success"}, False),
         ({"SINGLE_THREADED_RESULT": "failure"}, False),
+        ({"MEASUREMENTS_RESULT": "success"}, False),
         ({"RUNNER_PREFLIGHT_RESULT": "failure"}, False),
         ({"MATRIX_CONFIG_RESULT": "failure"}, False),
         ({"UNITY_INPUTS": ""}, True),
@@ -581,6 +637,8 @@ def test_unity_ci_success_reports_an_explicit_skip(
         "RUNNER_PREFLIGHT_RESULT": "success",
         "UNITY_TESTS_RESULT": "skipped",
         "SINGLE_THREADED_RESULT": "skipped",
+        "MEASUREMENTS_RESULT": "skipped",
+        "MEASUREMENTS_SELECTED": "false",
         "UH_COMBINED": "false",
         "UNITY_SKIPPED": "true",
         "UNITY_REASON": "no Unity-consumable file changed: agent guidance (.llm) (1); docs (1)",
@@ -624,6 +682,8 @@ def test_unity_ci_success_still_requires_a_full_run_without_a_skip(
             "RUNNER_PREFLIGHT_RESULT": "success",
             "UNITY_TESTS_RESULT": "success",
             "SINGLE_THREADED_RESULT": "skipped",
+            "MEASUREMENTS_RESULT": "skipped",
+            "MEASUREMENTS_SELECTED": "false",
             "UH_COMBINED": "true",
             "UNITY_SKIPPED": "false",
             "UNITY_REASON": "",
@@ -633,3 +693,37 @@ def test_unity_ci_success_still_requires_a_full_run_without_a_skip(
         },
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("selected", ["true", "false", "", "unknown"])
+@pytest.mark.parametrize("outcome", ["success", "failure", "cancelled", "skipped"])
+def test_both_gates_require_exact_measurement_result(selected: str, outcome: str) -> None:
+    expected = (selected, outcome) in {("true", "success"), ("false", "skipped")}
+    aggregate = run_gate(
+        gate_program("unity-measurements-aggregate"),
+        {
+            "FORK_PR": "false",
+            "DEPENDABOT_PR": "false",
+            "RUNNER_PREFLIGHT_RESULT": "success",
+            "UNITY_TESTS_RESULT": outcome,
+            "LANE_SELECTED": selected,
+        },
+    )
+    assert (aggregate.returncode == 0) == expected, aggregate.stdout + aggregate.stderr
+    result = run_gate(
+        gate_program("unity-ci-success", "Require every expected Unity CI job result"),
+        {
+            "EVENT_NAME": "workflow_dispatch",
+            "MATRIX_CONFIG_RESULT": "success",
+            "MATRIX_CONFIG_SUPERSEDED": "false",
+            "LATE_SUPERSEDED": "false",
+            "RUNNER_PREFLIGHT_RESULT": "success",
+            "UNITY_TESTS_RESULT": "success",
+            "SINGLE_THREADED_RESULT": "success",
+            "MEASUREMENTS_RESULT": outcome,
+            "MEASUREMENTS_SELECTED": selected,
+            "UH_COMBINED": "false",
+            "UNITY_SKIPPED": "false",
+        },
+    )
+    assert (result.returncode == 0) == expected, result.stdout + result.stderr

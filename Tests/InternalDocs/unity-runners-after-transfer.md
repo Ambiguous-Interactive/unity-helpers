@@ -10,7 +10,7 @@ It is referenced by the `runner-preflight` job in `.github/workflows/unity-tests
 
 - A queued Unity workflow run (for example **Unity Tests** or **Unity Benchmarks**) stays queued indefinitely.
 - The GitHub Actions UI shows the job waiting for a runner. There is no error, no warning, and the run never starts.
-- The organization's self-hosted runners report Online and Idle in the GitHub UI, with labels that exactly match the workflow's `runs-on` request (`self-hosted`, `Windows`, `RAM-64GB`).
+- The GitHub UI shows an online, idle runner with every requested label. Ordinary Unity tests request `self-hosted`, `Windows`, and `RAM-64GB`. [Licensed benchmarks](./unity-runners-after-transfer.md#licensed-benchmarks) also require `fast`.
 - The watchdog defined in `.github/workflows/stuck-job-watchdog.yml` does not recover the run because no idle runner is visible to the repository, so the watchdog's label-matching rule never fires.
 
 ## Root cause
@@ -144,6 +144,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\unity\install-wind
   -RegistrationUrl https://github.com/Ambiguous-Interactive `
   -RegistrationToken <short-lived-token> -RunnerName DAD-MACHINE
 ```
+
+For a new `ELI-MACHINE` registration, use `-RunnerName ELI-MACHINE -Labels 'RAM-64GB,fast'`
+in the `AdminConfigure` command. Include any other required custom labels in the same
+comma-separated list. The installer adds the runner name automatically. It leaves an
+existing registration unchanged. For an existing `ELI-MACHINE`, add `fast` in
+**Settings → Actions → Runners** and keep its other labels. Leave `fast` off every other runner.
 
 Once the agent reports online, dispatch **Runner Bootstrap (Windows)** in maintenance mode. That installs the host prerequisites and every Unity editor from `.github/unity-versions.json`, including all supported build-target components. Host preparation runs once, then each editor runs in its own serialized six-hour job. A slow editor therefore cannot consume the timeout for later versions, and GitHub can rerun only the failed version leg.
 
@@ -442,19 +448,26 @@ checks for active Unity Editors; that check does not detect a standalone player
 that continues after its Editor exits. Separate diagnostic concurrency prevents
 cancelling qualification work, but does not serialize execution with it.
 
-This route requests `[self-hosted, Windows, RAM-64GB, fast]` in both runner-access
-preflight and job scheduling. The registered ELI-MACHINE runner carries `fast`;
-its runner name is not itself a scheduling label. The job separately requires
-`[Environment]::MachineName` to equal `ELI-MACHINE` before reading evidence.
-It selects a completed
-run from the current repository with exactly one attempt, verifies unique latest
-acceptance and standalone artifact identities against that run and its source
-revision, and downloads by artifact ID. Repeated attempts and missing, expired,
-duplicate or truncated selections fail explicitly. Normal Unity jobs and success
-aggregates skip in this diagnostic mode. Failure diagnostics remain available in
-a separate artifact; they do not qualify the original run.
+Set `native-readback-machine` to the Windows machine name in the saved evidence and
+`native-readback-runner` to a label that selects that host. For `ELI-MACHINE`, use the
+`fast` label. Both preflight and the diagnostic job request the selected label.
+The reader requires the saved machine name, requested name and actual host to match.
 
-For a prior direct-start/attach **Build** capture on DAD, also set
+For WProto, leave `native-readback-source` at `both` when the two processes ran on
+one machine. If the performance job ran on ELI and the normal Standalone job ran on
+another machine, dispatch twice with the same source run ID. Choose `acceptance`
+on ELI and `standalone` on the original Standalone host. Select the corresponding
+runner label and machine name each time.
+
+The reader requires a completed run in this repository with exactly one attempt.
+It checks each requested latest-editor artifact against the run and commit, then
+downloads it by ID. Missing, expired or duplicate requested artifacts and truncated
+inventories fail explicitly. Standalone expires after 14 days. You can still read the
+acceptance artifact independently during its 30-day retention period. This diagnostic
+route skips licensed Unity jobs. Its evidence cannot qualify the original run.
+
+For a prior direct-start/attach **Build** capture on DAD, keep
+`native-readback-source` at its default and set
 `native-readback-build-receipt-sha256` to the SHA256 of the original
 `build-only-diagnostics/wproto/native-build-diagnostics/receipt.json`. This route
 requires the `DAD-MACHINE` scheduling label in both preflight and the job. If that
@@ -468,8 +481,7 @@ text and file metadata plus matching Windows events. Dump bodies stay private.
 The old process must be terminal, and the output directory must be fresh and
 outside the original capture. An exit code with no collector kill does not prove
 natural termination; absent files or events do not establish the cause or healthy
-completion. The ordinary ELI readback remains the default when the Build hash is
-empty.
+completion.
 
 The same reader can run directly on the original DAD account:
 
@@ -807,13 +819,23 @@ closed.
 
 ## Focused native acceptance
 
-Manually dispatch **Unity Tests** with `acceptance` set to `sentinel`, `intmap`, or `all`.
-The default is `none`. The selected normal test modes still run; acceptance adds work under the
-same organization license lease. The licensed workflow retains its static four-version matrix;
-`unity-version` validates the requested version but does not reduce those jobs.
+Manual **Unity Tests** runs use `acceptance: none` by default. Selecting an extra
+campaign keeps the normal test modes on the shared Windows pool and includes
+Standalone. Set `unity-version` to select one supported editor. Leave it empty to
+run the full matrix.
+
+- `sentinel`, `serialization` and `nullableconsumer` share the normal job's license.
+  The nullable consumer runs on the pinned floor and latest editor only.
+- `intmap`, `wproto`, `borrowed` and `all` run in a separate job per eligible
+  version on `ELI-MACHINE`. Each job requires the `fast` label, verifies the
+  machine name, acquires its own organization lock and confirms license cleanup.
+  The borrowed-buffer preflight checks allocation and clock controls.
+  The `all` campaign includes IntMap, Sentinel and serialization checks.
+  Select `wproto`, `borrowed` or `nullableconsumer` separately.
+
 Artifacts named `unity-<version>-acceptance` contain separate result directories and a summary.
-Each requested test, verification, credential redaction and upload must succeed. These optional
-runs are separate from the benchmark dispatch and release export workflows.
+Each requested test, verification, credential redaction and upload must succeed.
+These manual runs do not publish the weekly benchmark tables.
 
 For the frozen seven-family WProto synthetic baseline, dispatch **Unity Tests** on the feature
 branch with `acceptance: wproto` and `test-mode: standalone`. No pull request is required. This
@@ -931,12 +953,23 @@ settings; it does not prove pixels, mouse hit testing, focus, graph dragging or 
 
 ## Licensed benchmarks
 
-**Unity Benchmarks** accepts manual dispatch. The hosted weekly scheduler dispatches the same
-workflow on protected main; both workflows must be enabled in repository settings. The benchmark
-job runs the Performance and Random assemblies in PlayMode on the latest supported editor.
-It acquires the organization lock, returns the license, classifies cleanup, and releases the lock
-before reporting and artifact uploads. Hosted fallback and an always-reporting aggregate reject
-incomplete cleanup or missing execution.
+**Schedule Unity Benchmarks** requests a run on protected main every Saturday at 02:13
+(`America/Los_Angeles`). On the repository's **Actions** tab, select each workflow in the
+sidebar and choose **Enable workflow** if disabled. Check both **Schedule Unity Benchmarks**
+and **Unity Benchmarks**. You can also dispatch **Unity Benchmarks** manually.
+
+Every dispatch measures the Performance and Random assemblies together in PlayMode on
+`ELI-MACHINE` with the latest supported editor. The hosted preflight and the measurement
+job both require `[self-hosted, Windows, RAM-64GB, fast]`. Keep `fast` on `ELI-MACHINE` only.
+If it goes offline, restore it before dispatching again. Ordinary Unity tests keep using
+the shared Windows runner pool.
+
+The organization requires the pinned editor check first. The next step checks
+`[Environment]::MachineName`. A missing or wrong host name stops the job before checkout,
+lock acquisition or license use. If the check fails, verify the labels in
+**Settings → Actions → Runners**. After measurements, the job returns the license,
+classifies cleanup and releases the lock before reporting and artifact uploads.
+An always-reporting aggregate rejects incomplete cleanup or missing execution.
 
 The benchmark lane streams each test start and completion. Its no-output guard allows 35 minutes
 of silence because individual performance cases allow up to 30 minutes. The overall Unity pass
@@ -946,8 +979,22 @@ tests retain their shorter default silence guard.
 Superseded runs cancel within their ref group. Unity Tests uses separate groups for distinct
 pushed commits, preserving the exact validation required by automatic release publication.
 The central enrollment audit requires literal cancellation settings for the licensed queues.
-A benchmark branch dispatch records diagnostic results without replacing the canonical baseline;
-only complete successful measurements on main can refresh the published report.
+A benchmark branch dispatch retains diagnostics. Only complete successful measurements on
+main can open a pull request to refresh the published report. The baseline stays unchanged.
+
+Review and merge or close any older `benchmark-results/` pull request targeting main
+before publishing another run. After assembly, the workflow saves the XML and its metadata in
+`benchmark-publication-<run>-<attempt>` for 90 days. Use the publication attempt number.
+The archive includes the measurement report, guide and comparisons only when their respective
+steps succeeded. Re-run a failed job only after resolving a cause outside the measured
+commit. A re-run uses the original commit and ref. If the report or guide needed a code
+fix, merge it and dispatch a new **Unity Benchmarks** run on main.
+
+Compare the XML with the staged results from the measurement attempt and check the measured commit
+in the report. If the recovery upload failed, the staged XML is still available in the
+`perf-results-6000.6.0f1-playmode` artifact. If the baseline comparison fails, the workflow
+reports failure and the results pull request proposes removing stale comparisons.
+Investigate the failure before merging.
 
 The metric extractor retains dataset and operation labels for repeated tables. It accepts
 Markdown headers followed by HTML data rows, as emitted by the sorting benchmarks, and keeps

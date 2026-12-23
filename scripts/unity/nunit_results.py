@@ -6,9 +6,11 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
+from datetime import datetime
 from hashlib import file_digest, sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
@@ -218,6 +220,73 @@ def _required_case_passed(root: ET.Element, required_name: str) -> bool:
                 raise ValueError(f"Duplicate singleton metadata scenario identity: {name}")
             identities.add(name)
     return not required_name or required_results == ["Passed"]
+
+
+def _utc_time(node: ET.Element, key: str) -> datetime:
+    value = node.get(key, "")
+    if not value.endswith("Z"):
+        raise ValueError(f"Expected an NUnit UTC {key}")
+    return datetime.strptime(value, "%Y-%m-%d %H:%M:%S%z")
+
+
+RELATIONAL_BENCHMARK = "WallstopStudios.UnityHelpers.Tests.Runtime.Performance.RelationalComponentBenchmarkTests.Benchmark"
+
+
+def passed_playmode_output(
+    path: Path, name: str, *, expected_commit: str | None = None
+) -> tuple[str, datetime]:
+    """Return a unique measured case and its UTC start from a complete NUnit run."""
+    root = _read_root(str(path))
+    cases = list(root.iter("test-case"))
+    if root.find(".//failure") is not None or int(_count(root, "failed")):
+        raise ValueError("NUnit reported a failed run")
+    for node in root.iter():
+        if node.tag not in ("test-run", "test-suite", "test-case"):
+            continue
+        if node.get("result") not in ("Passed", "Skipped", "Skipped:Ignored") or int(
+            _count(node, "failed", "0")
+        ):
+            raise ValueError("NUnit reported a failed or unknown outcome")
+        if int(_count(node, "inconclusive", "0")):
+            raise ValueError("NUnit reported inconclusive results")
+    # Suite testcasecount can include cases excluded by Unity's assembly filter.
+    for field_name in ("total", "testcasecount"):
+        if len(cases) != int(
+            _count(root, field_name, str(len(cases)) if field_name != "total" else None)
+        ):
+            raise ValueError(f"NUnit {field_name} does not match its test cases")
+    platforms = {p.get("value") for p in root.iter("property") if p.get("name") == "platform"}
+    if platforms != {"PlayMode"}:
+        raise ValueError("Expected a Unity PlayMode result")
+    if not name or not _required_case_passed(root, name):
+        raise ValueError(f"Expected exactly one passed test case named {name}")
+    for outcome in ("Passed", "Skipped"):
+        if sum(case.get("result") == outcome for case in cases) != int(
+            _count(root, outcome.lower(), "0")
+        ):
+            raise ValueError(f"NUnit {outcome} count does not match its test cases")
+    case = next(case for case in cases if case.get("fullname") == name)
+    outputs = case.findall("output")
+    if len(outputs) != 1 or not outputs[0].text or len(outputs[0]):
+        raise ValueError(f"Expected one text output for {name}")
+    started = _utc_time(case, "start-time")
+    if not (
+        _utc_time(root, "start-time")
+        <= started
+        <= _utc_time(case, "end-time")
+        <= _utc_time(root, "end-time")
+    ):
+        raise ValueError("Benchmark times fall outside the NUnit run")
+    if expected_commit is not None:
+        # Unity emits both calibrated EnvironmentMetadata and player environment records.
+        commits = {
+            commit
+            for output in root.iter("output")
+            for commit in re.findall(r'"[Cc]ommit"\s*:\s*"([^"]*)"', output.text or "")
+        }
+        if commits != {expected_commit}:
+            raise ValueError("Expected all NUnit benchmark records to identify the measured commit")
+    return outputs[0].text, started
 
 
 def _capture_report(path: Path, receipts: dict[Path, bytes]) -> ET.Element:
