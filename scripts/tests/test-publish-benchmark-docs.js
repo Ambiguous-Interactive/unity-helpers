@@ -427,6 +427,23 @@ test("only protected canonical main can publish a complete successful benchmark"
   }
 });
 
+test("the benchmark lock uses read-only permissions scoped to the measurement job", () => {
+  assert.equal(workflow.permissions.actions, undefined);
+  assert.deepEqual(workflow.jobs.benchmarks.permissions, { contents: "read", actions: "read" });
+});
+
+test("the benchmark lock looks up the assigned runner's job with the workflow token", () => {
+  const locks = workflow.jobs.benchmarks.steps.filter((entry) =>
+    entry.uses?.startsWith(
+      "Ambiguous-Interactive/ambiguous-organization-build-lock/.github/actions/acquire-build-lock@"
+    )
+  );
+  assert.equal(locks.length, 1);
+  assert.equal(locks[0].id, "unity_lock");
+  assert.equal(locks[0].with["runner-id"], "${{ runner.name }}");
+  assert.equal(locks[0].with["github-token"], "${{ github.token }}");
+});
+
 test("workflow retains the reviewed files before requesting a narrowly scoped App token", () => {
   assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
   assert.deepEqual(publisher.permissions, { contents: "read" });
