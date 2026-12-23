@@ -409,22 +409,22 @@ relational throughput by manual throughput. A value below one favors the manual 
 
 <!-- BENCHMARK_TABLE_START: relational-assignment-throughput -->
 
-Measured on 2026-12-16 UTC in Unity 6000.6.0f1 PlayMode on Windows (ELI-MACHINE).
+Measured on 2026-12-23 UTC in Unity 6000.6.0f1 PlayMode on Windows (ELI-MACHINE).
 
 | Scenario          | Relational Ops/s | Manual Ops/s | Rel/Manual |
 | ----------------- | ---------------- | ------------ | ---------- |
-| Parent - Single   | 565,673          | 6,175,837    | 0.09x      |
-| Parent - Array    | 410,659          | 3,024,632    | 0.14x      |
-| Parent - List     | 481,028          | 5,689,475    | 0.08x      |
-| Parent - HashSet  | 429,580          | 2,656,359    | 0.16x      |
-| Child - Single    | 515,753          | 3,424,783    | 0.15x      |
-| Child - Array     | 194,263          | 2,187,848    | 0.09x      |
-| Child - List      | 175,640          | 2,454,692    | 0.07x      |
-| Child - HashSet   | 170,199          | 1,302,156    | 0.13x      |
-| Sibling - Single  | 2,979,561        | 16,927,048   | 0.18x      |
-| Sibling - Array   | 913,814          | 2,578,976    | 0.35x      |
-| Sibling - List    | 649,967          | 3,316,086    | 0.20x      |
-| Sibling - HashSet | 608,462          | 1,557,778    | 0.39x      |
+| Parent - Single   | 737,282          | 6,476,329    | 0.11x      |
+| Parent - Array    | 328,443          | 3,676,671    | 0.09x      |
+| Parent - List     | 419,023          | 4,945,036    | 0.08x      |
+| Parent - HashSet  | 356,351          | 2,194,481    | 0.16x      |
+| Child - Single    | 457,856          | 3,947,921    | 0.12x      |
+| Child - Array     | 257,263          | 1,961,274    | 0.13x      |
+| Child - List      | 196,677          | 2,652,490    | 0.07x      |
+| Child - HashSet   | 185,679          | 1,246,939    | 0.15x      |
+| Sibling - Single  | 2,832,958        | 17,574,299   | 0.16x      |
+| Sibling - Array   | 696,251          | 2,802,212    | 0.25x      |
+| Sibling - List    | 761,926          | 3,511,755    | 0.22x      |
+| Sibling - HashSet | 694,256          | 1,497,015    | 0.46x      |
 
 <!-- BENCHMARK_TABLE_END: relational-assignment-throughput -->
 

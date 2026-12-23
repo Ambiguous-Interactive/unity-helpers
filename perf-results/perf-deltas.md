@@ -1,6 +1,6 @@
 # Perf Deltas
 
-_Generated 2026-12-21T00:42:55.067Z._
+_Generated 2026-12-23T11:01:24.851Z._
 
 _No baseline committed yet; skipping the delta comparison. Baseline promotion requires 20 clean player calibration repetitions and an accepted candidate confirmed after merge; this report cannot seed or promote it._
 
