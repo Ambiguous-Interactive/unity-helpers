@@ -206,35 +206,96 @@ def test_container_timeout_is_qualified_before_activation(tmp_path: Path) -> Non
     assert "Running Unity command" not in output
 
 
-@pytest.mark.parametrize("failure", ["none", "update", "install"])
-def test_contract_timeout_uses_only_ubuntu_packages(tmp_path: Path, failure: str) -> None:
+@pytest.mark.parametrize(
+    ("existing", "failure"),
+    [
+        ("default", "none"),
+        ("packaged", "none"),
+        ("shadowed", "none"),
+        ("shadowed-install", "none"),
+        ("wrong", "none"),
+        ("broken", "none"),
+        ("noop", "none"),
+        ("broken-default", "none"),
+        ("no-default", "none"),
+        ("noop-default", "none"),
+        ("missing", "none"),
+        ("missing", "update"),
+        ("missing", "install"),
+        ("missing", "absent"),
+        ("missing", "invalid"),
+        ("missing", "noop"),
+    ],
+)
+def test_contract_timeout_uses_only_ubuntu_packages(
+    tmp_path: Path, existing: str, failure: str
+) -> None:
     workflow = yaml.safe_load(
         (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
     )
-    steps = workflow["jobs"]["contract-suites"]["steps"]
-    (selection,) = (s["run"] for s in steps if s["name"].startswith("Select GNU timeout"))
-    executable = tmp_path / "gnutimeout"
-    executable.write_text("#!/bin/sh\necho 'timeout (GNU coreutils) 9.7'\n", encoding="utf-8")
-    executable.chmod(0o755)
+    job = workflow["jobs"]["contract-suites"]
+    (step,) = (s for s in job["steps"] if s["name"].startswith("Select GNU timeout"))
+    assert "if" not in step
+    assert not step.get("continue-on-error")
+    assert step["timeout-minutes"] == 3
+    assert step["working-directory"] == "unity-helpers"
+    assert step["run"].strip() == "python scripts/ci/select_gnu_timeout.py"
+
+    def write_tool(name: str, body: str) -> Path:
+        path = tmp_path / name
+        path.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    # The real entry point sees only these commands. No privileges or network are used.
+    (tmp_path / "python").symlink_to(sys.executable)
+    link = shutil.which("ln")
+    assert link is not None
+    (tmp_path / "ln").symlink_to(link)
+    banner = "echo 'timeout (GNU coreutils) 9.7'\n"
+    gnu = 'if [ "$1" = --version ]; then ' + banner + 'exit 0; fi\nshift 3\nexec "$@"\n'
+    other = "echo 'timeout (uutils coreutils)'\n"
+    broken = banner + "exit 91\n"
+    if existing != "no-default":
+        default = {"default": gnu, "broken-default": broken, "noop-default": banner}
+        write_tool("timeout", default.get(existing, other))
+    initial = {"packaged": gnu, "wrong": other, "broken": broken, "noop": banner}
+    if existing in initial:
+        write_tool("gnutimeout", initial[existing])
+    search_path = str(tmp_path)
+    if existing in {"shadowed", "shadowed-install"}:
+        earlier = tmp_path / "earlier"
+        earlier.mkdir()
+        write_tool("earlier/gnutimeout", broken)
+        search_path = os.pathsep.join((str(earlier), search_path))
+        if existing == "shadowed":
+            write_tool("gnutimeout", gnu)
+    package = write_tool("package", {"invalid": other, "noop": banner}.get(failure, gnu))
     output = tmp_path / "github-path"
-    # Simulate an unavailable third-party feed. No command runs with elevated privileges.
-    stubs = """
-timeout() { echo 'timeout (uutils coreutils)'; }
-sudo() {
-    printf '%s\\n' "$*" >> "$RUNNER_TEMP/calls"
-    [[ "$*" == "timeout --kill-after=5s 60s apt-get "* ]] || return 2
-    [[ "$*" == *"Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources "* ]] || return 100
-    [[ "$*" == *"Dir::Etc::sourceparts=- "* ]] || return 100
-    [[ " $* " != *" $FAIL_AT "* ]] || return 100
-}
-"""
+    calls_file = tmp_path / "calls"
+    calls_file.touch()
+    write_tool(
+        "sudo",
+        """
+printf '%s\\n' "$*" >> "$RUNNER_TEMP/calls"
+case " $* " in
+    *" $FAIL_AT "*) exit 100 ;;
+    *" install "*)
+        if [ "$FAIL_AT" != absent ]; then
+            ln -sf "$RUNNER_TEMP/package" "$RUNNER_TEMP/gnutimeout"
+        fi
+        ;;
+esac
+""",
+    )
     result = subprocess.run(
-        [bash(), "-c", stubs + selection],
+        [bash(), "-eo", "pipefail", "-c", step["run"]],
+        cwd=ROOT,
         env=dict(
             os.environ,
             RUNNER_TEMP=str(tmp_path),
             GITHUB_PATH=str(output),
-            PATH=str(tmp_path) + os.pathsep + os.environ["PATH"],
+            PATH=search_path,
             FAIL_AT=failure,
         ),
         capture_output=True,
@@ -242,21 +303,60 @@ sudo() {
         timeout=5,
         check=False,
     )
-    calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
-    assert " update " in calls[0]
-    assert "--error-on=any" in calls[0].split()
-    for call in calls:
-        assert "--allow-unauthenticated" not in call.split()
-        assert "--allow-insecure-repositories" not in call.split()
-    if failure != "update":
-        assert len(calls) == 2
-        assert " install " in calls[1]
-        assert calls[1].endswith(" gnu-coreutils")
+    calls = calls_file.read_text(encoding="utf-8").splitlines()
+    if existing in {"default", "packaged", "shadowed"}:
+        assert not calls
     else:
-        assert len(calls) == 1
-    if failure == "none":
-        assert result.returncode == 0, result.stderr
-        assert (Path(output.read_text(encoding="utf-8").strip()) / "timeout").samefile(executable)
-    else:
-        assert result.returncode == 100
+        prefix = (
+            "-n /usr/bin/systemd-run --quiet --wait --pipe --collect "
+            "--property=RuntimeMaxSec=60s --property=TimeoutStopSec=5s /usr/bin/apt-get "
+            "-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources "
+            "-o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=false "
+        )
+        expected = [prefix + "update -qq --error-on=any"]
+        if failure != "update":
+            expected.append(prefix + "install -y --no-install-recommends gnu-coreutils")
+        assert calls == expected, result.stderr
+    if failure != "none":
+        if failure in {"update", "install"}:
+            assert result.returncode == 100
+        else:
+            assert result.returncode != 0
         assert not output.exists()
+        return
+    assert result.returncode == 0, result.stderr
+    assert "timeout (GNU coreutils) 9.7" in result.stdout
+    if existing == "default":
+        assert not output.exists()
+    else:
+        selected = Path(output.read_text(encoding="utf-8").strip()) / "timeout"
+        assert selected.samefile(
+            tmp_path / "gnutimeout" if existing in {"packaged", "shadowed"} else package
+        )
+
+
+@pytest.mark.parametrize("temp", ["relative", "/bad:path", "/bad\nentry", "/bad\rentry"])
+def test_contract_timeout_refuses_split_search_paths(tmp_path: Path, temp: str) -> None:
+    tool = tmp_path / "gnutimeout"
+    tool.write_text(
+        "#!/bin/sh\n"
+        "if [ \"$1\" = --version ]; then echo 'timeout (GNU coreutils) 9.7'; exit 0; fi\n"
+        'shift 3\nexec "$@"\n',
+        encoding="utf-8",
+    )
+    tool.chmod(0o755)
+    root = str(tmp_path) + temp if temp.startswith("/") else temp
+    (tmp_path / root).mkdir()
+    output = tmp_path / "github-path"
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "scripts/ci/select_gnu_timeout.py")],
+        cwd=tmp_path,
+        env=dict(os.environ, RUNNER_TEMP=root, GITHUB_PATH=str(output), PATH=str(tmp_path)),
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=5,
+    )
+    assert result.returncode != 0
+    assert "RUNNER_TEMP" in result.stderr
+    assert not output.exists()

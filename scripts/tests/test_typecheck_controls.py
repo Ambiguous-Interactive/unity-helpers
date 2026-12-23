@@ -567,7 +567,10 @@ def test_aggregate_gate_runs_and_rejects_every_non_success_state(state: str, gat
     assert job["needs"] == dependency
     assert job["if"] == "always()"
     assert "continue-on-error" not in job
-    step = next(step for step in steps(job) if isinstance(step.get("run"), str))
+    (step,) = steps(job)
+    assert "if" not in step
+    assert "continue-on-error" not in step
+    assert step["shell"] == "bash"
     assert as_mapping(step["env"])[variable] == "${{ needs." + dependency + ".result }}"
     command = cast("str", step["run"])
     match = re.fullmatch(r"set -euo pipefail\nnode -e '([^'\n]+)'\n?", command)
@@ -803,146 +806,189 @@ def test_only_the_completed_excluded_audit_can_have_its_expected_exec_wrapper(de
     assert (result is None) is (defect == "none")
 
 
-def test_windows_phases_preserve_every_suite_and_bounded_concurrency() -> None:
-    jobs = as_mapping(workflow("local-gates.yml")["jobs"])
-    phase = as_mapping(jobs["windows-tool-phases"])
-    strategy = as_mapping(phase["strategy"])
-    assert strategy["fail-fast"] is False
-    assert strategy["max-parallel"] == 2
-    assert as_mapping(strategy["matrix"])["phase"] == ["metadata", "orchestration"]
-    assert phase["timeout-minutes"] == 15
-    assert phase["runs-on"] == "windows-latest"
-    assert "continue-on-error" not in phase
-    phase_steps = steps(phase)
-    formatter_setup = next(
-        (
-            index
-            for index, step in enumerate(phase_steps)
-            if step.get("id") == "windows-formatter-dotnet"
-        ),
-        None,
-    )
-    assert formatter_setup is not None, "Windows must install the CSharpier SDK before running it."
-    formatter_steps = phase_steps[formatter_setup : formatter_setup + 3]
-    assert len(formatter_steps) == 3
-    assert all(step["if"] == "matrix.phase == 'orchestration'" for step in formatter_steps)
-    assert all("continue-on-error" not in step for step in formatter_steps)
-    assert formatter_steps[2]["shell"] == "pwsh"
-    assert formatter_steps[2]["run"] == "npm run format:csharp:check"
-    publication_controls = [
-        step for step in steps(phase) if step.get("run") == "npm run test:unity-test-filter"
-    ]
-    assert len(publication_controls) == 1
-    assert publication_controls[0]["if"] == "matrix.phase == 'orchestration'"
-    assert publication_controls[0]["shell"] == "pwsh"
-    assert "continue-on-error" not in publication_controls[0]
-    commands = [step for step in steps(phase) if "pytest" in str(step.get("run", ""))]
-    metadata_validation = next(
-        step for step in commands if step["name"] == "Verify metadata validation on Windows"
-    )
-    assert metadata_validation["if"] == "matrix.phase == 'metadata'"
-    metadata_command = str(metadata_validation["run"])
-    assert "--group parallel-tests pytest -n 2 --dist loadfile " in metadata_command
-    assert " --max-worker-restart=0 " in metadata_command
-    covered: list[str] = []
-    for step in commands:
-        command = str(step["run"])
-        covered.extend(re.findall(r"scripts/tests/[\w-]+\.py", command))
-        assert step.get("if") in ("matrix.phase == 'metadata'", "matrix.phase == 'orchestration'")
-        assert "continue-on-error" not in step
-        assert "--locked" in command
-    expected = {
-        "scripts/tests/test_agent_check.py",
-        "scripts/tests/test_asmdef.py",
-        "scripts/tests/test_browser_consumer.py",
-        "scripts/tests/test_changelog.py",
-        "scripts/tests/test_check_eol.py",
-        "scripts/tests/test_check_runner.py",
-        "scripts/tests/test_ci_modes.py",
-        "scripts/tests/test_code_samples.py",
-        "scripts/tests/test_comment_block_form.py",
-        "scripts/tests/test_compatibility_renderer.py",
-        "scripts/tests/test_concurrent_cache_fill.py",
-        "scripts/tests/test_cspell_tools.py",
-        "scripts/tests/test_dependabot.py",
-        "scripts/tests/test_devcontainer_config.py",
-        "scripts/tests/test_devcontainer_urls.py",
-        "scripts/tests/test_doc_counts.py",
-        "scripts/tests/test_doc_identifiers.py",
-        "scripts/tests/test_doc_links.py",
-        "scripts/tests/test_doc_samples.py",
-        "scripts/tests/test_drawer_multiobject.py",
-        "scripts/tests/test_duplicate_usings.py",
-        "scripts/tests/test_editmode_shards.py",
-        "scripts/tests/test_fixture_assets.py",
-        "scripts/tests/test_frozen_files.py",
-        "scripts/tests/test_github_pages_css.py",
-        "scripts/tests/test_gitignore_docs.py",
-        "scripts/tests/test_hook_permissions.py",
-        "scripts/tests/test_hook_validation.py",
-        "scripts/tests/test_lifecycle_lint.py",
-        "scripts/tests/test_lint_error_codes.py",
-        "scripts/tests/test_log_patterns.py",
-        "scripts/tests/test_markdown_checks.py",
-        "scripts/tests/test_mcp_config.py",
-        "scripts/tests/test_meta_lint.py",
-        "scripts/tests/test_native_build_selection.py",
-        "scripts/tests/test_no_regions.py",
-        "scripts/tests/test_normalize_eol.py",
-        "scripts/tests/test_npm_package.py",
-        "scripts/tests/test_preserve_attributes.py",
-        "scripts/tests/test_production_test_hooks.py",
-        "scripts/tests/test_project_workspace.py",
-        "scripts/tests/test_push_defaults.py",
-        "scripts/tests/test_push_validation.py",
-        "scripts/tests/test_pwsh_invocation_asts.py",
-        "scripts/tests/test_release_automation.py",
-        "scripts/tests/test_release_tag.py",
-        "scripts/tests/test_release_tools.py",
-        "scripts/tests/test_runner_maintenance_matrix.py",
-        "scripts/tests/test_skill_sizes.py",
-        "scripts/tests/test_slow_tests.py",
-        "scripts/tests/test-unity-framework-evidence.py",
-        "scripts/tests/test_unity_cli_maintenance.py",
-        "scripts/tests/test_unity_matrix_resolver.py",
-        "scripts/tests/test_unity_test_modules.py",
-        "scripts/tests/test_validate_formatting.py",
-        "scripts/tests/test_verify_devcontainer_tools.py",
-        "scripts/tests/test_verify_shipped_analyzers.py",
-        "scripts/tests/test_version_sync.py",
-        "scripts/tests/test_workflow_expression_length.py",
-        "scripts/tests/test_xml_doc_summaries.py",
-        "scripts/tests/test_yaml_lint.py",
-    }
-    assert set(covered) == expected
-    assert len(covered) == len(expected)
-    orchestration = next(
-        step for step in commands if step["if"] == "matrix.phase == 'orchestration'"
-    )
-    assert "scripts/tests/test_ci_modes.py" in str(orchestration["run"])
-    assert "scripts/tests/test_browser_consumer.py" in str(orchestration["run"])
-    assert "scripts/tests/test_native_build_selection.py" in str(orchestration["run"])
-    assert "scripts/tests/test_compatibility_renderer.py" in str(orchestration["run"])
-    assert "scripts/tests/test_unity_matrix_resolver.py" in str(orchestration["run"])
-    assert "scripts/tests/test_pwsh_invocation_asts.py" in str(orchestration["run"])
-
-
+WINDOWS_PHASES = ["metadata-validation", "metadata", "process-orchestration", "orchestration"]
+WINDOWS_UV = "uv run --project scripts/python~ --locked"
 NATIVE_CAPTURE_CONTROLS = "scripts/tests/test-native-fault-capture.ps1"
 
 
-def test_native_capture_registry_controls_run_on_hosted_windows_only() -> None:
-    phase = as_mapping(workflow("local-gates.yml")["jobs"])["windows-tool-phases"]
-    hosted = [step for step in steps(phase) if NATIVE_CAPTURE_CONTROLS in str(step.get("run", ""))]
-    assert len(hosted) == 1, (
-        "Exactly one hosted Windows phase must run the native capture controls."
+def test_windows_phases_preserve_bounded_concurrency_and_shared_bootstrap() -> None:
+    definition = workflow("local-gates.yml")
+    assert definition["permissions"] == {"contents": "read"}
+    job = as_mapping(as_mapping(definition["jobs"])["windows-tool-phases"])
+    assert "permissions" not in job
+    assert "if" not in job
+    strategy = as_mapping(job["strategy"])
+    assert strategy["fail-fast"] is False
+    assert strategy["max-parallel"] == len(WINDOWS_PHASES)
+    assert strategy["matrix"] == {"phase": WINDOWS_PHASES}
+    assert job["timeout-minutes"] == 15
+    assert job["runs-on"] == "windows-latest"
+    assert "continue-on-error" not in job
+    assert "env" not in job
+    job_steps = steps(job)
+    assert all("continue-on-error" not in step for step in job_steps)
+    bootstrap = job_steps[:4]
+    assert all("if" not in step and "env" not in step for step in bootstrap)
+    assert all(step["timeout-minutes"] == 3 for step in bootstrap)
+    checkout, node, install, python = bootstrap
+    assert str(checkout["uses"]).startswith("actions/checkout@")
+    assert "with" not in checkout
+    assert str(node["uses"]).startswith("actions/setup-node@")
+    assert node["with"] == {
+        "node-version": "22",
+        "cache": "npm",
+        "cache-dependency-path": "package.json",
+    }
+    assert install["shell"] == "pwsh"
+    assert install["run"] == (
+        "if (Test-Path package-lock.json) {\n"
+        "  npm ci --ignore-scripts --no-audit --no-fund\n"
+        "} else {\n"
+        "  npm install --ignore-scripts --no-audit --no-fund\n"
+        "}\n"
     )
-    # Metadata has the most headroom under the shared 15-minute job limit (about 5 minutes used
-    # versus about 8-9 for orchestration, which was cancelled at the old 10-minute cap).
-    assert hosted[0]["if"] == "matrix.phase == 'metadata'"
-    assert hosted[0]["shell"] == "pwsh"
-    assert hosted[0]["run"] == f"./{NATIVE_CAPTURE_CONTROLS} -RequireWindowsRegistry"
-    assert "continue-on-error" not in hosted[0]
-    assert isinstance(hosted[0].get("timeout-minutes"), int)
+    assert python["uses"] == "./.github/actions/setup-python-tools"
+    owners = {f"matrix.phase == '{phase}'" for phase in WINDOWS_PHASES}
+    assert {step["if"] for step in job_steps[4:]} == owners
+
+
+def windows_phase_steps(phase: str) -> list[dict[str, object]]:
+    job = as_mapping(workflow("local-gates.yml")["jobs"])["windows-tool-phases"]
+    return [
+        {key: value for key, value in step.items() if key not in {"name", "if"}}
+        for step in steps(job)
+        if step.get("if") == f"matrix.phase == '{phase}'"
+    ]
+
+
+def windows_command(command: str, timeout: int = 3) -> dict[str, object]:
+    return {"run": command, "shell": "pwsh", "timeout-minutes": timeout}
+
+
+def test_windows_long_pytest_commands_each_have_a_dedicated_phase() -> None:
+    metadata_files = " ".join(
+        f"scripts/tests/test_{name}.py"
+        for name in (
+            "agent_check",
+            "release_tag",
+            "release_tools",
+            "npm_package",
+            "release_automation",
+            "version_sync",
+            "hook_validation",
+            "push_validation",
+            "push_defaults",
+            "hook_permissions",
+            "github_pages_css",
+            "devcontainer_config",
+            "verify_devcontainer_tools",
+            "devcontainer_urls",
+            "mcp_config",
+            "meta_lint",
+            "markdown_checks",
+            "runner_maintenance_matrix",
+            "check_runner",
+            "preserve_attributes",
+            "doc_identifiers",
+            "cspell_tools",
+            "unity_cli_maintenance",
+            "xml_doc_summaries",
+            "changelog",
+            "fixture_assets",
+            "slow_tests",
+            "production_test_hooks",
+            "editmode_shards",
+            "frozen_files",
+            "doc_counts",
+            "duplicate_usings",
+            "unity_test_modules",
+            "concurrent_cache_fill",
+            "workflow_expression_length",
+            "validate_formatting",
+            "gitignore_docs",
+            "drawer_multiobject",
+            "check_eol",
+            "normalize_eol",
+            "lint_error_codes",
+            "code_samples",
+            "skill_sizes",
+            "comment_block_form",
+            "doc_links",
+            "lifecycle_lint",
+            "yaml_lint",
+            "no_regions",
+            "dependabot",
+            "doc_samples",
+        )
+    )
+    assert windows_phase_steps("metadata-validation") == [
+        windows_command(
+            f"{WINDOWS_UV} --group parallel-tests pytest -n 2 --dist loadfile "
+            f"--max-worker-restart=0 {metadata_files} -vv --durations=20",
+            timeout=7,
+        )
+    ]
+    assert windows_phase_steps("process-orchestration") == [
+        windows_command(
+            f"{WINDOWS_UV} pytest scripts/tests/test_ci_modes.py scripts/tests/test_browser_consumer.py "
+            "scripts/tests/test_native_build_selection.py scripts/tests/test_compatibility_renderer.py "
+            "scripts/tests/test_unity_matrix_resolver.py scripts/tests/test_pwsh_invocation_asts.py "
+            "-vv --durations=20",
+            timeout=7,
+        )
+    ]
+
+
+def test_windows_metadata_checks_keep_their_filters_and_native_capture() -> None:
+    assert windows_phase_steps("metadata") == [
+        windows_command(f"{WINDOWS_UV} python scripts/python~/check.py"),
+        windows_command(f"{WINDOWS_UV} pytest scripts/tests/test_asmdef.py -q"),
+        windows_command(
+            f"{WINDOWS_UV} pytest scripts/tests/test_project_workspace.py "
+            "scripts/tests/test_log_patterns.py -q --durations=20"
+        ),
+        windows_command(
+            f"{WINDOWS_UV} pytest scripts/tests/test_verify_shipped_analyzers.py -q "
+            '-k "not project_copy_configuration and not debug_payload_copy"'
+        ),
+        windows_command(f"./{NATIVE_CAPTURE_CONTROLS} -RequireWindowsRegistry"),
+    ]
+
+
+def test_windows_publication_formatting_and_file_sharing_keep_the_sdk_guard() -> None:
+    controls = windows_phase_steps("orchestration")
+    assert controls[:3] == [
+        windows_command("npm run test:unity-test-filter"),
+        windows_command(
+            f"{WINDOWS_UV} pytest scripts/tests/test-unity-framework-evidence.py -q "
+            '-k "archive_cannot_register or identical_bytes_cannot_replace or '
+            'persistent_changes_after_python_verification"'
+        ),
+        windows_command("npm run test:il2cpp-conversion-inputs"),
+    ]
+    setup, guard, formatting, journal = controls[3:]
+    assert str(setup["uses"]).startswith("actions/setup-dotnet@")
+    assert setup["id"] == "windows-formatter-dotnet"
+    assert setup["timeout-minutes"] == 3
+    assert setup["with"] == {"dotnet-version": "10.0.403"}
+    assert setup["env"] == {"DOTNET_INSTALL_DIR": "${{ runner.temp }}/unity-helpers-dotnet"}
+    assert guard["shell"] == "bash"
+    assert guard["env"] == {
+        "EXPECTED_DOTNET_SDK": "${{ steps.windows-formatter-dotnet.outputs.dotnet-version }}"
+    }
+    assert formatting == {"shell": "pwsh", "run": "npm run format:csharp:check"}
+    assert journal == {
+        **windows_command(
+            'dotnet test "Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests" '
+            '-c Release --nologo --filter "FullyQualifiedName~DurableFileJournalTests|'
+            "FullyQualifiedName~DurableFileWindowsBackupTests|FullyQualifiedName~WindowsReplacementReturns|"
+            'FullyQualifiedName~CopyKeepsItsSnapshot"'
+        ),
+        "env": {"DOTNET_ROLL_FORWARD": "Major"},
+    }
+
+
+def test_native_capture_registry_controls_stay_off_licensed_hosts() -> None:
     licensed_sources = sorted((ROOT / ".github/workflows").glob("unity-*.yml")) + sorted(
         (ROOT / ".github/actions").glob("*/action.yml")
     )
