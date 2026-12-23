@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import time
+from functools import partial
 from pathlib import Path
 from typing import cast
 
@@ -118,17 +119,35 @@ def initialize(root: Path) -> None:
 def test_committed_renamed_deleted_untracked_unicode(tmp_path: Path) -> None:
     initialize(tmp_path)
     (tmp_path / "old.cs").write_text("old", encoding="utf-8")
+    (tmp_path / "deleted.cs").touch()
+    (tmp_path / "unstaged.cs").touch()
     git(tmp_path, "add", ".")
+    git(tmp_path, "commit", "-qm", "common ancestor")
+    (tmp_path / "base-only.cs").touch()
+    git(tmp_path, "add", "base-only.cs")
     git(tmp_path, "commit", "-qm", "base")
     base = git(tmp_path, "rev-parse", "HEAD").strip()
+    git(tmp_path, "checkout", "-q", "--detach", "HEAD^")
     git(tmp_path, "mv", "old.cs", "new.cs")
+    git(tmp_path, "rm", "deleted.cs")
     git(tmp_path, "commit", "-qm", "rename")
     (tmp_path / "new.cs").unlink()
+    (tmp_path / "unstaged.cs").unlink()
+    (tmp_path / "staged.cs").touch()
+    git(tmp_path, "add", "staged.cs")
     for name in ("untracked ü.cs", "\ue000.cs", "😀.cs"):
         (tmp_path / name).write_text("new", encoding="utf-8")
-    assert agent_check.changed_files(base, tmp_path) == [
+    assert agent_check.changed_files(base, tmp_path, committed_only=True) == [
+        "deleted.cs",
         "new.cs",
         "old.cs",
+    ]
+    assert agent_check.changed_files(base, tmp_path) == [
+        "deleted.cs",
+        "new.cs",
+        "old.cs",
+        "staged.cs",
+        "unstaged.cs",
         "untracked ü.cs",
         "😀.cs",
         "\ue000.cs",
@@ -258,12 +277,65 @@ def test_registry_failure_is_visible(
 ) -> None:
     import check_registries
 
-    def fail(_base: str) -> list[str]:
+    def fail(_base: str, *, committed_only: bool) -> list[str]:
+        assert not committed_only
         raise ValueError("Affected inventory failed: missing revision")
 
     monkeypatch.setattr(agent_check, "changed_files", fail)
     assert check_registries.main(["lint", "--base", "invalid", "--list"]) == 1
     assert "Affected inventory failed" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("registry", "total"), [("lint", 3), ("contracts", 4)])
+def test_pull_request_shards_ignore_runner_files(
+    registry: str,
+    total: int,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import check_registries
+
+    initialize(tmp_path)
+    git(tmp_path, "commit", "--allow-empty", "-qm", "base")
+    base = git(tmp_path, "rev-parse", "HEAD").strip()
+    reports = (
+        "Tests/PerformanceEvidence/baseline-tests-performance.md",
+        "perf-results/perf-deltas.json",
+    )
+    for report in reports:
+        (tmp_path / report).parent.mkdir(parents=True)
+        (tmp_path / report).touch()
+    git(tmp_path, "add", *reports)
+    git(tmp_path, "commit", "-qm", "report")
+    monkeypatch.setattr(
+        agent_check, "changed_files", partial(agent_check.changed_files, cwd=tmp_path)
+    )
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("AGENT_CHECK_BASE", base)
+    args = [registry, "--direct", "--list"]
+    if registry == "contracts":
+        args.append("--include-hook-regressions")
+
+    def listed(*options: str) -> list[str]:
+        assert check_registries.main([*args, *options]) == 0
+        return capsys.readouterr().out.splitlines()
+
+    expected = listed("--files", *reports)
+    required = "benchmark-tables" if registry == "lint" else "perf-tools"
+    assert required in expected
+    shards: list[str] = []
+    for index in range(total):
+        if index == 2:
+            (tmp_path / "yamllint-output").touch()
+        shards.extend(listed("--ci", "--shard", f"{index}/{total}"))
+    assert shards.count(required) == 1
+    assert sorted(shards) == sorted(expected)
+    assert listed("--ci") == expected
+    assert set(expected) < set(listed("--base", base))
+    git(tmp_path, "add", "yamllint-output")
+    git(tmp_path, "commit", "-qm", "unknown input")
+    assert listed("--ci") == listed()
 
 
 def test_native_cli_shallow_clone(tmp_path: Path) -> None:

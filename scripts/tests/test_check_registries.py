@@ -464,7 +464,8 @@ def test_affected_cli_delegates_base_inventory_to_shared_planner(
 ) -> None:
     import agent_check
 
-    def inventory(base: str) -> list[str]:
+    def inventory(base: str, *, committed_only: bool) -> list[str]:
+        assert committed_only == ci
         assert base == "origin/main"
         return ["docs/guide.md"]
 
@@ -528,7 +529,10 @@ def test_ci_pr_requires_its_base(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
     monkeypatch.delenv("AGENT_CHECK_BASE", raising=False)
     assert main(["lint", "--ci", "--list"]) == 1
+    monkeypatch.setenv("AGENT_CHECK_BASE", "missing revision")
+    assert main(["lint", "--ci", "--list"]) == 1
     assert main(["lint", "--ci", "--base", "HEAD"]) == 1
+    assert main(["lint", "--ci", "--files", "docs/guide.md"]) == 1
 
 
 @pytest.mark.parametrize(
@@ -545,7 +549,8 @@ def test_contract_shards_cover_unsharded_ci_selection_once(
     monkeypatch.setenv("GITHUB_EVENT_NAME", "push" if changed_path is None else "pull_request")
     monkeypatch.setenv("AGENT_CHECK_BASE", "origin/main")
 
-    def inventory(base: str) -> list[str]:
+    def inventory(base: str, *, committed_only: bool) -> list[str]:
+        assert committed_only
         assert base == "origin/main"
         assert changed_path is not None
         return [changed_path]
@@ -602,7 +607,8 @@ def test_lint_shards_preserve_ci_selection_and_report_dependencies(
     monkeypatch.setenv("GITHUB_EVENT_NAME", "push" if changed_path is None else "pull_request")
     monkeypatch.setenv("AGENT_CHECK_BASE", "origin/main")
 
-    def inventory(base: str) -> list[str]:
+    def inventory(base: str, *, committed_only: bool) -> list[str]:
+        assert committed_only
         assert base == "origin/main"
         assert changed_path is not None
         return [changed_path]
