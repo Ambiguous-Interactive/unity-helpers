@@ -158,28 +158,8 @@ jobs:
 
       - name: Select GNU timeout for process-group controls
         timeout-minutes: 3
-        shell: bash
-        run: |
-          set -euo pipefail
-          timeout_version="$(timeout --version)"
-          if [[ "$timeout_version" != *"(GNU coreutils)"* ]]; then
-            # GNU coreutils comes from Ubuntu. Leave third-party feeds and their cached lists alone.
-            ubuntu_only=(
-              -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
-              -o Dir::Etc::sourceparts=-
-              -o APT::Get::List-Cleanup=false
-            )
-            sudo timeout --kill-after=5s 60s apt-get "${ubuntu_only[@]}" update -qq --error-on=any
-            sudo timeout --kill-after=5s 60s apt-get "${ubuntu_only[@]}" install -y --no-install-recommends gnu-coreutils
-            gnu_timeout="$(command -v gnutimeout)"
-            gnu_tools="$RUNNER_TEMP/unity-helpers-gnu-tools"
-            mkdir -p "$gnu_tools"
-            ln -s "$gnu_timeout" "$gnu_tools/timeout"
-            printf '%s\n' "$gnu_tools" >> "$GITHUB_PATH"
-            "$gnu_tools/timeout" --version
-          else
-            printf '%s\n' "$timeout_version"
-          fi
+        working-directory: unity-helpers
+        run: python scripts/ci/select_gnu_timeout.py
 
       - name: Run bounded-random arithmetic proof
         timeout-minutes: 3
@@ -417,12 +397,10 @@ jobs:
     name: Windows tools (${{ matrix.phase }})
     strategy:
       fail-fast: false
-      max-parallel: 2
+      max-parallel: 4
       matrix:
-        phase: [metadata, orchestration]
+        phase: [metadata-validation, metadata, process-orchestration, orchestration]
     runs-on: windows-latest
-    # Recent orchestration legs ran 8m43s and 9m08s before one was cancelled at this cap in its
-    # last step; the phase's step timeouts sum to far more than 15 minutes on their own.
     timeout-minutes: 15
     steps:
       - name: Checkout
@@ -474,7 +452,7 @@ jobs:
 
       - name: Verify metadata validation on Windows
         timeout-minutes: 7
-        if: matrix.phase == 'metadata'
+        if: matrix.phase == 'metadata-validation'
         shell: pwsh
         # Keep each test file in one worker. A worker crash fails the check.
         run: >-
@@ -518,7 +496,7 @@ jobs:
 
       - name: Verify process orchestration on Windows
         timeout-minutes: 7
-        if: matrix.phase == 'orchestration'
+        if: matrix.phase == 'process-orchestration'
         shell: pwsh
         run: >-
           uv run --project scripts/python~ --locked pytest
@@ -599,7 +577,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Require both Windows tool phases
+      - name: Require all Windows tool phases
         env:
           WINDOWS_PHASE_RESULT: ${{ needs.windows-tool-phases.result }}
         shell: bash

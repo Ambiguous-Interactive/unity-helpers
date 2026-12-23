@@ -715,9 +715,18 @@ def test_failed_isolated_worker_is_named_before_outcomes_and_publishes_its_evide
         assert not (tmp_path / "editmode/isolated" / part).exists()
 
 
-def test_failed_preparation_never_launches_a_mode(tmp_path: Path) -> None:
-    modes, preparation, environment, shell = make_control(tmp_path)
-    environment["CONTROL_PREPARATION_FAILURE"] = "1"
+def assert_preparation_rejected(
+    tmp_path: Path,
+    modes: list[Mode],
+    preparation: Mode,
+    environment: dict[str, str],
+    shell: str,
+    *,
+    expected_reason: str,
+    timeout: float,
+) -> None:
+    session = tmp_path / "session.json"
+    before = session.read_bytes()
     with pytest.raises(RuntimeError, match="license preparation failed"):
         run(
             modes,
@@ -725,15 +734,31 @@ def test_failed_preparation_never_launches_a_mode(tmp_path: Path) -> None:
             private=tmp_path,
             shell=shell,
             environment=environment,
-            timeout=CONTROL_WATCHDOG_SECONDS,
+            timeout=timeout,
             receipt=tmp_path / "receipt.json",
             output=None,
         )
+    assert expected_reason in (tmp_path / "activation.log").read_text(encoding="utf-8")
+    assert session.read_bytes() == before
     receipt = json.loads((tmp_path / "receipt.json").read_text(encoding="utf-8"))
     assert receipt["Workers"] == []
     assert receipt["ControllerCompleted"] is False
     assert set(receipt["Outcomes"].values()) == {"failure"}
     assert list((tmp_path / "events").iterdir()) == []
+
+
+def test_failed_preparation_never_launches_a_mode(tmp_path: Path) -> None:
+    modes, preparation, environment, shell = make_control(tmp_path)
+    environment["CONTROL_PREPARATION_FAILURE"] = "1"
+    assert_preparation_rejected(
+        tmp_path,
+        modes,
+        preparation,
+        environment,
+        shell,
+        expected_reason="Controlled preparation failure.",
+        timeout=CONTROL_WATCHDOG_SECONDS,
+    )
 
 
 def test_failed_initialization_retains_diagnostics_without_launching_workers(
@@ -4277,7 +4302,7 @@ else:
     "damage", ["state", "owner", "version", "editor", "job", "central", "size"]
 )
 def test_invalid_session_never_activates_or_starts_tests(tmp_path: Path, damage: str) -> None:
-    _modes, _preparation, environment, shell = make_control(tmp_path)
+    modes, preparation, environment, shell = make_control(tmp_path)
     path = tmp_path / "session.json"
     document = json.loads(path.read_text(encoding="utf-8"))
     if damage == "state":
@@ -4289,29 +4314,18 @@ def test_invalid_session_never_activates_or_starts_tests(tmp_path: Path, damage:
     elif damage == "editor":
         document["EditorPath"] = str(tmp_path / "different.exe")
     elif damage == "job":
-        document["Identity"]["GITHUB_JOB"] = "different"
+        document["Identity"]["GITHUB_JOB"] = environment.get("GITHUB_JOB", "") + "-different"
     elif damage == "central":
         environment["UH_CENTRAL_LICENSE_RETURN"] = "false"
     path.write_text(" " * 16385 if damage == "size" else json.dumps(document), encoding="utf-8")
-    result = subprocess.run(
-        [
-            shell,
-            "-NoProfile",
-            "-File",
-            environment["UH_MODE_RUNNER"],
-            "-PrepareLicenseOnly",
-            "-LicenseSessionPath",
-            str(path),
-            "-UnityVersion",
-            "6000.6.0f1",
-        ],
-        env=environment,
-        capture_output=True,
-        check=False,
-        timeout=20,
+    reason = {
+        "central": "A shared license session requires central return ownership.",
+        "size": "Invalid shared Unity license session file.",
+        "job": "Shared Unity license session belongs to another workflow job.",
+    }.get(damage, "Shared Unity license session identity differs from this worker.")
+    assert_preparation_rejected(
+        tmp_path, modes, preparation, environment, shell, expected_reason=reason, timeout=20
     )
-    assert result.returncode != 0
-    assert list((tmp_path / "events").iterdir()) == []
 
 
 def test_workflow_requires_controller_and_mode_success_before_using_results() -> None:
