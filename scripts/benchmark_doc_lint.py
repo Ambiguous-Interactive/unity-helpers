@@ -30,14 +30,18 @@ RATE = rf"(?!(?:mm|cm|m|km|ft|mi|(?:kilo|centi|milli)?met(?:er|re)s?|feet|miles?
 FACTOR = r"(?:[x\u00d7%]|times|percent|[- ]?fold)"
 SPEED = r"(?:speed[ -]?ups?|slow[ -]?downs?|speed (?:increase|improvement)|throughput)"
 TIME_CONTROL = r"time(?:[\s-]+(?:scale|step|window|offset|limit|budget)s?|\.timeScale)"
-ELAPSED_TIME = rf"(?!{TIME_CONTROL}\b)time"
+# In a quantified comparison "time offsets the cost" and "time scales with size"
+# use verbs. Keep literal controls intact in headings and setting values.
+VERB_AFTER_TIME = r"time\s+(?:offsets?\s+(?:an?|the)|scales\s+(?:[a-z]+ly\s+)?with)\b"
+CONTROL_IN_CLAIM = rf"(?!{VERB_AFTER_TIME}){TIME_CONTROL}\b"
+ELAPSED_TIME = rf"(?!{CONTROL_IN_CLAIM})time"
 SETTING = r"(?:budget|wait|timeout|interval|delay|cooldown|debounce|ttl)s?"
 SETTING_LABEL = rf"(?:{SETTING}|{TIME_CONTROL})"
 UNIT_LABEL = rf"(?:\s*[\[(]\s*{UNIT}\s*[\])])?"
 CHANGE = r"(?:reduction|increase|decrease|improvement|drop|gain|loss)"
 # Exclude a bare control before reading qualifiers. In "load time offset the cost", offset is a verb.
 TIMING = (
-    rf"(?!{TIME_CONTROL}\b|time\s+to\b)"
+    rf"(?!{CONTROL_IN_CLAIM}|time\s+to\b)"
     r"(?:(?:measured|recorded)\s+)?"
     r"(?:(?:mean|median|average|p\d{1,3})\s+)?"
     r"(?:(?:lookup|query|load|run|execution|processing|response|frame|elapsed)\s+)?"

@@ -126,6 +126,11 @@ def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> Non
         "We saw a 20% reduction in median lookup latency.",
         "A 30% reduction in load time to reach the title screen.",
         "At half time scale we measured a 30% reduction in latency.",
+        "A 30% reduction in time offset the higher startup cost.",
+        "Using 50% of the former time offsets the setup cost.",
+        "A 20% decrease in time offsets an initial delay.",
+        "A 15% reduction in time scales with input size.",
+        "Using 50% of the original time scales linearly with input size.",
         "A 30% reduction in load time offset the higher startup cost.",
         "A 30% reduction in elapsed time scales with input size.",
         "A 30% reduction in measured time offset the initial penalty.",
@@ -363,6 +368,9 @@ def test_gameplay_time_settings_are_not_elapsed_measurements(tmp_path: Path, set
         f"<p>Use 50% of the original {setting}.</p>",
         f"Use 2x the {setting}.",
         f"Use 25% more {setting}.",
+        f"Use 25% less {setting} for this effect.",
+        f"Use 50% of the former {setting} that you configured.",
+        f"Use 2x the {setting} only when paused.",
         f"| {setting} |\n| --- |\n| 0.5 |",
         f"<table><tr><th>{setting}</th></tr><tr><td>0.5</td></tr></table>",
     ):
@@ -371,6 +379,17 @@ def test_gameplay_time_settings_are_not_elapsed_measurements(tmp_path: Path, set
     page(tmp_path, OTHER, f"A 30% reduction in {setting} led to a 15% reduction in elapsed time.")
     with pytest.raises(ValueError, match="15% reduction in elapsed time"):
         check_feature_docs(tmp_path, TABLE)
+
+
+def test_control_before_a_claim_reports_the_measurement(tmp_path: Path) -> None:
+    page(tmp_path, GUIDE, REGION)
+    for setting in (
+        "Use 50% of the original time scale with this effect",
+        "Use 25% less time offset this frame",
+    ):
+        page(tmp_path, OTHER, f"{setting} for a 12% speedup.")
+        with pytest.raises(ValueError, match="12% speedup"):
+            check_feature_docs(tmp_path, TABLE)
 
 
 def test_directory_access_failure_prevents_sync(
