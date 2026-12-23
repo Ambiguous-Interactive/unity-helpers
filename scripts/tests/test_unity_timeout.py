@@ -206,26 +206,72 @@ def test_container_timeout_is_qualified_before_activation(tmp_path: Path) -> Non
     assert "Running Unity command" not in output
 
 
-@pytest.mark.parametrize("failure", ["none", "update", "install"])
-def test_contract_timeout_uses_only_ubuntu_packages(tmp_path: Path, failure: str) -> None:
+@pytest.mark.parametrize(
+    ("existing", "failure"),
+    [
+        ("default", "none"),
+        ("packaged", "none"),
+        ("wrong", "none"),
+        ("broken", "none"),
+        ("noop", "none"),
+        ("missing", "none"),
+        ("missing", "update"),
+        ("missing", "install"),
+        ("missing", "absent"),
+        ("missing", "invalid"),
+        ("missing", "noop"),
+    ],
+)
+def test_contract_timeout_uses_only_ubuntu_packages(
+    tmp_path: Path, existing: str, failure: str
+) -> None:
     workflow = yaml.safe_load(
         (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
     )
     steps = workflow["jobs"]["contract-suites"]["steps"]
-    (selection,) = (s["run"] for s in steps if s["name"].startswith("Select GNU timeout"))
+    (step,) = (s for s in steps if s["name"].startswith("Select GNU timeout"))
+    assert "if" not in step
+    assert not step.get("continue-on-error")
+    selection = step["run"]
+    # Isolate the lookup from any GNU tools installed on the host.
+    for name in ("mkdir", "ln"):
+        tool = shutil.which(name)
+        assert tool is not None
+        (tmp_path / name).symlink_to(tool)
     executable = tmp_path / "gnutimeout"
-    executable.write_text("#!/bin/sh\necho 'timeout (GNU coreutils) 9.7'\n", encoding="utf-8")
-    executable.chmod(0o755)
+    banner = "#!/bin/sh\necho 'timeout (GNU coreutils) 9.7'\n"
+    gnu = (
+        "#!/bin/sh\n"
+        "if [ \"$1\" = --version ]; then echo 'timeout (GNU coreutils) 9.7'; exit 0; fi\n"
+        'shift 3\nexec "$@"\n'
+    )
+    other = "#!/bin/sh\necho 'timeout (uutils coreutils)'\n"
+    default = tmp_path / "timeout"
+    default.write_text(gnu if existing == "default" else other, encoding="utf-8")
+    default.chmod(0o755)
+    initial = {"packaged": gnu, "wrong": other, "broken": banner + "exit 1\n", "noop": banner}
+    if existing in initial:
+        body = initial[existing]
+        executable.write_text(body, encoding="utf-8")
+        executable.chmod(0o755)
+    package = tmp_path / "package"
+    installed = {"invalid": other, "noop": banner}.get(failure, gnu)
+    package.write_text(installed, encoding="utf-8")
+    package.chmod(0o755)
     output = tmp_path / "github-path"
+    calls_file = tmp_path / "calls"
+    calls_file.touch()
     # Simulate an unavailable third-party feed. No command runs with elevated privileges.
     stubs = """
-timeout() { echo 'timeout (uutils coreutils)'; }
 sudo() {
     printf '%s\\n' "$*" >> "$RUNNER_TEMP/calls"
     [[ "$*" == "timeout --kill-after=5s 60s apt-get "* ]] || return 2
     [[ "$*" == *"Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources "* ]] || return 100
     [[ "$*" == *"Dir::Etc::sourceparts=- "* ]] || return 100
     [[ " $* " != *" $FAIL_AT "* ]] || return 100
+    if [[ "$*" == *" install "* && "$FAIL_AT" != absent ]]; then
+        ln -sf "$RUNNER_TEMP/package" "$RUNNER_TEMP/gnutimeout"
+    fi
 }
 """
     result = subprocess.run(
@@ -234,7 +280,7 @@ sudo() {
             os.environ,
             RUNNER_TEMP=str(tmp_path),
             GITHUB_PATH=str(output),
-            PATH=str(tmp_path) + os.pathsep + os.environ["PATH"],
+            PATH=str(tmp_path),
             FAIL_AT=failure,
         ),
         capture_output=True,
@@ -242,7 +288,17 @@ sudo() {
         timeout=5,
         check=False,
     )
-    calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    calls = calls_file.read_text(encoding="utf-8").splitlines()
+    if existing in {"default", "packaged"}:
+        assert not calls
+        assert result.returncode == 0, result.stderr
+        if existing == "default":
+            assert not output.exists()
+        else:
+            selected = Path(output.read_text(encoding="utf-8").strip()) / "timeout"
+            assert selected.samefile(executable)
+        return
+    assert calls, result.stderr
     assert " update " in calls[0]
     assert "--error-on=any" in calls[0].split()
     for call in calls:
@@ -256,7 +312,10 @@ sudo() {
         assert len(calls) == 1
     if failure == "none":
         assert result.returncode == 0, result.stderr
-        assert (Path(output.read_text(encoding="utf-8").strip()) / "timeout").samefile(executable)
+        assert (Path(output.read_text(encoding="utf-8").strip()) / "timeout").samefile(package)
     else:
-        assert result.returncode == 100
+        if failure in {"update", "install"}:
+            assert result.returncode == 100
+        else:
+            assert result.returncode != 0
         assert not output.exists()
