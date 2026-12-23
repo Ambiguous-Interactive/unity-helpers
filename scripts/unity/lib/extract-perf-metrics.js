@@ -511,6 +511,9 @@ function unitEnumToString(value) {
 }
 
 function numOrNull(value) {
+  if (value == null) {
+    return null;
+  }
   const num = Number(value);
   return Number.isFinite(num) ? num : null;
 }
@@ -818,7 +821,9 @@ function runSelfTest() {
         Max: 2.0,
         StandardDeviation: 0.25,
         SampleCount: 9
-      }
+      },
+      { Name: "No count", Median: 0 },
+      { name: "Missing timing", median: null, sampleCount: 0 }
     ]
   }).replace(/"/g, "&quot;");
   const perfXml = [
@@ -840,6 +845,16 @@ function runSelfTest() {
       measured.stddev === 0.25 &&
       measured.sampleCount === 9,
     "SampleGroup min/max/stddev/sampleCount must populate"
+  );
+  const uncounted = findMetric(perfMetrics, "No count");
+  const missing = findMetric(perfMetrics, "Missing timing");
+  assert(
+    uncounted?.sampleCount === null && uncounted.median === 0,
+    "Omitted sample counts must stay unknown even for a measured zero"
+  );
+  assert(
+    missing?.median === null && missing.sampleCount === 0,
+    "A null median must stay missing and an explicit zero count must reach validation"
   );
 
   process.stdout.write(

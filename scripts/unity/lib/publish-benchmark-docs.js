@@ -113,8 +113,9 @@ function renderMeasurements(metrics, provenance, expectedFiles) {
     "for editor exit warnings. Unity can report a native error even when the test runner",
     "records completion.",
     "",
-    "Each single aggregate is one recorded value. Distribution rows retain the reported",
-    "median and sample count. A missing counter means its value was unavailable.",
+    "Rows with a sample count show the reported median. Other rows may show an",
+    "individual reading or a summary value. Check the linked NUnit XML for any raw samples.",
+    "Treat a missing counter as unknown.",
     "Publishing these measurements leaves the acceptance baseline unchanged.",
     "",
     "Raw NUnit evidence: " +
@@ -149,8 +150,8 @@ function renderMeasurements(metrics, provenance, expectedFiles) {
           text(metric.testMode),
           text(`${metric.median}${metric.unit === null ? " (unitless)" : " " + metric.unit}`),
           metric.sampleCount == null
-            ? "Single aggregate; distribution unavailable"
-            : `Reported median; ${metric.sampleCount} samples`
+            ? "No sample count in summary"
+            : `Reported median of ${metric.sampleCount} ${metric.sampleCount === 1 ? "sample" : "samples"}`
         ])
     ]),
     "",

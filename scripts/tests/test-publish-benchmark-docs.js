@@ -78,7 +78,8 @@ test("complete measurements publish all values with provenance while baseline re
     "attempt 2",
     "6000.6.0f1",
     "playmode",
-    "Single aggregate",
+    "| No sample count in summary |",
+    "Check the linked NUnit XML for any raw samples.",
     "complete NUnit results",
     "editor exit warnings",
     "Historical results stay intact.",
@@ -87,6 +88,7 @@ test("complete measurements publish all values with provenance while baseline re
   ]) {
     assert.ok(result.includes(text), text);
   }
+  assert.doesNotMatch(result, /single aggregate|distribution unavailable/i);
   assert.equal(fs.readFileSync(baseline, "utf8"), '{"metrics":[]}\n');
 });
 
@@ -254,12 +256,26 @@ for (const [name, mutate] of [
   });
 }
 
+test("measurement labels use only the sample counts in the summary", (context) => {
+  const input = fixture(context);
+  input.metrics = [
+    { ...metric, sampleGroup: "Duration", sampleCount: undefined },
+    { ...metric, sampleGroup: "Latency", sampleCount: 1 },
+    { ...metric, sampleGroup: "Throughput", sampleCount: 32 }
+  ];
+  publish(input);
+  const result = fs.readFileSync(input.document, "utf8");
+  assert.match(result, /\| Duration .*\| No sample count in summary +\|/);
+  assert.match(result, /\| Latency .*\| Reported median of 1 sample +\|/);
+  assert.match(result, /\| Throughput .*\| Reported median of 32 samples +\|/);
+});
+
 test("reported distributions and literal labels do not invent aggregates or inject Markdown", (context) => {
   const input = fixture(context);
   input.metrics = [{ ...metric, sampleCount: 32, sampleGroup: "A|B <tag>\n# Heading" }];
   publish(input);
   const result = fs.readFileSync(input.document, "utf8");
-  assert.ok(result.includes("Reported median; 32 samples"));
+  assert.ok(result.includes("Reported median of 32 samples"));
   assert.ok(result.includes("A\\|B &lt;tag&gt; \\# Heading"));
   assert.ok(!result.includes("<tag>"));
 });
