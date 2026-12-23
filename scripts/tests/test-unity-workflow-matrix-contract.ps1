@@ -957,28 +957,37 @@ if (-not $benchmarkExpectedResultFilesAreLatestOnly) {
     Write-Info 'Executed the benchmark expected-result-files jq program against a hyphenated-key fixture.'
 }
 
+$benchmarkScript = Get-Content -LiteralPath (Join-Path $repoRoot 'scripts/ci/benchmark_results.py') -Raw
+$benchmarkCommand = 'run: uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py'
 $benchmarkBaselineRequiresCompleteFreshMatrix = (
     $benchmarksWorkflowContent.Contains('expected-result-count: ${{ steps.resolve.outputs.expected-result-count }}') -and
     $benchmarksWorkflowContent.Contains('BENCHMARKS_RESULT: ${{ needs.benchmarks.result }}') -and
     $benchmarksWorkflowContent.Contains('ALLOW_BASELINE_REFRESH: ${{ needs.matrix-config.outputs.allow-baseline-refresh }}') -and
     $benchmarksWorkflowContent.Contains('EXPECTED_RESULT_FILES: ${{ needs.matrix-config.outputs.expected-result-files }}') -and
     $benchmarksWorkflowContent.Contains('uses: ./.github/actions/setup-python-tools') -and
-    $benchmarksWorkflowContent.Contains('uv run --quiet --project scripts/python~ --locked --no-dev python scripts/unity/evaluate_perf_refresh.py') -and
-    $benchmarksWorkflowContent.Contains('--benchmark-result "${BENCHMARKS_RESULT}"') -and
-    $benchmarksWorkflowContent.Contains('--allow-baseline-refresh "${ALLOW_BASELINE_REFRESH}"') -and
-    $benchmarksWorkflowContent.Contains('--expected-files "${EXPECTED_RESULT_FILES}"') -and
-    $benchmarksWorkflowContent.Contains('complete_matrix="$(jq -r ''.complete'' "${decision}")"') -and
-    $benchmarksWorkflowContent.Contains('complete-matrix=true') -and
-    $benchmarksWorkflowContent.Contains('complete-matrix=false') -and
+    $benchmarksWorkflowContent.Contains('EXPECTED_RESULT_COUNT: ${{ needs.matrix-config.outputs.expected-result-count }}') -and
+    $benchmarksWorkflowContent.Contains("$benchmarkCommand stage") -and
+    $benchmarksWorkflowContent.Contains("$benchmarkCommand assemble") -and
+    $benchmarksWorkflowContent.Contains("$benchmarkCommand publish") -and
+    $benchmarksWorkflowContent.Contains("$benchmarkCommand compare") -and
+    $benchmarkScript.Contains('required("BENCHMARKS_RESULT", "success|failure|cancelled|skipped")') -and
+    $benchmarkScript.Contains('required("ALLOW_BASELINE_REFRESH", "true|false") == "true"') -and
+    $benchmarkScript.Contains('required("EXPECTED_RESULT_COUNT", "1")') -and
+    $benchmarkScript.Contains('json.loads(os.environ.get("EXPECTED_RESULT_FILES", "null")) != [name]') -and
+    $benchmarkScript.Contains('evaluate_refresh(status, allowed, [name], files, count_metrics(str(DOWNLOAD), files))') -and
+    $benchmarkScript.Contains('if not decision["complete"]:') -and
+    $benchmarkScript.Contains('output("complete-matrix", "true")') -and
+    $benchmarkScript.Contains('output("complete-matrix", "false")') -and
     $benchmarkJob.Contains('required-test-name: WallstopStudios.UnityHelpers.Tests.Runtime.Performance.RelationalComponentBenchmarkTests.Benchmark') -and
     $benchmarksWorkflowContent.Contains('artifact-ids: ${{ needs.benchmarks.outputs.staged-results-id }}') -and
-    $benchmarksWorkflowContent.Contains('--candidate-dir perf-download') -and
+    $benchmarkScript.Contains('DOWNLOAD = Path("perf-download")') -and
     $benchmarksWorkflowContent.Contains('- name: Upload incomplete matrix diagnostics') -and
     $benchmarksWorkflowContent.Contains("if: `${{ !cancelled() && steps.assemble.outputs.complete-matrix != 'true' }}") -and
     $benchmarksWorkflowContent.Contains('path: perf-download/results-*.xml') -and
     $benchmarksWorkflowContent.Contains('run: npm run sync:benchmark-tables') -and
     $benchmarksWorkflowContent.Contains("if: `${{ steps.assemble.outputs.complete-matrix == 'true' }}") -and
-    $benchmarksWorkflowContent.Contains('--require-complete-baseline') -and
+    $benchmarkScript.Contains('--require-complete-baseline') -and
+    (-not $benchmarkScript.Contains('--update-baseline')) -and
     (-not $benchmarksWorkflowContent.Contains('--update-baseline'))
 )
 if (-not $benchmarkBaselineRequiresCompleteFreshMatrix) {

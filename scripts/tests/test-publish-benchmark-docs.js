@@ -111,6 +111,25 @@ test("a measured regression publishes current documentation without promoting th
   assert.equal(fs.readFileSync(baseline, "utf8"), baselineBytes);
 });
 
+function copyWorkflowTools(directory) {
+  for (const relative of [
+    "python~/pyproject.toml",
+    "python~/uv.lock",
+    "ci/benchmark_results.py",
+    "generate_meta.py",
+    "cli_encoding.py",
+    "unity/nunit_results.py",
+    "unity/evaluate_perf_refresh.py",
+    "unity/lib/extract-perf-metrics.js",
+    "unity/lib/benchmark-publication.js",
+    "unity/lib/render-perf-deltas.js"
+  ]) {
+    const target = path.join(directory, "scripts", relative);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(__dirname, "..", relative), target);
+  }
+}
+
 test("actual workflow comparison preserves published measurements when a seeded comparator is missing", (context) => {
   const input = fixture(context);
   const results = path.join(input.directory, "perf-results");
@@ -127,12 +146,7 @@ test("actual workflow comparison preserves published measurements when a seeded 
   for (const extension of ["json", "md"]) {
     fs.writeFileSync(path.join(results, `perf-deltas.${extension}.meta`), "Old metadata");
   }
-  const scripts = path.join(input.directory, "scripts/unity/lib");
-  fs.mkdirSync(scripts, { recursive: true });
-  fs.copyFileSync(
-    path.join(__dirname, "../unity/lib/render-perf-deltas.js"),
-    path.join(scripts, "render-perf-deltas.js")
-  );
+  copyWorkflowTools(input.directory);
   assert.equal(publish(input).published, true);
   const published = fs.readFileSync(input.document, "utf8");
   const comparisonStep = step("Compute perf deltas vs baseline");
@@ -439,8 +453,15 @@ test("workflow retains the reviewed files before requesting a narrowly scoped Ap
   );
   const publish = step("Publish current benchmark measurements");
   assert.equal(publish.env.BENCHMARK_PUBLICATION_REF, "${{ github.ref_name }}");
-  assert.ok(publish.run.includes('--ref "${BENCHMARK_PUBLICATION_REF}"'));
-  assert.match(publish.run, /publish-benchmark-docs\.js/);
+  const command =
+    "uv run --quiet --project scripts/python~ --locked --no-dev python scripts/ci/benchmark_results.py";
+  assert.equal(stage.run, command + " stage");
+  assert.equal(step("Assemble perf-results").run, command + " assemble");
+  assert.equal(publish.run, command + " publish");
+  assert.equal(step("Compute perf deltas vs baseline").run, command + " compare");
+  const script = fs.readFileSync(path.join(__dirname, "../ci/benchmark_results.py"), "utf8");
+  assert.match(script, /"publish-benchmark-docs\.js"/);
+  assert.match(script, /"--ref",\s*os\.environ\["BENCHMARK_PUBLICATION_REF"\]/);
   const sync = step("Refresh benchmark tables from the assembled XML");
   const retain = step("Retain generated results for recovery");
   const compare = step("Compute perf deltas vs baseline");
@@ -606,6 +627,59 @@ function publicationFixture(t, trackedDeltas = true, previous = [file]) {
   };
 }
 
+test("the assembly step binds complete NUnit evidence to the measured commit on retry", (t) => {
+  const { root, env } = publicationFixture(t);
+  copyWorkflowTools(root);
+  const decision = path.join(root, "perf-refresh-decision.json");
+  const previous = path.join(root, "perf-results", file);
+  const candidate = path.join(root, "perf-download", file);
+  const output = path.join(root, "outputs");
+  const before = fs.readFileSync(previous);
+  const stamp = 'start-time="2026-12-09 11:00:00Z" end-time="2026-12-09 11:00:01Z"';
+  const name =
+    "WallstopStudios.UnityHelpers.Tests.Runtime.Performance.RelationalComponentBenchmarkTests.Benchmark";
+  const metadata = JSON.stringify({ commit: env.GITHUB_SHA, Commit: env.GITHUB_SHA });
+  const report = `<test-run result="Passed" total="1" failed="0" passed="1" ${stamp}>
+    <properties><property name="platform" value="PlayMode"/></properties>
+    <test-case fullname="${name}" result="Passed" ${stamp}>
+      <output><![CDATA[Sort took 12.34 ms
+      ${metadata}]]></output>
+    </test-case></test-run>`;
+  for (const [xml, error] of [
+    [report.replace("</test-run>", ""), /no element found/],
+    [report.replaceAll(env.GITHUB_SHA, "b".repeat(40)), /commit/],
+    [report.replace(env.GITHUB_SHA, "b".repeat(40)), /commit/],
+    [report.replace(metadata, ""), /commit/],
+    [report.replace('failed="0"', 'failed="1"'), /NUnit reported a failed run/],
+    [report, null]
+  ]) {
+    fs.rmSync(decision, { force: true });
+    fs.writeFileSync(candidate, xml);
+    const result = spawnSync("bash", ["-c", step("Assemble perf-results").run], {
+      cwd: root,
+      env: {
+        ...process.env,
+        ...env,
+        GITHUB_OUTPUT: output,
+        EXPECTED_RESULT_FILES: JSON.stringify([file]),
+        EXPECTED_RESULT_COUNT: "1",
+        ALLOW_BASELINE_REFRESH: "true",
+        BENCHMARKS_RESULT: "success"
+      },
+      encoding: "utf8"
+    });
+    assert.equal(result.status, error ? 1 : 0, result.stderr);
+    if (error) {
+      assert.match(result.stderr, error);
+      assert.deepEqual(fs.readFileSync(previous), before);
+      assert.equal(fs.existsSync(output), false);
+    } else {
+      assert.equal(fs.readFileSync(previous, "utf8"), xml + "\n");
+      assert.equal(fs.readFileSync(output, "utf8"), "complete-matrix=true\n");
+    }
+  }
+});
+
 test("a new App branch proposes only the reviewed files and starts normal checks", async (t) => {
   const input = publicationFixture(t);
   input.open.push({ head: { repo: { id: 111 }, ref: "benchmark-results/999-1" } });
@@ -619,14 +693,18 @@ test("a new App branch proposes only the reviewed files and starts normal checks
   assert.equal(tree.base_tree, input.baseTree);
   const allowed = [...evidence, ...deltas].sort();
   assert.deepEqual(tree.tree.map((entry) => entry.path).sort(), allowed);
-  assert.deepEqual(
-    step("Retain generated results for recovery")
-      .with.path.replaceAll("${{ env.BENCHMARK_RESULT_FILE }}", file)
-      .trim()
-      .split("\n")
-      .sort(),
-    allowed
+  const recovery = step("Retain generated results for recovery").with.path.replaceAll(
+    "${{ env.BENCHMARK_RESULT_FILE }}",
+    file
   );
+  const comparison = "${{ steps.perf_deltas.outcome == 'success' && env.COMPARISON_FILES || '' }}";
+  for (const success of [true, false]) {
+    const retained = recovery.replace(comparison, success ? publisher.env.COMPARISON_FILES : "");
+    assert.deepEqual(
+      retained.split("\n").filter(Boolean).sort(),
+      success ? allowed : [...evidence].sort()
+    );
+  }
   for (const entry of tree.tree) {
     assert.equal(entry.content, undefined);
     assert.equal(input.blobs.get(entry.sha), entry.path === evidence[1] ? "old\n" : "fresh\n");
@@ -732,8 +810,10 @@ test("unchanged XML cannot be relabeled by a newer run or a line ending change",
   assert.equal(before.toString("utf8"), "fresh\n");
   const measurement = path.join(input.root, "perf-download", file);
   assert.equal(fs.readFileSync(measurement, "utf8"), "fresh");
-  fs.writeFileSync(measurement, "fresh\r\n");
-  assert.throws(() => assembleBenchmarkResults(input), /unchanged/);
+  for (const unchanged of ["fresh\r\n", "fresh\n\n", "fresh\r\n \t\r\n"]) {
+    fs.writeFileSync(measurement, unchanged);
+    assert.throws(() => assembleBenchmarkResults(input), /unchanged/);
+  }
   assert.deepEqual(fs.readFileSync(previous), before);
 });
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,9 @@ import pytest
 
 SCRIPT_DIRECTORY = Path(__file__).resolve().parents[1] / "unity"
 sys.path.insert(0, str(SCRIPT_DIRECTORY))
+sys.path.insert(0, str(SCRIPT_DIRECTORY.parent / "ci"))
 
+import benchmark_results  # noqa: E402
 from evaluate_perf_refresh import evaluate_refresh, inventory  # noqa: E402
 
 EDIT = "results-6000.6.7f1-editmode.xml"
@@ -204,3 +207,266 @@ def test_cli_rejects_invalid_expectation_without_overwriting_decision(
     assert (result.returncode, result.stdout) == (1, "")
     assert result.stderr
     assert report.read_bytes() == b"original"
+
+
+def run_workflow_step(
+    root: Path, action: str, **overrides: str
+) -> subprocess.CompletedProcess[str]:
+    env = dict(
+        os.environ,
+        RUNNER_TEMP=str(root),
+        GITHUB_OUTPUT=str(root / "outputs"),
+        GITHUB_RUN_ATTEMPT="2",
+        GITHUB_SHA="a" * 40,
+        STAGED_RESULTS_ID="123",
+        BENCHMARK_RESULT_FILE=PLAY,
+        EXPECTED_RESULT_FILES=json.dumps([PLAY]),
+        EXPECTED_RESULT_COUNT="1",
+        BENCHMARKS_RESULT="success",
+        ALLOW_BASELINE_REFRESH="true",
+    )
+    env.update(overrides)
+    return subprocess.run(
+        [sys.executable, str(SCRIPT_DIRECTORY.parent / "ci/benchmark_results.py"), action],
+        cwd=root,
+        env=env,
+        text=True,
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("ALLOW_BASELINE_REFRESH", ""),
+        ("ALLOW_BASELINE_REFRESH", "invalid"),
+        ("EXPECTED_RESULT_COUNT", "2"),
+        ("EXPECTED_RESULT_FILES", json.dumps([EXTRA])),
+        ("BENCHMARKS_RESULT", ""),
+        ("STAGED_RESULTS_ID", ""),
+    ],
+)
+def test_malformed_workflow_outputs_cannot_silently_lose_results(
+    tmp_path: Path, key: str, value: str
+) -> None:
+    candidate = tmp_path / "perf-download"
+    candidate.mkdir()
+    (candidate / PLAY).write_text(TIMING, encoding="utf-8")
+    result = run_workflow_step(tmp_path, "assemble", **{key: value})
+    assert result.returncode != 0
+    assert key in result.stderr
+    assert not (tmp_path / "outputs").exists()
+    assert not (tmp_path / "perf-results").exists()
+
+
+@pytest.mark.parametrize(
+    ("status", "allow", "xml", "expect_error"),
+    [
+        ("success", "false", TIMING, False),
+        ("success", "true", NO_TIMING, True),
+        ("success", "true", "", True),
+        ("failure", "true", TIMING, False),
+        ("skipped", "true", "", False),
+        ("cancelled", "true", "", False),
+    ],
+)
+def test_workflow_holds_back_incomplete_or_diagnostic_results(
+    tmp_path: Path, status: str, allow: str, xml: str, expect_error: bool
+) -> None:
+    if xml:
+        candidate = tmp_path / "perf-download"
+        candidate.mkdir()
+        (candidate / PLAY).write_text(xml, encoding="utf-8")
+    result = run_workflow_step(
+        tmp_path, "assemble", BENCHMARKS_RESULT=status, ALLOW_BASELINE_REFRESH=allow
+    )
+    assert result.returncode == int(expect_error), result.stderr
+    assert (tmp_path / "outputs").read_bytes() == b"complete-matrix=false\n"
+    assert not (tmp_path / "perf-results").exists()
+
+
+@pytest.mark.parametrize("source", [None, b"", b"<test-run/>\r\n"])
+def test_stage_identifies_the_original_measurement(tmp_path: Path, source: bytes | None) -> None:
+    measurements = tmp_path / ".artifacts/unity/benchmarks/6000.6.7f1-playmode"
+    measurements.mkdir(parents=True)
+    if source is not None:
+        (measurements / "results.xml").write_bytes(source)
+    result = run_workflow_step(tmp_path, "stage")
+    outputs = tmp_path / "outputs"
+    if source:
+        assert result.returncode == 0, result.stderr
+        assert (tmp_path / "perf-staging" / PLAY).read_bytes() == source
+        assert (
+            outputs.read_bytes()
+            == b"measurement-attempt=2\nmeasurement-commit=" + b"a" * 40 + b"\n"
+        )
+    else:
+        assert result.returncode != 0
+        assert "results.xml" in result.stderr
+        assert not outputs.exists()
+        assert not (tmp_path / "perf-staging" / PLAY).exists()
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("BENCHMARK_RESULT_FILE", f"../{PLAY}"),
+        ("BENCHMARK_RESULT_FILE", EDIT),
+        ("GITHUB_RUN_ATTEMPT", "0"),
+        ("GITHUB_RUN_ATTEMPT", "1\nname=value"),
+        ("GITHUB_SHA", "bad"),
+    ],
+)
+def test_stage_rejects_invalid_measurement_identity(tmp_path: Path, key: str, value: str) -> None:
+    result = run_workflow_step(tmp_path, "stage", **{key: value})
+    assert result.returncode == 1
+    assert key in result.stderr
+    assert not (tmp_path / "outputs").exists()
+    assert not (tmp_path / "perf-staging").exists()
+
+
+def test_stage_refuses_to_relabel_previous_measurements(tmp_path: Path) -> None:
+    measurements = tmp_path / ".artifacts/unity/benchmarks/6000.6.7f1-playmode"
+    measurements.mkdir(parents=True)
+    (measurements / "results.xml").write_text(TIMING, encoding="utf-8")
+    prior = tmp_path / "perf-staging" / PLAY
+    prior.parent.mkdir()
+    prior.write_bytes(b"previous run")
+    result = run_workflow_step(tmp_path, "stage")
+    assert result.returncode == 1
+    assert prior.read_bytes() == b"previous run"
+    assert not (tmp_path / "outputs").exists()
+
+
+def test_publish_cannot_reuse_metrics_without_the_assembled_report(tmp_path: Path) -> None:
+    current = tmp_path / "perf-current.json"
+    current.write_bytes(b'[{"median":0.001}]')
+    result = run_workflow_step(tmp_path, "publish")
+    assert result.returncode == 1
+    assert PLAY in result.stderr
+    assert not current.exists()
+
+
+@pytest.mark.parametrize("status", ["", "regressed=false\nregressed=true\n", "regressed=unknown"])
+def test_ambiguous_comparison_removes_partial_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "outputs"))
+    results = tmp_path / "perf-results"
+    results.mkdir()
+    current = tmp_path / "perf-current.json"
+    current.write_text("[]", encoding="utf-8")
+
+    def incomplete_renderer(tool: str, *args: str) -> str:
+        assert tool == "render-perf-deltas.js"
+        for flag in ("--out-json", "--out-md"):
+            path = Path(args[args.index(flag) + 1])
+            path.write_bytes(b"partial report")
+            Path(f"{path}.meta").write_bytes(b"metadata")
+        return status
+
+    monkeypatch.setattr(benchmark_results, "node", incomplete_renderer)
+    with pytest.raises(ValueError, match="exactly one regression flag"):
+        benchmark_results.compare(tmp_path)
+    assert not current.exists()
+    assert not (tmp_path / "outputs").exists()
+    assert not list(results.iterdir())
+
+
+def test_comparison_cannot_delete_reports_through_linked_directory(tmp_path: Path) -> None:
+    outside = tmp_path / "other-results"
+    outside.mkdir()
+    report = outside / "perf-deltas.md"
+    report.write_bytes(b"keep")
+    try:
+        (tmp_path / "perf-results").symlink_to(outside, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"symbolic-link creation unavailable: {error}")
+    result = run_workflow_step(tmp_path, "compare")
+    assert result.returncode == 1
+    assert report.read_bytes() == b"keep"
+
+
+def link_directory(link: Path, destination: Path) -> None:
+    link.parent.mkdir(parents=True, exist_ok=True)
+    destination.mkdir()
+    try:
+        link.symlink_to(destination, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"symbolic-link creation unavailable: {error}")
+
+
+def test_stage_will_not_follow_a_linked_unity_profile(tmp_path: Path) -> None:
+    outside = tmp_path / "elsewhere"
+    link_directory(tmp_path / ".artifacts/unity/benchmarks/6000.6.7f1-playmode", outside)
+    (outside / "results.xml").write_text(TIMING, encoding="utf-8")
+    result = run_workflow_step(tmp_path, "stage")
+    assert result.returncode == 1
+    assert "results.xml" in result.stderr
+    assert not (tmp_path / "outputs").exists()
+    assert not (tmp_path / "perf-staging").exists()
+
+
+def test_publication_cannot_write_through_an_evidence_directory_link(tmp_path: Path) -> None:
+    outside = tmp_path / "elsewhere"
+    link_directory(tmp_path / "Tests/PerformanceEvidence", outside)
+    document = outside / "baseline-tests-performance.md"
+    document.write_bytes(
+        b"<!-- CURRENT_BENCHMARK_RESULTS_START -->\nold\n<!-- CURRENT_BENCHMARK_RESULTS_END -->\n"
+    )
+    before = document.read_bytes()
+    measurement = tmp_path / "perf-results" / PLAY
+    measurement.parent.mkdir()
+    measurement.write_text(TIMING, encoding="utf-8")
+    (tmp_path / "perf-refresh-decision.json").write_text(
+        json.dumps(evaluate_refresh("success", True, [PLAY], [PLAY], {PLAY: 1})), encoding="utf-8"
+    )
+    result = run_workflow_step(
+        tmp_path,
+        "publish",
+        BENCHMARK_RUN_URL="https://github.com/owner/repo/actions/runs/10",
+        BENCHMARK_RUN_ATTEMPT="1",
+        BENCHMARK_COMMIT="a" * 40,
+        BENCHMARK_PUBLICATION_REF="main",
+    )
+    assert result.returncode == 1
+    assert document.name in result.stderr
+    assert document.read_bytes() == before
+
+
+@pytest.mark.parametrize("fault", ["folder", "metadata-folder", "linked", "empty"])
+def test_failed_comparison_isolates_bad_output_and_cleans_siblings(
+    tmp_path: Path, fault: str
+) -> None:
+    results = tmp_path / "perf-results"
+    results.mkdir()
+    baseline = results / "baseline.json"
+    baseline.write_bytes(b'{"metrics":[]}')
+    current = tmp_path / "perf-current.json"
+    current.write_bytes(b'[{"test":"Sort","sampleGroup":"Time","unit":"ms","median":1}]')
+    for name in ("perf-deltas.json", "perf-deltas.json.meta"):
+        (results / name).write_bytes(b"old")
+    damaged = results / ("perf-deltas.md" if fault == "folder" else "perf-deltas.md.meta")
+    if fault.endswith("folder"):
+        damaged.mkdir()
+        (damaged / "sentinel").write_bytes(b"keep")
+    elif fault == "linked":
+        try:
+            damaged.symlink_to(baseline)
+        except OSError as error:
+            pytest.skip(f"symbolic-link creation unavailable: {error}")
+    else:
+        damaged.touch()
+    result = run_workflow_step(tmp_path, "compare")
+    assert result.returncode == 1
+    assert not current.exists()
+    assert not (tmp_path / "outputs").exists()
+    assert baseline.read_bytes() == b'{"metrics":[]}'
+    if fault.endswith("folder"):
+        assert (damaged / "sentinel").read_bytes() == b"keep"
+        assert set(results.iterdir()) == {baseline, damaged}
+    else:
+        assert set(results.iterdir()) == {baseline}

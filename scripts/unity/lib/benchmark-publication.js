@@ -98,7 +98,7 @@ function assembleBenchmarkResults({ root = process.cwd(), env = process.env } = 
   const xml = resultText(source);
   if (previous) {
     const old = path.join(directory, previous);
-    if (xml === resultText(old)) {
+    if (xml.trimEnd() === resultText(old).trimEnd()) {
       throw new Error("The staged NUnit report is unchanged from the previous run.");
     }
     if (previous !== result) {
@@ -242,6 +242,10 @@ async function openBenchmarkResultsPr({
       `Could not open the results PR (${error.status ?? "request failed"}). Check App pull request access and review ${url}/compare/main...${branch}. ${recovery}`
     );
   }
+}
+
+if (require.main === module) {
+  assembleBenchmarkResults();
 }
 
 module.exports = { assembleBenchmarkResults, openBenchmarkResultsPr };

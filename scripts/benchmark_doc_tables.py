@@ -15,9 +15,8 @@ from cli_encoding import configure_output
 from csharp_sources import is_link
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "unity"))
-from nunit_results import passed_playmode_output
+from nunit_results import RELATIONAL_BENCHMARK, passed_playmode_output
 
-CASE = "WallstopStudios.UnityHelpers.Tests.Runtime.Performance.RelationalComponentBenchmarkTests.Benchmark"
 RENDERER = Path(__file__).parent / "unity" / "lib" / "assignment-table.js"
 
 
@@ -30,7 +29,7 @@ def render(root: Path) -> str:
     version = re.fullmatch(r"results-([0-9]+\.[0-9]+\.[0-9]+f[0-9]+)-playmode\.xml", path.name)
     if not version:
         raise ValueError("Expected a versioned Unity PlayMode result")
-    output, started = passed_playmode_output(path, CASE)
+    output, started = passed_playmode_output(path, RELATIONAL_BENCHMARK)
     node = shutil.which("node")
     if not node:
         raise ValueError("Node.js is required to render the benchmark table")

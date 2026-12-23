@@ -6,6 +6,7 @@ import argparse
 import io
 import json
 import os
+import re
 import sys
 import xml.etree.ElementTree as ET
 from dataclasses import asdict, dataclass, field
@@ -228,7 +229,12 @@ def _utc_time(node: ET.Element, key: str) -> datetime:
     return datetime.strptime(value, "%Y-%m-%d %H:%M:%S%z")
 
 
-def passed_playmode_output(path: Path, name: str) -> tuple[str, datetime]:
+RELATIONAL_BENCHMARK = "WallstopStudios.UnityHelpers.Tests.Runtime.Performance.RelationalComponentBenchmarkTests.Benchmark"
+
+
+def passed_playmode_output(
+    path: Path, name: str, *, expected_commit: str | None = None
+) -> tuple[str, datetime]:
     """Return a unique measured case and its UTC start from a complete NUnit run."""
     root = _read_root(str(path))
     cases = list(root.iter("test-case"))
@@ -271,6 +277,15 @@ def passed_playmode_output(path: Path, name: str) -> tuple[str, datetime]:
         <= _utc_time(root, "end-time")
     ):
         raise ValueError("Benchmark times fall outside the NUnit run")
+    if expected_commit is not None:
+        # Unity emits both calibrated EnvironmentMetadata and player environment records.
+        commits = {
+            commit
+            for output in root.iter("output")
+            for commit in re.findall(r'"[Cc]ommit"\s*:\s*"([^"]*)"', output.text or "")
+        }
+        if commits != {expected_commit}:
+            raise ValueError("Expected all NUnit benchmark records to identify the measured commit")
     return outputs[0].text, started
 
 
