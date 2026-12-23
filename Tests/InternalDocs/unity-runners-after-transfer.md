@@ -954,8 +954,9 @@ settings; it does not prove pixels, mouse hit testing, focus, graph dragging or 
 ## Licensed benchmarks
 
 **Schedule Unity Benchmarks** requests a run on protected main every Saturday at 02:13
-(`America/Los_Angeles`). Enable both the scheduler and **Unity Benchmarks** in repository
-settings. You can also dispatch **Unity Benchmarks** manually.
+(`America/Los_Angeles`). On the repository's **Actions** tab, select each workflow in the
+sidebar and choose **Enable workflow** if disabled. Check both **Schedule Unity Benchmarks**
+and **Unity Benchmarks**. You can also dispatch **Unity Benchmarks** manually.
 
 Every dispatch measures the Performance and Random assemblies together in PlayMode on
 `ELI-MACHINE` with the latest supported editor. The hosted preflight and the measurement
@@ -985,7 +986,9 @@ Review and merge or close any older `benchmark-results/` pull request targeting 
 before publishing another run. After assembly, the workflow saves the XML and its metadata in
 `benchmark-publication-<run>-<attempt>` for 90 days. Use the publication attempt number.
 The archive includes the measurement report, guide and comparisons only when their respective
-steps succeeded. If a report or guide failed, fix the failing step before retrying publication.
+steps succeeded. Re-run a failed job only after resolving a cause outside the measured
+commit. A re-run uses the original commit and ref. If the report or guide needed a code
+fix, merge it and dispatch a new **Unity Benchmarks** run on main.
 
 Compare the XML with the staged results from the measurement attempt and check the measured commit
 in the report. If the recovery upload failed, the staged XML is still available in the

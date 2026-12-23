@@ -121,6 +121,13 @@ def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> Non
         "Calls take 3 msecs.",
         "Measured **100** `ms`.",
         "Latency was lower by 12%.",
+        "The benchmark showed a 30% reduction in latency.",
+        "The benchmark showed a 30% reduction in measured latency.",
+        "We saw a 20% reduction in median lookup latency.",
+        "A 30% reduction in load time to reach the title screen.",
+        "<p>A <strong>17 percent</strong> reduction in lookup time.</p>",
+        "We observed a **10%** latency reduction.",
+        "A 25% increase in throughput.",
         "Throughput improved by 10%.",
         "Time reduced by 13%.",
         "Ops/s: 1234",
@@ -191,6 +198,8 @@ def test_hand_entered_claim_in_nested_guide_reports_its_line(tmp_path: Path, cla
         "Elapsed",
         "**Mean** (ms)",
         "Latency",
+        "Lookup latency (timeout: 500 ms)",
+        "Time [ms] (frame budget: 16 ms)",
         "Speed-up",
         "Throughput",
         "Ops/s",
@@ -210,6 +219,37 @@ def test_hand_entered_claim_in_nested_guide_reports_its_line(tmp_path: Path, cla
 def test_unitless_data_in_measurement_columns_fails(tmp_path: Path, header: str) -> None:
     page(tmp_path, GUIDE, f"{REGION}\n\nName | {header}\n:-- | --:\nWarm | **1,234**")
     with pytest.raises(ValueError, match=rf"{GUIDE}:13: .*benchmark"):
+        check_feature_docs(tmp_path, TABLE)
+
+
+@pytest.mark.parametrize("kind", ["markdown", "html", "inline"])
+def test_settings_annotations_do_not_hide_measured_cells(tmp_path: Path, kind: str) -> None:
+    stale = f"{START}\n{END}"
+    guide = page(tmp_path, GUIDE, stale)
+    if kind == "markdown":
+        table = "Lookup | {}\n:-- | --:\nWarm | 12.5"
+    else:
+        prefix = "See " if kind == "inline" else ""
+        table = f"{prefix}<table><tr><th>{{}}</th></tr><tr><td>12.5</td></tr></table>"
+    for label in (
+        "Lookup latency (timeout: 500 ms)",
+        "Mean (ms) (timeout [ms]: 5)",
+        "Mean (timeout: 5 ms) [ms]",
+        "Time [budget: 16 ms]",
+    ):
+        page(tmp_path, OTHER, table.format(label))
+        with pytest.raises(ValueError, match=rf"{OTHER}:\d+: .*benchmark cell"):
+            check_feature_docs(tmp_path, TABLE, write=True)
+        assert guide.read_bytes() == stale.encode()
+    page(tmp_path, GUIDE, REGION)
+    for label in (
+        "Timeout (ms)",
+        "Frame budget (ms)",
+        "Time budget (ms)",
+        "Size (timeout: 5 ms)",
+        "Size (timeout [ms]: 5)",
+    ):
+        page(tmp_path, OTHER, table.format(label))
         check_feature_docs(tmp_path, TABLE)
 
 
@@ -341,6 +381,8 @@ Frame budget (ms): 16. Timeout (ms): 500. Delay [s] = 8.\nSet speed to 3 m/s. Co
 The landing keyframe has index `45` and time `3.75` seconds.
 The authored clip length is `5.25` seconds.
 Apply haste 3 times. Increase movement to 150% of base speed.
+The shield grants a 30% reduction in damage and a 20% reduction in cooldown time.
+The player earns a 30% increase in time budget and a 15% reduction in time to respawn.
 The haste buff runs 25% longer with each stack. It was observed 3 times at 10% health.
 An armored enemy takes 50% baseline damage. A shielded enemy takes 0.5x baseline damage.
 The widest sprite measured at 2x scale.

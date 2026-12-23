@@ -459,6 +459,23 @@ def test_stage_will_not_follow_a_linked_unity_profile(tmp_path: Path) -> None:
     assert not (tmp_path / "perf-staging").exists()
 
 
+def publish_timing(tmp_path: Path) -> subprocess.CompletedProcess[str]:
+    measurement = tmp_path / "perf-results" / PLAY
+    measurement.parent.mkdir()
+    measurement.write_text(TIMING, encoding="utf-8")
+    (tmp_path / "perf-refresh-decision.json").write_text(
+        json.dumps(evaluate_refresh("success", True, [PLAY], [PLAY], {PLAY: 1})), encoding="utf-8"
+    )
+    return run_workflow_step(
+        tmp_path,
+        "publish",
+        BENCHMARK_RUN_URL="https://github.com/owner/repo/actions/runs/10",
+        BENCHMARK_RUN_ATTEMPT="1",
+        BENCHMARK_COMMIT="a" * 40,
+        BENCHMARK_PUBLICATION_REF="main",
+    )
+
+
 def test_publication_cannot_write_through_an_evidence_directory_link(tmp_path: Path) -> None:
     outside = tmp_path / "elsewhere"
     link_directory(tmp_path / "Tests/PerformanceEvidence", outside)
@@ -467,23 +484,43 @@ def test_publication_cannot_write_through_an_evidence_directory_link(tmp_path: P
         b"<!-- CURRENT_BENCHMARK_RESULTS_START -->\nold\n<!-- CURRENT_BENCHMARK_RESULTS_END -->\n"
     )
     before = document.read_bytes()
-    measurement = tmp_path / "perf-results" / PLAY
-    measurement.parent.mkdir()
-    measurement.write_text(TIMING, encoding="utf-8")
-    (tmp_path / "perf-refresh-decision.json").write_text(
-        json.dumps(evaluate_refresh("success", True, [PLAY], [PLAY], {PLAY: 1})), encoding="utf-8"
-    )
-    result = run_workflow_step(
-        tmp_path,
-        "publish",
-        BENCHMARK_RUN_URL="https://github.com/owner/repo/actions/runs/10",
-        BENCHMARK_RUN_ATTEMPT="1",
-        BENCHMARK_COMMIT="a" * 40,
-        BENCHMARK_PUBLICATION_REF="main",
-    )
+    result = publish_timing(tmp_path)
     assert result.returncode == 1
     assert document.name in result.stderr
     assert document.read_bytes() == before
+
+
+def test_publish_and_compare_preserve_current_measurements(tmp_path: Path) -> None:
+    document = tmp_path / benchmark_results.DOCUMENT
+    document.parent.mkdir(parents=True)
+    document.write_bytes(
+        b"<!-- CURRENT_BENCHMARK_RESULTS_START -->\nold\n<!-- CURRENT_BENCHMARK_RESULTS_END -->\n"
+    )
+    published = publish_timing(tmp_path)
+    assert published.returncode == 0, published.stderr
+    report = document.read_text(encoding="utf-8")
+    assert "https://github.com/owner/repo/actions/runs/10), attempt 1." in report
+    assert "a" * 40 in report
+    assert "12.34" in report
+    current = tmp_path / "perf-current.json"
+    metrics = json.loads(current.read_bytes())
+    assert len(metrics) == 1
+    assert metrics[0]["median"] == 12.34
+
+    results = tmp_path / "perf-results"
+    baseline = results / "baseline.json"
+    baseline.write_bytes(b'{"metrics":[]}')
+    compared = run_workflow_step(tmp_path, "compare")
+    assert compared.returncode == 0, compared.stderr
+    assert (tmp_path / "outputs").read_text(encoding="utf-8") == "regressed=false\n"
+    comparison = json.loads((results / "perf-deltas.json").read_bytes())
+    assert comparison["noBaseline"] is True
+    assert comparison["newMetrics"] == metrics
+    assert "Captured **1** metric" in (results / "perf-deltas.md").read_text(encoding="utf-8")
+    for name in ("perf-deltas.json.meta", "perf-deltas.md.meta"):
+        assert (results / name).read_bytes().strip()
+    assert baseline.read_bytes() == b'{"metrics":[]}'
+    assert not current.exists()
 
 
 @pytest.mark.parametrize("fault", ["folder", "metadata-folder", "linked", "empty"])
@@ -511,6 +548,9 @@ def test_failed_comparison_isolates_bad_output_and_cleans_siblings(
         damaged.touch()
     result = run_workflow_step(tmp_path, "compare")
     assert result.returncode == 1
+    failure = result.stderr.splitlines()[-1]
+    assert failure.startswith("Benchmark results:")
+    assert damaged.name in failure
     assert not current.exists()
     assert not (tmp_path / "outputs").exists()
     assert baseline.read_bytes() == b'{"metrics":[]}'

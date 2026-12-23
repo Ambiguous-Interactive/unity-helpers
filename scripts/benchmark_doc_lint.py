@@ -29,11 +29,20 @@ PER_UNIT = rf"(?:/\s*|per\s+){UNIT}\b"
 RATE = rf"(?!(?:mm|cm|m|km|ft|mi|(?:kilo|centi|milli)?met(?:er|re)s?|feet|miles?)\s*{PER_UNIT})(?:(?:[kmgt]|thousand|million|billion)\s*)?(?:[a-z]+\s*)?{PER_UNIT}"
 FACTOR = r"(?:[x\u00d7%]|times|percent|[- ]?fold)"
 SPEED = r"(?:speed[ -]?ups?|slow[ -]?downs?|speed (?:increase|improvement)|throughput)"
+SETTING = r"(?:budget|wait|timeout|interval|delay|cooldown|debounce|ttl)s?"
+CHANGE = r"(?:reduction|increase|decrease|improvement|drop|gain|loss)"
+TIMING = (
+    r"(?:(?:measured|recorded)\s+)?"
+    r"(?:(?:mean|median|average|p\d{1,3})\s+)?"
+    r"(?!time\s+to\b)(?:(?:lookup|query|load|run|execution|processing|response|frame|elapsed)\s+)?"
+    rf"(?:throughput|latency|runtime|time)(?!\s+(?:{SETTING}|limits?)\b)"
+)
 CLAIM = re.compile(
     rf"{QUANTITY}\s*(?:{RATE}|(?P<duration>{UNIT})\b|"
     rf"{FACTOR}\s*(?:faster|slower|quicker|cheaper|{SPEED}|as\s+(?:fast|slow)|"
     r"[\w-]+\s+throughput|of\s+(?:the\s+)?(?:former|prior|previous|original|baseline)\s+time|"
     r"the\s+(?:cost|speed|time)|(?:more|less)\s+expensive|"
+    rf"{CHANGE}\s+in\s+{TIMING}|{TIMING}\s+{CHANGE}|"
     r"(?:higher|lower|more|less)\s+(?:throughput|latency|time))\b)"
     rf"|\btook\s+(?:about\s+)?{QUANTITY}\s*{FACTOR}\s+(?:longer|shorter)\b"
     rf"|\b(?:took|takes?)\s+(?:about\s+)?{QUANTITY}\s*(?:times|[x\u00d7])\s+"
@@ -51,8 +60,8 @@ METRIC_HEADER = re.compile(
     r"rel(?:ational)?\s*/\s*manual|manual\s*/\s*rel(?:ational)?|(?:perf(?:ormance)?|benchmark)\s+ratios?)\b",
     re.IGNORECASE,
 )
-SETTING = r"(?:budget|wait|timeout|interval|delay|cooldown|debounce|ttl)s?"
 SETTING_HEADER = re.compile(rf"\b{SETTING}\b", re.IGNORECASE)
+HEADER_NOTE = re.compile(r"\([^()]*\)|\[[^\[\]]*\]")
 BEFORE_SETTING = re.compile(
     rf"\b{SETTING}\s*(?:is|of|accepts|below|for|to)?\s*[:=(]?\s*$", re.IGNORECASE
 )
@@ -151,7 +160,9 @@ def _prose(token: Token) -> str:
 
 
 def _metric_header(text: str) -> bool:
-    return bool(METRIC_HEADER.search(text) and not SETTING_HEADER.search(text))
+    # Ignore the setting and its units while preserving a metric or unit on either side.
+    label = HEADER_NOTE.sub(lambda note: " " if SETTING_HEADER.search(note[0]) else note[0], text)
+    return bool(METRIC_HEADER.search(label) and not SETTING_HEADER.search(label))
 
 
 class _RawHtml(HTMLParser):
@@ -259,7 +270,7 @@ def _table_cells(tokens: list[Token]) -> Iterator[tuple[Token, bool, bool]]:
                 text = _prose(token)
                 if _metric_header(text):
                     metrics.add(column)
-                if SETTING_HEADER.search(text):
+                elif SETTING_HEADER.search(text):
                     settings.add(column)
             elif container == "td_open":
                 column += 1
