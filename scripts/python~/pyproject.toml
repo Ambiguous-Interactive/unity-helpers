@@ -6,7 +6,7 @@ dependencies = []
 
 [dependency-groups]
 browser = [
-    "playwright>=1.66.0",
+    "playwright>=1.66.1",
 ]
 dev = [
     { include-group = "documentation" },
@@ -14,21 +14,21 @@ dev = [
     { include-group = "fixtures" },
     { include-group = "proof" },
     { include-group = "browser" },
-    "mypy>=2.4.1",
+    "mypy>=2.5.0",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
-    "ruff>=0.17.7",
-    "types-pyyaml>=6.0.12.20261206",
+    "ruff>=0.17.8",
+    "types-pyyaml>=6.0.12.20261217",
 ]
 documentation = [
     "json5>=0.17.3",
-    "markdown-it-py>=4.2.0",
+    "markdown-it-py>=4.4.0",
 ]
 fixtures = [
     "pillow>=13.0.0",
 ]
 metadata = [
-    "pyyaml>=6.0.4",
+    "pyyaml>=6.0.5",
     "yamllint>=1.38.0",
 ]
 parallel-tests = [
