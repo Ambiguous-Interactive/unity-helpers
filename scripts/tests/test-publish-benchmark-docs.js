@@ -471,10 +471,12 @@ test("workflow retains the reviewed files before requesting a narrowly scoped Ap
     assert.ok(index > previous, stage?.name);
     previous = index;
   }
-  assert.equal(
-    token.uses,
-    "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
+  const release = yaml.parse(
+    fs.readFileSync(path.join(__dirname, "../../.github/workflows/release-prepare.yml"), "utf8")
   );
+  const releaseToken = release.jobs.prepare.steps.find((entry) => entry.id === "app-token");
+  assert.match(token.uses, /^actions\/create-github-app-token@[0-9a-f]{40}$/);
+  assert.equal(token.uses, releaseToken.uses);
   assert.deepEqual(token.with, {
     "client-id": "${{ secrets.AUTO_COMMIT_APP_ID }}",
     "private-key": "${{ secrets.AUTO_COMMIT_APP_PRIVATE_KEY }}",
