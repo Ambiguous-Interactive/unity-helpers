@@ -54,6 +54,7 @@ def test_sync_changes_only_stale_content_and_leaves_current_file_untouched(
         f"Previous <template>\n\n{REGION}\n\n</template>",
         f"<div hidden>\n\n{REGION}\n\n</div>",
         f"<template>\n\n{REGION}\n\n</template>",
+        f"<table><tr><td hidden><table><tr><td>0</td></tr></table>\n\n{REGION}\n\n</td></tr></table>",
         f"<section style='display: none'>\n\n{REGION}\n\n</section>",
         START,
         END,
@@ -153,6 +154,11 @@ def test_another_invalid_page_prevents_sync(tmp_path: Path, other: bytes) -> Non
         "The speed improvement is 3x.",
         "Lookup (ms): 123.",
         "<table><tr><th>Time (ms)</th></tr><tr><td>120</td></tr></table>",
+        "<table><tr><th>Latency</th></tr><tr><th>Mean</th></tr><tr><td>120</td></tr></table>",
+        "<table><tr><th>Rel/Manual</th></tr><tr><th>Ratio</th></tr><tr><td>0.09</td></tr></table>",
+        "<table><tr><th>Rel/Manual</tr><tr><td>0.09x</tr></table>",
+        "<table><thead><tr><th>Rel/Manual</thead><tbody><tr><td>0.09x</tbody></table>",
+        "See <table><tr><th>Lookup<th>Rel/Manual<tr><td>Warm<td>`0.09x`</table>",
         "It is [1.5x faster](https://example.org).",
         "It is **2\u00d7** as fast.",
         "This is 12% faster.",
@@ -185,12 +191,43 @@ def test_hand_entered_claim_in_nested_guide_reports_its_line(tmp_path: Path, cla
         "Median [ms]",
         "`ms`",
         "Duration",
+        "`Rel`/`Manual`",
     ],
 )
 def test_unitless_data_in_measurement_columns_fails(tmp_path: Path, header: str) -> None:
     page(tmp_path, GUIDE, f"{REGION}\n\nName | {header}\n:-- | --:\nWarm | **1,234**")
     with pytest.raises(ValueError, match=rf"{GUIDE}:13: .*benchmark"):
         check_feature_docs(tmp_path, TABLE)
+
+
+@pytest.mark.parametrize(
+    ("header", "value"),
+    [
+        ("Rel/Manual", "0.09x"),
+        ("Relational / Manual", "0.09"),
+        ("Manual/Rel", "11.1"),
+        ("Manual / Relational", "11.1\u00d7"),
+        ("Performance ratio", "0.09"),
+    ],
+)
+@pytest.mark.parametrize("kind", ["markdown", "html", "inline"])
+def test_handwritten_ratio_prevents_refresh(
+    tmp_path: Path, header: str, value: str, kind: str
+) -> None:
+    stale = f"{START}\n{END}"
+    guide = page(tmp_path, GUIDE, stale)
+    if kind == "markdown":
+        table = f"Lookup | `{header}`\n:-- | --:\nWarm | **{value}**"
+    else:
+        prefix = "See " if kind == "inline" else ""
+        table = (
+            f"{prefix}<table><tr><th>{header}</th></tr>"
+            f"<tr><td><strong>{value}</strong></td></tr></table>"
+        )
+    page(tmp_path, OTHER, table)
+    with pytest.raises(ValueError, match=rf"{OTHER}:\d+: .*benchmark"):
+        check_feature_docs(tmp_path, TABLE, write=True)
+    assert guide.read_bytes() == stale.encode()
 
 
 def test_directory_access_failure_prevents_sync(
@@ -251,6 +288,18 @@ Measured 12 ms.
 | Speed | Samples |
 | --- | ---: |
 | Fast | 25 |
+
+| Size | Ratio | Scale | Rel/Manual |
+| --- | --- | --- | --- |
+| 1024\u00d71024 | 16:9 | 2x | N/A |
+
+| Texture scale | Ratio | `Time.timeScale` | `Animator.speed` |
+| --- | --- | --- | --- |
+| Retina | 2x | 0.5 | 1 |
+
+<table><tr><th>Dimensions</th><th>Pixel ratio</th></tr><tr><td>1024x1024</td><td>2x</td></tr></table>
+
+See <table><tr><th>Time (ms)</th></tr><tr><td>`TimeSpan.FromSeconds(2)`</td></tr></table>
 
 | Frame budget (ms) | Timeout (s) |
 | ---: | ---: |

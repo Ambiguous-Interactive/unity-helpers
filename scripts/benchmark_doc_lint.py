@@ -47,7 +47,8 @@ CLAIM = re.compile(
     re.IGNORECASE,
 )
 METRIC_HEADER = re.compile(
-    rf"(?<![\w-])(?:{UNIT}|{SPEED}|speed|time|timing|elapsed|duration|latency|faster|slower)\b",
+    rf"(?<![\w-])(?:{UNIT}|{SPEED}|speed|time|timing|elapsed|duration|latency|faster|slower|"
+    r"rel(?:ational)?\s*/\s*manual|manual\s*/\s*rel(?:ational)?|(?:perf(?:ormance)?|benchmark)\s+ratios?)\b",
     re.IGNORECASE,
 )
 SETTING = r"(?:budget|wait|timeout|interval|delay|cooldown|debounce|ttl)s?"
@@ -81,6 +82,17 @@ def _is_setting(text: str, claim: re.Match[str]) -> bool:
     )
 
 
+def _code_prose(text: str) -> str:
+    # Preserve metrics and split headings like `Rel`/`Manual` without scanning sample expressions.
+    if (
+        re.match(r"[~.\d]", text)
+        or METRIC_HEADER.fullmatch(text)
+        or text.casefold() in {"main", "baseline", "rel", "relational", "manual"}
+    ):
+        return text
+    return " "
+
+
 def _prose(token: Token) -> str:
     if token.type == "html_block":
         token = MARKDOWN.parseInline(token.content)[0]
@@ -93,13 +105,7 @@ def _prose(token: Token) -> str:
         elif child.type == "html_inline":
             parts.append("\n" * child.content.count("\n"))
         elif child.type == "code_inline":
-            # Preserve a metric styled as code without scanning sample expressions.
-            metric = (
-                re.match(r"[~.\d]", child.content)
-                or METRIC_HEADER.fullmatch(child.content)
-                or child.content in {"main", "baseline"}
-            )
-            parts.append(child.content if metric else " ")
+            parts.append(_code_prose(child.content))
     return URL.sub(" ", "".join(parts))
 
 
@@ -118,8 +124,19 @@ class _RawHtml(HTMLParser):
         self.text = ""
         self.measurement = False
 
+    def _close_cell(self) -> None:
+        # HTML permits omitting the end tag at the next cell or the end of the row.
+        for tag in reversed(self.containers):
+            if tag == "table":
+                break
+            if tag in ("th", "td"):
+                self.handle_endtag(tag)
+                break
+
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         del attrs  # Any surrounding element can hide a marker, regardless of its attributes.
+        if tag in ("th", "td", "tr"):
+            self._close_cell()
         if tag not in {
             "area",
             "base",
@@ -145,9 +162,12 @@ class _RawHtml(HTMLParser):
             self.text = ""
 
     def handle_data(self, data: str) -> None:
-        self.text += data
+        if "th" in self.containers or "td" in self.containers:
+            self.text += data
 
     def handle_endtag(self, tag: str) -> None:
+        if tag in ("tr", "thead", "tbody", "tfoot", "table"):
+            self._close_cell()
         if tag in self.containers:
             del self.containers[len(self.containers) - 1 - self.containers[::-1].index(tag) :]
         if tag == "th" and _metric_header(self.text):
@@ -209,16 +229,28 @@ def _region(page: str, lines: list[str], tokens: list[Token]) -> tuple[int, int]
     visible: set[int] = set()
     html = _RawHtml()
     for token in tokens:
+        if token.type not in ("inline", "html_block") or not token.map:
+            continue
+        line_number = token.map[0] + 1
         if token.type == "inline":
             for child in token.children or ():
                 if child.type == "html_inline":
                     html.feed(child.content)
-        if token.type == "html_block" and token.map:
+                    if html.measurement:
+                        break
+                    line_number += child.content.count("\n")
+                elif child.type in ("softbreak", "hardbreak"):
+                    line_number += 1
+                elif child.type == "text":
+                    html.handle_data(child.content)
+                elif child.type == "code_inline":
+                    html.handle_data(_code_prose(child.content))
+        else:
             if not html.containers and token.level == 0 and token.content.rstrip("\n") in MARKERS:
                 visible.add(token.map[0])
             html.feed(token.content)
-            if html.measurement:
-                raise ValueError(f"{page}:{token.map[0] + 1}: hand-entered benchmark cell in HTML")
+        if html.measurement:
+            raise ValueError(f"{page}:{line_number}: hand-entered benchmark cell in HTML")
     required = MARKERS if page == GUIDE else ()
     positions: list[int] = []
     for index, line in enumerate(lines):
