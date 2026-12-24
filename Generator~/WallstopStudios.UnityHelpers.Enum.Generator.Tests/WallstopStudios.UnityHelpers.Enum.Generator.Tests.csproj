@@ -25,6 +25,10 @@
       Link="Runtime/EnumAliasParityTests.cs"
     />
     <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumDeclaredDisplayNameTests.cs"
+      Link="Runtime/EnumDeclaredDisplayNameTests.cs"
+    />
+    <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumDisplayNameFlagsTests.cs"
       Link="Runtime/EnumDisplayNameFlagsTests.cs"
     />
@@ -39,6 +43,10 @@
     <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedAliasFlags.cs"
       Link="Runtime/GeneratedAliasFlags.cs"
+    />
+    <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedCommandFlags.cs"
+      Link="Runtime/GeneratedCommandFlags.cs"
     />
     <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedDisplayFlags.cs"

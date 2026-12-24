@@ -1858,6 +1858,38 @@ emits a deterministic covering set of declared flags. If no declared flags cover
 has no declared member, the result falls back to `value.ToString("G")`. Small flag enums whose declared bitwise OR fits the 256-slot cache window
 cache composed strings; wide or sparse enums compose per call without growing a cache.
 
+Call `TryGetDeclaredDisplayName` when only a declared member may supply the text, for example to
+look up one command's label and handle combinations yourself. It returns `true` and the
+`ToDisplayName` text for every declared value, including aliases, zero and declared composites. It
+returns `false` and `null` for anything else, even after `ToDisplayName` has composed that
+combination. Neither result allocates once the caches exist.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Attributes;
+using WallstopStudios.UnityHelpers.Core.Extension;
+
+[Flags]
+public enum Command
+{
+    None = 0,
+
+    [EnumDisplayName("Interact")]
+    Talk = 1,
+
+    [EnumDisplayName("Hold or Drop")]
+    Pickup = 512
+}
+
+Command both = Command.Talk | Command.Pickup;
+bool declared = Command.Pickup.TryGetDeclaredDisplayName(out string label); // true, "Hold or Drop"
+bool combined = both.TryGetDeclaredDisplayName(out string none); // false, null
+string composed = both.ToDisplayName(); // "Interact, Hold or Drop"
+string general = both.ToCachedName(); // "Talk, Pickup"
+```
+
 <a id="random-generators"></a>
 
 ## Random Generators

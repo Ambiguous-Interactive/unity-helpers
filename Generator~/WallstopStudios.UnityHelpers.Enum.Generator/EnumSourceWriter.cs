@@ -32,6 +32,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             AppendNameLookup(builder, plan);
             AppendDisplayLookup(builder, plan);
             AppendNameMethods(builder, plan);
+            AppendDeclaredLookup(builder, plan);
             AppendFormatMethod(builder, plan);
             builder.AppendLine("    }");
             if (plan.Namespace != null)
@@ -430,6 +431,67 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
                 builder.AppendLine("        {");
             }
             builder.Append("            return ").Append(fallback).AppendLine(";");
+            builder.AppendLine("        }");
+            builder.AppendLine();
+        }
+
+        private static void AppendDeclaredLookup(StringBuilder builder, EnumGenerationPlan plan)
+        {
+            const string Method = "TryGetDeclaredDisplayName";
+            string runtimeCall =
+                "global::WallstopStudios.UnityHelpers.Core.Extension.EnumExtensions."
+                + Method
+                + "<"
+                + plan.EnumTypeName
+                + ">(value, out name)";
+            builder.AppendLine(
+                "        /// <summary>Gets the display name of a declared value and fails for every other value.</summary>"
+            );
+            builder
+                .Append("        ")
+                .Append(plan.AccessibilityModifier)
+                .Append(" static bool ")
+                .Append(Method)
+                .Append("(this ")
+                .Append(plan.EnumTypeName)
+                .AppendLine(" value, out string name)");
+            builder.AppendLine("        {");
+            if (plan.Entries.Length == 0)
+            {
+                builder.Append("            return ").Append(runtimeCall).AppendLine(";");
+                builder.AppendLine("        }");
+                builder.AppendLine();
+                return;
+            }
+
+            builder
+                .Append("            name = ")
+                .Append(plan.HasDisplayTable ? "FindDisplayName" : "FindCachedName")
+                .AppendLine("(value);");
+            if (!plan.HasAliases)
+            {
+                builder.AppendLine("            return name != null;");
+                builder.AppendLine("        }");
+                builder.AppendLine();
+                return;
+            }
+
+            // The table leaves out values with several names, so only the runtime cache can reject them.
+            builder
+                .Append("            return name != null || ")
+                .Append(Method)
+                .AppendLine("Uncached(value, out name);");
+            builder.AppendLine("        }");
+            builder.AppendLine();
+            builder.AppendLine("        [MethodImpl(MethodImplOptions.NoInlining)]");
+            builder
+                .Append("        private static bool ")
+                .Append(Method)
+                .Append("Uncached(")
+                .Append(plan.EnumTypeName)
+                .AppendLine(" value, out string name)");
+            builder.AppendLine("        {");
+            builder.Append("            return ").Append(runtimeCall).AppendLine(";");
             builder.AppendLine("        }");
             builder.AppendLine();
         }

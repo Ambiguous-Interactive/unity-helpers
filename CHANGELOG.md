@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `MonoScriptIndex.TryGetScriptGuids` to find the script GUIDs of many types at once without loading every script in the project ([#1627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1627)).
 - Add `BendableLine.SetEndImmediate()` to move the endpoint at once while the line draws or retracts, without changing the draw animation ([#1624](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1624)).
 - Add `BendableLine.ReleaseResources()` to free the mesh and material of edit-mode previews and lines that were never active ([#1630](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1630)).
+- Add `TryGetDeclaredDisplayName` to read the label of a declared enum value and return `false` for undeclared numbers and flag combinations ([#1648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1648)).
 
 ### Fixed
 

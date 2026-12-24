@@ -32,6 +32,8 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
 
         private const string ZeroAliasedFlags = "None = 0, No = 0, A = 1, B = 2";
 
+        private delegate bool DeclaredLookup<T>(T value, out string name);
+
         private static IEnumerable<TestCaseData> Shapes()
         {
             yield return Shape("OrdinarySmall", "enum E { None = 0, First = 1, Second = 2 }");
@@ -158,6 +160,28 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                 helpers.GetMethod(method).CreateDelegate(typeof(Func<T, string>));
         }
 
+        private static DeclaredLookup<T> BindDeclaredLookup<T>(Type helpers)
+        {
+            return (DeclaredLookup<T>)
+                helpers
+                    .GetMethod("TryGetDeclaredDisplayName")
+                    .CreateDelegate(typeof(DeclaredLookup<T>));
+        }
+
+        private static void VerifyDeclared<T>(
+            DeclaredLookup<T>[] lookups,
+            Dictionary<T, string> labels,
+            T value
+        )
+        {
+            bool declared = labels.TryGetValue(value, out string expected);
+            foreach (DeclaredLookup<T> lookup in lookups)
+            {
+                Assert.That(lookup(value, out string name), Is.EqualTo(declared), value.ToString());
+                Assert.That(name, Is.EqualTo(expected), value.ToString());
+            }
+        }
+
         private static T FromBits<T>(ulong bits)
             where T : unmanaged, Enum
         {
@@ -223,8 +247,14 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                 generatedDisplay,
                 EnumDisplayNameCache<T>.ToDisplayName,
             };
+            DeclaredLookup<T>[] lookups =
+            {
+                BindDeclaredLookup<T>(helpers),
+                EnumExtensions.TryGetDeclaredDisplayName,
+            };
             if (!generatedFirst)
             {
+                Array.Reverse(lookups);
                 Array.Reverse(names);
                 Array.Reverse(displays);
             }
@@ -252,7 +282,10 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                     );
                     Assert.That(restored, Is.EqualTo(value), runtime);
 
+                    // The second lookup follows a call that may have cached a composed label.
+                    VerifyDeclared(lookups, labels, value);
                     string display = displays[0](value);
+                    VerifyDeclared(lookups, labels, value);
                     Assert.That(displays[1](value), Is.EqualTo(display), "label of " + runtime);
                     if (labels.TryGetValue(value, out string label))
                     {

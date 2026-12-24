@@ -942,6 +942,31 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return EnumDisplayNameCache<T>.ToDisplayName(value);
         }
 
+        /// <summary>Gets the display name of a declared enum value and fails for every other value.</summary>
+        /// <typeparam name="T">The unmanaged enum type.</typeparam>
+        /// <param name="value">The enum value to look up.</param>
+        /// <param name="name">The text <see cref="ToDisplayName{T}"/> returns for a declared value, otherwise null.</param>
+        /// <returns>True when a member declares exactly this value.</returns>
+        /// <remarks>
+        /// Null handling: N/A - operates on value types.
+        /// Thread-safe: Yes.
+        /// Performance: One declared-value check, then one cached lookup when the value is declared.
+        /// Allocations: None after the caches are initialized, whether or not the value is declared.
+        /// Edge cases: Aliases, zero and composite members succeed when declared. An undeclared flags combination fails even if <see cref="ToDisplayName{T}"/> has already composed its text.
+        /// </remarks>
+        public static bool TryGetDeclaredDisplayName<T>(this T value, out string name)
+            where T : unmanaged, Enum
+        {
+            if (EnumValues<T>.IsDefined(value))
+            {
+                name = EnumDisplayNameCache<T>.ToDisplayName(value);
+                return true;
+            }
+
+            name = null;
+            return false;
+        }
+
         /// <summary>
         /// Converts a collection of enum values to their display names.
         /// </summary>
