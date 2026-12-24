@@ -928,10 +928,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             out Exception error
         )
         {
-            result = default;
             Exception validation = NormalizeCopyPaths(ref sourcePath, ref destinationPath);
             if (validation != null)
             {
+                result = default;
                 error = validation;
                 return false;
             }
@@ -971,6 +971,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             catch (Exception failure)
             {
+                result = default;
                 error = failure;
                 return false;
             }
