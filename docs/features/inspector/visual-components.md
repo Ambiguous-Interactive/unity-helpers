@@ -83,11 +83,13 @@ The bundled shader requires shader model 3.0; OpenGL ES 2.0 is unsupported.
 See the [rendered regression captures](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/bendable-line-sampling.md) for the
 D3D11 filtering and mip-bias controls.
 
-The component creates and releases its own mesh and material and retains segment buffers between
-updates. Sprite textures remain caller-owned. Changing the segment count allocates new buffers;
-changing sprites reads Unity's UV/vertex arrays for packed sprites. The bundled resource shader
-is included in players, so no Shader.Find setup or tween package is required. Sorting uses
-`SortingLayerId` and `SortingOrder`; unknown layer IDs leave the current selection unchanged.
+Each line creates and releases its own mesh and material. All lines share one set of working arrays
+to build geometry, so a new line or a changed segment count reuses that memory once it is large
+enough. The arrays grow to fit the largest line and keep at most about 256 KiB in total. Sprite
+textures remain caller-owned. Changing sprites reads Unity's UV/vertex arrays for packed sprites.
+The bundled resource shader is included in players, so no Shader.Find setup or tween package is
+required. Sorting uses `SortingLayerId` and `SortingOrder`; unknown layer IDs leave the current
+selection unchanged.
 
 In play mode, destroying a line releases both objects if its GameObject has ever been active. Unity
 does not send `OnDestroy` to a line refreshed in edit mode or on a GameObject that was never active,

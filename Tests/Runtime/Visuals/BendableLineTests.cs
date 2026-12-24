@@ -9,9 +9,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
     using UnityEngine;
     using UnityEngine.Rendering;
     using UnityEngine.TestTools;
+    using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.Animation;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Visuals;
+    using AllocationIs = UnityEngine.TestTools.Constraints.Is;
+    using Is = NUnit.Framework.Is;
 
     [TestFixture]
     public sealed class BendableLineTests : CommonTestBase
@@ -865,6 +868,105 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             Assert.AreSame(mesh, line.GetComponent<MeshFilter>().sharedMesh);
             Assert.AreSame(material, line.GetComponent<MeshRenderer>().sharedMaterial);
             Assert.AreEqual(short.MaxValue, line.GetComponent<MeshRenderer>().sortingOrder);
+        }
+
+        [UnityTest]
+        public IEnumerator LinesOfDifferentSizesNeverShareMeshContent()
+        {
+            BendableLine small = CreateSpeechLine();
+            small.Segments = 3;
+            Assert.IsTrue(small.TryRefresh());
+            Mesh smallMesh = small.GetComponent<MeshFilter>().sharedMesh;
+            Vector3[] smallVertices = smallMesh.vertices;
+            Vector2[] smallUv = smallMesh.uv;
+            int[] smallTriangles = smallMesh.triangles;
+            Bounds smallBounds = smallMesh.bounds;
+            Assert.AreEqual(8, smallVertices.Length);
+            Assert.AreEqual(8, smallUv.Length);
+            CollectionAssert.AreEqual(
+                new[] { 0, 2, 1, 1, 2, 3, 2, 4, 3, 3, 4, 5, 4, 6, 5, 5, 6, 7 },
+                smallTriangles
+            );
+
+            BendableLine large = CreateLine();
+            large.End = new Vector2(90f, 70f);
+            large.Segments = 700;
+            Assert.IsTrue(large.TryRefresh());
+            Mesh largeMesh = large.GetComponent<MeshFilter>().sharedMesh;
+            Assert.AreNotSame(smallMesh, largeMesh);
+            Vector3[] largeVertices = largeMesh.vertices;
+            Assert.AreEqual(1402, largeVertices.Length);
+            Assert.AreEqual(4200, largeMesh.triangles.Length);
+            AssertSmallMeshIsUnchanged();
+
+            small.Progress = 0.5f;
+            Assert.IsTrue(small.TryRefresh());
+            Assert.That(smallMesh.bounds, Is.Not.EqualTo(smallBounds));
+            small.Progress = 1f;
+            Assert.IsTrue(small.TryRefresh());
+            AssertSmallMeshIsUnchanged();
+            CollectionAssert.AreEqual(largeVertices, largeMesh.vertices);
+
+            large.ReleaseResources();
+            yield return null;
+            yield return null;
+            Assert.IsTrue(largeMesh == null);
+            AssertSmallMeshIsUnchanged();
+
+            void AssertSmallMeshIsUnchanged()
+            {
+                Assert.AreEqual(8, smallMesh.vertexCount);
+                Assert.AreEqual(18, (int)smallMesh.GetIndexCount(0));
+                CollectionAssert.AreEqual(smallVertices, smallMesh.vertices);
+                CollectionAssert.AreEqual(smallUv, smallMesh.uv);
+                CollectionAssert.AreEqual(smallTriangles, smallMesh.triangles);
+                Assert.AreEqual(smallBounds, smallMesh.bounds);
+            }
+        }
+
+        [TestCase(50)]
+        [TestCase(BendableLine.MaximumSegments)]
+        public void WarmRefreshesAndSegmentChangesDoNotAllocate(int largestSegments)
+        {
+            AllocationProbe.IgnoreWhenUnmeasurable();
+            BendableLine line = CreateLine();
+            int smallerSegments = largestSegments / 2;
+            bool drawn = true;
+            TestDelegate refresh = () =>
+            {
+                line.Segments = largestSegments;
+                bool first = line.TryRefresh();
+                line.Progress = 0.5f;
+                bool repeated = line.TryRefresh();
+                line.Segments = smallerSegments;
+                bool smaller = line.TryRefresh();
+                drawn = drawn && first && repeated && smaller;
+            };
+            refresh();
+            Assert.That(refresh, AllocationIs.Not.AllocatingGCMemory());
+            Assert.IsTrue(drawn);
+        }
+
+        [Test]
+        public void TheNextLineDrawsWithoutAllocatingItsOwnArrays()
+        {
+            AllocationProbe.IgnoreWhenUnmeasurable();
+            BendableLine finished = CreateSpeechLine();
+            Assert.IsTrue(finished.TryRefresh());
+            finished.ReleaseResources();
+            BendableLine next = CreateSpeechLine();
+            next.End = null;
+            Assert.IsFalse(next.TryRefresh(), "Creates the mesh and material before measuring.");
+            Assert.IsTrue(next.GetComponent<MeshFilter>().sharedMesh != null);
+            next.End = new Vector2(6f, 5f);
+            bool drawn = false;
+            TestDelegate firstDraw = () =>
+            {
+                drawn = next.TryRefresh();
+            };
+            Assert.That(firstDraw, AllocationIs.Not.AllocatingGCMemory());
+            Assert.IsTrue(drawn);
+            Assert.AreEqual(102, next.GetComponent<MeshFilter>().sharedMesh.vertexCount);
         }
 
         [UnityTest]

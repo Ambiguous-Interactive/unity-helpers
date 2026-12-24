@@ -23,6 +23,7 @@ namespace WallstopStudios.UnityHelpers.Visuals
         private const double PlaneSlopeSquaredTolerance = 1e-12;
         private const float Zero = 0f;
         private const int MinimumSegments = 1;
+        private const int IndicesPerSegment = 6;
         private const float MaximumCurveIntensity = 5f;
         private const double MinimumElapsedSeconds = 0d;
         private const string MainTextureProperty = "_MainTex";
@@ -33,6 +34,17 @@ namespace WallstopStudios.UnityHelpers.Visuals
         private static readonly int MainTextureId = Shader.PropertyToID(MainTextureProperty);
 
         private static readonly int UvBoundsId = Shader.PropertyToID(UvBoundsProperty);
+
+        /*
+            Every line builds its mesh here on the main thread, and the upload copies the used range.
+            Nothing is read back between builds. Capacity stops at MaximumSegments, so all lines
+            together keep at most 262,184 bytes of elements.
+        */
+        private static Vector3[] _scratchVertices = Array.Empty<Vector3>();
+
+        private static Vector2[] _scratchUv = Array.Empty<Vector2>();
+
+        private static int[] _scratchTriangles = Array.Empty<int>();
 
         /// <summary>The sprite stretched along the curve, including unreadable rectangular atlas sprites.</summary>
         public Sprite Sprite
@@ -247,9 +259,6 @@ namespace WallstopStudios.UnityHelpers.Visuals
         private Material _material;
         private Texture2D _examinedTexture;
         private HashSet<long> _warnedUnmappableSprites;
-        private Vector3[] _vertices;
-        private Vector2[] _uv;
-        private int[] _triangles;
         private Matrix4x4 _previousTransform;
 
         private static Vector2? NormalizePosition(Vector2? value)
@@ -281,6 +290,32 @@ namespace WallstopStudios.UnityHelpers.Visuals
             double elapsed = now - startTime;
             float fraction = startFraction + (float)(elapsed / duration);
             return Mathf.Clamp01(fraction);
+        }
+
+        private static void EnsureScratchCapacity(int segments)
+        {
+            if (segments * IndicesPerSegment <= _scratchTriangles.Length)
+            {
+                return;
+            }
+            int powerOfTwo = Mathf.NextPowerOfTwo(segments);
+            int capacity = Mathf.Min(powerOfTwo, MaximumSegments);
+            int vertexCapacity = (capacity + 1) * 2;
+            int[] triangles = new int[capacity * IndicesPerSegment];
+            for (int index = 0; index < capacity; ++index)
+            {
+                int vertex = index * 2;
+                int triangle = index * IndicesPerSegment;
+                triangles[triangle] = vertex;
+                triangles[triangle + 1] = vertex + 2;
+                triangles[triangle + 2] = vertex + 1;
+                triangles[triangle + 3] = vertex + 1;
+                triangles[triangle + 4] = vertex + 2;
+                triangles[triangle + 5] = vertex + 3;
+            }
+            _scratchVertices = new Vector3[vertexCapacity];
+            _scratchUv = new Vector2[vertexCapacity];
+            _scratchTriangles = triangles;
         }
 
         /// <summary>Animates drawing toward the end or back to the start, optionally restarting at the opposite extreme.</summary>
@@ -729,23 +764,9 @@ namespace WallstopStudios.UnityHelpers.Visuals
         {
             int segments = Mathf.Clamp(_segments, MinimumSegments, MaximumSegments);
             int vertexCount = (segments + 1) * 2;
-            if (_vertices == null || _vertices.Length != vertexCount)
-            {
-                _vertices = new Vector3[vertexCount];
-                _uv = new Vector2[vertexCount];
-                _triangles = new int[segments * 6];
-                for (int index = 0; index < segments; ++index)
-                {
-                    int vertex = index * 2;
-                    int triangle = index * 6;
-                    _triangles[triangle] = vertex;
-                    _triangles[triangle + 1] = vertex + 2;
-                    _triangles[triangle + 2] = vertex + 1;
-                    _triangles[triangle + 3] = vertex + 1;
-                    _triangles[triangle + 4] = vertex + 2;
-                    _triangles[triangle + 5] = vertex + 3;
-                }
-            }
+            EnsureScratchCapacity(segments);
+            Vector3[] vertices = _scratchVertices;
+            Vector2[] uv = _scratchUv;
             Vector2 midpoint = _currentEnd * 0.5f;
             Vector2 control = Vector2.LerpUnclamped(midpoint, _control, _curveIntensity);
             if (!WallMath.IsFinite(control) || !WallMath.IsFinite(_currentEnd))
@@ -782,10 +803,10 @@ namespace WallstopStudios.UnityHelpers.Visuals
                     return false;
                 }
                 int vertex = index * 2;
-                _vertices[vertex] = left;
-                _vertices[vertex + 1] = right;
-                _uv[vertex] = _uvOrigin + t * _uvUp;
-                _uv[vertex + 1] = _uvOrigin + _uvRight + t * _uvUp;
+                vertices[vertex] = left;
+                vertices[vertex + 1] = right;
+                uv[vertex] = _uvOrigin + t * _uvUp;
+                uv[vertex + 1] = _uvOrigin + _uvRight + t * _uvUp;
                 Vector2 edgeMinimum = Vector2.Min(left, right);
                 Vector2 edgeMaximum = Vector2.Max(left, right);
                 minimum = Vector2.Min(minimum, edgeMinimum);
@@ -798,9 +819,13 @@ namespace WallstopStudios.UnityHelpers.Visuals
                 return false;
             }
             _mesh.Clear();
-            _mesh.vertices = _vertices;
-            _mesh.uv = _uv;
-            _mesh.triangles = _triangles;
+            const int scratchStart = 0;
+            const int uvChannel = 0;
+            const int subMesh = 0;
+            int indexCount = segments * IndicesPerSegment;
+            _mesh.SetVertices(vertices, scratchStart, vertexCount);
+            _mesh.SetUVs(uvChannel, uv, scratchStart, vertexCount);
+            _mesh.SetTriangles(_scratchTriangles, scratchStart, indexCount, subMesh);
             float centerX = (float)(((double)maximum.x + minimum.x) * 0.5);
             float centerY = (float)(((double)maximum.y + minimum.y) * 0.5);
             float boundsWidth = (float)width;
