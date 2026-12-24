@@ -580,6 +580,64 @@ namespace WallstopStudios.UnityHelpers.Tests
             }
         }
 
+        [Test]
+        public void FailedMergeSaveDoesNotCountUsageAgainOnRetry()
+        {
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            PersistentDirectorySettings target = CreateSettingsAsset(
+                PersistentDirectorySettings.TargetFolder,
+                targetPath
+            );
+            CreateSettingsAsset(
+                PersistentDirectorySettings.LegacyFolder,
+                PersistentDirectorySettings.LegacyAssetPath
+            );
+            _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            File.SetAttributes(targetPath, FileAttributes.ReadOnly);
+            try
+            {
+                for (int attempt = 0; attempt < 2; ++attempt)
+                {
+                    LogAssert.Expect(
+                        LogType.Warning,
+                        new Regex(Regex.Escape(targetPath) + ".*read-only")
+                    );
+                    PersistentDirectorySettings.RunMigration();
+                    Assert.AreEqual(1, target.GetPaths("Tool", "Context")[0].count);
+                }
+            }
+            finally
+            {
+                File.SetAttributes(targetPath, FileAttributes.Normal);
+            }
+            Assert.IsTrue(File.Exists(PersistentDirectorySettings.LegacyAssetPath));
+
+            PersistentDirectorySettings.RunMigration();
+
+            Assert.IsFalse(File.Exists(PersistentDirectorySettings.LegacyAssetPath));
+            Assert.AreEqual(2, target.GetPaths("Tool", "Context")[0].count);
+            StringAssert.Contains("count: 2", File.ReadAllText(targetPath));
+        }
+
+        [Test]
+        public void RecordedPathIsWrittenAlone()
+        {
+            const string unrelatedFolder = "Assets/Temp/PersistentDirectorySettingsMigrationTests";
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            PersistentDirectorySettings target = CreateSettingsAsset(
+                PersistentDirectorySettings.TargetFolder,
+                targetPath
+            );
+            EnsureFolder(unrelatedFolder);
+            using UnrelatedDirtyClip unrelated = new(unrelatedFolder);
+
+            target.RecordPath("Tool", "Context", "Assets/Chosen");
+
+            StringAssert.Contains("Assets/Chosen", File.ReadAllText(targetPath));
+            Assert.IsFalse(EditorUtility.IsDirty(target));
+            unrelated.AssertUntouched();
+        }
+
         [UnityTest]
         public IEnumerator MigrationMergesMultipleDuplicates()
         {
@@ -1558,6 +1616,17 @@ namespace WallstopStudios.UnityHelpers.Tests
                         + $"After cleanup - SubFolders: [{string.Join(", ", subFoldersAfterCleanup)}]"
                 );
             }
+        }
+
+        private PersistentDirectorySettings CreateSettingsAsset(string folder, string path)
+        {
+            EnsureFolderExists(folder);
+            PersistentDirectorySettings settings =
+                ScriptableObject.CreateInstance<PersistentDirectorySettings>(); // UNH-SUPPRESS: Asset becomes persistent via CreateAsset below
+            settings.RecordPath("Tool", "Context", "Assets/Shared");
+            AssetDatabase.CreateAsset(settings, path);
+            _createdAssets.Add(path);
+            return settings;
         }
 
         private IEnumerator CleanupAllPersistentDirectorySettingsAssets()

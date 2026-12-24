@@ -143,23 +143,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
                     }
                 }
 
-                AttributeMetadataCache cache = GetOrCreateCache(out bool metadataChanged);
+                AttributeMetadataCache cache = GetOrCreateCache();
 
-                bool changed = cache.SetMetadata(
+                cache.SetMetadata(
                     sortedAttributeNames,
                     typeMetadataList.ToArray(),
                     relationalMetadataList.ToArray(),
                     autoLoadEntries
                 );
 
-                if (changed)
-                {
-                    ScopedAssetSave.SaveOrWarn(cache);
-                }
-                if (metadataChanged)
-                {
-                    ScriptableObjectSingletonMetadataUtility.SaveMetadata();
-                }
+                // An earlier save may have failed, so both run even when this call changed nothing.
+                ScopedAssetSave.SaveOrWarn(cache);
+                ScriptableObjectSingletonMetadataUtility.SaveMetadata();
             }
             catch (Exception ex)
             {
@@ -482,7 +477,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
             return type.AssemblyQualifiedName ?? type.FullName ?? string.Empty;
         }
 
-        private static AttributeMetadataCache GetOrCreateCache(out bool metadataChanged)
+        private static AttributeMetadataCache GetOrCreateCache()
         {
             const string assetPath =
                 "Assets/Resources/Wallstop Studios/Unity Helpers/AttributeMetadataCache.asset";
@@ -495,11 +490,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
             );
             if (cache != null)
             {
-                metadataChanged = UpdateMetadataEntry(
-                    assetPath,
-                    resourcesLoadPath,
-                    resourcesFolder
-                );
+                UpdateMetadataEntry(assetPath, resourcesLoadPath, resourcesFolder);
                 return cache;
             }
 
@@ -510,11 +501,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
                 string instancePath = AssetDatabase.GetAssetPath(cache);
                 if (string.Equals(instancePath, assetPath, StringComparison.OrdinalIgnoreCase))
                 {
-                    metadataChanged = UpdateMetadataEntry(
-                        assetPath,
-                        resourcesLoadPath,
-                        resourcesFolder
-                    );
+                    UpdateMetadataEntry(assetPath, resourcesLoadPath, resourcesFolder);
                     return cache;
                 }
 
@@ -533,7 +520,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
                 Debug.LogWarning(
                     $"AttributeMetadataCacheGenerator: Failed to ensure folder '{directory.SanitizePath()}'. Skipping cache asset creation."
                 );
-                metadataChanged = false;
                 return null;
             }
 
@@ -555,7 +541,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
                     {
                         UnityEngine.Object.DestroyImmediate(cache);
                     }
-                    metadataChanged = false;
                     return null;
                 }
             }
@@ -563,7 +548,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
             // Clear the remembered miss so later singleton access discovers the new asset.
             WallstopStudios.UnityHelpers.Utils.ScriptableObjectSingleton<AttributeMetadataCache>.ClearInstance();
 
-            metadataChanged = UpdateMetadataEntry(assetPath, resourcesLoadPath, resourcesFolder);
+            UpdateMetadataEntry(assetPath, resourcesLoadPath, resourcesFolder);
 
             return cache;
         }

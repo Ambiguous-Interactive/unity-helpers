@@ -10,16 +10,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
     using Object = UnityEngine.Object;
 
     /// <summary>Writes one known asset without saving the project's other dirty assets.</summary>
     internal static class ScopedAssetSave
     {
         /// <summary>Writes an asset if it is dirty, and leaves it dirty when the write does not land.</summary>
+        /// <returns>Whether the asset's current state is on disk, so an older copy can be removed.</returns>
         /// <remarks>
         /// <see cref="AssetDatabase.SaveAssetIfDirty(Object)"/> skips
         /// <c>AssetModificationProcessor.OnWillSaveAssets</c>, where version control normally checks
-        /// files out, so this checks the file out itself and refuses a read-only file.
+        /// files out, so this checks the file out itself and refuses a read-only file. It also
+        /// queues the on-save validation that the callback would have queued.
         /// </remarks>
         internal static bool TrySave(Object asset, out string error)
         {
@@ -28,15 +31,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 error = "The asset to save is missing.";
                 return false;
             }
-            if (!EditorUtility.IsDirty(asset))
-            {
-                error = null;
-                return true;
-            }
-
+            bool dirty = EditorUtility.IsDirty(asset);
             string path = AssetDatabase.GetAssetPath(asset);
             if (string.IsNullOrWhiteSpace(path))
             {
+                // An asset created inside the current batch is on disk before Unity reports its path.
+                if (!dirty && EditorUtility.IsPersistent(asset))
+                {
+                    error = null;
+                    return true;
+                }
                 error = $"'{asset.name}' has no project asset path to save to.";
                 return false;
             }
@@ -44,6 +48,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             try
             {
                 string absolutePath = Path.GetFullPath(FileUtil.GetPhysicalPath(path));
+                if (!dirty)
+                {
+                    bool exists = File.Exists(absolutePath);
+                    error = exists ? null : $"'{path}' is missing on disk.";
+                    return exists;
+                }
                 if (
                     !AssetDatabase.IsOpenForEdit(
                         path,
@@ -73,6 +83,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     && !EditorUtility.IsDirty(asset)
                 )
                 {
+                    ValidationSaveProcessor.QueueSaved(new[] { path });
                     error = null;
                     return true;
                 }

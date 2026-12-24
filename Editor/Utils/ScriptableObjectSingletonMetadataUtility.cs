@@ -377,10 +377,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 }
             }
 
-            if (0 < added || 0 < updated || 0 < removed)
+            bool changed = 0 < added || 0 < updated || 0 < removed;
+            if (changed)
             {
                 EditorUtility.SetDirty(metadata);
-                ScopedAssetSave.SaveOrWarn(metadata);
+            }
+            // An earlier save may have failed, so this runs even when this call changed nothing.
+            ScopedAssetSave.SaveOrWarn(metadata);
+            if (changed)
+            {
                 Debug.Log(
                     $"ScriptableObjectSingletonMetadata.Sync: Added {added}, updated {updated}, removed {removed} entries."
                 );

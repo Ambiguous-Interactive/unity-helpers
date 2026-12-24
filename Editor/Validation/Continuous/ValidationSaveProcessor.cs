@@ -9,10 +9,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
     internal sealed class ValidationSaveProcessor : AssetModificationProcessor
     {
-        private static string[] OnWillSaveAssets(string[] paths)
+        internal static void QueueSaved(string[] paths)
         {
             if (!ValidationAutoRun.IsActive || paths == null)
-                return paths;
+                return;
             List<string> guids = new List<string>();
             foreach (string path in paths)
             {
@@ -21,6 +21,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     guids.Add(guid);
             }
             ValidationAutoRun.Queue(guids, false, 1);
+        }
+
+        private static string[] OnWillSaveAssets(string[] paths)
+        {
+            QueueSaved(paths);
             return paths;
         }
     }

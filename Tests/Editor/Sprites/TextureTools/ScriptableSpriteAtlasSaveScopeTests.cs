@@ -130,6 +130,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             _unrelated.AssertUntouched();
         }
 
+        [Test]
+        public void UndoRecordingLeavesNothingToSaveAfterAnUpdate()
+        {
+            ScriptableSpriteAtlas config = CreateConfig("Undo");
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(config));
+            config.padding = 8;
+            config.spritesToPack.Add(null);
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(config));
+
+            Undo.FlushUndoRecordObjects();
+
+            Assert.IsFalse(EditorUtility.IsDirty(config));
+            Assert.IsFalse(
+                EditorUtility.IsDirty(AssetDatabase.LoadAssetAtPath<SpriteAtlas>(AtlasPath("Undo")))
+            );
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.Generate(config));
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void MissingSpriteCleanupIsSavedWithTheConfig(bool outputIsCurrent)

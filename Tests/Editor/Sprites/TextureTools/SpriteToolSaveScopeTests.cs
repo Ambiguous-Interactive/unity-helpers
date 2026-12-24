@@ -22,6 +22,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         private const string Root = "Assets/Temp/SpriteToolSaveScopeTests";
         private const string FirstPath = Root + "/First.png";
         private const string SecondPath = Root + "/Second.png";
+        private const string CopierSourcePath = Root + "/Source/Clip.anim";
+        private const string CopierDestinationPath = Root + "/Destination/Clip.anim";
 
         private Sprite _first;
         private Sprite _second;
@@ -30,6 +32,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         private static string ReadMeta(string assetPath)
         {
             return File.ReadAllText(assetPath + ".meta");
+        }
+
+        private static void SetReadOnly(string path, bool readOnly)
+        {
+            File.SetAttributes(path, readOnly ? FileAttributes.ReadOnly : FileAttributes.Normal);
+        }
+
+        private static void EditFrameRate(AnimationClip clip, float frameRate)
+        {
+            clip.frameRate = frameRate;
+            EditorUtility.SetDirty(clip);
+        }
+
+        private static AnimationCopierAPI.Result RunCopier(AnimationCopierAPI.Operation operation)
+        {
+            return AnimationCopierAPI.Run(
+                Root + "/Source",
+                Root + "/Destination",
+                new[] { CopierSourcePath },
+                operation,
+                applyChanges: true
+            );
         }
 
         private static Sprite FirstFrame(AnimationClip clip)
@@ -299,32 +323,97 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         [Test]
         public void ReplacedClipIsOnDisk()
         {
-            const string sourcePath = Root + "/Source/Clip.anim";
-            const string destinationPath = Root + "/Destination/Clip.anim";
-            EnsureFolder(Root + "/Source");
-            EnsureFolder(Root + "/Destination");
-            CreateSpriteClip(sourcePath, _first);
-            CreateSpriteClip(destinationPath, _second);
+            CreateCopierClips(8f, 12f, out _);
 
-            AnimationCopierAPI.Result result = AnimationCopierAPI.Run(
-                Root + "/Source",
-                Root + "/Destination",
-                new[] { sourcePath },
-                AnimationCopierAPI.Operation.CopyChanged,
-                applyChanges: true
-            );
+            AnimationCopierAPI.Result result = RunCopier(AnimationCopierAPI.Operation.CopyChanged);
 
             Assert.IsTrue(result.Succeeded, string.Join("\n", result.Diagnostics));
             Assert.AreEqual(1, result.ProcessedCount);
-            Assert.AreEqual(File.ReadAllText(sourcePath), File.ReadAllText(destinationPath));
+            Assert.AreEqual(
+                File.ReadAllText(CopierSourcePath),
+                File.ReadAllText(CopierDestinationPath)
+            );
             _unrelated.AssertUntouched();
         }
 
-        private AnimationClip CreateSpriteClip(string path, Sprite sprite)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UnchangedSourceIsDeletedOnlyAfterItsCopyIsSaved(bool readOnly)
+        {
+            AnimationClip destination = CreateCopierClips(12f, 8f, out _);
+            byte[] saved = File.ReadAllBytes(CopierDestinationPath);
+            EditFrameRate(destination, 12f);
+            SetReadOnly(CopierDestinationPath, readOnly);
+
+            AnimationCopierAPI.Result result = RunCopier(
+                AnimationCopierAPI.Operation.DeleteUnchangedSource
+            );
+
+            Assert.AreEqual(!readOnly, result.Succeeded, string.Join("\n", result.Diagnostics));
+            Assert.AreEqual(readOnly ? 1 : 0, result.FailedCount);
+            Assert.AreEqual(readOnly, File.Exists(CopierSourcePath));
+            if (readOnly)
+            {
+                StringAssert.Contains("read-only", string.Join("\n", result.Diagnostics));
+                CollectionAssert.AreEqual(saved, File.ReadAllBytes(CopierDestinationPath));
+            }
+            else
+            {
+                StringAssert.Contains("m_SampleRate: 12", File.ReadAllText(CopierDestinationPath));
+            }
+            _unrelated.AssertUntouched();
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UnsavedSourceEditsAreCopied(bool readOnly)
+        {
+            CreateCopierClips(8f, 8f, out AnimationClip source);
+            byte[] saved = File.ReadAllBytes(CopierDestinationPath);
+            EditFrameRate(source, 12f);
+            SetReadOnly(CopierSourcePath, readOnly);
+
+            AnimationCopierAPI.Result result = RunCopier(AnimationCopierAPI.Operation.CopyChanged);
+
+            Assert.AreEqual(!readOnly, result.Succeeded, string.Join("\n", result.Diagnostics));
+            Assert.AreEqual(readOnly ? 0 : 1, result.ProcessedCount);
+            if (readOnly)
+            {
+                StringAssert.Contains("read-only", string.Join("\n", result.Diagnostics));
+                CollectionAssert.AreEqual(saved, File.ReadAllBytes(CopierDestinationPath));
+            }
+            else
+            {
+                StringAssert.Contains("m_SampleRate: 12", File.ReadAllText(CopierDestinationPath));
+            }
+            _unrelated.AssertUntouched();
+        }
+
+        private AnimationClip CreateCopierClips(
+            float sourceFrameRate,
+            float destinationFrameRate,
+            out AnimationClip source
+        )
+        {
+            EnsureFolder(Root + "/Source");
+            EnsureFolder(Root + "/Destination");
+            source = CreateSpriteClip(CopierSourcePath, _first, sourceFrameRate);
+            return CreateSpriteClip(CopierDestinationPath, _first, destinationFrameRate);
+        }
+
+        private AnimationClip CreateSpriteClip(
+            string path,
+            Sprite sprite,
+            float framesPerSecond = 8f
+        )
         {
             Assert.IsTrue(
                 AnimationCreatorAPI.TryCreateClip(
-                    new AnimationData { animationName = "Frames", framesPerSecond = 8f },
+                    new AnimationData
+                    {
+                        animationName = "Frames",
+                        framesPerSecond = framesPerSecond,
+                    },
                     new[] { sprite },
                     out AnimationClip clip,
                     out string error

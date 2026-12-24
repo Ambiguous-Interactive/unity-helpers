@@ -4294,12 +4294,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                 useLruProperty.boolValue = _waitInstructionBufferUseLruEviction;
             }
 
-            bool assetChanged = assetSerialized.ApplyModifiedPropertiesWithoutUndo();
-            if (assetChanged)
+            if (assetSerialized.ApplyModifiedPropertiesWithoutUndo())
             {
                 EditorUtility.SetDirty(asset);
-                ScopedAssetSave.SaveOrWarn(asset);
             }
+            // An earlier save may have failed, so this runs even when this call changed nothing.
+            ScopedAssetSave.SaveOrWarn(asset);
 
             if (applyToRuntime)
             {

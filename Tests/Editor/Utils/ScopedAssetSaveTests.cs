@@ -11,6 +11,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using UnityEngine;
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Editor.Utils;
+    using WallstopStudios.UnityHelpers.Editor.Validation;
+    using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
@@ -82,9 +84,60 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsFalse(string.IsNullOrWhiteSpace(missingError));
 
             AnimationClip transient = Track(new AnimationClip { name = "Transient" });
-            EditorUtility.SetDirty(transient);
+            EditorUtility.ClearDirty(transient);
             Assert.IsFalse(ScopedAssetSave.TrySave(transient, out string transientError));
             StringAssert.Contains("Transient", transientError);
+            EditorUtility.SetDirty(transient);
+            Assert.IsFalse(ScopedAssetSave.TrySave(transient, out transientError));
+            StringAssert.Contains("Transient", transientError);
+        }
+
+        [Test]
+        public void CleanAssetWithoutAFileIsRefused()
+        {
+            File.Delete(ClipPath);
+            try
+            {
+                Assert.IsFalse(ScopedAssetSave.TrySave(_clip, out string error));
+                StringAssert.Contains(ClipPath, error);
+            }
+            finally
+            {
+                File.WriteAllBytes(ClipPath, _savedBytes);
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void OnlyAWrittenAssetIsQueuedForValidationOnSave(bool readOnly)
+        {
+            string guid = AssetDatabase.AssetPathToGUID(ClipPath);
+            bool validationEnabled = ValidationPreferences.Enabled;
+            bool autoRunEnabled = ValidationAutoRun.Enabled;
+            Assert.AreEqual(0, ValidationAutoRun.PendingCount);
+            try
+            {
+                ValidationPreferences.Enabled = true;
+                ValidationAutoRun.Enabled = true;
+                EditClip(30f);
+                if (readOnly)
+                {
+                    File.SetAttributes(ClipPath, FileAttributes.ReadOnly);
+                }
+
+                Assert.AreEqual(!readOnly, ScopedAssetSave.TrySave(_clip, out _));
+
+                bool queuedOnSave =
+                    ValidationAutoRun.TriggerSources.TryGetValue(guid, out int triggers)
+                    && (triggers & (1 << 1)) != 0;
+                Assert.AreEqual(!readOnly, queuedOnSave);
+            }
+            finally
+            {
+                ValidationAutoRun.ClearPending();
+                ValidationAutoRun.Enabled = autoRunEnabled;
+                ValidationPreferences.Enabled = validationEnabled;
+            }
         }
 
         [Test]
@@ -186,6 +239,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsFalse(EditorUtility.IsDirty(metadata));
             StringAssert.DoesNotContain("Missing.Type", File.ReadAllText(metadataPath));
             _unrelated.AssertUntouched();
+        }
+
+        [Test]
+        public void FailedMetadataSyncIsSavedByTheNextSync()
+        {
+            string metadataPath = Root + "/Metadata.asset";
+            ScriptableObjectSingletonMetadata metadata =
+                ScriptableObject.CreateInstance<ScriptableObjectSingletonMetadata>(); // UNH-SUPPRESS: Asset becomes persistent via CreateAsset below
+            metadata.SetOrUpdateEntry(
+                new ScriptableObjectSingletonMetadata.Entry
+                {
+                    assemblyQualifiedTypeName = "Missing.Type, Missing.Assembly",
+                }
+            );
+            AssetDatabase.CreateAsset(metadata, metadataPath);
+            TrackAssetPath(metadataPath);
+            File.SetAttributes(metadataPath, FileAttributes.ReadOnly);
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Warning,
+                    new Regex(Regex.Escape(metadataPath) + ".*read-only")
+                );
+                ScriptableObjectSingletonMetadataUtility.SyncAllSingletonMetadata(metadata);
+                StringAssert.Contains("Missing.Type", File.ReadAllText(metadataPath));
+            }
+            finally
+            {
+                File.SetAttributes(metadataPath, FileAttributes.Normal);
+            }
+
+            ScriptableObjectSingletonMetadataUtility.SyncAllSingletonMetadata(metadata);
+
+            Assert.IsFalse(EditorUtility.IsDirty(metadata));
+            StringAssert.DoesNotContain("Missing.Type", File.ReadAllText(metadataPath));
         }
 
         private void EditClip(float frameRate)

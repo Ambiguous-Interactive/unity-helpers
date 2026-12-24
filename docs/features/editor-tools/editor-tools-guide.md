@@ -867,6 +867,10 @@ and never creates folders during a preview.
 Copying a changed clip preserves its GUID, so every Animator that already references it keeps
 working.
 
+Unsaved edits to a source clip are saved before it is copied. Deleting an unchanged source clip
+saves the destination clip first. If either save fails, that clip counts as failed and neither file
+is replaced or deleted.
+
 Copying a new clip uses Unity's `AssetDatabase.CopyAsset`, which also saves your other unsaved assets.
 Replacing or deleting clips leaves them unsaved.
 
@@ -1191,7 +1195,9 @@ import effects.
 Creating and generating save only the configs and `.spriteatlas` files they process. Your other
 unsaved assets stay unsaved. If a file is read-only or version control refuses the checkout,
 `Generate` returns `false`, `TryGenerateAll` returns `false`, and the Console names the file. The
-asset stays dirty in the Editor, so make the file writable and generate again.
+asset stays dirty in the Editor, so make the file writable and generate again. These saves use
+`AssetDatabase.SaveAssetIfDirty`, so your own `AssetModificationProcessor.OnWillSaveAssets` callbacks
+do not run for them.
 
 `ScriptableSpriteAtlasGenerator.TrySetSourceTexturesUncompressed(config, applyChanges, out count, out error)`
 previews how many distinct source textures need uncompressed importer settings when `applyChanges`

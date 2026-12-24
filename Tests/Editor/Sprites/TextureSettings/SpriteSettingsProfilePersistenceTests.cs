@@ -577,6 +577,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void OverwriteKeepsTheOriginalWhenStagingCannotBeRemoved()
+        {
+            Assert.IsTrue(
+                SpriteSettingsApplierAPI.TrySaveProfiles(
+                    ProfilePath,
+                    new List<SpriteSettings> { new() { name = "Original" } },
+                    false,
+                    out string error
+                ),
+                error
+            );
+            byte[] original = File.ReadAllBytes(ProfilePath);
+            bool saved;
+            string refusedPath;
+            SpriteProfileStagingDeleteProcessor.RefusedPathPrefix = Root + "/Profiles.staging.";
+            try
+            {
+                saved = SpriteSettingsApplierAPI.TrySaveProfiles(
+                    ProfilePath,
+                    new List<SpriteSettings> { new() { name = "Replacement" } },
+                    true,
+                    out error
+                );
+            }
+            finally
+            {
+                refusedPath = SpriteProfileStagingDeleteProcessor.RefusedPath;
+                SpriteProfileStagingDeleteProcessor.Reset();
+            }
+
+            Assert.IsTrue(refusedPath != null, "Unity did not ask to delete the staged asset.");
+            TrackAssetPath(refusedPath);
+            Assert.IsFalse(saved);
+            StringAssert.Contains(refusedPath, error);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(ProfilePath));
+            StringAssert.Contains("Replacement", File.ReadAllText(refusedPath));
+        }
+
+        [Test]
         public void InvalidInputsLeaveAssetAndCallerProfilesUntouched()
         {
             List<SpriteSettings> input = new() { new SpriteSettings { name = "Safe" } };

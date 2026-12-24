@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     using System.Collections;
     using System.Collections.Generic;
     using System.IO;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
@@ -322,6 +323,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
             Assert.IsTrue(cache != null);
             Assert.IsFalse(EditorUtility.IsDirty(cache));
+            StringAssert.Contains(nameof(EffectHandler), File.ReadAllText(CacheAssetPath));
+        }
+
+        [Test]
+        public void FailedCacheSaveIsRetriedByTheNextGeneration()
+        {
+            AttributeMetadataCacheGenerator.GenerateCacheContents();
+            AttributeMetadataCache cache = AssetDatabase.LoadAssetAtPath<AttributeMetadataCache>(
+                CacheAssetPath
+            );
+            cache.SetMetadata(null, null, null, null);
+            Assert.IsTrue(ScopedAssetSave.TrySave(cache, out string error), error);
+            File.SetAttributes(CacheAssetPath, FileAttributes.ReadOnly);
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Warning,
+                    new Regex(Regex.Escape(CacheAssetPath) + ".*read-only")
+                );
+                AttributeMetadataCacheGenerator.GenerateCacheContents();
+            }
+            finally
+            {
+                File.SetAttributes(CacheAssetPath, FileAttributes.Normal);
+            }
+            StringAssert.DoesNotContain(nameof(EffectHandler), File.ReadAllText(CacheAssetPath));
+
+            AttributeMetadataCacheGenerator.GenerateCacheContents();
+
             StringAssert.Contains(nameof(EffectHandler), File.ReadAllText(CacheAssetPath));
         }
 
