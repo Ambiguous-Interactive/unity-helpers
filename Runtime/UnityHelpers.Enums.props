@@ -9,6 +9,10 @@
       LinkBase="UnityHelpers"
     />
     <Compile
+      Include="$(MSBuildThisFileDirectory)Core/Helper/DistinctFlagsEnumerator.cs"
+      LinkBase="UnityHelpers"
+    />
+    <Compile
       Include="$(MSBuildThisFileDirectory)Core/Helper/EnumMembershipCache.cs"
       LinkBase="UnityHelpers"
     />

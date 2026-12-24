@@ -1606,6 +1606,11 @@ declared composite values are yielded exactly as declared, zero is skipped, and 
 member declares are ignored. After cache initialization, `foreach` allocates nothing; the
 enumerator exposes `Current`, `MoveNext`, `GetEnumerator()`, and value equality.
 
+When several members share a value, `GetUniqueFlags()` yields that value once per member. Use
+`flags.GetDistinctFlags()` to visit each value once, in the same order and still including declared
+composites. With `Move = 1`, `Walk = 1`, `Drop = 2` and `Both = 3`, the mask 3 yields 1, 1, 2, 3 from
+`GetUniqueFlags()` and 1, 2, 3 from `GetDistinctFlags()`.
+
 <!-- doc-sample: compiles -->
 
 ```csharp
@@ -1626,6 +1631,12 @@ AccessFlags mask = AccessFlags.Read | AccessFlags.Execute;
 foreach (AccessFlags flag in mask.GetUniqueFlags())
 {
     Console.WriteLine(flag.ToDisplayName());
+}
+
+int total = 0;
+foreach (AccessFlags flag in mask.GetDistinctFlags())
+{
+    total += (int)flag; // An alias never adds its value twice.
 }
 
 AccessFlags all = EnumValues<AccessFlags>.AllFlags;

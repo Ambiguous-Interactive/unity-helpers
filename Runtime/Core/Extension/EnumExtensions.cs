@@ -924,6 +924,23 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         }
 
         /// <summary>
+        /// Enumerates each distinct declared non-zero flag value whose bits are set in <paramref name="flags"/>.
+        /// </summary>
+        /// <typeparam name="T">The unmanaged enum type.</typeparam>
+        /// <param name="flags">The flag mask to inspect.</param>
+        /// <returns>A struct enumerator that yields each matching value once, in unsigned numeric order.</returns>
+        /// <remarks>
+        /// Members that share a value are yielded once. Declared composite values are included. Zero values and bits not declared by any member are ignored.
+        /// Iterating after cache initialization allocates nothing. Use <see cref="GetUniqueFlags{T}"/> to visit every alias.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static DistinctFlagsEnumerator<T> GetDistinctFlags<T>(this T flags)
+            where T : unmanaged, Enum
+        {
+            return new DistinctFlagsEnumerator<T>(flags);
+        }
+
+        /// <summary>
         /// Converts an enum value to its display name using the EnumDisplayNameAttribute if present, otherwise the field name.
         /// </summary>
         /// <typeparam name="T">The unmanaged enum type.</typeparam>

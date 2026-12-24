@@ -33,6 +33,10 @@
       Link="Runtime/EnumDisplayNameFlagsTests.cs"
     />
     <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumDistinctFlagsTests.cs"
+      Link="Runtime/EnumDistinctFlagsTests.cs"
+    />
+    <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumFormattingTests.cs"
       Link="Runtime/EnumFormattingTests.cs"
     />
