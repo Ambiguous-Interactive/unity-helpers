@@ -24,14 +24,14 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     internal sealed class EnumNameCacheData
     {
         public readonly string[] namesArray;
-        public readonly ConcurrentDictionary<ulong, string> namesDict;
+        public readonly Dictionary<ulong, string> namesDict;
         public readonly bool useArray;
         public readonly ulong minValue;
         public readonly int arrayLength;
 
         public EnumNameCacheData(
             string[] namesArray,
-            ConcurrentDictionary<ulong, string> namesDict,
+            Dictionary<ulong, string> namesDict,
             bool useArray,
             ulong minValue,
             int arrayLength
@@ -50,7 +50,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     /// </summary>
     /// <typeparam name="T">The unmanaged enum type to cache names for.</typeparam>
     /// <remarks>
-    /// Uses an array for small ranges and a dictionary for declared values of larger enums.
+    /// Uses an array for small ranges and a dictionary, sized once for the declared values, for larger enums.
     /// Flag masks below 256 extend the name window from zero through the full mask.
     /// Names are published atomically when first requested.
     /// Every name equals the running backend's <c>ToString("G")</c>, including its choice between members that share a value.
@@ -81,7 +81,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             );
 
             string[] namesArray;
-            ConcurrentDictionary<ulong, string> namesDict;
+            Dictionary<ulong, string> namesDict;
             ulong minValue;
             int arrayLength;
 
@@ -112,18 +112,37 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
             else
             {
-                namesDict = new ConcurrentDictionary<ulong, string>();
+                /*
+                    Nothing writes to this table after construction, so readers need no locks. In
+                    an ordinary enum an alias changes only the names of its own value.
+                */
+                namesDict = new Dictionary<ulong, string>(valueCount);
+                bool formatEveryValue =
+                    hasAliases && typeof(T).IsDefined(typeof(FlagsAttribute), inherit: false);
 
                 for (int i = 0; i < valueCount; ++i)
                 {
                     T value = values[i];
-                    if (!EnumNumericHelper<T>.TryConvertToUInt64(value, out ulong key))
+                    if (
+                        !EnumNumericHelper<T>.TryConvertToUInt64(value, out ulong key)
+                        || namesDict.ContainsKey(key)
+                    )
                     {
                         continue;
                     }
 
-                    string name = hasAliases ? value.ToString("G") : names[i];
-                    namesDict.TryAdd(key, name);
+                    // Values are sorted, so the next one shows whether this one has another name.
+                    bool runtimeChooses =
+                        formatEveryValue
+                        || (
+                            i + 1 < valueCount
+                            && EnumNumericHelper<T>.TryConvertToUInt64(
+                                values[i + 1],
+                                out ulong next
+                            )
+                            && next == key
+                        );
+                    namesDict.Add(key, runtimeChooses ? value.ToString("G") : names[i]);
                 }
                 namesArray = null;
                 minValue = 0;
@@ -240,7 +259,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 }
             }
 
-            ConcurrentDictionary<ulong, string> namesDict = cache.namesDict;
+            Dictionary<ulong, string> namesDict = cache.namesDict;
             if (namesDict != null)
             {
                 if (namesDict.TryGetValue(key, out string name))

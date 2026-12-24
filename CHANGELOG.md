@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reduce the memory allocated by the first `ToCachedName` call on an enum with a wide range of values, most of all when members share a value ([#1654](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1654)).
 - Show the first declared label in `ToDisplayName` when enum members share a value, or the first declared name if none has a label. The choice used to depend on the range of the values, so some text can change ([#1647](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1647)).
 - Avoid extra startup work on Unity Mono when `[WEnumHelpers]` already generated the enum's names and labels ([#1650](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1650)).
 - Reduce allocations when a new `BendableLine` is drawn or a line changes its segment count ([#1625](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1625)).
