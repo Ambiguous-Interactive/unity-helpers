@@ -53,6 +53,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     /// Uses an array for small ranges and a dictionary for declared values of larger enums.
     /// Flag masks below 256 extend the name window from zero through the full mask.
     /// Names are published atomically when first requested.
+    /// Every name equals the running backend's <c>ToString("G")</c>, including its choice between members that share a value.
     /// </remarks>
     public static class EnumNameCache<T>
         where T : unmanaged, Enum
@@ -65,6 +66,13 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             ReadOnlySpan<T> values = EnumValues<T>.Values;
             string[] names = DeclaredNames;
             int valueCount = values.Length;
+
+            /*
+                Reuse the declared name unless any member is an alias. The runtime then chooses the
+                spelling, and two names for zero in a flags enum also change how it formats other
+                members.
+            */
+            bool hasAliases = HasAliasedValues(values);
 
             bool useArray = EnumLookupStrategy<T>.TryComputeArrayWindow(
                 values,
@@ -91,13 +99,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     {
                         // Unsigned subtraction must match lookups for enum windows crossing zero.
                         ulong index = unchecked(key - minValue);
-                        if (index < (ulong)arrayLength)
+                        if (index < (ulong)arrayLength && namesArray[index] == null)
                         {
-                            string name = names[i];
-                            if (namesArray[index] == null)
-                            {
-                                namesArray[index] = name;
-                            }
+                            namesArray[index] = hasAliases ? value.ToString("G") : names[i];
                         }
                     }
                 }
@@ -106,7 +110,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             else
             {
                 namesDict = new ConcurrentDictionary<ulong, string>();
-                bool hasAliases = HasAliasedValues(values);
 
                 for (int i = 0; i < valueCount; ++i)
                 {
@@ -116,10 +119,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         continue;
                     }
 
-                    /*
-                        Reuse the runtime-provided name unless aliases make the runtime's own
-                        choice the compatibility contract.
-                    */
                     string name = hasAliases ? value.ToString("G") : names[i];
                     namesDict.TryAdd(key, name);
                 }
@@ -367,6 +366,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     /// <remarks>
     /// Uses reflection to extract EnumDisplayNameAttribute values at startup, then caches for fast access.
     /// Falls back to field name if attribute is not present.
+    /// When members share a value, the first declared member supplies the label for exact and composed results.
     /// Uses array-based lookup for enums with small ranges (≤256 values) and dictionary-based lookup for larger enums.
     /// Undeclared flags combinations compose the fewest declared display names covering every bit in declaration order joined with ", "; undeclared bits fall back to the runtime format.
     /// Thread-safe with concurrent dictionary operations.
@@ -431,7 +431,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     {
                         // Unsigned subtraction must match lookups for enum windows crossing zero.
                         ulong index = unchecked(key - minValue);
-                        if (index < (ulong)arrayLength)
+                        if (index < (ulong)arrayLength && namesArray[index] == null)
                         {
                             namesArray[index] = name;
                         }
@@ -542,6 +542,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             );
         }
 
+        /// <summary>Returns the first declared member's label, or composes labels for an undeclared flags value.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static string ToDisplayName(T value)
         {
@@ -947,7 +948,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Thread-safe: Yes.
         /// Performance: O(1) - uses cached lookups via EnumDisplayNameCache.
         /// Allocations: Zero for cached values, one string allocation for uncached values on first access.
-        /// Edge cases: Returns ToString("G") for values not in the cache. Undeclared [Flags] combinations compose the fewest declared display names covering every bit in declaration order, joined with ", ".
+        /// Edge cases: Returns ToString("G") for values not in the cache. When members share a value, the first declared member supplies the label. Undeclared [Flags] combinations compose the fewest declared display names covering every bit in declaration order, joined with ", ".
         /// </remarks>
         public static string ToDisplayName<T>(this T value)
             where T : unmanaged, Enum
@@ -986,7 +987,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Thread-safe: Yes with reader-writer locking.
         /// Performance: O(1) - uses cached lookups via EnumNameCache.
         /// Allocations: Zero for cached values, one string allocation for uncached values on first access.
-        /// Edge cases: Returns ToString("G") for values not in the cache.
+        /// Edge cases: Returns ToString("G") for values not in the cache. When members share a value, the running backend chooses the name exactly as ToString("G") does.
         /// </remarks>
         public static string ToCachedName<T>(this T value)
             where T : unmanaged, Enum

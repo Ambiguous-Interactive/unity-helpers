@@ -27,6 +27,34 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
 
         private static readonly CSharpParseOptions ParseOptions = new(LanguageVersion.CSharp9);
 
+        internal static CSharpCompilation CreateCompilation(
+            string assemblyName,
+            string source,
+            MetadataReference extraReference = null
+        )
+        {
+            SyntaxTree tree = CSharpSyntaxTree.ParseText(source, ParseOptions, "Fixture.cs");
+            List<MetadataReference> references = new();
+            string platform = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
+            foreach (string path in platform.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+            references.Add(
+                MetadataReference.CreateFromFile(typeof(GeneratorContractTests).Assembly.Location)
+            );
+            if (extraReference != null)
+            {
+                references.Add(extraReference);
+            }
+            return CSharpCompilation.Create(
+                assemblyName,
+                new[] { tree },
+                references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+            );
+        }
+
         private static bool HasDiagnostic(ImmutableArray<Diagnostic> diagnostics, string id)
         {
             foreach (Diagnostic diagnostic in diagnostics)
@@ -101,34 +129,6 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                 runResult.GeneratedTrees,
                 text.ToString(),
                 errors
-            );
-        }
-
-        private static CSharpCompilation CreateCompilation(
-            string assemblyName,
-            string source,
-            MetadataReference extraReference = null
-        )
-        {
-            SyntaxTree tree = CSharpSyntaxTree.ParseText(source, ParseOptions, "Fixture.cs");
-            List<MetadataReference> references = new();
-            string platform = (string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES");
-            foreach (string path in platform.Split(Path.PathSeparator))
-            {
-                references.Add(MetadataReference.CreateFromFile(path));
-            }
-            references.Add(
-                MetadataReference.CreateFromFile(typeof(GeneratorContractTests).Assembly.Location)
-            );
-            if (extraReference != null)
-            {
-                references.Add(extraReference);
-            }
-            return CSharpCompilation.Create(
-                assemblyName,
-                new[] { tree },
-                references,
-                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
             );
         }
 
@@ -276,6 +276,84 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             RunResult result = Run(source);
             Assert.That(result.Errors, Is.Empty);
             Assert.That(result.GeneratedText, Does.Contain("new string[1]"));
+        }
+
+        [Test]
+        public void ZeroAliasesKeepEveryFlagsNameOutOfTheGeneratedTable()
+        {
+            const string members = "{ None = 0, No = 0, A = 1, B = 2 } }";
+            const string prefix =
+                "namespace Fixture { using System; using WallstopStudios.UnityHelpers.Core.Attributes; ";
+            RunResult flags = Run(prefix + "[Flags, WEnumHelpers] public enum Flagged " + members);
+            Assert.That(flags.Errors, Is.Empty);
+            Assert.That(flags.GeneratedText, Does.Not.Contain("FindCachedName"));
+            Assert.That(flags.GeneratedText, Does.Contain("FindDisplayName"));
+
+            RunResult ordinary = Run(prefix + "[WEnumHelpers] public enum Ordinary " + members);
+            Assert.That(ordinary.Errors, Is.Empty);
+            Assert.That(ordinary.GeneratedText, Does.Contain("FindCachedName"));
+        }
+
+        [Test]
+        public void SingleZeroFlagsBakeOnlyUnaliasedNames()
+        {
+            const string source =
+                "namespace Fixture { using System; using WallstopStudios.UnityHelpers.Core.Attributes; [Flags, WEnumHelpers] public enum Aliased { None = 0, First = 1, Alias = 1, Second = 2, Both = 3 } }";
+            RunResult result = Run(source);
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(result.GeneratedText, Does.Contain("\"None\""));
+            Assert.That(result.GeneratedText, Does.Contain("\"Second\""));
+            Assert.That(result.GeneratedText, Does.Contain("\"Both\""));
+            Assert.That(result.GeneratedText, Does.Not.Contain("\"First\""));
+            Assert.That(result.GeneratedText, Does.Not.Contain("\"Alias\""));
+        }
+
+        [TestCase("enum E { None = 0, First = 1 }")]
+        [TestCase("enum E { None = 0, First = 100000 }")]
+        [TestCase("enum E { None = 0, First = 1, Alias = 1 }")]
+        [TestCase("enum E { None = 0, [EnumDisplayName(\"Go\")] First = 1 }")]
+        [TestCase("[Flags] enum E { None = 0, First = 1, Second = 2 }")]
+        [TestCase("[Flags] enum E { None = 0, [EnumDisplayName(\"Go\")] First = 1, Alias = 1 }")]
+        public void GeneratedHitsReachTheRuntimeCachesOnlyThroughNonInlinedMethods(
+            string declaration
+        )
+        {
+            string source =
+                "namespace Fixture { using System; using WallstopStudios.UnityHelpers.Core.Attributes; [WEnumHelpers] "
+                + declaration.Replace("enum E", "public enum E", StringComparison.Ordinal)
+                + " }";
+            RunResult result = Run(source);
+            Assert.That(result.Errors, Is.Empty);
+            int cacheCalls = 0;
+            foreach (SyntaxTree tree in result.GeneratedTrees)
+            {
+                SemanticModel model = result.Updated.GetSemanticModel(tree);
+                foreach (SyntaxNode node in tree.GetRoot().DescendantNodes())
+                {
+                    if (
+                        node is not InvocationExpressionSyntax
+                        || model.GetSymbolInfo(node).Symbol is not IMethodSymbol target
+                        || !target.ContainingType.Name.EndsWith(
+                            "NameCache",
+                            StringComparison.Ordinal
+                        )
+                    )
+                    {
+                        continue;
+                    }
+
+                    ++cacheCalls;
+                    MethodDeclarationSyntax caller =
+                        node.FirstAncestorOrSelf<MethodDeclarationSyntax>();
+                    Assert.That(caller.Modifiers.Any(SyntaxKind.PrivateKeyword), Is.True);
+                    Assert.That(
+                        caller.AttributeLists.ToString(),
+                        Does.Contain("MethodImplOptions.NoInlining"),
+                        caller.Identifier.ValueText
+                    );
+                }
+            }
+            Assert.That(cacheCalls, Is.InRange(1, 2));
         }
 
         [Test]
