@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `DurableFile.TryMoveGroupForRecovery` to set a save and its journals aside even when the save is missing. After a failed move the save goes back only when every original name is free at the last check. A program that ignores the locks can still create a journal after that check ([#1623](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1623)).
+- Add `DurableFile.TryMoveGroupForRecovery` to set a save and its journals aside, even when the save is missing ([guide](./docs/features/utilities/helper-utilities.md#durable-writes-for-player-data), [#1623](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1623)).
 - Add a measured comparison of relational assignment and direct component lookup to the [relational components guide](./docs/features/relational-components/relational-components.md#assignment-throughput) ([#1456](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1456)).
 - Add a `DurableFile.TryReadAllBytes` overload that accepts your own `ArrayPool<byte>` so you can reuse large save buffers and limit how much memory the pool retains ([#1620](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1620)).
 - Add cached names in value or declaration order and optional parsing of numbers, padded names and flag lists for enum types known at runtime ([#1600](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1600), [#1601](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1601)).
