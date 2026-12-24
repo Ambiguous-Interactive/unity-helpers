@@ -456,13 +456,57 @@ behaviour on an active GameObject can host work, like an ordinary Unity coroutin
 `ExecuteFunctionAfterFrame` use the same required-owner and required-action contract. Validate optional
 inputs before calling these methods, or use `TryExecuteTrackedAfterDelay` when scheduling may fail.
 
-The first tick runs during startup unless `waitBefore` or `useJitter` delays it. Jobs use scaled
-time, run at most once per frame, and start each interval after the previous callback finishes.
+The first tick runs during startup unless `waitBefore` or `useJitter` delays it. Waits use scaled time,
+so they hold while `Time.timeScale` is zero. Jobs run at most once per frame, and start each interval
+after the previous callback finishes.
 Late frames do not produce catch-up ticks. Nonpositive, NaN, and infinite intervals run once per
 frame. Startup allocates a coroutine and a callback wrapper. Scheduling and waits reuse that
 storage; callback allocations are separate. Callback failures are reported once and do not stop the job, even
 if exception formatting or the log handler fails. Keep the returned `Coroutine` to stop it early
 with `owner.StopCoroutine(job)`.
+
+**Keep a job running while the game is paused:**
+
+Use `owner.StartUnscaledPeriodicJob` with the same arguments when the work belongs to a pause menu or
+other UI. Its jitter, `waitBefore` and intervals all use `Time.unscaledTimeAsDouble`, so
+`Time.timeScale` does not stop or slow it. Everything else matches `StartPeriodicJob`, and jobs with
+either clock can share one host.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Extension;
+
+public sealed class PauseMenu : MonoBehaviour
+{
+    private Coroutine _refresh;
+    private float _timeScaleBeforePause = 1f;
+
+    private void OnEnable()
+    {
+        _timeScaleBeforePause = Time.timeScale;
+        Time.timeScale = 0f;
+        _refresh = this.StartUnscaledPeriodicJob(RefreshControllerImages, 0.25f);
+    }
+
+    private void OnDisable()
+    {
+        if (_refresh != null)
+        {
+            StopCoroutine(_refresh);
+            _refresh = null;
+        }
+
+        Time.timeScale = _timeScaleBeforePause;
+    }
+
+    private void RefreshControllerImages()
+    {
+        // Show images that finished loading since the last tick.
+    }
+}
+```
 
 **Run a function repeatedly with an optional randomized initial delay:**
 

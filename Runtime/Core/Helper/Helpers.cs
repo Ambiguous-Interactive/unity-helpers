@@ -1268,7 +1268,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             float updateRate,
             bool useJitter,
             bool waitBefore,
-            Action<ulong, Object, Exception> exceptionHandler
+            Action<ulong, Object, Exception> exceptionHandler,
+            bool useUnscaledTime = false
         )
         {
             float interval = ResolveInvocationDelay(updateRate);
@@ -1279,13 +1280,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 initialDelay += SampleInitialJitter(interval);
             }
 
+            double waitStartedAt;
             if (0f < initialDelay)
             {
-                float initialStart = Time.time;
+                waitStartedAt = ReadRepeatingJobClock(useUnscaledTime);
                 do
                 {
                     yield return null;
-                } while (!HasEnoughTimePassed(initialStart, initialDelay));
+                } while (
+                    !ElapsedTime.HasElapsed(
+                        waitStartedAt,
+                        ReadRepeatingJobClock(useUnscaledTime),
+                        initialDelay
+                    )
+                );
             }
 
             bool reportedFailure = false;
@@ -1327,11 +1335,17 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     continue;
                 }
 
-                float startTime = Time.time;
+                waitStartedAt = ReadRepeatingJobClock(useUnscaledTime);
                 do
                 {
                     yield return null;
-                } while (!HasEnoughTimePassed(startTime, interval));
+                } while (
+                    !ElapsedTime.HasElapsed(
+                        waitStartedAt,
+                        ReadRepeatingJobClock(useUnscaledTime),
+                        interval
+                    )
+                );
             }
         }
 
@@ -1388,6 +1402,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     /* A failing custom log handler must not terminate recurring work. */
                 }
             }
+        }
+
+        private static double ReadRepeatingJobClock(bool useUnscaledTime)
+        {
+            // Scaled jobs stay on the float clock so existing schedules do not shift.
+            return useUnscaledTime ? Time.unscaledTimeAsDouble : Time.time;
         }
 
         private static float ResolveInvocationDelay(float baseDelay)
