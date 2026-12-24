@@ -641,22 +641,27 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         /// <summary>Moves whichever files of a save group exist to recovery names, even when the save is missing.</summary>
         /// <param name="sourcePath">The save's original path. The save itself can be absent. Close any database that owns it first.</param>
-        /// <param name="destinationPath">The save's recovery path in an existing directory.</param>
+        /// <param name="destinationPath">The save's recovery path. Its directory must exist unless the group is empty.</param>
         /// <param name="sidecarSuffixes">Unique filename suffixes appended to both paths in order.</param>
         /// <param name="result">How many files moved, whether the group was empty, and every path left away from its original name by a failure.</param>
         /// <param name="error">The move failure, or an aggregate with that failure followed by the rollback failures.</param>
         /// <remarks>
         /// <para>
-        /// A group with no files succeeds and sets <see cref="DurableFileRecoveryMove.GroupWasEmpty"/>.
-        /// Existing files are never overwritten. A failed move puts every file back only while all of the
-        /// group's original names are free. Otherwise the files already moved stay together at their
-        /// recovery names, so the save never returns beside a journal that belongs to another file.
+        /// A group with no files succeeds, whatever is at the recovery names, and sets
+        /// <see cref="DurableFileRecoveryMove.GroupWasEmpty"/>. A move does not overwrite an existing file.
         /// </para>
         /// <para>
-        /// After a failure, open neither database while <see cref="DurableFileRecoveryMove.DisplacedPaths"/>
-        /// has entries. Locks, path rules, and platform limits match
+        /// After a failed move the save goes back last, and only when every original name in the group is
+        /// free at the last check. A program that ignores the locks can still create a journal after that
+        /// check. If the save cannot go back, files already restored move to their recovery names again. A
+        /// file that cannot move again stays at its original name, which leaves the group split.
+        /// </para>
+        /// <para>
+        /// Open neither database while <see cref="DurableFileRecoveryMove.DisplacedPaths"/> has entries. It
+        /// lists the files at recovery names after a failure. Path rules, locks, and platform limits
+        /// otherwise match
         /// <see cref="TryMoveWithSidecars(string, string, ReadOnlySpan{string}, out Exception)"/>.
-        /// A process or power interruption can still split the group.
+        /// A process or power interruption can also split the group.
         /// </para>
         /// </remarks>
         /// <returns>True when every file present moved or the group was empty, or false on failure.</returns>
@@ -2532,10 +2537,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             if (canHoldFiles)
             {
                 RequireUnaliasedDirectory(sourceParent);
-                if (!string.Equals(sourceParent, destinationParent, StringComparison.Ordinal))
-                {
-                    RequireUnaliasedDirectory(destinationParent);
-                }
+            }
+            // Recovery checks the destination directory later, once it has found a file to move.
+            if (
+                !recovery
+                && !string.Equals(sourceParent, destinationParent, StringComparison.Ordinal)
+            )
+            {
+                RequireUnaliasedDirectory(destinationParent);
             }
 
             moves[0] = (source, destination, false, false);
@@ -2694,17 +2703,21 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
                 foreach ((string source, string destination, bool _, bool _) in moves)
                 {
-                    heldOwnership[ownershipCount] = DurableFileOwnershipStream.Acquire(
-                        GetOwnershipPath(source + TemporarySuffix)
-                    );
-                    ++ownershipCount;
-                    heldOwnership[ownershipCount] = DurableFileOwnershipStream.Acquire(
-                        GetOwnershipPath(destination + TemporarySuffix)
-                    );
-                    ++ownershipCount;
+                    HoldMoveOwnership(source, heldOwnership, ref ownershipCount);
+                    if (!recovery)
+                    {
+                        HoldMoveOwnership(destination, heldOwnership, ref ownershipCount);
+                    }
                 }
 
-                ValidateSidecarMoveEntries(moves, recovery);
+                if (!recovery)
+                {
+                    ValidateSidecarMoveEntries(moves);
+                }
+                else if (!TryPrepareRecoveryMoves(moves, heldOwnership, ref ownershipCount))
+                {
+                    return null;
+                }
                 foreach (
                     ref (string Source, string Destination, bool Present, bool Moved) move in moves
                 )
@@ -2737,9 +2750,16 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
         }
 
+        private static void HoldMoveOwnership(string path, FileStream[] held, ref int count)
+        {
+            held[count] = DurableFileOwnershipStream.Acquire(
+                GetOwnershipPath(path + TemporarySuffix)
+            );
+            ++count;
+        }
+
         private static void ValidateSidecarMoveEntries(
-            Span<(string Source, string Destination, bool Present, bool Moved)> moves,
-            bool recovery
+            Span<(string Source, string Destination, bool Present, bool Moved)> moves
         )
         {
             int count = moves.Length;
@@ -2748,8 +2768,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 ref (string Source, string Destination, bool Present, bool Moved) move = ref moves[
                     index
                 ];
-                FileAttributes? source = ReadMoveAttributes(move.Source);
-                if (!source.HasValue && index == 0 && !recovery)
+                move.Present = IsMovableFile(move.Source);
+                if (!move.Present && index == 0)
                 {
                     throw new FileNotFoundException(
                         "The file to move does not exist.",
@@ -2757,19 +2777,59 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     );
                 }
 
-                if (source.HasValue && (source.Value & FileAttributes.Directory) != 0)
-                {
-                    throw new IOException($"Cannot move a directory as a file: '{move.Source}'.");
-                }
+                RequireFreeMoveDestination(move.Destination);
+            }
+        }
 
-                if (ReadMoveAttributes(move.Destination).HasValue)
-                {
-                    throw new IOException(
-                        $"The destination already exists at '{move.Destination}'."
-                    );
-                }
+        /// <summary>Checks and locks the recovery names, or returns false when the group has no files.</summary>
+        private static bool TryPrepareRecoveryMoves(
+            Span<(string Source, string Destination, bool Present, bool Moved)> moves,
+            FileStream[] heldOwnership,
+            ref int ownershipCount
+        )
+        {
+            bool hasFiles = false;
+            foreach (
+                ref (string Source, string Destination, bool Present, bool Moved) move in moves
+            )
+            {
+                move.Present = IsMovableFile(move.Source);
+                hasFiles = hasFiles || move.Present;
+            }
+            if (!hasFiles)
+            {
+                return false;
+            }
 
-                move.Present = source.HasValue;
+            RequireUnaliasedDirectory(Path.GetDirectoryName(moves[0].Destination));
+            foreach ((string _, string destination, bool _, bool _) in moves)
+            {
+                HoldMoveOwnership(destination, heldOwnership, ref ownershipCount);
+            }
+            foreach ((string _, string destination, bool _, bool _) in moves)
+            {
+                RequireFreeMoveDestination(destination);
+            }
+
+            return true;
+        }
+
+        private static bool IsMovableFile(string path)
+        {
+            FileAttributes? attributes = ReadMoveAttributes(path);
+            if (attributes.HasValue && (attributes.Value & FileAttributes.Directory) != 0)
+            {
+                throw new IOException($"Cannot move a directory as a file: '{path}'.");
+            }
+
+            return attributes.HasValue;
+        }
+
+        private static void RequireFreeMoveDestination(string path)
+        {
+            if (ReadMoveAttributes(path).HasValue)
+            {
+                throw new IOException($"The destination already exists at '{path}'.");
             }
         }
 
@@ -2840,7 +2900,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 );
         }
 
-        /// <summary>Puts a whole recovery group back, or keeps its moved files together at their recovery names.</summary>
+        /// <summary>Puts a whole recovery group back, or returns what it can to the recovery names.</summary>
         private static Exception RestoreRecoveryGroup(
             Span<(string Source, string Destination, bool Present, bool Moved)> moves,
             Action<string, string> moveFile,

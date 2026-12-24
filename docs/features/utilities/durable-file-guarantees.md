@@ -73,10 +73,11 @@ The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllB
   destination on desktop is published by exclusive rename or by a hard link to the already flushed
   stage. Both operations expose the complete file at once. If neither is available, publication fails
   without copying bytes into the destination.
-- `TryMoveGroupForRecovery` never overwrites a file, and it accepts a group whose database is
-  missing. After a failed move it restores the database last, and only while every original name in
-  the group is free. Otherwise the files already moved stay together at the recovery names and
-  `DisplacedPaths` lists them. See the
+- `TryMoveGroupForRecovery` does not overwrite a file. It accepts a group whose database is missing,
+  and it succeeds without a move when the group has no files. After a failed move it restores the
+  database last, and only when every original name in the group is free at the last check. Otherwise
+  it returns restored journals to their recovery names where it can. `DisplacedPaths` lists the
+  files at recovery names. See the
   [recovery example](./helper-utilities.md#durable-writes-for-player-data).
 
 It does not provide:

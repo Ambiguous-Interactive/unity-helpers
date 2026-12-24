@@ -853,6 +853,48 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             CollectionAssert.AreEqual(new[] { journal }, Directory.GetFiles(realParent));
         }
 
+        /// <summary>
+        /// A held gate leaves the write pending before control returns, so this needs no timing. Without
+        /// the gate the write meets the file lock and fails at once.
+        /// </summary>
+        [Test]
+        public async Task RecoveryMoveMakesWritersInThisProcessWait(
+            [Values("", "-journal")] string suffix,
+            [Values(false, true)] bool recoveryName
+        )
+        {
+            RealFile.WriteAllText(_source + "-journal", "journal");
+            string path = (recoveryName ? _destination : _source) + suffix;
+            Task<Exception> write = null;
+            bool waited = false;
+
+            Assert.IsTrue(
+                DurableFile.TryMoveGroupForRecovery(
+                    _source,
+                    _destination,
+                    new[] { "-journal" },
+                    (source, destination) =>
+                    {
+                        if (write == null)
+                        {
+                            write = DurableFile.WriteAllTextAsync(path, "later save").AsTask();
+                            waited = !write.IsCompleted;
+                        }
+                        RealFile.Move(source, destination);
+                    },
+                    out DurableFileRecoveryMove result,
+                    out Exception error
+                ),
+                error?.ToString()
+            );
+
+            Assert.AreEqual(2, result.MovedCount);
+            Exception writeError = await write;
+            Assert.IsTrue(writeError == null, writeError?.ToString());
+            Assert.IsTrue(waited);
+            Assert.AreEqual("later save", RealFile.ReadAllText(path));
+        }
+
         /// <summary>A name that cannot be checked may hold a journal, so nothing returns beside it.</summary>
         [Test]
         public void RecoveryMoveStaysTogetherWhenAnOriginalNameCannotBeChecked()

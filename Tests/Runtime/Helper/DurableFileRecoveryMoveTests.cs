@@ -277,23 +277,131 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
-        public void MissingDestinationDirectoryLeavesTheGroupInPlace()
+        public void MissingDestinationDirectoryFailsOnlyWhenAFileIsPresent(
+            [Range(0, EveryMember)] int present
+        )
         {
-            CreateMembers(EveryMember);
+            CreateMembers(present);
+            bool isEmpty = present == 0;
 
-            Assert.IsFalse(
+            Assert.AreEqual(
+                isEmpty,
                 DurableFile.TryMoveGroupForRecovery(
                     _source,
                     Path.Combine(_directory, "missing", "save.damaged"),
                     Suffixes,
                     out DurableFileRecoveryMove result,
                     out Exception error
-                )
+                ),
+                error?.ToString()
             );
 
-            Assert.IsInstanceOf<IOException>(error);
-            AssertResult(result, movedCount: 0, groupWasEmpty: false);
-            AssertDirectory(Expect(EveryMember, recovered: 0));
+            if (isEmpty)
+            {
+                Assert.IsTrue(error == null, error?.ToString());
+            }
+            else
+            {
+                Assert.IsInstanceOf<IOException>(error);
+            }
+            AssertResult(result, movedCount: 0, isEmpty);
+            AssertDirectory(Expect(present, recovered: 0));
+        }
+
+        [Test]
+        public void EmptyGroupSucceedsWhenRecoveryNamesAreTaken(
+            [Range(1, EveryMember)] int occupied
+        )
+        {
+            foreach (string path in Destinations(occupied))
+            {
+                File.WriteAllText(path, Foreign);
+            }
+
+            Assert.IsTrue(
+                Recover(
+                    (source, destination) => { },
+                    out DurableFileRecoveryMove result,
+                    out Exception error
+                ),
+                error?.ToString()
+            );
+
+            Assert.IsTrue(error == null, error?.ToString());
+            AssertResult(result, movedCount: 0, groupWasEmpty: true);
+            CollectionAssert.IsEmpty(_attempts);
+            List<(string, string)> expected = new();
+            foreach (string path in Destinations(occupied))
+            {
+                expected.Add((path, Foreign));
+            }
+            AssertDirectory(expected.ToArray());
+        }
+
+        [Test]
+        public void SecondCallAfterASuccessIsAnEmptyGroup([Range(1, EveryMember)] int present)
+        {
+            CreateMembers(present);
+            Assert.IsTrue(
+                DurableFile.TryMoveGroupForRecovery(
+                    _source,
+                    _destination,
+                    Suffixes,
+                    out DurableFileRecoveryMove first,
+                    out Exception error
+                ),
+                error?.ToString()
+            );
+            AssertResult(first, CountMembers(present), groupWasEmpty: false);
+
+            Assert.IsTrue(
+                DurableFile.TryMoveGroupForRecovery(
+                    _source,
+                    _destination,
+                    Suffixes,
+                    out DurableFileRecoveryMove second,
+                    out error
+                ),
+                error?.ToString()
+            );
+
+            Assert.IsTrue(error == null, error?.ToString());
+            AssertResult(second, movedCount: 0, groupWasEmpty: true);
+            AssertDirectory(Expect(present, recovered: present));
+        }
+
+        [Test]
+        public void EmptyGroupIsRefusedOnlyByWritersOfItsOriginalNames(
+            [Range(0, 3)] int member,
+            [Values(false, true)] bool lockSource
+        )
+        {
+            string lockedPath = (lockSource ? _source : _destination) + Members[member];
+            Assert.IsTrue(
+                DurableFile.TryOpenStagingOwnership(
+                    lockedPath + DurableFile.TemporarySuffix,
+                    out FileStream writer,
+                    out Exception lockError
+                ),
+                lockError?.ToString()
+            );
+            using (writer)
+            {
+                Assert.AreEqual(
+                    !lockSource,
+                    DurableFile.TryMoveGroupForRecovery(
+                        _source,
+                        _destination,
+                        Suffixes,
+                        out DurableFileRecoveryMove result,
+                        out Exception error
+                    ),
+                    error?.ToString()
+                );
+                AssertResult(result, movedCount: 0, groupWasEmpty: !lockSource);
+            }
+
+            AssertDirectory();
         }
 
         [Test]

@@ -1468,12 +1468,15 @@ Use `DurableFile.TryMoveGroupForRecovery` to set a damaged save aside before you
 It differs from `TryMoveWithSidecars` in two ways:
 
 - The database can be missing. The call moves exactly the files that exist. If none exist, it
-  succeeds and sets `result.GroupWasEmpty`.
-- After a failed move, files go back only while every original name in the group is free. If another
-  file has taken one of those names, the files already moved stay together at their recovery names.
-  The database never returns beside a journal that belongs to a different file.
+  succeeds and sets `result.GroupWasEmpty`, even when an earlier recovery already used the recovery
+  names.
+- After a failed move, the database goes back last, and only when every original name in the group
+  is free at the last check. If it cannot go back, the call returns any restored journals to their
+  recovery names. If one of them cannot move again, the group stays split.
 
-The path rules, locks and platform limits are the same.
+A program that ignores the locks can still create a journal after that last check. Stop every
+program that uses the database before you call this method. The path rules, locks and platform
+limits are otherwise the same.
 
 <!-- doc-sample: compiles -->
 
@@ -1508,8 +1511,8 @@ else
 }
 ```
 
-`DisplacedPaths` lists the current path of each file that did not return, with the database first.
-Any other file of the group is still at its original name. A process or power interruption during
+After a failure, `DisplacedPaths` lists each file that is at its recovery name, with the database
+first. Any other file of the group is still at its original name. A process or power interruption during
 the call can still split the group, and nothing repairs it on the next start
 ([#1354](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1354)).
 
