@@ -639,6 +639,45 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             );
         }
 
+        /// <summary>Moves whichever files of a save group exist to recovery names, even when the save is missing.</summary>
+        /// <param name="sourcePath">The save's original path. The save itself can be absent. Close any database that owns it first.</param>
+        /// <param name="destinationPath">The save's recovery path in an existing directory.</param>
+        /// <param name="sidecarSuffixes">Unique filename suffixes appended to both paths in order.</param>
+        /// <param name="result">How many files moved, whether the group was empty, and every path left away from its original name by a failure.</param>
+        /// <param name="error">The move failure, or an aggregate with that failure followed by the rollback failures.</param>
+        /// <remarks>
+        /// <para>
+        /// A group with no files succeeds and sets <see cref="DurableFileRecoveryMove.GroupWasEmpty"/>.
+        /// Existing files are never overwritten. A failed move puts every file back only while all of the
+        /// group's original names are free. Otherwise the files already moved stay together at their
+        /// recovery names, so the save never returns beside a journal that belongs to another file.
+        /// </para>
+        /// <para>
+        /// After a failure, open neither database while <see cref="DurableFileRecoveryMove.DisplacedPaths"/>
+        /// has entries. Locks, path rules, and platform limits match
+        /// <see cref="TryMoveWithSidecars(string, string, ReadOnlySpan{string}, out Exception)"/>.
+        /// A process or power interruption can still split the group.
+        /// </para>
+        /// </remarks>
+        /// <returns>True when every file present moved or the group was empty, or false on failure.</returns>
+        public static bool TryMoveGroupForRecovery(
+            string sourcePath,
+            string destinationPath,
+            ReadOnlySpan<string> sidecarSuffixes,
+            out DurableFileRecoveryMove result,
+            out Exception error
+        )
+        {
+            return TryMoveGroupForRecovery(
+                sourcePath,
+                destinationPath,
+                sidecarSuffixes,
+                ExclusiveMove,
+                out result,
+                out error
+            );
+        }
+
         /// <summary>
         /// Replaces a file with another file's contents, staging and flushing before the swap.
         /// </summary>
@@ -851,8 +890,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 );
                 Span<(string Source, string Destination, bool Present, bool Moved)> plan =
                     moves.AsSpan(0, count);
-                uint gates = PlanSidecarMove(sourcePath, destinationPath, sidecarSuffixes, plan);
-                Exception failure = MoveSidecarGroup(plan, gates, moveFile);
+                uint gates = PlanSidecarMove(
+                    sourcePath,
+                    destinationPath,
+                    sidecarSuffixes,
+                    plan,
+                    recovery: false
+                );
+                Exception failure = MoveSidecarGroup(plan, gates, moveFile, recovery: false);
                 if (failure != null)
                 {
                     error = failure;
@@ -861,6 +906,63 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
                 error = null;
                 return true;
+            }
+            catch (Exception failure)
+            {
+                error = failure;
+                return false;
+            }
+        }
+
+        internal static bool TryMoveGroupForRecovery(
+            string sourcePath,
+            string destinationPath,
+            ReadOnlySpan<string> sidecarSuffixes,
+            Action<string, string> moveFile,
+            out DurableFileRecoveryMove result,
+            out Exception error
+        )
+        {
+            result = default;
+            Exception validation = NormalizeCopyPaths(ref sourcePath, ref destinationPath);
+            if (validation != null)
+            {
+                error = validation;
+                return false;
+            }
+
+            try
+            {
+                int count = checked(sidecarSuffixes.Length + 1);
+                using PooledArray<(
+                    string Source,
+                    string Destination,
+                    bool Present,
+                    bool Moved
+                )> entries = SystemArrayPool<(
+                    string Source,
+                    string Destination,
+                    bool Present,
+                    bool Moved
+                )>.Get(
+                    count,
+                    out (string Source, string Destination, bool Present, bool Moved)[] moves
+                );
+                Span<(string Source, string Destination, bool Present, bool Moved)> plan =
+                    moves.AsSpan(0, count);
+                uint gates = PlanSidecarMove(
+                    sourcePath,
+                    destinationPath,
+                    sidecarSuffixes,
+                    plan,
+                    recovery: true
+                );
+                // No gates means the source directory is absent, so there is nothing to lock or move.
+                Exception failure =
+                    gates == 0 ? null : MoveSidecarGroup(plan, gates, moveFile, recovery: true);
+                result = DescribeRecoveryMove(plan, failed: failure != null);
+                error = failure;
+                return failure == null;
             }
             catch (Exception failure)
             {
@@ -2418,17 +2520,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             string sourcePath,
             string destinationPath,
             ReadOnlySpan<string> sidecarSuffixes,
-            Span<(string Source, string Destination, bool Present, bool Moved)> moves
+            Span<(string Source, string Destination, bool Present, bool Moved)> moves,
+            bool recovery
         )
         {
             string source = NormalizeMovePath(sourcePath, nameof(sourcePath));
             string destination = NormalizeMovePath(destinationPath, nameof(destinationPath));
             string sourceParent = Path.GetDirectoryName(source);
             string destinationParent = Path.GetDirectoryName(destination);
-            RequireUnaliasedDirectory(sourceParent);
-            if (!string.Equals(sourceParent, destinationParent, StringComparison.Ordinal))
+            bool canHoldFiles = !recovery || ReadMoveAttributes(sourceParent).HasValue;
+            if (canHoldFiles)
             {
-                RequireUnaliasedDirectory(destinationParent);
+                RequireUnaliasedDirectory(sourceParent);
+                if (!string.Equals(sourceParent, destinationParent, StringComparison.Ordinal))
+                {
+                    RequireUnaliasedDirectory(destinationParent);
+                }
             }
 
             moves[0] = (source, destination, false, false);
@@ -2508,7 +2615,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
             }
 
-            return gateMask;
+            return canHoldFiles ? gateMask : 0;
         }
 
         private static string NormalizeMovePath(string path, string parameter)
@@ -2559,7 +2666,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private static Exception MoveSidecarGroup(
             Span<(string Source, string Destination, bool Present, bool Moved)> moves,
             uint gateMask,
-            Action<string, string> moveFile
+            Action<string, string> moveFile,
+            bool recovery
         )
         {
             using PooledArray<SemaphoreLease> gateLease = SystemArrayPool<SemaphoreLease>.Get(
@@ -2596,7 +2704,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     ++ownershipCount;
                 }
 
-                ValidateSidecarMoveEntries(moves);
+                ValidateSidecarMoveEntries(moves, recovery);
                 foreach (
                     ref (string Source, string Destination, bool Present, bool Moved) move in moves
                 )
@@ -2612,7 +2720,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             catch (Exception failure)
             {
-                return RestoreSidecarMoves(moves, moveFile, failure);
+                return recovery
+                    ? RestoreRecoveryGroup(moves, moveFile, failure)
+                    : RestoreSidecarMoves(moves, moveFile, failure);
             }
             finally
             {
@@ -2628,7 +2738,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         private static void ValidateSidecarMoveEntries(
-            Span<(string Source, string Destination, bool Present, bool Moved)> moves
+            Span<(string Source, string Destination, bool Present, bool Moved)> moves,
+            bool recovery
         )
         {
             int count = moves.Length;
@@ -2638,7 +2749,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     index
                 ];
                 FileAttributes? source = ReadMoveAttributes(move.Source);
-                if (!source.HasValue && index == 0)
+                if (!source.HasValue && index == 0 && !recovery)
                 {
                     throw new FileNotFoundException(
                         "The file to move does not exist.",
@@ -2727,6 +2838,155 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     "The move failed and some files could not be restored.",
                     failures
                 );
+        }
+
+        /// <summary>Puts a whole recovery group back, or keeps its moved files together at their recovery names.</summary>
+        private static Exception RestoreRecoveryGroup(
+            Span<(string Source, string Destination, bool Present, bool Moved)> moves,
+            Action<string, string> moveFile,
+            Exception failure
+        )
+        {
+            int end = moves.Length;
+            while (0 < end && !moves[end - 1].Moved)
+            {
+                --end;
+            }
+            if (end == 0)
+            {
+                return failure;
+            }
+
+            List<Exception> failures = new() { failure };
+            AddUnavailableOriginals(moves, failures);
+            int restored = end;
+            for (int index = end - 1; 0 < index && failures.Count == 1; --index)
+            {
+                if (
+                    moves[index].Moved
+                    && TryRollBackMember(ref moves[index], moveFile, forward: false, failures)
+                )
+                {
+                    restored = index;
+                }
+            }
+
+            // The save returns last, so look again for a journal that appeared in the meantime.
+            if (failures.Count == 1)
+            {
+                AddUnavailableOriginals(moves, failures);
+            }
+            if (
+                failures.Count == 1
+                && (
+                    !moves[0].Moved
+                    || TryRollBackMember(ref moves[0], moveFile, forward: false, failures)
+                )
+            )
+            {
+                return failure;
+            }
+
+            for (int index = restored; index < end; ++index)
+            {
+                if (moves[index].Present && !moves[index].Moved)
+                {
+                    TryRollBackMember(ref moves[index], moveFile, forward: true, failures);
+                }
+            }
+
+            return new AggregateException(
+                "The recovery move failed and the group could not return to its original names.",
+                failures
+            );
+        }
+
+        /// <summary>Records each original name that should be free but is taken or cannot be checked.</summary>
+        private static void AddUnavailableOriginals(
+            ReadOnlySpan<(string Source, string Destination, bool Present, bool Moved)> moves,
+            List<Exception> failures
+        )
+        {
+            foreach ((string source, string _, bool present, bool moved) in moves)
+            {
+                if (present && !moved)
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (ReadMoveAttributes(source).HasValue)
+                    {
+                        failures.Add(new IOException($"Another file now exists at '{source}'."));
+                    }
+                }
+                catch (Exception checkFailure)
+                {
+                    failures.Add(
+                        new IOException($"Could not check for a file at '{source}'.", checkFailure)
+                    );
+                }
+            }
+        }
+
+        private static bool TryRollBackMember(
+            ref (string Source, string Destination, bool Present, bool Moved) move,
+            Action<string, string> moveFile,
+            bool forward,
+            List<Exception> failures
+        )
+        {
+            string from = forward ? move.Source : move.Destination;
+            string to = forward ? move.Destination : move.Source;
+            try
+            {
+                moveFile(from, to);
+                move.Moved = forward;
+                return true;
+            }
+            catch (Exception rollbackFailure)
+            {
+                failures.Add(
+                    new IOException(
+                        $"Could not move '{from}' to '{to}' during rollback.",
+                        rollbackFailure
+                    )
+                );
+                return false;
+            }
+        }
+
+        private static DurableFileRecoveryMove DescribeRecoveryMove(
+            ReadOnlySpan<(string Source, string Destination, bool Present, bool Moved)> moves,
+            bool failed
+        )
+        {
+            int movedCount = 0;
+            foreach ((string _, string _, bool _, bool moved) in moves)
+            {
+                if (moved)
+                {
+                    ++movedCount;
+                }
+            }
+            if (!failed || movedCount == 0)
+            {
+                return new DurableFileRecoveryMove(movedCount, !failed && movedCount == 0);
+            }
+
+            string[] displaced = new string[movedCount];
+            int next = 0;
+            foreach ((string _, string destination, bool _, bool moved) in moves)
+            {
+                if (moved)
+                {
+                    displaced[next] = destination;
+                    ++next;
+                }
+            }
+
+            return new DurableFileRecoveryMove(movedCount, false, displaced);
         }
 
         private static Exception NormalizeCopyPaths(

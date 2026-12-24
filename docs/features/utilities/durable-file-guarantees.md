@@ -43,7 +43,8 @@ API provides ordered moves, not atomicity.
 ## Current guarantees
 
 The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllBytes`,
-`TryAppendAllText`, `TryDelete`, `TryCompareExchangeBytes`, `TryMoveWithSidecars`) provides:
+`TryAppendAllText`, `TryDelete`, `TryCompareExchangeBytes`, `TryMoveWithSidecars`,
+`TryMoveGroupForRecovery`) provides:
 
 - Whole-file writes and copies stage unique sibling files and publish complete contents.
 - A supported replacement preserves the previous destination until the new file is ready.
@@ -72,11 +73,20 @@ The existing API (`TryWriteAllText`, `TryWriteAllBytes`, `TryCopy`, `TryReadAllB
   destination on desktop is published by exclusive rename or by a hard link to the already flushed
   stage. Both operations expose the complete file at once. If neither is available, publication fails
   without copying bytes into the destination.
+- `TryMoveGroupForRecovery` never overwrites a file, and it accepts a group whose database is
+  missing. After a failed move it restores the database last, and only while every original name in
+  the group is free. Otherwise the files already moved stay together at the recovery names and
+  `DisplacedPaths` lists them. See the
+  [recovery example](./helper-utilities.md#durable-writes-for-player-data).
 
 It does not provide:
 
-- Atomicity across several paths. `TryMoveWithSidecars` moves the database first and each present
-  sidecar afterward; a crash between moves can leave a mixed group.
+- Atomicity across several paths. `TryMoveWithSidecars` and `TryMoveGroupForRecovery` move the
+  database first and each present sidecar afterward. A process or power interruption between moves
+  can still split the group
+  ([#1354](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1354)).
+- Protection from a program that ignores the locks. It can create a journal between the last check
+  and the rename that restores the database.
 - A durable directory entry by default. A power loss can lose the rename even when the file data
   reached storage.
 - Isolation from non-cooperating writers, network file systems, tools that replace the lock file, or
@@ -133,6 +143,7 @@ individual files or ordered moves.
 | During replace                          | The platform either preserves the old name or leaves a named backup. On Windows, restoration can fail after the old name was moved aside. | Old or new document; on an unreported restoration failure the destination can be absent and only the named backup remains | Retry; inspect the backup path on Windows                                                  |
 | After replace, before directory barrier | New document is visible; the directory entry may be lost on power failure                                                                 | New document                                                                                                              | Use `syncParentDirectory` where supported                                                  |
 | During a multi-file group move          | A caught failure can leave some paths moved; a process crash has no automatic recovery                                                    | Mixed group after a crash                                                                                                 | Caught failures get best-effort `RestoreSidecarMoves`; a crash needs caller reconciliation |
+| During a recovery group move            | A caught failure restores every file or lists those left at recovery names in `DisplacedPaths`; a crash has no automatic recovery         | Mixed group after a crash                                                                                                 | Open nothing while `DisplacedPaths` has entries; a crash needs caller reconciliation       |
 | Browser quota or persistence failure    | Publication may fail after the stage is written                                                                                           | Old document or a reported failure                                                                                        | Report failure; do not claim durability                                                    |
 
 The supported failure model is fail-closed: an operation that cannot establish the promised state

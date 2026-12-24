@@ -48,6 +48,10 @@
       Link="DurableFileOwnershipStream.cs"
     />
     <Compile
+      Include="../../Runtime/Core/Helper/DurableFileRecoveryMove.cs"
+      Link="DurableFileRecoveryMove.cs"
+    />
+    <Compile
       Include="../../Runtime/Core/Helper/DurableFileWindowsBackup.cs"
       Link="DurableFileWindowsBackup.cs"
     />
