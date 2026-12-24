@@ -494,6 +494,111 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             Assert.IsTrue(texture != null);
         }
 
+        [UnityTest]
+        public IEnumerator ReleaseFreesOwnedResourcesAndTheNextRefreshDrawsAgain(
+            [Values(false, true)] bool active
+        )
+        {
+            BendableLine line = CreateLine(active);
+            line.Control = new Vector2(2f, 3f);
+            line.Segments = 5;
+            Assert.IsTrue(line.TryRefresh());
+            Mesh mesh = line.GetComponent<MeshFilter>().sharedMesh;
+            Material material = line.GetComponent<MeshRenderer>().sharedMaterial;
+            Vector3[] vertices = mesh.vertices;
+            Vector2[] uv = mesh.uv;
+            int[] triangles = mesh.triangles;
+            Assert.AreEqual(12, vertices.Length);
+
+            line.ReleaseResources();
+            Assert.IsTrue(line.GetComponent<MeshFilter>().sharedMesh == null);
+            Assert.IsTrue(line.GetComponent<MeshRenderer>().sharedMaterial == null);
+            Assert.IsTrue(line.TryRefresh());
+            yield return null;
+            yield return null;
+
+            Assert.IsTrue(mesh == null);
+            Assert.IsTrue(material == null);
+            Mesh redrawn = line.GetComponent<MeshFilter>().sharedMesh;
+            Assert.IsTrue(redrawn != null);
+            Assert.IsTrue(line.GetComponent<MeshRenderer>().sharedMaterial != null);
+            CollectionAssert.AreEqual(vertices, redrawn.vertices);
+            CollectionAssert.AreEqual(uv, redrawn.uv);
+            CollectionAssert.AreEqual(triangles, redrawn.triangles);
+            line.ReleaseResources();
+            yield return null;
+            yield return null;
+            Assert.IsTrue(redrawn == null);
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseCoversAHostThatWasNeverActive()
+        {
+            BendableLine line = CreateLine(active: false);
+            Assert.IsTrue(line.TryRefresh());
+            Mesh mesh = Track(line.GetComponent<MeshFilter>().sharedMesh);
+            Material material = Track(line.GetComponent<MeshRenderer>().sharedMaterial);
+            Object.Destroy(line.gameObject); // UNH-SUPPRESS: Destruction is the lifecycle action under test.
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line == null);
+            Assert.IsTrue(mesh != null, "Control: destroying the host alone keeps the mesh.");
+            Assert.IsTrue(
+                material != null,
+                "Control: destroying the host alone keeps the material."
+            );
+            line.ReleaseResources();
+            yield return null;
+            yield return null;
+            Assert.IsTrue(mesh == null);
+            Assert.IsTrue(material == null);
+        }
+
+        [UnityTest]
+        public IEnumerator ReleasedLineStaysEmptyUntilItsNextChange()
+        {
+            BendableLine line = CreateLine();
+            yield return null;
+            yield return null;
+            MeshFilter filter = line.GetComponent<MeshFilter>();
+            Assert.IsTrue(filter.sharedMesh != null);
+            line.ReleaseResources();
+            line.ReleaseResources();
+            yield return null;
+            yield return null;
+            Assert.IsTrue(filter.sharedMesh == null);
+            line.Thickness = 0.2f;
+            yield return null;
+            yield return null;
+            Assert.IsTrue(filter.sharedMesh != null);
+            Assert.That(filter.sharedMesh.vertexCount, Is.GreaterThan(0));
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseKeepsAMeshAndMaterialAssignedByTheCaller()
+        {
+            BendableLine line = CreateLine();
+            Assert.IsTrue(line.TryRefresh());
+            MeshFilter filter = line.GetComponent<MeshFilter>();
+            MeshRenderer renderer = line.GetComponent<MeshRenderer>();
+            Mesh ownedMesh = filter.sharedMesh;
+            Material ownedMaterial = renderer.sharedMaterial;
+            Mesh callerMesh = Track(new Mesh());
+            Material callerMaterial = Track(new Material(ownedMaterial.shader));
+            filter.sharedMesh = callerMesh;
+            renderer.sharedMaterial = callerMaterial;
+            line.ReleaseResources();
+            line.ReleaseResources();
+            yield return null;
+            yield return null;
+            Assert.IsTrue(ownedMesh == null);
+            Assert.IsTrue(ownedMaterial == null);
+            Assert.IsTrue(callerMesh != null);
+            Assert.IsTrue(callerMaterial != null);
+            Assert.AreSame(callerMesh, filter.sharedMesh);
+            Assert.AreSame(callerMaterial, renderer.sharedMaterial);
+        }
+
         [Test]
         public void ReusesNativeResourcesAndHonorsSortingBounds()
         {
@@ -632,9 +737,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             }
         }
 
-        private BendableLine CreateLine()
+        private BendableLine CreateLine(bool active = true)
         {
             GameObject host = Track(new GameObject(nameof(BendableLineTests)));
+            host.SetActive(active);
             BendableLine line = host.AddComponent<BendableLine>();
             Texture2D texture = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
             line.Sprite = Track(

@@ -74,6 +74,22 @@ changing sprites reads Unity's UV/vertex arrays for packed sprites. The bundled 
 is included in players, so no Shader.Find setup or tween package is required. Sorting uses
 `SortingLayerId` and `SortingOrder`; unknown layer IDs leave the current selection unchanged.
 
+In play mode, destroying a line releases both objects if its GameObject has ever been active. Unity
+does not send `OnDestroy` to a line refreshed in edit mode or on a GameObject that was never active,
+so an editor preview or test must release them itself:
+
+```csharp
+line.TryRefresh();
+// Capture or inspect the preview.
+line.ReleaseResources();
+Object.DestroyImmediate(host);
+```
+
+`ReleaseResources()` is safe to repeat, and still works after the GameObject is destroyed. It keeps
+the sprite, its texture and any mesh or material you assigned to the filter or renderer yourself.
+A later refresh creates a new mesh and material and assigns them. An enabled line refreshes after
+its next change, so disable it first if it should stay released.
+
 ## Copying Sprite Pivots
 
 Open **Tools → Wallstop Studios → Unity Helpers → Sprite Pivot Copier** to copy pivots from

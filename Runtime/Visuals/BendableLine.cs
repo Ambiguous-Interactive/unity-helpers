@@ -413,6 +413,38 @@ namespace WallstopStudios.UnityHelpers.Visuals
             return built;
         }
 
+        /// <summary>Destroys the mesh and material this line created. The next refresh creates new ones.</summary>
+        /// <remarks>
+        /// Call this for a line refreshed in edit mode or on a GameObject that was never active, where Unity does not
+        /// send OnDestroy. It is safe to repeat, and to call after the GameObject is destroyed. The sprite, its texture
+        /// and any mesh or material assigned by other code are kept. An enabled line refreshes again after its next
+        /// change, so disable it first to keep it released.
+        /// </remarks>
+        public void ReleaseResources()
+        {
+            if (_mesh != null)
+            {
+                if (_filter != null && _filter.sharedMesh == _mesh)
+                {
+                    _filter.sharedMesh = null;
+                }
+                _mesh.SmartDestroy();
+            }
+            if (_material != null)
+            {
+                if (_renderer != null && _renderer.sharedMaterial == _material)
+                {
+                    _renderer.sharedMaterial = null;
+                }
+                _material.SmartDestroy();
+            }
+            _mesh = null;
+            _material = null;
+            _hasSpriteMapping = false;
+            _hasCurrentEnd = false;
+            PauseAnimations();
+        }
+
         private void PauseAnimations()
         {
             if (!_animationsPaused)
@@ -787,24 +819,7 @@ namespace WallstopStudios.UnityHelpers.Visuals
 
         private void OnDestroy()
         {
-            if (_filter != null && _filter.sharedMesh == _mesh)
-            {
-                _filter.sharedMesh = null;
-            }
-            if (_renderer != null && _renderer.sharedMaterial == _material)
-            {
-                _renderer.sharedMaterial = null;
-            }
-            if (Application.isPlaying)
-            {
-                Destroy(_mesh);
-                Destroy(_material);
-            }
-            else
-            {
-                DestroyImmediate(_mesh);
-                DestroyImmediate(_material);
-            }
+            ReleaseResources();
         }
 
         private void OnValidate()
