@@ -1,0 +1,135 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Editor.Utils
+{
+#if UNITY_EDITOR
+    using System;
+    using System.IO;
+    using System.Threading;
+    using UnityEditor;
+    using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+    using Object = UnityEngine.Object;
+
+    /// <summary>Writes one known asset without saving the project's other dirty assets.</summary>
+    internal static class ScopedAssetSave
+    {
+        /// <summary>Writes an asset if it is dirty, and leaves it dirty when the write does not land.</summary>
+        /// <remarks>
+        /// <see cref="AssetDatabase.SaveAssetIfDirty(Object)"/> skips
+        /// <c>AssetModificationProcessor.OnWillSaveAssets</c>, where version control normally checks
+        /// files out, so this checks the file out itself and refuses a read-only file.
+        /// </remarks>
+        internal static bool TrySave(Object asset, out string error)
+        {
+            if (asset == null)
+            {
+                error = "The asset to save is missing.";
+                return false;
+            }
+            if (!EditorUtility.IsDirty(asset))
+            {
+                error = null;
+                return true;
+            }
+
+            string path = AssetDatabase.GetAssetPath(asset);
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                error = $"'{asset.name}' has no project asset path to save to.";
+                return false;
+            }
+
+            try
+            {
+                string absolutePath = Path.GetFullPath(FileUtil.GetPhysicalPath(path));
+                if (
+                    !AssetDatabase.IsOpenForEdit(
+                        path,
+                        out string reason,
+                        StatusQueryOptions.ForceUpdate
+                    ) && !AssetDatabase.MakeEditable(path)
+                )
+                {
+                    error = string.IsNullOrWhiteSpace(reason)
+                        ? $"Could not save '{path}': the file is not open for edit."
+                        : $"Could not save '{path}': {reason}";
+                    return false;
+                }
+                if (
+                    File.Exists(absolutePath)
+                    && (File.GetAttributes(absolutePath) & FileAttributes.ReadOnly) != 0
+                )
+                {
+                    error = $"Could not save '{path}': the file is read-only.";
+                    return false;
+                }
+
+                string writeError = Write(asset, path, absolutePath.SanitizePath());
+                if (
+                    writeError == null
+                    && File.Exists(absolutePath)
+                    && !EditorUtility.IsDirty(asset)
+                )
+                {
+                    error = null;
+                    return true;
+                }
+                EditorUtility.SetDirty(asset);
+                error = $"Could not save '{path}': {writeError ?? "Unity did not write the file."}";
+                return false;
+            }
+            catch (Exception exception)
+            {
+                error = $"Could not save '{path}': {exception.Message}";
+                return false;
+            }
+        }
+
+        /// <summary>Writes an asset if it is dirty, and logs a warning when the write does not land.</summary>
+        internal static bool SaveOrWarn(Object asset)
+        {
+            if (TrySave(asset, out string error))
+            {
+                return true;
+            }
+            Debug.LogWarning(error, asset);
+            return false;
+        }
+
+        private static string Write(Object asset, string path, string absolutePath)
+        {
+            string nativeError = null;
+            Application.LogCallback captureError = (message, _, type) =>
+            {
+                if (
+                    type is not (LogType.Error or LogType.Exception or LogType.Assert)
+                    || message == null
+                )
+                {
+                    return;
+                }
+                string normalizedMessage = message.SanitizePath();
+                if (
+                    Helpers.HasAssetPathToken(normalizedMessage, path)
+                    || Helpers.HasAssetPathToken(normalizedMessage, absolutePath)
+                )
+                {
+                    Interlocked.CompareExchange(ref nativeError, message, null);
+                }
+            };
+            Application.logMessageReceivedThreaded += captureError;
+            try
+            {
+                AssetDatabase.SaveAssetIfDirty(asset);
+            }
+            finally
+            {
+                Application.logMessageReceivedThreaded -= captureError;
+            }
+            return Volatile.Read(ref nativeError);
+        }
+    }
+#endif
+}

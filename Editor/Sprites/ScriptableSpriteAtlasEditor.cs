@@ -328,7 +328,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             if (changed)
             {
-                AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
             }
         }

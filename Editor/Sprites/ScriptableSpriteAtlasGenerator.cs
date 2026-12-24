@@ -171,6 +171,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>Generates one atlas and reports whether it changed.</summary>
+        /// <remarks>
+        /// Only the configuration and its output atlas are written. If a write fails, the call logs an
+        /// error naming the file and returns <c>false</c>. The asset stays dirty, so make the file writable
+        /// and call again.
+        /// </remarks>
         public static bool Generate(ScriptableSpriteAtlas config)
         {
             if (!IsValidForGeneration(config) || IsBlockedByOtherAsset(config))
@@ -186,7 +191,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             if (changed || normalized)
             {
-                AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
             }
             return changed;
@@ -199,6 +203,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>Generates configured atlases and reports whether every configuration succeeded.</summary>
+        /// <remarks>
+        /// Only the configurations and their output atlases are written. A failed write is logged, leaves
+        /// that asset dirty and makes the call return <c>false</c>. Other configurations are still processed.
+        /// </remarks>
         public static bool TryGenerateAll(out int changed)
         {
             string[] guids = AssetDatabase.FindAssets("t:ScriptableSpriteAtlas");
@@ -236,7 +244,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             if (0 < generated || normalized)
             {
-                AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
             }
             changed = generated;
@@ -459,7 +466,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
 
                 Undo.RegisterCreatedObjectUndo(created, "Create Sprite Atlas Configuration");
-                AssetDatabase.SaveAssets();
+                if (!ScopedAssetSave.TrySave(created, out string saveError))
+                {
+                    return (
+                        false,
+                        created,
+                        $"Configuration asset was created at '{path}', but finalization failed: {saveError}"
+                    );
+                }
                 AssetDatabase.Refresh();
                 return (true, created, string.Empty);
             }
@@ -654,7 +668,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 try
                 {
-                    AssetDatabase.SaveAssets();
                     AssetDatabase.Refresh();
                 }
                 catch (Exception exception)
@@ -1391,28 +1404,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         private static ValueTuple<bool, bool> GenerateCore(ScriptableSpriteAtlas config)
         {
-            if (EditorUtility.IsDirty(config))
+            if (!ScopedAssetSave.TrySave(config, out string configError))
             {
-                try
-                {
-                    AssetDatabase.SaveAssets();
-                }
-                catch (Exception exception)
-                {
-                    Debug.LogError(
-                        $"'{config.name}': Failed to save sprite atlas configuration before generation: {exception.Message}",
-                        config
-                    );
-                    return (false, false);
-                }
-            }
-            List<string> differences = new List<string>();
-            if (TryFindDrift(config, differences) && differences.Count == 0)
-            {
-                return (false, true);
+                Debug.LogError(
+                    $"'{config.name}': Failed to save sprite atlas configuration before generation: {configError}",
+                    config
+                );
+                return (false, false);
             }
             string outputPath = config.FullOutputPath;
             SpriteAtlas atlas = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(outputPath);
+            List<string> differences = new List<string>();
+            if (TryFindDrift(config, differences) && differences.Count == 0)
+            {
+                // A matching atlas is dirty only when an earlier write failed or its edits were never saved.
+                bool unsaved = EditorUtility.IsDirty(atlas);
+                return TrySaveOutput(config, atlas) ? (unsaved, true) : (false, false);
+            }
             bool created = atlas == null;
             if (created)
             {
@@ -1522,7 +1530,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 EditorUtility.SetDirty(atlas);
             }
-            return (true, true);
+            return TrySaveOutput(config, atlas) ? (true, true) : (false, false);
+        }
+
+        private static bool TrySaveOutput(ScriptableSpriteAtlas config, SpriteAtlas atlas)
+        {
+            if (ScopedAssetSave.TrySave(atlas, out string error))
+            {
+                return true;
+            }
+            Debug.LogError(
+                $"'{config.name}': Failed to save the generated sprite atlas: {error}",
+                config
+            );
+            return false;
         }
 
         private static void ApplyPlatform(
