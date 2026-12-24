@@ -45,6 +45,42 @@ The `TryScan` overloads that accept an unreadable-path list return those paths s
 and without duplicates. Check the boolean result, findings, unreadable inputs and the number of
 expected subjects when deciding whether a scan meets your project's policy.
 
+### List every asset before a scan
+
+An unreadable-path list can only name files the scan received. A folder that denies access hides its
+files before a validator sees them. Use `TryEnumerateAuthoredAssets` to build the list for a check
+that must cover the whole project:
+
+<!-- doc-sample: compiles-editor -->
+
+```csharp
+using System.Collections.Generic;
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Editor.Validation;
+
+public static class CompleteAssetList
+{
+    public static bool TryRead(out IReadOnlyList<string> assets)
+    {
+        if (AuthoredAssetYaml.TryEnumerateAuthoredAssets(
+            Application.dataPath, AuthoredAssetYaml.SceneExtensions, out assets, out string error))
+        {
+            return true;
+        }
+        Debug.LogError(error);
+        return false;
+    }
+}
+```
+
+It returns `false` for a missing root, a folder that denies access and an error during the walk. The
+list is then empty, and `error` names the path that failed. An empty folder is a success with an empty
+list. Extensions, order and slashes match `EnumerateAuthoredAssets`, which still returns what it could
+read.
+
+The required field, dictionary and stale key project reports use the complete list. If a folder cannot be
+read, they log its path as a warning and judge no assets.
+
 <a id="why-the-set-prints-without-turning-the-log-yellow"></a>
 
 ### Binary assets and log severity
@@ -448,7 +484,7 @@ multiple mappings, and trailing text other than a comment. A missing file ID is 
 Call it on Unity's main thread; the parsing helpers require no editor API calls.
 An unknown GUID remains the label; a blank input returns an empty string. `AssetsRoot`,
 `SceneExtensions`, `AssetExtensions`, and `AllExtensions` expose the authored file groups.
-Pass a group directly to `EnumerateAuthoredAssets` to select those files.
+Pass a group directly to `EnumerateAuthoredAssets` or `TryEnumerateAuthoredAssets` to select those files.
 `MonoBehaviourType`, `TransformType`, and `RectTransformType` name their serialized document roots.
 For a type's script GUID, continue to use `MonoScriptIndex.TryGetScriptGuid`; callers that require
 the script to exist should check the result rather than expect these reads to throw.

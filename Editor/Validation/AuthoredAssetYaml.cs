@@ -108,19 +108,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     )
                 )
                 {
-                    for (int index = 0; index < accepted.Count; ++index)
+                    if (HasAcceptedExtension(path, accepted))
                     {
-                        string extension = accepted[index];
-                        if (
-                            string.IsNullOrWhiteSpace(extension)
-                            || !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
-                        )
-                        {
-                            continue;
-                        }
-
                         matches.Add(path.SanitizePath());
-                        break;
                     }
                 }
             }
@@ -131,6 +121,100 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
             matches.Sort(StringComparer.Ordinal);
             return matches;
+        }
+
+        /// <summary>Lists every authored asset under a directory, or fails without a partial list.</summary>
+        /// <param name="rootDirectory">The directory to walk, recursively.</param>
+        /// <param name="assets">Receives the matching paths, or an empty list on failure.</param>
+        /// <param name="error">Receives the path that failed and the reason, or null on success.</param>
+        /// <returns>Whether the scan read every directory under the root.</returns>
+        public static bool TryEnumerateAuthoredAssets(
+            string rootDirectory,
+            out IReadOnlyList<string> assets,
+            out string error
+        )
+        {
+            return TryEnumerateAuthoredAssets(
+                rootDirectory,
+                AuthoredExtensions,
+                out assets,
+                out error
+            );
+        }
+
+        /// <summary>Lists every file with an accepted extension, or fails without a partial list.</summary>
+        /// <param name="rootDirectory">The directory to walk, recursively.</param>
+        /// <param name="extensions">The extensions to accept, leading dot included. A null or empty list uses <see cref="AuthoredExtensions"/>.</param>
+        /// <param name="assets">Receives matching paths in ordinal order with forward slashes, or an empty list on failure.</param>
+        /// <param name="error">Receives the path that failed and the reason, or null on success.</param>
+        /// <returns>Whether the scan read every directory under the root.</returns>
+        /// <remarks>
+        /// A missing root, a directory that denies access and an error during the walk are failures.
+        /// An empty tree is a success. <see cref="EnumerateAuthoredAssets(string, IReadOnlyList{string})"/>
+        /// returns what it found in each of those cases.
+        /// </remarks>
+        public static bool TryEnumerateAuthoredAssets(
+            string rootDirectory,
+            IReadOnlyList<string> extensions,
+            out IReadOnlyList<string> assets,
+            out string error
+        )
+        {
+            if (string.IsNullOrWhiteSpace(rootDirectory))
+            {
+                assets = Array.Empty<string>();
+                error = "The directory to scan is blank.";
+                return false;
+            }
+
+            string current = rootDirectory;
+            try
+            {
+                if (!Directory.Exists(rootDirectory))
+                {
+                    assets = Array.Empty<string>();
+                    error =
+                        $"'{rootDirectory.SanitizePath()}' is not a directory that can be read.";
+                    return false;
+                }
+
+                IReadOnlyList<string> accepted =
+                    extensions == null || extensions.Count == 0 ? AuthoredExtensions : extensions;
+                List<string> matches = new();
+                Stack<string> pending = new();
+                pending.Push(rootDirectory);
+                /*
+                    One directory at a time, because SearchOption.AllDirectories skips a nested
+                    directory that disappears during the walk and does not say which one failed.
+                */
+                while (pending.TryPop(out string directory))
+                {
+                    current = directory;
+                    foreach (string child in Directory.EnumerateDirectories(directory))
+                    {
+                        pending.Push(child);
+                    }
+
+                    foreach (string path in Directory.EnumerateFiles(directory))
+                    {
+                        if (HasAcceptedExtension(path, accepted))
+                        {
+                            matches.Add(path.SanitizePath());
+                        }
+                    }
+                }
+
+                matches.Sort(StringComparer.Ordinal);
+                assets = matches;
+                error = null;
+                return true;
+            }
+            catch (Exception exception)
+            {
+                assets = Array.Empty<string>();
+                error = $"Could not read '{current.SanitizePath()}': {exception.Message}";
+                return false;
+            }
         }
 
         /// <summary>
@@ -1140,6 +1224,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             }
 
             return index;
+        }
+
+        private static bool HasAcceptedExtension(string path, IReadOnlyList<string> accepted)
+        {
+            for (int index = 0; index < accepted.Count; ++index)
+            {
+                string extension = accepted[index];
+                if (
+                    !string.IsNullOrWhiteSpace(extension)
+                    && path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool CanReadBlock(IReadOnlyList<string> lines, AuthoredAssetEntry entry)

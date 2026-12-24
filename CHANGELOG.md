@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a `DurableFile.TryReadAllBytes` overload that accepts your own `ArrayPool<byte>` so you can reuse large save buffers and limit how much memory the pool retains ([#1620](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1620)).
 - Add cached names in value or declaration order and optional parsing of numbers, padded names and flag lists for enum types known at runtime ([#1600](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1600), [#1601](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1601)).
 - Add the `Philox4x32` random number generator and a [Rust crate](./docs/features/utilities/random-generators.md#replay-the-same-words-in-rust) that replays its raw draws ([#1598](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1598), [#1609](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1609)).
+- Add `AuthoredAssetYaml.TryEnumerateAuthoredAssets`, which names an unreadable folder instead of returning a partial list. The project-wide authored asset reports now stop with that path ([#1612](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1612)).
 
 ### Fixed
 

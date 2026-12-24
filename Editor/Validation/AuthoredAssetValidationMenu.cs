@@ -60,13 +60,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         [MenuItem(MenuRoot + "Report Unfilled Required Fields", priority = 121)]
         public static void ReportUnfilledRequiredFields()
         {
+            if (!TryGetProjectAssets("required field", out IReadOnlyList<string> assetPaths))
+            {
+                return;
+            }
+
             List<AuthoredRequirementFinding> findings = new();
             List<AuthoredRequirementExemption> exemptions = new();
             List<string> unreadable = new();
             MonoScriptIndex.ClearCaches();
             if (
                 !AuthoredRequirementValidator.TryScan(
-                    AuthoredAssetPaths.AuthoredAssetsUnderProjectRoot(),
+                    assetPaths,
                     findings,
                     exemptions,
                     unreadable,
@@ -103,11 +108,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         [MenuItem(MenuRoot + "Report Broken Serializable Dictionaries", priority = 122)]
         public static void ReportBrokenSerializableDictionaries()
         {
+            if (!TryGetProjectAssets("dictionary", out IReadOnlyList<string> assetPaths))
+            {
+                return;
+            }
+
             List<SerializableDictionaryAssetFinding> findings = new();
             List<string> unreadable = new();
             if (
                 !SerializableDictionaryAssetValidator.TryScan(
-                    AuthoredAssetPaths.AuthoredAssetsUnderProjectRoot(),
+                    assetPaths,
                     findings,
                     unreadable,
                     out int dictionariesInspected
@@ -154,6 +164,29 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 unreadable,
                 findings
             );
+        }
+
+        /// <summary>Lists the project's authored assets, or logs which path stopped the scan.</summary>
+        /// <param name="scan">What the scan judges, for the warning.</param>
+        /// <param name="assetPaths">Receives every authored asset under <c>Assets/</c>, or an empty list on failure.</param>
+        /// <returns>Whether the list is complete.</returns>
+        internal static bool TryGetProjectAssets(string scan, out IReadOnlyList<string> assetPaths)
+        {
+            if (
+                AuthoredAssetPaths.TryGetAuthoredAssets(
+                    ProjectAssetRoot,
+                    out assetPaths,
+                    out string error
+                )
+            )
+            {
+                return true;
+            }
+
+            Debug.LogWarning(
+                $"[Unity Helpers] The {scan} scan could not list every asset, so it judged none: {error}"
+            );
+            return false;
         }
 
         /// <summary>Builds the line a command logs, so the wording and the severity are testable.</summary>

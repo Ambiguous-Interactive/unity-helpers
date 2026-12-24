@@ -23,7 +23,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         [MenuItem(MenuRoot + "Report Stale Serialized Keys", priority = 140)]
         public static void ReportProject()
         {
-            Report(AuthoredAssetPaths.AuthoredAssetsUnderProjectRoot());
+            if (
+                AuthoredAssetValidationMenu.TryGetProjectAssets(
+                    "stale key",
+                    out IReadOnlyList<string> assetPaths
+                )
+            )
+            {
+                Report(assetPaths);
+            }
         }
 
         /// <summary>Reports every stale key in the selected assets.</summary>
