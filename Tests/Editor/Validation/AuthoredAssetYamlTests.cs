@@ -416,6 +416,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         [TestCase("\"key\": value", true, "key", "value")]
         [TestCase("$allowed_-.<>: value", true, "$allowed_-.<>", "value")]
         [TestCase("-key: value", true, "-key", "value")]
+        [TestCase("near clip plane: 0.3", true, "near clip plane", "0.3")]
+        [TestCase("near clip plane:", true, "near clip plane", "")]
+        [TestCase("near  clip plane: 0.3", true, "near  clip plane", "0.3")]
+        [TestCase("near clip plane : 0.3", false, null, "")]
+        [TestCase("near clip plane:0.3", false, null, "")]
+        [TestCase("near\tclip plane: 0.3", false, null, "")]
+        [TestCase("near clip #plane: 0.3", false, null, "")]
+        [TestCase("- key: value", false, null, "")]
+        [TestCase("- near clip plane: 0.3", false, null, "")]
         public void EntrySplittingPreservesQuotedKeysAndWhitespacePolicies(
             string content,
             bool expected,

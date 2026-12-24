@@ -45,6 +45,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
         private const string FileIdKey = "fileID";
         private const string GuidKey = "guid";
+        private const string ScalarStarts = "|>'\"";
+        private const string ValueSeparator = ": ";
 
         /// <summary>The extensions Unity writes authored objects into.</summary>
         public static readonly IReadOnlyList<string> AuthoredExtensions = new[]
@@ -534,21 +536,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     }
                     contentColumn = Math.Min(indent + ColumnStep, lineSpan.Length);
                 }
-                if (lineSpan.IndexOf('|') < 0 && lineSpan.IndexOf('>') < 0)
-                {
-                    continue;
-                }
-                ReadOnlySpan<char> content = lineSpan.Slice(contentColumn).Trim();
-                if (marker && IsBlockScalarIndicator(content))
-                {
-                    scalarIndent = indent;
-                }
-                else if (
-                    TrySplitEntry(content, out _, out ReadOnlySpan<char> value)
-                    && IsBlockScalarIndicator(value)
+                if (
+                    TryFindMultilineScalar(
+                        lineSpan.Slice(contentColumn).Trim(),
+                        contentColumn,
+                        marker,
+                        out int parentIndent
+                    )
                 )
                 {
-                    scalarIndent = contentColumn;
+                    scalarIndent = parentIndent;
                 }
             }
             return count;
@@ -1148,6 +1145,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return true;
             }
 
+            if (content[0] == ' ' || StartsSequenceItem(content))
+            {
+                key = ReadOnlySpan<char>.Empty;
+                inlineValue = ReadOnlySpan<char>.Empty;
+                return false;
+            }
+
             int separator = -1;
             for (int index = 0; index < contentLength; ++index)
             {
@@ -1163,7 +1167,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     break;
                 }
 
-                if (!IsKeyCharacter(character))
+                if (character != ' ' && !IsKeyCharacter(character))
                 {
                     key = ReadOnlySpan<char>.Empty;
                     inlineValue = ReadOnlySpan<char>.Empty;
@@ -1171,7 +1175,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 }
             }
 
-            if (separator <= 0)
+            if (separator <= 0 || content[separator - 1] == ' ')
             {
                 key = ReadOnlySpan<char>.Empty;
                 inlineValue = ReadOnlySpan<char>.Empty;
@@ -1510,7 +1514,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
             string rootKey = null;
             List<AuthoredAssetEntry> entries = new();
-            int blockScalarIndent = -1;
+            int scalarIndent = -1;
             using PooledResource<List<int>> sequenceLease = Buffers<int>.List.Get(
                 out List<int> sequenceIndents
             );
@@ -1524,14 +1528,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 }
 
                 int indent = LeadingSpaces(line);
-                if (0 <= blockScalarIndent)
+                if (0 <= scalarIndent)
                 {
-                    if (blockScalarIndent < indent)
+                    if (scalarIndent < indent)
                     {
                         continue;
                     }
 
-                    blockScalarIndent = -1;
+                    scalarIndent = -1;
                 }
 
                 ReadOnlySpan<char> content = line.AsSpan(indent);
@@ -1539,9 +1543,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 {
                     continue;
                 }
-                bool sequenceItem =
-                    (2 <= content.Length && content[0] == '-' && content[1] == ' ')
-                    || (content.Length == 1 && content[0] == '-');
+                bool compactItem = StartsSequenceItem(content);
+                bool sequenceItem = compactItem || (content.Length == 1 && content[0] == '-');
                 while (0 < sequenceIndents.Count)
                 {
                     int sequenceIndex = sequenceIndents.Count - 1;
@@ -1561,14 +1564,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     sequenceIndents.Add(indent);
                     ++sequenceDepth;
                 }
-                if (2 <= content.Length && content[0] == '-' && content[1] == ' ')
+                if (compactItem)
                 {
-                    indent += 2;
-                    content = content.Slice(2);
+                    indent += ColumnStep;
+                    content = content.Slice(ColumnStep);
                 }
-                else if (content.Length == 1 && content[0] == '-')
+                else if (sequenceItem)
                 {
                     continue;
+                }
+
+                if (TryFindMultilineScalar(content, indent, compactItem, out int parentIndent))
+                {
+                    scalarIndent = parentIndent;
                 }
 
                 if (
@@ -1598,11 +1606,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                         sequenceDepth
                     )
                 );
-
-                if (IsBlockScalarIndicator(inlineValue))
-                {
-                    blockScalarIndent = indent;
-                }
             }
 
             return new AuthoredAssetDocument(
@@ -1656,15 +1659,105 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             return index;
         }
 
-        private static bool IsBlockScalarIndicator(ReadOnlySpan<char> inlineValue)
+        private static bool StartsSequenceItem(ReadOnlySpan<char> content)
         {
-            if (inlineValue.IsEmpty)
+            return ColumnStep <= content.Length && content[0] == '-' && content[1] == ' ';
+        }
+
+        /// <summary>Finds a scalar whose text continues on the lines below it.</summary>
+        /// <param name="content">The line without its indentation or its first sequence marker.</param>
+        /// <param name="column">The zero-based column where the content starts.</param>
+        /// <param name="sequenceItem">Whether a sequence marker precedes the content.</param>
+        /// <param name="parentIndent">Receives the indentation that every line of the text exceeds.</param>
+        /// <returns>Whether deeper lines are scalar text rather than keys.</returns>
+        /// <remarks>
+        /// Reads past a key that <see cref="TrySplitEntry(ReadOnlySpan{char}, out ReadOnlySpan{char}, out ReadOnlySpan{char})"/>
+        /// refuses, because the text below that key is still not a key.
+        /// </remarks>
+        private static bool TryFindMultilineScalar(
+            ReadOnlySpan<char> content,
+            int column,
+            bool sequenceItem,
+            out int parentIndent
+        )
+        {
+            if (content.IndexOfAny(ScalarStarts.AsSpan()) < 0)
+            {
+                parentIndent = column;
+                return false;
+            }
+
+            while (StartsSequenceItem(content))
+            {
+                content = content.Slice(ColumnStep);
+                column += ColumnStep;
+                sequenceItem = true;
+            }
+
+            if (sequenceItem && ContinuesOnNextLine(content))
+            {
+                parentIndent = column - ColumnStep;
+                return true;
+            }
+
+            parentIndent = column;
+            int separator;
+            if (!content.IsEmpty && IsQuote(content[0]))
+            {
+                separator = FindClosingQuote(content) + 1;
+                if (separator <= 0 || content.Length <= separator || content[separator] != ':')
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                separator = content.IndexOf(ValueSeparator.AsSpan());
+            }
+
+            return 0 <= separator && ContinuesOnNextLine(content.Slice(separator + 1).Trim());
+        }
+
+        private static bool ContinuesOnNextLine(ReadOnlySpan<char> value)
+        {
+            if (value.IsEmpty)
             {
                 return false;
             }
 
-            char first = inlineValue[0];
-            return first == '|' || first == '>';
+            char first = value[0];
+            return first == '|' || first == '>' || (IsQuote(first) && FindClosingQuote(value) < 0);
+        }
+
+        private static int FindClosingQuote(ReadOnlySpan<char> value)
+        {
+            char quote = value[0];
+            int length = value.Length;
+            for (int index = 1; index < length; ++index)
+            {
+                char character = value[index];
+                if (quote == '"' && character == '\\')
+                {
+                    ++index;
+                    continue;
+                }
+                if (character != quote)
+                {
+                    continue;
+                }
+                if (quote == '"' || length <= index + 1 || value[index + 1] != quote)
+                {
+                    return index;
+                }
+                ++index;
+            }
+
+            return -1;
+        }
+
+        private static bool IsQuote(char character)
+        {
+            return character == '\'' || character == '"';
         }
 
         private static bool IsKeyCharacter(char character)

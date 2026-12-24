@@ -404,6 +404,13 @@ matching. Null documents and missing names return empty or default outputs. Thes
 Unity's parsed serialized form; they are not general YAML object deserialization. Component-tree
 queries and script-type discovery remain separate from this field API.
 
+Unity writes some keys with spaces, such as a camera's `near clip plane`. Pass the exact name, with or
+without the trailing colon. A space and an underscore are different characters, so `near_clip_plane` is
+another key. A quoted key is read without its quotes. A quoted key that contains a space is not read.
+
+Text is never a field. The reader skips the lines of a block scalar (`|` or `>`, with any indentation or
+chomping indicator) and the lines of a quoted value that continues below its key.
+
 Direct mapping children exclude keys inside sequence elements, including bare sequence markers.
 Descent within a mapping contained in an element still reads that mapping’s own children.
 Comment-only lines do not end a field or sequence block.
@@ -435,7 +442,7 @@ mapping values and quotes. These helpers match the consumer's entry-text convent
 does not parse out just the mapping name. Null lines return zero columns and empty text.
 
 These are Unity text helpers, not a general YAML parser. Inline collections are not expanded.
-Comments and literal block-scalar contents never contribute to block-item counts.
+Comments, block-scalar contents and the lines of a quoted value never contribute to block-item counts.
 
 ### Nested mapping and item regions
 

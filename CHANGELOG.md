@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix random generators and snapshots losing their position in XML saves with `DataContractSerializer`. Reading an old empty element now throws `SerializationException` ([#1605](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1605)).
 - Fix `ToCachedName` returning a different name than `ToString("G")` when enum members share a value or a flags enum has two names for zero ([#1653](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1653)).
 - Fix `ToDisplayName` on `[WEnumHelpers]` flags without labels returning a number, other members or another order than the generic call ([#1646](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1646)).
+- Fix `AuthoredAssetYaml` field reads missing Unity keys that contain spaces, such as `near clip plane`, and reading text inside list block scalars and wrapped quoted values as fields ([#1614](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1614)).
 
 ### Changed
 
