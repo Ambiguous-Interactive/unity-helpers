@@ -6,7 +6,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 #if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
+    using System.IO;
     using UnityEditor;
+    using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Core.Helper;
 
     /// <summary>
     /// Resolves a type to the <c>MonoScript</c> that gives it a door into an asset, and back again.
@@ -19,6 +22,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
     /// </remarks>
     public static class MonoScriptIndex
     {
+        private const string EveryScript = "t:MonoScript";
+
         private static readonly Dictionary<Type, string> TypeToGuid = new();
         private static readonly Dictionary<string, Type> GuidToType = new();
         private static bool _fullIndexBuilt;
@@ -47,6 +52,51 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             TypeToGuid[type] = resolved;
             guid = resolved;
             return resolved != null;
+        }
+
+        /// <summary>Resolves a known set of types with one search of the given folders.</summary>
+        /// <param name="types">The types to resolve. A repeated type is resolved once.</param>
+        /// <param name="searchFolders">Project-relative folders to search first. A null or empty list searches the whole project.</param>
+        /// <param name="guids">Cleared, then receives the script guid of each type that has a script.</param>
+        /// <returns><c>false</c> when an argument is null, or when any type is null or has no script.</returns>
+        /// <remarks>
+        /// Loads only the scripts whose file name matches a requested type, and checks the class of each.
+        /// A type that this does not find, such as one outside the folders, is resolved by
+        /// <see cref="TryGetScriptGuid"/>. Every result stays cached until <see cref="ClearCaches"/>, so a
+        /// repeated call does not query the asset database.
+        /// </remarks>
+        public static bool TryGetScriptGuids(
+            IReadOnlyCollection<Type> types,
+            IReadOnlyList<string> searchFolders,
+            Dictionary<Type, string> guids
+        )
+        {
+            if (guids == null)
+            {
+                return false;
+            }
+
+            guids.Clear();
+            if (types == null)
+            {
+                return false;
+            }
+
+            CacheScriptsNamedAfter(types, searchFolders);
+            bool complete = true;
+            foreach (Type type in types.AsValueEnumerableRequired())
+            {
+                if (TryGetScriptGuid(type, out string guid))
+                {
+                    guids[type] = guid;
+                }
+                else
+                {
+                    complete = false;
+                }
+            }
+
+            return complete;
         }
 
         /// <summary>
@@ -112,7 +162,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             }
 
             _fullIndexBuilt = true;
-            string[] guids = AssetDatabase.FindAssets("t:MonoScript");
+            string[] guids = AssetDatabase.FindAssets(EveryScript);
             if (guids == null)
             {
                 return;
@@ -132,6 +182,109 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     TypeToGuid[bound] = guid;
                 }
             }
+        }
+
+        private static void CacheScriptsNamedAfter(
+            IReadOnlyCollection<Type> types,
+            IReadOnlyList<string> searchFolders
+        )
+        {
+            if (_fullIndexBuilt)
+            {
+                return;
+            }
+
+            HashSet<Type> pending = new();
+            Dictionary<string, int> pendingNames = new(StringComparer.OrdinalIgnoreCase);
+            foreach (Type type in types.AsValueEnumerableRequired())
+            {
+                if (type == null || TypeToGuid.ContainsKey(type) || !pending.Add(type))
+                {
+                    continue;
+                }
+
+                string name = SearchNameOf(type);
+                pendingNames[name] = pendingNames.TryGetValue(name, out int count) ? count + 1 : 1;
+            }
+
+            if (pending.Count == 0)
+            {
+                return;
+            }
+
+            string[] candidates = FindScriptsUnder(searchFolders);
+            if (candidates == null)
+            {
+                return;
+            }
+
+            foreach (string guid in candidates)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                string name = Path.GetFileNameWithoutExtension(path);
+                if (
+                    string.IsNullOrWhiteSpace(name)
+                    || !pendingNames.TryGetValue(name, out int remaining)
+                    || remaining <= 0
+                )
+                {
+                    continue;
+                }
+
+                if (!GuidToType.TryGetValue(guid, out Type bound) || bound == null)
+                {
+                    bound = BoundTypeAt(path);
+                    if (bound == null)
+                    {
+                        continue;
+                    }
+                    GuidToType[guid] = bound;
+                }
+
+                if (!pending.Remove(bound))
+                {
+                    continue;
+                }
+
+                TypeToGuid[bound] = guid;
+                if (pending.Count == 0)
+                {
+                    return;
+                }
+
+                string boundName = SearchNameOf(bound);
+                if (pendingNames.TryGetValue(boundName, out int count))
+                {
+                    pendingNames[boundName] = count - 1;
+                }
+            }
+        }
+
+        private static string[] FindScriptsUnder(IReadOnlyList<string> searchFolders)
+        {
+            if (searchFolders == null || searchFolders.Count == 0)
+            {
+                return AssetDatabase.FindAssets(EveryScript);
+            }
+
+            List<string> existing = new(searchFolders.Count);
+            foreach (string folder in searchFolders.AsValueEnumerableRequired())
+            {
+                if (string.IsNullOrWhiteSpace(folder))
+                {
+                    continue;
+                }
+
+                string normalized = folder.SanitizePath().TrimEnd('/');
+                if (AssetDatabase.IsValidFolder(normalized))
+                {
+                    existing.Add(normalized);
+                }
+            }
+
+            return existing.Count == 0
+                ? Array.Empty<string>()
+                : AssetDatabase.FindAssets(EveryScript, existing.ToArray());
         }
 
         private static string FindScriptGuid(Type type)
@@ -154,7 +307,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return null;
             }
 
-            string[] candidates = AssetDatabase.FindAssets($"{searchName} t:MonoScript");
+            string[] candidates = AssetDatabase.FindAssets($"{searchName} {EveryScript}");
             if (candidates == null)
             {
                 return null;
@@ -185,7 +338,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
         private static Type BoundTypeOf(string guid)
         {
-            string path = AssetDatabase.GUIDToAssetPath(guid);
+            return BoundTypeAt(AssetDatabase.GUIDToAssetPath(guid));
+        }
+
+        private static Type BoundTypeAt(string path)
+        {
             if (string.IsNullOrWhiteSpace(path))
             {
                 return null;

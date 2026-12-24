@@ -363,6 +363,31 @@ the document's identity. Duplicate direct script fields are ambiguous and cannot
 `MonoScriptIndex`, returning an empty string or `false` when no script defines the type. A check that
 must fail on a missing script owns that assertion; these reads never throw.
 
+`MonoScriptIndex.TryGetScriptGuids` resolves a known set of types with one search of the folders you
+name. It loads a script only when its file name matches a requested type, and it checks the class of
+each. A type it does not find there is resolved as `TryGetScriptGuid` does, so a script outside the
+folders or in a file with another name still resolves.
+
+<!-- doc-sample: compiles-editor -->
+
+```csharp
+using System;
+using System.Collections.Generic;
+using WallstopStudios.UnityHelpers.Editor.Validation;
+
+public static class ScriptGuidBatch
+{
+    public static bool TryRead(Type[] types, Dictionary<Type, string> guids)
+    {
+        return MonoScriptIndex.TryGetScriptGuids(types, new[] { "Assets/Scripts" }, guids);
+    }
+}
+```
+
+It returns `false` when any type is null or has no script; the other types are still in `guids`. The
+results share the cache of the single lookups, including `ScriptGuidOf`. A second call with the same types
+does not query the asset database. Call `MonoScriptIndex.ClearCaches()` after script changes.
+
 ### Field reads
 
 `AuthoredAssetYaml` exposes field helpers for project-specific checks over an
