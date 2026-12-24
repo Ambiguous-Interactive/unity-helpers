@@ -758,6 +758,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
         }
 
         [UnityTest]
+        public IEnumerator StoppingAnEndpointAnimationRedrawsTheLine()
+        {
+            BendableLine line = CreateLine();
+            Assert.IsTrue(line.TryRefresh());
+            Vector2 end = new(8f, 0f);
+            line.AnimationDuration = 1000f;
+            line.End = end;
+            yield return null;
+            yield return null;
+            Mesh mesh = line.GetComponent<MeshFilter>().sharedMesh;
+            Assert.That(DrawnEnd(mesh).x, Is.GreaterThan(4f).And.LessThan(8f));
+            line.SetEndImmediate(end);
+            yield return null;
+            yield return null;
+            AssertNear(end, DrawnEnd(mesh));
+        }
+
+        [UnityTest]
         public IEnumerator RepeatedImmediateEndpointDoesNotRebuildTheMesh()
         {
             BendableLine line = CreateSpeechLine();
