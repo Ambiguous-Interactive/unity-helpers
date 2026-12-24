@@ -38,12 +38,27 @@ accepts values through five. `Segments` is clamped from one through 4,096.
 New lines start with zero `Progress`. Set it directly or call `AnimateLine(forward: true,
 resetProgress: true)` to draw the line. `AnimateLine(false)` retracts it from the current fraction.
 Changing `End` after the first successful draw animates the endpoint over `AnimationDuration`.
+`SetEndImmediate(position)` moves it at once instead and stops a running endpoint animation.
 Both animations use scaled time and pause while the line cannot be drawn, preserving elapsed
 progress across temporary invalid states. Changing to a positive duration keeps the current
 fraction and applies the new duration to the remaining animation. A nonpositive or nonfinite
 duration settles immediately. Both animations are linear by default. Set
 `line.AnimationEase = MotionCurve.QuadraticOut;` for a quick start and a gradual stop.
 Back and elastic curves can overshoot the endpoint while draw progress stays within `[0, 1]`.
+
+Use `SetEndImmediate` when the target moves while the line draws, such as a speech bubble that
+follows a character. The draw animation keeps its progress, timing and direction. Given a Transform
+named `bubble`:
+
+```csharp
+line.AnimateLine(forward: true, resetProgress: true);
+
+// Later, each time the target moves:
+line.SetEndImmediate(bubble.position);
+```
+
+A null or nonfinite position clears the endpoint and pauses the draw animation until the next valid
+position, as it does for `End`.
 
 `WallstopStudios.UnityHelpers.Core.Animation.MotionCurves.Sample(curve, progress)` also
 works independently of the line. `MotionCurve` offers linear and in, out, and in-out variants

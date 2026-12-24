@@ -16,6 +16,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
     [TestFixture]
     public sealed class BendableLineTests : CommonTestBase
     {
+        private static readonly Vector2?[] ClearingEndpoints =
+        {
+            null,
+            new Vector2(float.NaN, 1f),
+            new Vector2(1f, float.PositiveInfinity),
+            new Vector2(float.NegativeInfinity, 1f),
+        };
+
+        private static void AssertNear(Vector2 expected, Vector2 actual)
+        {
+            Assert.That(
+                Vector2.Distance(expected, actual),
+                Is.LessThan(0.0001f),
+                $"Expected {expected} but was {actual}."
+            );
+        }
+
         [Test]
         public void BuildsCurveWithExpectedEndpointsControlWidthAndTexture()
         {
@@ -431,6 +448,240 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
         }
 
         [UnityTest]
+        public IEnumerator ImmediateEndpointMovesAtOnceHalfwayThroughAReveal(
+            [Values(true, false)] bool forward
+        )
+        {
+            const float frameSeconds = 0.125f;
+            const double toleranceSeconds = 0.000001d;
+            BendableLine line = CreateSpeechLine();
+            line.AnimationDuration = frameSeconds * 4f;
+            Assert.IsTrue(line.TryRefresh());
+            float previousCaptureDeltaTime = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = frameSeconds;
+                yield return null;
+                yield return null;
+                line.AnimateLine(forward, true);
+                double startedAt = Time.timeAsDouble;
+                double halfwayAt = startedAt + frameSeconds * 2d;
+                while (Time.timeAsDouble < halfwayAt - toleranceSeconds)
+                {
+                    yield return null;
+                }
+                Assert.That(Time.timeAsDouble, Is.EqualTo(halfwayAt).Within(toleranceSeconds));
+
+                line.SetEndImmediate(new Vector2(7f, 7f));
+                Assert.IsTrue(line.TryRefresh());
+                AssertNear(new Vector2(6f, 7f), line.CurrentEnd.Value);
+                Assert.That(line.Progress, Is.EqualTo(forward ? 0.75f : 0.25f).Within(0.00001f));
+
+                double endsAt = startedAt + frameSeconds * 4d;
+                while (Time.timeAsDouble < endsAt - toleranceSeconds)
+                {
+                    yield return null;
+                    line.SetEndImmediate(new Vector2(-3f, 2f));
+                    Assert.IsTrue(line.TryRefresh());
+                    AssertNear(new Vector2(-4f, 2f), line.CurrentEnd.Value);
+                }
+                Assert.That(line.Progress, Is.EqualTo(forward ? 1f : 0f).Within(0.00001f));
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCaptureDeltaTime;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ImmediateMovesEveryFrameNeverShiftTheReveal()
+        {
+            BendableLine moved = CreateSpeechLine();
+            BendableLine still = CreateSpeechLine();
+            Assert.IsTrue(moved.TryRefresh());
+            Assert.IsTrue(still.TryRefresh());
+            moved.AnimationDuration = 1000f;
+            still.AnimationDuration = 1000f;
+            moved.AnimateLine(true, true);
+            still.AnimateLine(true, true);
+            for (int step = 1; step <= 5; ++step)
+            {
+                yield return null;
+                moved.SetEndImmediate(new Vector2(6f + step, 5f - step));
+                Assert.IsTrue(moved.TryRefresh());
+                Assert.IsTrue(still.TryRefresh());
+                Assert.That(still.Progress, Is.Positive.And.LessThan(1f));
+                Assert.That(moved.Progress, Is.EqualTo(still.Progress));
+                AssertNear(new Vector2(5f + step, 5f - step), moved.CurrentEnd.Value);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator ImmediateEndpointStopsARunningEndpointAnimation()
+        {
+            BendableLine line = CreateLine();
+            Assert.IsTrue(line.TryRefresh());
+            line.AnimationDuration = 1000f;
+            line.End = new Vector2(8f, 0f);
+            line.AnimateLine(true, true);
+            double startedAt = Time.timeAsDouble;
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.TryRefresh());
+            Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(4f).And.LessThan(8f));
+
+            line.SetEndImmediate(new Vector2(8f, 0f));
+            Assert.IsTrue(line.TryRefresh());
+            Assert.AreEqual(new Vector2(8f, 0f), line.End);
+            AssertNear(new Vector2(8f, 0f), line.CurrentEnd.Value);
+            float fraction = (float)((Time.timeAsDouble - startedAt) / line.AnimationDuration);
+            Assert.That(line.Progress, Is.EqualTo(fraction).Within(0.000001f));
+
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(8f, 0f), line.CurrentEnd.Value);
+            Assert.That(line.Progress, Is.GreaterThan(fraction).And.LessThan(1f));
+        }
+
+        [UnityTest]
+        public IEnumerator ImmediateEndpointStaysInPlaceWhenTheStartMoves()
+        {
+            BendableLine line = CreateSpeechLine();
+            Assert.IsTrue(line.TryRefresh());
+            line.transform.rotation = Quaternion.Euler(0f, 0f, 90f);
+            line.transform.localScale = new Vector3(2f, 4f, 1f);
+            line.AnimationDuration = 1000f;
+            line.AnimateLine(true, true);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.TryRefresh());
+            float progress = line.Progress;
+            line.Start = new Vector2(-2f, 3f);
+            line.SetEndImmediate(new Vector2(7f, 7f));
+            Vector2 beforeRefresh = line.CurrentEnd.Value;
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(2f, -2.25f), line.CurrentEnd.Value);
+            AssertNear(beforeRefresh, line.CurrentEnd.Value);
+            AssertNear(new Vector2(7f, 7f), line.transform.TransformPoint(line.CurrentEnd.Value));
+            Assert.That(line.Progress, Is.EqualTo(progress));
+        }
+
+        [UnityTest]
+        public IEnumerator ImmediateNullOrNonFiniteEndpointPausesTheReveal(
+            [ValueSource(nameof(ClearingEndpoints))] Vector2? cleared
+        )
+        {
+            BendableLine line = CreateSpeechLine();
+            Assert.IsTrue(line.TryRefresh());
+            Mesh mesh = line.GetComponent<MeshFilter>().sharedMesh;
+            line.AnimationDuration = 1000f;
+            line.AnimateLine(true, true);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.TryRefresh());
+            float progress = line.Progress;
+            Assert.That(progress, Is.Positive.And.LessThan(1f));
+
+            line.SetEndImmediate(cleared);
+            Assert.IsTrue(line.End == null);
+            Assert.IsTrue(line.CurrentEnd == null);
+            Assert.IsFalse(line.TryRefresh());
+            Assert.AreEqual(0, mesh.vertexCount);
+            yield return null;
+            yield return null;
+
+            line.SetEndImmediate(new Vector2(7f, 7f));
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(6f, 7f), line.CurrentEnd.Value);
+            Assert.That(line.Progress, Is.EqualTo(progress).Within(0.00000001f));
+        }
+
+        [UnityTest]
+        public IEnumerator DurationChangesKeepTheRevealAcrossAnImmediateMove()
+        {
+            BendableLine line = CreateSpeechLine();
+            Assert.IsTrue(line.TryRefresh());
+            line.AnimationDuration = 1000f;
+            line.End = new Vector2(9f, 9f);
+            line.AnimateLine(true, true);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.TryRefresh());
+            float progress = line.Progress;
+            Assert.That(progress, Is.Positive.And.LessThan(1f));
+
+            line.SetEndImmediate(new Vector2(7f, 7f));
+            line.AnimationDuration = 10f;
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(6f, 7f), line.CurrentEnd.Value);
+            Assert.That(line.Progress, Is.EqualTo(progress).Within(0.000001f));
+
+            line.AnimationDuration = 500f;
+            line.SetEndImmediate(new Vector2(8f, 8f));
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(7f, 8f), line.CurrentEnd.Value);
+            Assert.That(line.Progress, Is.EqualTo(progress).Within(0.000001f));
+        }
+
+        [UnityTest]
+        public IEnumerator UndrawableLineResumesItsRevealAtAnImmediateEndpoint()
+        {
+            BendableLine line = CreateSpeechLine();
+            Assert.IsTrue(line.TryRefresh());
+            Sprite sprite = line.Sprite;
+            line.AnimationDuration = 1000f;
+            line.AnimateLine(true, true);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.TryRefresh());
+            float progress = line.Progress;
+            line.Sprite = null;
+            Assert.IsFalse(line.TryRefresh());
+            yield return null;
+            line.SetEndImmediate(new Vector2(7f, 7f));
+            yield return null;
+            line.Sprite = sprite;
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(6f, 7f), line.CurrentEnd.Value);
+            Assert.That(line.Progress, Is.EqualTo(progress).Within(0.00000001f));
+        }
+
+        [UnityTest]
+        public IEnumerator InactiveLineDrawsAtItsImmediateEndpointAfterActivation()
+        {
+            BendableLine line = CreateSpeechLine();
+            Assert.IsTrue(line.TryRefresh());
+            line.AnimationDuration = 1000f;
+            line.End = new Vector2(9f, 9f);
+            line.AnimateLine(true, true);
+            yield return null;
+            line.gameObject.SetActive(false);
+            line.SetEndImmediate(new Vector2(7f, 7f));
+            Assert.That(line.Progress, Is.EqualTo(0f));
+            yield return null;
+            line.gameObject.SetActive(true);
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(6f, 7f), line.CurrentEnd.Value);
+            Assert.That(line.Progress, Is.EqualTo(0f));
+        }
+
+        [Test]
+        public void AnimatedChangeStartsFromAnUndrawnImmediateEndpoint()
+        {
+            BendableLine line = CreateSpeechLine();
+            Assert.IsTrue(line.TryRefresh());
+            line.AnimationDuration = 1000f;
+            line.SetEndImmediate(new Vector2(7f, 7f));
+            line.End = new Vector2(20f, 20f);
+            Assert.IsTrue(line.TryRefresh());
+            Assert.That(
+                Vector2.Distance(new Vector2(6f, 7f), line.CurrentEnd.Value),
+                Is.LessThan(0.01f)
+            );
+        }
+
+        [UnityTest]
         public IEnumerator PendingAnimationBeginsWhenTheLineFirstBecomesDrawable()
         {
             BendableLine line = CreateLine();
@@ -735,6 +986,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
                 RenderTexture.active = previous;
                 output.Release();
             }
+        }
+
+        private BendableLine CreateSpeechLine()
+        {
+            BendableLine line = CreateLine();
+            line.Start = new Vector2(1f, 0f);
+            line.End = new Vector2(6f, 5f);
+            line.Control = new Vector2(6f, -1f);
+            line.Thickness = 0.5f;
+            line.AnimationEase = MotionCurve.QuadraticOut;
+            return line;
         }
 
         private BendableLine CreateLine(bool active = true)

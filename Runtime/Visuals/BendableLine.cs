@@ -61,6 +61,7 @@ namespace WallstopStudios.UnityHelpers.Visuals
         public Vector2? CurrentEnd => _end.HasValue ? _currentEnd : null;
 
         /// <summary>The optional world endpoint; changes animate over AnimationDuration.</summary>
+        /// <remarks>Use <see cref="SetEndImmediate"/> to move the endpoint without an animation.</remarks>
         public Vector2? End
         {
             get => _end;
@@ -301,6 +302,31 @@ namespace WallstopStudios.UnityHelpers.Visuals
                 _progress = _progressTarget;
             }
             _dirty = true;
+        }
+
+        /// <summary>Moves the world endpoint without animating it or changing a running draw animation.</summary>
+        /// <remarks>
+        /// This also stops a running endpoint animation when the value equals End. Null and nonfinite values clear the
+        /// endpoint, as they do for End.
+        /// </remarks>
+        public void SetEndImmediate(Vector2? end)
+        {
+            Vector2? next = NormalizePosition(end);
+            if (_end == next && !_animateEnd)
+            {
+                return;
+            }
+            _end = next;
+            _animateEnd = false;
+            _dirty = true;
+            if (!next.HasValue)
+            {
+                return;
+            }
+            Vector2 origin = _start.HasValue ? _start.Value : (Vector2)transform.position;
+            Vector2 worldOffset = next.Value - origin;
+            _currentEnd = transform.InverseTransformVector(worldOffset);
+            _hasCurrentEnd = _hasCurrentEnd && WallMath.IsFinite(_currentEnd);
         }
 
         /// <summary>Updates the geometry immediately and reports whether a valid line can be drawn.</summary>
