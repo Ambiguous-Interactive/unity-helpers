@@ -347,13 +347,12 @@ namespace WallstopStudios.UnityHelpers.Visuals
         public void SetEndImmediate(Vector2? end)
         {
             Vector2? next = NormalizePosition(end);
-            if (_end == next && !_animateEnd)
-            {
-                return;
-            }
+            // Vector2 equality is approximate, which would drop a series of tiny moves.
+            bool sameEnd =
+                _end.HasValue == next.HasValue && (!next.HasValue || next.Value.Equals(_end.Value));
+            _dirty = _dirty || _animateEnd || !sameEnd;
             _end = next;
             _animateEnd = false;
-            _dirty = true;
             if (!next.HasValue)
             {
                 return;
@@ -479,7 +478,7 @@ namespace WallstopStudios.UnityHelpers.Visuals
         /// Call this for a line refreshed in edit mode or on a GameObject that was never active, where Unity does not
         /// send OnDestroy. It is safe to repeat, and to call after the GameObject is destroyed. The sprite, its texture
         /// and any mesh or material assigned by other code are kept. An enabled line refreshes again after its next
-        /// change, so disable it first to keep it released.
+        /// change or animation frame. Disable it first to keep it released; that also resets Progress to zero.
         /// </remarks>
         public void ReleaseResources()
         {

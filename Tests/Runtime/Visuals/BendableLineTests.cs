@@ -27,6 +27,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             new Vector2(float.NegativeInfinity, 1f),
         };
 
+        private static Vector2 DrawnEnd(Mesh mesh)
+        {
+            Vector3[] vertices = mesh.vertices;
+            Assert.That(vertices.Length, Is.GreaterThanOrEqualTo(4));
+            return (vertices[vertices.Length - 2] + vertices[vertices.Length - 1]) * 0.5f;
+        }
+
         private static void AssertNear(Vector2 expected, Vector2 actual)
         {
             Assert.That(
@@ -685,6 +692,124 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
         }
 
         [UnityTest]
+        public IEnumerator SameImmediateEndpointReplacesAnInterruptedAnimation(
+            [Values(true, false)] bool interruptByDisabling
+        )
+        {
+            BendableLine line = CreateLine();
+            Assert.IsTrue(line.TryRefresh());
+            Vector2 end = new(8f, 0f);
+            line.AnimationDuration = 1000f;
+            line.End = end;
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.TryRefresh());
+            Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(4f).And.LessThan(8f));
+            if (interruptByDisabling)
+            {
+                line.gameObject.SetActive(false);
+            }
+            else
+            {
+                line.AnimationDuration = 0f;
+            }
+
+            line.SetEndImmediate(end);
+            AssertNear(end, line.CurrentEnd.Value);
+
+            line.gameObject.SetActive(true);
+            line.AnimationDuration = 1000f;
+            line.End = new Vector2(20f, 0f);
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(end, line.CurrentEnd.Value);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.TryRefresh());
+            Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(8f).And.LessThan(20f));
+        }
+
+        [Test]
+        public void SameImmediateEndpointFollowsAStartMovedAfterArrival()
+        {
+            BendableLine line = CreateSpeechLine();
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(5f, 5f), line.CurrentEnd.Value);
+            line.AnimationDuration = 1000f;
+            line.Start = new Vector2(-2f, 3f);
+            line.SetEndImmediate(new Vector2(6f, 5f));
+            AssertNear(new Vector2(8f, 2f), line.CurrentEnd.Value);
+            line.End = new Vector2(20f, 20f);
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(8f, 2f), line.CurrentEnd.Value);
+        }
+
+        [UnityTest]
+        public IEnumerator ImmediateMoveRedrawsAnIdleLine()
+        {
+            BendableLine line = CreateSpeechLine();
+            yield return null;
+            yield return null;
+            Mesh mesh = line.GetComponent<MeshFilter>().sharedMesh;
+            AssertNear(new Vector2(5f, 5f), DrawnEnd(mesh));
+            line.SetEndImmediate(new Vector2(7f, 7f));
+            yield return null;
+            yield return null;
+            AssertNear(new Vector2(6f, 7f), DrawnEnd(mesh));
+        }
+
+        [UnityTest]
+        public IEnumerator RepeatedImmediateEndpointDoesNotRebuildTheMesh()
+        {
+            BendableLine line = CreateSpeechLine();
+            yield return null;
+            yield return null;
+            Mesh mesh = line.GetComponent<MeshFilter>().sharedMesh;
+            Assert.That(mesh.vertexCount, Is.GreaterThan(0));
+            mesh.Clear();
+            line.SetEndImmediate(new Vector2(6f, 5f));
+            yield return null;
+            line.SetEndImmediate(new Vector2(6f, 5f));
+            yield return null;
+            yield return null;
+            Assert.AreEqual(0, mesh.vertexCount, "An identical call must not rebuild the mesh.");
+            line.SetEndImmediate(new Vector2(6f, 6f));
+            yield return null;
+            yield return null;
+            Assert.That(mesh.vertexCount, Is.GreaterThan(0), "Control: a real move rebuilds it.");
+        }
+
+        [UnityTest]
+        public IEnumerator TinyImmediateMovesAddUpInTheDrawnLine()
+        {
+            const float step = 0.000005f;
+            BendableLine line = CreateSpeechLine();
+            yield return null;
+            yield return null;
+            for (int index = 1; index <= 400; ++index)
+            {
+                line.SetEndImmediate(new Vector2(6f + index * step, 5f));
+            }
+            yield return null;
+            yield return null;
+            AssertNear(
+                new Vector2(5.002f, 5f),
+                DrawnEnd(line.GetComponent<MeshFilter>().sharedMesh)
+            );
+        }
+
+        [Test]
+        public void ImmediateEndpointBeforeTheFirstDrawLeavesNothingToAnimateFrom()
+        {
+            BendableLine line = CreateSpeechLine();
+            line.AnimationDuration = 1000f;
+            line.SetEndImmediate(new Vector2(7f, 7f));
+            AssertNear(new Vector2(6f, 7f), line.CurrentEnd.Value);
+            line.End = new Vector2(9f, 9f);
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(8f, 9f), line.CurrentEnd.Value);
+        }
+
+        [UnityTest]
         public IEnumerator PendingAnimationBeginsWhenTheLineFirstBecomesDrawable()
         {
             BendableLine line = CreateLine();
@@ -826,6 +951,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             yield return null;
             Assert.IsTrue(filter.sharedMesh != null);
             Assert.That(filter.sharedMesh.vertexCount, Is.GreaterThan(0));
+        }
+
+        [Test]
+        public void ReleaseForgetsTheDrawnEndpoint()
+        {
+            BendableLine line = CreateSpeechLine();
+            Assert.IsTrue(line.TryRefresh());
+            line.AnimationDuration = 1000f;
+            line.ReleaseResources();
+            line.End = new Vector2(9f, 9f);
+            Assert.IsTrue(line.TryRefresh());
+            AssertNear(new Vector2(8f, 9f), line.CurrentEnd.Value);
+        }
+
+        [UnityTest]
+        public IEnumerator ReleasedLineIgnoresTheLossOfItsSprite()
+        {
+            BendableLine line = CreateLine();
+            yield return null;
+            yield return null;
+            MeshFilter filter = line.GetComponent<MeshFilter>();
+            Assert.IsTrue(filter.sharedMesh != null);
+            line.ReleaseResources();
+            Object.Destroy(line.Sprite); // UNH-SUPPRESS: Sprite destruction is the lifecycle transition under test.
+            yield return null;
+            yield return null;
+            Assert.IsTrue(line.Sprite == null);
+            Assert.IsTrue(filter.sharedMesh == null);
+            Assert.IsTrue(line.GetComponent<MeshRenderer>().sharedMaterial == null);
         }
 
         [UnityTest]

@@ -105,7 +105,9 @@ Object.DestroyImmediate(host);
 `ReleaseResources()` is safe to repeat, and still works after the GameObject is destroyed. It keeps
 the sprite, its texture and any mesh or material you assigned to the filter or renderer yourself.
 A later refresh creates a new mesh and material and assigns them. An enabled line refreshes after
-its next change, so disable it first if it should stay released.
+its next change or animation frame, so disable it first if it should stay released. In play mode,
+disabling a line also resets its `Progress` to zero. After you enable it again, it stays hidden until
+you set `Progress` or call `AnimateLine`.
 
 ## Copying Sprite Pivots
 
