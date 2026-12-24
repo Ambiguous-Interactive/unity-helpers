@@ -149,9 +149,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public void SetUp()
         {
             _attempts.Clear();
-            _directory = Path.Combine(
-                DurableFileSidecarMoveTests.GetTemporaryRoot(),
-                $"durable-recovery-{Guid.NewGuid():N}"
+            // The move reports normalized paths, and Unity's temporary path uses forward slashes on Windows.
+            _directory = Path.GetFullPath(
+                Path.Combine(
+                    DurableFileSidecarMoveTests.GetTemporaryRoot(),
+                    $"durable-recovery-{Guid.NewGuid():N}"
+                )
             );
             Directory.CreateDirectory(_directory);
             _source = Path.Combine(_directory, "LocalSave_0");

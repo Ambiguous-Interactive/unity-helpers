@@ -1511,8 +1511,8 @@ else
 }
 ```
 
-After a failure, `DisplacedPaths` lists each file that is at its recovery name, with the database
-first. Any other file of the group is still at its original name. A process or power interruption during
+After a failure, `DisplacedPaths` lists the full path of each file that is at its recovery name, with
+the database first. Any other file of the group is still at its original name. A process or power interruption during
 the call can still split the group, and nothing repairs it on the next start
 ([#1354](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1354)).
 

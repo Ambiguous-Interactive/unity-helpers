@@ -30,7 +30,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Gets whether the call succeeded because neither the save nor any sidecar existed.</summary>
         public bool GroupWasEmpty { get; }
 
-        /// <summary>Gets the current paths of files a failed call could not put back, with the save first.</summary>
+        /// <summary>Gets the full current paths of files a failed call could not put back, with the save first.</summary>
         /// <remarks>
         /// Empty after a success or a complete rollback. Any other file of the group is still at its original name.
         /// </remarks>
