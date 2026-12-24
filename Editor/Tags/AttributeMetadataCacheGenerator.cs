@@ -152,9 +152,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
                     autoLoadEntries
                 );
 
-                if (changed || metadataChanged)
+                if (changed)
                 {
-                    AssetDatabase.SaveAssets();
+                    ScopedAssetSave.SaveOrWarn(cache);
+                }
+                if (metadataChanged)
+                {
+                    ScriptableObjectSingletonMetadataUtility.SaveMetadata();
                 }
             }
             catch (Exception ex)
@@ -539,7 +543,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
                 try
                 {
                     AssetDatabase.CreateAsset(cache, assetPath);
-                    AssetDatabase.SaveAssets();
+                    ScopedAssetSave.SaveOrWarn(cache);
                     AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
                 }
                 catch (Exception ex)

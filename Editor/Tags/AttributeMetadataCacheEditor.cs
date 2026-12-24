@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
     using UnityEditor;
     using UnityEngine;
     using UnityHelpers.Tags;
+    using WallstopStudios.UnityHelpers.Editor.Utils;
 
     [CustomEditor(typeof(AttributeMetadataCache))]
     public sealed class AttributeMetadataCacheEditor : Editor
@@ -25,8 +26,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Tags
                 );
 
                 EditorUtility.SetDirty(cache);
-                AssetDatabase.SaveAssets();
-                Debug.Log("Attribute Metadata Cache purged.");
+                if (ScopedAssetSave.SaveOrWarn(cache))
+                {
+                    Debug.Log("Attribute Metadata Cache purged.");
+                }
             }
 
             AttributeMetadataCacheGenerator.GenerateCache();

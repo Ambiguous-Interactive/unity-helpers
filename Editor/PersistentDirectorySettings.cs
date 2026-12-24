@@ -162,7 +162,6 @@ namespace WallstopStudios.UnityHelpers.Editor
                 bool anyDeleted = CleanupEmptyFoldersRecursive(wallstopRoot);
                 if (anyDeleted)
                 {
-                    AssetDatabase.SaveAssets();
                     AssetDatabase.Refresh();
                 }
             }
@@ -222,7 +221,7 @@ namespace WallstopStudios.UnityHelpers.Editor
                     {
                         target = CreateInstance<PersistentDirectorySettings>();
                         AssetDatabase.CreateAsset(target, targetAssetPath);
-                        AssetDatabase.SaveAssets();
+                        ScopedAssetSave.SaveOrWarn(target);
                         AssetDatabase.Refresh();
                         return target;
                     }
@@ -240,7 +239,7 @@ namespace WallstopStudios.UnityHelpers.Editor
                             );
                             if (string.IsNullOrWhiteSpace(moveResult))
                             {
-                                AssetDatabase.SaveAssets();
+                                ScopedAssetSave.SaveOrWarn(primary);
                                 AssetDatabase.Refresh();
                                 TryDeleteEmptyParentFolders(primaryPath);
                                 target = AssetDatabase.LoadAssetAtPath<PersistentDirectorySettings>(
@@ -255,7 +254,6 @@ namespace WallstopStudios.UnityHelpers.Editor
                                 );
 
                                 EnsureFolderExists(targetFolder);
-                                AssetDatabase.SaveAssets();
                                 AssetDatabase.Refresh();
 
                                 target = CreateInstance<PersistentDirectorySettings>();
@@ -264,9 +262,12 @@ namespace WallstopStudios.UnityHelpers.Editor
 
                                 AssetDatabase.CreateAsset(target, targetAssetPath);
                                 EditorUtility.SetDirty(target);
-                                AssetDatabase.SaveAssets();
 
-                                if (AssetDatabase.DeleteAsset(primaryPath))
+                                // The merged copy must be on disk before its source is deleted.
+                                if (
+                                    ScopedAssetSave.SaveOrWarn(target)
+                                    && AssetDatabase.DeleteAsset(primaryPath)
+                                )
                                 {
                                     TryDeleteEmptyParentFolders(primaryPath);
                                 }
@@ -283,8 +284,7 @@ namespace WallstopStudios.UnityHelpers.Editor
 
                     if (target != null && 0 < candidatePaths.Count)
                     {
-                        bool anyMerged = false;
-                        List<string> deletedPaths = new();
+                        List<string> mergedPaths = new();
                         foreach (string path in candidatePaths)
                         {
                             if (PathsEqual(path, targetAssetPath))
@@ -301,20 +301,16 @@ namespace WallstopStudios.UnityHelpers.Editor
 
                             MergeSettings(target, other);
                             EditorUtility.SetDirty(target);
-                            anyMerged = true;
-
-                            if (AssetDatabase.DeleteAsset(path))
-                            {
-                                deletedPaths.Add(path);
-                            }
+                            mergedPaths.Add(path);
                         }
 
-                        if (anyMerged)
+                        // The merged copy must be on disk before its sources are deleted.
+                        if (0 < mergedPaths.Count && ScopedAssetSave.SaveOrWarn(target))
                         {
-                            AssetDatabase.SaveAssets();
+                            mergedPaths.RemoveAll(path => !AssetDatabase.DeleteAsset(path));
                             AssetDatabase.Refresh();
 
-                            foreach (string deletedPath in deletedPaths)
+                            foreach (string deletedPath in mergedPaths)
                             {
                                 TryDeleteEmptyParentFolders(deletedPath);
                             }

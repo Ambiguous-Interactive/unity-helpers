@@ -70,7 +70,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 try
                 {
                     AssetDatabase.CreateAsset(created, ScriptableObjectSingletonMetadata.AssetPath);
-                    AssetDatabase.SaveAssets();
+                    ScopedAssetSave.SaveOrWarn(created);
                     AssetDatabase.ImportAsset(ScriptableObjectSingletonMetadata.AssetPath);
                     return created;
                 }
@@ -136,6 +136,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             return true;
         }
 
+        /// <summary>Writes the metadata asset when it has unsaved entries.</summary>
+        internal static void SaveMetadata()
+        {
+            ScriptableObjectSingletonMetadata metadata = LoadExistingMetadata();
+            if (metadata != null)
+            {
+                ScopedAssetSave.SaveOrWarn(metadata);
+            }
+        }
+
         /// <summary>
         /// Removes metadata entries that point to non-existent assets.
         /// This cleans up stale entries that may have been left behind when assets were deleted.
@@ -143,17 +153,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         /// <returns>The number of stale entries removed.</returns>
         internal static int CleanupStaleEntries()
         {
-            ScriptableObjectSingletonMetadata metadata =
-                AssetDatabase.LoadAssetAtPath<ScriptableObjectSingletonMetadata>(
-                    ScriptableObjectSingletonMetadata.AssetPath
-                );
-            if (metadata == null)
-            {
-                metadata = AssetDatabase.LoadAssetAtPath<ScriptableObjectSingletonMetadata>(
-                    ScriptableObjectSingletonMetadata.LegacyAssetPath
-                );
-            }
-
+            ScriptableObjectSingletonMetadata metadata = LoadExistingMetadata();
             if (metadata == null)
             {
                 return 0;
@@ -380,7 +380,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             if (0 < added || 0 < updated || 0 < removed)
             {
                 EditorUtility.SetDirty(metadata);
-                AssetDatabase.SaveAssets();
+                ScopedAssetSave.SaveOrWarn(metadata);
                 Debug.Log(
                     $"ScriptableObjectSingletonMetadata.Sync: Added {added}, updated {updated}, removed {removed} entries."
                 );
@@ -391,6 +391,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     "ScriptableObjectSingletonMetadata.Sync: Metadata is already up to date."
                 );
             }
+        }
+
+        private static ScriptableObjectSingletonMetadata LoadExistingMetadata()
+        {
+            ScriptableObjectSingletonMetadata metadata =
+                AssetDatabase.LoadAssetAtPath<ScriptableObjectSingletonMetadata>(
+                    ScriptableObjectSingletonMetadata.AssetPath
+                );
+            return metadata != null
+                ? metadata
+                : AssetDatabase.LoadAssetAtPath<ScriptableObjectSingletonMetadata>(
+                    ScriptableObjectSingletonMetadata.LegacyAssetPath
+                );
         }
 
         private static ScriptableObjectSingletonMetadata MigrateLegacyMetadata(
@@ -415,7 +428,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 if (string.IsNullOrWhiteSpace(moveResult))
                 {
                     TryDeleteEmptyParentFolders(legacyPath);
-                    AssetDatabase.SaveAssets();
+                    ScopedAssetSave.SaveOrWarn(legacyMetadata);
                     AssetDatabase.Refresh();
                     return AssetDatabase.LoadAssetAtPath<ScriptableObjectSingletonMetadata>(
                         targetPath
@@ -444,12 +457,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                     return legacyMetadata;
                 }
 
-                if (AssetDatabase.DeleteAsset(legacyPath))
+                if (ScopedAssetSave.SaveOrWarn(created) && AssetDatabase.DeleteAsset(legacyPath))
                 {
                     TryDeleteEmptyParentFolders(legacyPath);
                 }
 
-                AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
                 return created;
             }

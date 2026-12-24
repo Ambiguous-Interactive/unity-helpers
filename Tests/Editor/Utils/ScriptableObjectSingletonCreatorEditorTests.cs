@@ -363,6 +363,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
+        public void CreatingSingletonLeavesUnrelatedAssetUnsaved()
+        {
+            const string unrelatedFolder =
+                "Assets/Temp/ScriptableObjectSingletonCreatorEditorTests";
+            EnsureFolder(unrelatedFolder);
+            using UnrelatedDirtyClip unrelated = new(unrelatedFolder);
+
+            ScriptableObjectSingletonCreator.EnsureSingletonAssets(
+                new[] { typeof(CreatorPathSingleton) }
+            );
+
+            unrelated.AssertUntouched();
+            CreatorPathSingleton created = AssetDatabase.LoadAssetAtPath<CreatorPathSingleton>(
+                TargetAssetPath
+            );
+            Assert.IsTrue(created != null);
+            Assert.IsFalse(EditorUtility.IsDirty(created));
+            StringAssert.Contains(
+                nameof(CreatorPathSingleton),
+                File.ReadAllText(ScriptableObjectSingletonMetadata.AssetPath)
+            );
+        }
+
+        [Test]
         public void CandidateEnumerationBlocksNestedEnsureUntilOuterAttemptEnds()
         {
             int batchDepth = AssetDatabaseBatchHelper.CurrentBatchDepth;

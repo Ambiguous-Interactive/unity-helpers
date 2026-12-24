@@ -306,6 +306,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
         }
 
+        [Test]
+        public void GenerateCacheContentsWritesOnlyTheCache()
+        {
+            const string unrelatedFolder = "Assets/Temp/AttributeMetadataCacheGeneratorTests";
+            EnsureFolder(unrelatedFolder);
+            AssetDatabase.DeleteAsset(CacheAssetPath);
+            using UnrelatedDirtyClip unrelated = new(unrelatedFolder);
+
+            AttributeMetadataCacheGenerator.GenerateCacheContents();
+
+            unrelated.AssertUntouched();
+            AttributeMetadataCache cache = AssetDatabase.LoadAssetAtPath<AttributeMetadataCache>(
+                CacheAssetPath
+            );
+            Assert.IsTrue(cache != null);
+            Assert.IsFalse(EditorUtility.IsDirty(cache));
+            StringAssert.Contains(nameof(EffectHandler), File.ReadAllText(CacheAssetPath));
+        }
+
         [UnityTest]
         public IEnumerator GenerateCacheContentsCreatesFolderHierarchyWhenMissing()
         {

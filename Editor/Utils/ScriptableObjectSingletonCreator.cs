@@ -135,6 +135,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             int singletonsProcessed = 0;
             int singletonsSucceeded = 0;
             List<string> emptyFolderCandidates = null;
+            List<Object> createdAssets = new();
 
             try
             {
@@ -343,6 +344,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             $"ScriptableObjectSingletonCreator: Created missing singleton for type {derivedType.FullName} at {targetAssetPath}."
                         );
                         UpdateSingletonMetadataEntry(derivedType, targetAssetPath);
+                        createdAssets.Add(createdAsset);
                         anyChanges = true;
                         ++singletonsSucceeded;
                     }
@@ -375,7 +377,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             // Save and refresh once at the end to avoid reserialization loops.
             if (anyChanges || foldersDeleted)
             {
-                AssetDatabase.SaveAssets();
+                foreach (Object createdAsset in createdAssets)
+                {
+                    if (createdAsset != null)
+                    {
+                        ScopedAssetSave.SaveOrWarn(createdAsset);
+                    }
+                }
+                ScriptableObjectSingletonMetadataUtility.SaveMetadata();
                 // Refresh during scene loading can deadlock; defer until critical initialization finishes.
                 if (
                     EditorApplication.isCompiling

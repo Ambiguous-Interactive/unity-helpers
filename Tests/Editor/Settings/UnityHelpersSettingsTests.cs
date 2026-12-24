@@ -23,6 +23,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
     using WallstopStudios.UnityHelpers.Editor.Utils.WButton;
     using WallstopStudios.UnityHelpers.Editor.Validation;
     using WallstopStudios.UnityHelpers.Settings;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
@@ -2745,6 +2746,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                 EditorUtility.SetDirty(asset);
                 AssetDatabase.SaveAssets();
             }
+        }
+
+        [Test]
+        public void ApplyingBufferDefaultsWritesOnlyTheBufferAsset()
+        {
+            string assetPath = UnityHelpersBufferSettingsAsset.AssetPath;
+            using UnrelatedDirtyClip unrelated = new("Assets");
+            UnityHelpersSettings settings = UnityHelpersSettings.instance;
+            settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+            UnityHelpersBufferSettingsAsset asset =
+                AssetDatabase.LoadAssetAtPath<UnityHelpersBufferSettingsAsset>(assetPath);
+            string expected = File.ReadAllText(assetPath);
+            string setting =
+                $"{UnityHelpersBufferSettingsAsset.MaxDistinctEntriesPropertyName}: {asset.MaxDistinctEntries}";
+            StringAssert.Contains(setting, expected);
+            File.WriteAllText(assetPath, expected.Replace(setting, setting + "1"));
+            AssetDatabase.ImportAsset(
+                assetPath,
+                ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport
+            );
+
+            settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+
+            Assert.IsFalse(EditorUtility.IsDirty(asset));
+            Assert.AreEqual(expected, File.ReadAllText(assetPath));
+            unrelated.AssertUntouched();
         }
 
         /// <summary>

@@ -3851,7 +3851,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                 CreateInstance<UnityHelpersBufferSettingsAsset>();
             created.SyncFromRuntime();
             AssetDatabase.CreateAsset(created, UnityHelpersBufferSettingsAsset.AssetPath);
-            AssetDatabase.SaveAssets();
+            ScopedAssetSave.SaveOrWarn(created);
             _waitInstructionBufferSettingsAsset = created;
             return _waitInstructionBufferSettingsAsset;
         }
@@ -4241,6 +4241,70 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             }
 
             SaveSettings();
+        }
+
+        internal void ApplyWaitInstructionBufferDefaultsToAsset(bool applyToRuntime)
+        {
+            UnityHelpersBufferSettingsAsset asset = EnsureWaitInstructionBufferSettingsAsset();
+            if (asset == null)
+            {
+                return;
+            }
+
+            _waitInstructionBufferQuantizationStepSeconds = Mathf.Max(
+                0f,
+                _waitInstructionBufferQuantizationStepSeconds
+            );
+            _waitInstructionBufferMaxDistinctEntries = Mathf.Max(
+                0,
+                _waitInstructionBufferMaxDistinctEntries
+            );
+
+            using SerializedObject assetSerialized = new(asset);
+            SerializedProperty applyOnLoadProperty = assetSerialized.FindProperty(
+                UnityHelpersBufferSettingsAsset.ApplyOnLoadPropertyName
+            );
+            SerializedProperty quantizationProperty = assetSerialized.FindProperty(
+                UnityHelpersBufferSettingsAsset.QuantizationStepSecondsPropertyName
+            );
+            SerializedProperty maxEntriesProperty = assetSerialized.FindProperty(
+                UnityHelpersBufferSettingsAsset.MaxDistinctEntriesPropertyName
+            );
+            SerializedProperty useLruProperty = assetSerialized.FindProperty(
+                UnityHelpersBufferSettingsAsset.UseLruEvictionPropertyName
+            );
+
+            if (applyOnLoadProperty != null)
+            {
+                applyOnLoadProperty.boolValue = _waitInstructionBufferApplyOnLoad;
+            }
+
+            if (quantizationProperty != null)
+            {
+                quantizationProperty.floatValue = _waitInstructionBufferQuantizationStepSeconds;
+            }
+
+            if (maxEntriesProperty != null)
+            {
+                maxEntriesProperty.intValue = _waitInstructionBufferMaxDistinctEntries;
+            }
+
+            if (useLruProperty != null)
+            {
+                useLruProperty.boolValue = _waitInstructionBufferUseLruEviction;
+            }
+
+            bool assetChanged = assetSerialized.ApplyModifiedPropertiesWithoutUndo();
+            if (assetChanged)
+            {
+                EditorUtility.SetDirty(asset);
+                ScopedAssetSave.SaveOrWarn(asset);
+            }
+
+            if (applyToRuntime)
+            {
+                asset.ApplyToBuffers();
+            }
         }
 
         private void PersistToProjectSettings(bool allowDeferral)
@@ -5093,70 +5157,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             return Mathf.Approximately(configuredQuantization, runtimeQuantization)
                 && configuredMaxEntries == runtimeMaxEntries
                 && _waitInstructionBufferUseLruEviction == runtimeUseLru;
-        }
-
-        private void ApplyWaitInstructionBufferDefaultsToAsset(bool applyToRuntime)
-        {
-            UnityHelpersBufferSettingsAsset asset = EnsureWaitInstructionBufferSettingsAsset();
-            if (asset == null)
-            {
-                return;
-            }
-
-            _waitInstructionBufferQuantizationStepSeconds = Mathf.Max(
-                0f,
-                _waitInstructionBufferQuantizationStepSeconds
-            );
-            _waitInstructionBufferMaxDistinctEntries = Mathf.Max(
-                0,
-                _waitInstructionBufferMaxDistinctEntries
-            );
-
-            using SerializedObject assetSerialized = new(asset);
-            SerializedProperty applyOnLoadProperty = assetSerialized.FindProperty(
-                UnityHelpersBufferSettingsAsset.ApplyOnLoadPropertyName
-            );
-            SerializedProperty quantizationProperty = assetSerialized.FindProperty(
-                UnityHelpersBufferSettingsAsset.QuantizationStepSecondsPropertyName
-            );
-            SerializedProperty maxEntriesProperty = assetSerialized.FindProperty(
-                UnityHelpersBufferSettingsAsset.MaxDistinctEntriesPropertyName
-            );
-            SerializedProperty useLruProperty = assetSerialized.FindProperty(
-                UnityHelpersBufferSettingsAsset.UseLruEvictionPropertyName
-            );
-
-            if (applyOnLoadProperty != null)
-            {
-                applyOnLoadProperty.boolValue = _waitInstructionBufferApplyOnLoad;
-            }
-
-            if (quantizationProperty != null)
-            {
-                quantizationProperty.floatValue = _waitInstructionBufferQuantizationStepSeconds;
-            }
-
-            if (maxEntriesProperty != null)
-            {
-                maxEntriesProperty.intValue = _waitInstructionBufferMaxDistinctEntries;
-            }
-
-            if (useLruProperty != null)
-            {
-                useLruProperty.boolValue = _waitInstructionBufferUseLruEviction;
-            }
-
-            bool assetChanged = assetSerialized.ApplyModifiedPropertiesWithoutUndo();
-            if (assetChanged)
-            {
-                EditorUtility.SetDirty(asset);
-                AssetDatabase.SaveAssets();
-            }
-
-            if (applyToRuntime)
-            {
-                asset.ApplyToBuffers();
-            }
         }
 
         public enum WButtonActionsPlacement

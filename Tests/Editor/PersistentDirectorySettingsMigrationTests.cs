@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Tests
     using System.Collections;
     using System.Collections.Generic;
     using System.IO;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
@@ -523,6 +524,60 @@ namespace WallstopStudios.UnityHelpers.Tests
             Assert.IsTrue(pathsB != null, "PathsB should not be null");
             Assert.AreEqual(1, pathsB.Length, "Should have one path for ToolB");
             Assert.AreEqual("Assets/PathB", pathsB[0].path, "PathB should be preserved from merge");
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MigrationWritesOnlyItsAssetAndKeepsSourcesUntilTheMergeIsSaved(bool readOnly)
+        {
+            const string unrelatedFolder = "Assets/Temp/PersistentDirectorySettingsMigrationTests";
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            string legacyPath = PersistentDirectorySettings.LegacyAssetPath;
+            EnsureFolderExists(PersistentDirectorySettings.TargetFolder);
+            EnsureFolderExists(PersistentDirectorySettings.LegacyFolder);
+            _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            EnsureFolder(unrelatedFolder);
+            PersistentDirectorySettings target =
+                ScriptableObject.CreateInstance<PersistentDirectorySettings>(); // UNH-SUPPRESS: Asset becomes persistent via CreateAsset below
+            AssetDatabase.CreateAsset(target, targetPath);
+            _createdAssets.Add(targetPath);
+            PersistentDirectorySettings legacy =
+                ScriptableObject.CreateInstance<PersistentDirectorySettings>(); // UNH-SUPPRESS: Asset becomes persistent via CreateAsset below
+            legacy.RecordPath("ToolB", "ContextB", "Assets/PathB");
+            AssetDatabase.CreateAsset(legacy, legacyPath);
+            _createdAssets.Add(legacyPath);
+            byte[] savedTarget = File.ReadAllBytes(targetPath);
+
+            using UnrelatedDirtyClip unrelated = new(unrelatedFolder);
+            try
+            {
+                if (readOnly)
+                {
+                    File.SetAttributes(targetPath, FileAttributes.ReadOnly);
+                    LogAssert.Expect(
+                        LogType.Warning,
+                        new Regex("PersistentDirectorySettings.*read-only")
+                    );
+                }
+
+                PersistentDirectorySettings.RunMigration();
+            }
+            finally
+            {
+                File.SetAttributes(targetPath, FileAttributes.Normal);
+            }
+
+            unrelated.AssertUntouched();
+            Assert.AreEqual(readOnly, File.Exists(legacyPath));
+            if (readOnly)
+            {
+                CollectionAssert.AreEqual(savedTarget, File.ReadAllBytes(targetPath));
+                Assert.IsTrue(EditorUtility.IsDirty(target));
+            }
+            else
+            {
+                StringAssert.Contains("Assets/PathB", File.ReadAllText(targetPath));
+            }
         }
 
         [UnityTest]
