@@ -469,8 +469,8 @@ with `owner.StopCoroutine(job)`.
 
 Use `owner.StartUnscaledPeriodicJob` with the same arguments when the work belongs to a pause menu or
 other UI. Its jitter, `waitBefore` and intervals all use `Time.unscaledTimeAsDouble`, so
-`Time.timeScale` does not stop or slow it. Everything else matches `StartPeriodicJob`, and jobs with
-either clock can share one host.
+the job keeps running when other code sets `Time.timeScale` to 0. Everything else matches
+`StartPeriodicJob`, and jobs with either clock can share one host.
 
 <!-- doc-sample: compiles -->
 
@@ -481,12 +481,9 @@ using WallstopStudios.UnityHelpers.Core.Extension;
 public sealed class PauseMenu : MonoBehaviour
 {
     private Coroutine _refresh;
-    private float _timeScaleBeforePause = 1f;
 
     private void OnEnable()
     {
-        _timeScaleBeforePause = Time.timeScale;
-        Time.timeScale = 0f;
         _refresh = this.StartUnscaledPeriodicJob(RefreshControllerImages, 0.25f);
     }
 
@@ -497,8 +494,6 @@ public sealed class PauseMenu : MonoBehaviour
             StopCoroutine(_refresh);
             _refresh = null;
         }
-
-        Time.timeScale = _timeScaleBeforePause;
     }
 
     private void RefreshControllerImages()

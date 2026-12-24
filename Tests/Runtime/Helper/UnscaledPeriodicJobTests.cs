@@ -21,9 +21,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         private const double TimeoutSeconds = 5d;
         private const int MeasuredSteps = 64;
         private const int RecorderCapacity = 4096;
+        private const int JitterSamples = 8;
 
         private float _originalTimeScale;
         private byte[] _retained;
+        private ErrorContextLogHandler _errorContexts;
 
         private static long CountMarkerSamples(ProfilerMarker marker, Action step)
         {
@@ -102,6 +104,38 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             }
         }
 
+        private static PeriodicTickRecorder StartRecorded(
+            CoroutineHost host,
+            bool useJitter,
+            bool waitBefore
+        )
+        {
+            PeriodicTickRecorder recorder = new(Interval, useUnscaledTime: true);
+            Coroutine job = host.StartUnscaledPeriodicJob(
+                recorder.Tick,
+                Interval,
+                useJitter,
+                waitBefore
+            );
+            Assert.That(job != null, Is.True);
+            return recorder;
+        }
+
+        private static void AssertFirstTickWithin(
+            PeriodicTickRecorder recorder,
+            double startedAt,
+            double minimumDelay,
+            double maximumDelay
+        )
+        {
+            const double tolerance = 1e-6;
+            Assert.That(
+                recorder.FirstTickAt - startedAt,
+                Is.InRange(minimumDelay - tolerance, maximumDelay + tolerance),
+                recorder.ToString()
+            );
+        }
+
         [SetUp]
         public override void BaseSetUp()
         {
@@ -114,6 +148,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public override void TearDown()
         {
             Time.timeScale = _originalTimeScale;
+            if (_errorContexts != null)
+            {
+                Debug.unityLogger.logHandler = _errorContexts.Inner;
+                _errorContexts = null;
+            }
+
             base.TearDown();
         }
 
@@ -236,46 +276,42 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         {
             Time.timeScale = 0f;
             CoroutineHost host = CreateHost();
-            PeriodicTickRecorder immediate = new(Interval, useUnscaledTime: true);
-            PeriodicTickRecorder jittered = new(Interval, useUnscaledTime: true);
-            PeriodicTickRecorder waited = new(Interval, useUnscaledTime: true);
-            PeriodicTickRecorder waitedAndJittered = new(Interval, useUnscaledTime: true);
             double startedAt = Time.unscaledTimeAsDouble;
-            Coroutine immediateJob = host.StartUnscaledPeriodicJob(immediate.Tick, Interval);
-            Coroutine jitteredJob = host.StartUnscaledPeriodicJob(
-                jittered.Tick,
-                Interval,
-                useJitter: true
+            PeriodicTickRecorder immediate = StartRecorded(
+                host,
+                useJitter: false,
+                waitBefore: false
             );
-            Coroutine waitedJob = host.StartUnscaledPeriodicJob(
-                waited.Tick,
-                Interval,
-                waitBefore: true
-            );
-            Coroutine waitedAndJitteredJob = host.StartUnscaledPeriodicJob(
-                waitedAndJittered.Tick,
-                Interval,
-                useJitter: true,
-                waitBefore: true
-            );
-            Assert.That(immediateJob != null && jitteredJob != null, Is.True);
-            Assert.That(waitedJob != null && waitedAndJitteredJob != null, Is.True);
+            PeriodicTickRecorder waited = StartRecorded(host, useJitter: false, waitBefore: true);
+            PeriodicTickRecorder[] recorders = new PeriodicTickRecorder[2 + 2 * JitterSamples];
+            recorders[0] = immediate;
+            recorders[1] = waited;
+            for (int index = 2; index < recorders.Length; index += 2)
+            {
+                recorders[index] = StartRecorded(host, useJitter: true, waitBefore: false);
+                recorders[index + 1] = StartRecorded(host, useJitter: true, waitBefore: true);
+            }
+
             Assert.That(immediate.Ticks, Is.EqualTo(1));
-            Assert.That(waited.Ticks, Is.Zero);
-            Assert.That(waitedAndJittered.Ticks, Is.Zero);
+            for (int index = 1; index < recorders.Length; ++index)
+            {
+                Assert.That(recorders[index].Ticks, Is.Zero, $"Job {index} ticked at startup.");
+            }
 
-            yield return WaitForTicks(2, immediate, jittered, waited, waitedAndJittered);
+            immediate.ObserveFrame();
+            yield return WaitForTicks(2, recorders);
 
-            const double tolerance = 1e-6;
-            Assert.That(
-                waited.FirstTickAt - startedAt,
-                Is.GreaterThanOrEqualTo(Interval - tolerance)
-            );
-            Assert.That(
-                waitedAndJittered.FirstTickAt - startedAt,
-                Is.GreaterThanOrEqualTo(Interval - tolerance)
-            );
-            AssertKeptInterval(immediate, jittered, waited, waitedAndJittered);
+            double longestFrame = immediate.LongestObservedFrame;
+            double oneInterval = Interval + longestFrame;
+            double twoIntervals = 2d * Interval + longestFrame;
+            AssertFirstTickWithin(waited, startedAt, Interval, oneInterval);
+            for (int index = 2; index < recorders.Length; index += 2)
+            {
+                AssertFirstTickWithin(recorders[index], startedAt, 0d, oneInterval);
+                AssertFirstTickWithin(recorders[index + 1], startedAt, Interval, twoIntervals);
+            }
+
+            AssertKeptInterval(recorders);
         }
 
         [UnityTest]
@@ -365,35 +401,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             UnityEngine.Object expectedContext = provideContext ? context : host;
             PeriodicTickRecorder recorder = new(Interval, useUnscaledTime: true);
             int successes = 0;
-            ErrorContextLogHandler handler = new(Debug.unityLogger.logHandler);
-            Debug.unityLogger.logHandler = handler;
-            try
-            {
-                Coroutine job = host.StartUnscaledPeriodicJob(
-                    () =>
+            _errorContexts = new ErrorContextLogHandler(Debug.unityLogger.logHandler);
+            Debug.unityLogger.logHandler = _errorContexts;
+            Coroutine job = host.StartUnscaledPeriodicJob(
+                () =>
+                {
+                    recorder.Tick();
+                    if (recorder.Ticks == 1)
                     {
-                        recorder.Tick();
-                        if (recorder.Ticks == 1)
-                        {
-                            throw new InvalidOperationException("Controlled unscaled failure");
-                        }
+                        throw new InvalidOperationException("Controlled unscaled failure");
+                    }
 
-                        ++successes;
-                    },
-                    Interval,
-                    context: provideContext ? context : null
-                );
-                Assert.That(job != null, Is.True);
-                yield return WaitForTicks(2, recorder);
-            }
-            finally
-            {
-                Debug.unityLogger.logHandler = handler.Inner;
-            }
+                    ++successes;
+                },
+                Interval,
+                context: provideContext ? context : null
+            );
+            Assert.That(job != null, Is.True);
+            yield return WaitForTicks(2, recorder);
 
             Assert.That(successes, Is.GreaterThanOrEqualTo(2));
-            Assert.That(handler.ErrorContexts.Count, Is.EqualTo(1));
-            Assert.That(handler.ErrorContexts[0] == expectedContext, Is.True);
+            Assert.That(_errorContexts.ErrorContexts.Count, Is.EqualTo(1));
+            Assert.That(_errorContexts.ErrorContexts[0] == expectedContext, Is.True);
             AssertKeptInterval(recorder);
         }
 

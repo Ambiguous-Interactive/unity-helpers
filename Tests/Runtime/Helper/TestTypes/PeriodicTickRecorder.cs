@@ -16,6 +16,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         internal double FirstTickAt { get; private set; } = double.NaN;
         internal double ShortestGap { get; private set; } = double.PositiveInfinity;
         internal double LongestGap { get; private set; }
+        internal double LongestObservedFrame { get; private set; }
         internal bool KeptItsInterval =>
             SameFrameTicks == 0 && MissedFrames == 0 && _interval - ToleranceSeconds <= ShortestGap;
 
@@ -80,7 +81,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 ++MissedFrames;
             }
 
-            _previousFrameAt = Now;
+            double now = Now;
+            if (!double.IsNegativeInfinity(_previousFrameAt))
+            {
+                LongestObservedFrame = Math.Max(LongestObservedFrame, now - _previousFrameAt);
+            }
+
+            _previousFrameAt = now;
         }
     }
 }
