@@ -122,6 +122,9 @@ jobs:
 
   benchmarks:
     name: Benchmarks 6000.6.0f1 playmode
+    permissions:
+      contents: read
+      actions: read
     needs:
       - matrix-config
       - runner-preflight
@@ -193,6 +196,7 @@ jobs:
           lock-name: wallstop-organization-builds
           holder-id-suffix: 6000.6.0f1-playmode
           runner-id: ${{ runner.name }}
+          github-token: ${{ github.token }}
           timeout-minutes: "300"
         env:
           BUILD_LOCK_APP_ID: ${{ secrets.BUILD_LOCK_APP_ID }}
