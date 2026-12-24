@@ -364,7 +364,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             AppendConversion(
                 builder,
                 plan,
-                "Returns the first declared member's label, falling back to the field name.",
+                "Returns the first declared label, falling back to the first declared name.",
                 "ToDisplayName",
                 displayLookup,
                 displayFallback

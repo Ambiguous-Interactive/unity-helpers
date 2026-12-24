@@ -40,7 +40,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         private static void VerifyName<T>(Func<T, string> convert, T value)
             where T : unmanaged, Enum
         {
-            Assert.That(convert(value), Is.EqualTo(value.ToString("G")), typeof(T).Name);
+            string name = convert(value);
+            Assert.That(name, Is.EqualTo(value.ToString("G")), typeof(T).Name);
+            Assert.That(
+                EnumNameCache<T>.TryParseWithFallback(name.AsSpan(), out T parsed),
+                Is.True,
+                name
+            );
+            Assert.That(parsed, Is.EqualTo(value), name);
         }
 
         [Test]
@@ -86,6 +93,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 Is.EqualTo(expected)
             );
             Assert.That(((GeneratedAliasFlags)bits).ToDisplayName(), Is.EqualTo(expected));
+        }
+
+        [Test]
+        public void AuthoredLabelsWinOverUnlabelledAliases()
+        {
+            Assert.That(RenamedValue.OldName.ToDisplayName(), Is.EqualTo("Nice"));
+            Assert.That(WideRenamedValue.OldName.ToDisplayName(), Is.EqualTo("Nice"));
+            Assert.That(RenamedFlags.OldName.ToDisplayName(), Is.EqualTo("Nice"));
+            Assert.That(((RenamedFlags)5).ToDisplayName(), Is.EqualTo("Nice, Wait"));
+            Assert.That(((WideRenamedFlags)5).ToDisplayName(), Is.EqualTo("Nice, Wait"));
         }
 
         [TestCase(0)]
@@ -228,6 +245,53 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         private enum EmptyValues { }
+
+        private enum RenamedValue
+        {
+            None = 0,
+            OldName = 1,
+
+            [EnumDisplayName("Nice")]
+            NewName = 1,
+        }
+
+        private enum WideRenamedValue
+        {
+            None = 0,
+            OldName = 1,
+
+            [EnumDisplayName("Nice")]
+            NewName = 1,
+
+            Far = 512,
+        }
+
+        [Flags]
+        private enum RenamedFlags
+        {
+            None = 0,
+
+            [EnumDisplayName(null)]
+            OldName = 1,
+
+            [EnumDisplayName("Nice")]
+            NewName = 1,
+
+            Wait = 4,
+        }
+
+        [Flags]
+        private enum WideRenamedFlags
+        {
+            None = 0,
+            OldName = 1,
+
+            [EnumDisplayName("Nice")]
+            NewName = 1,
+
+            Wait = 4,
+            Far = 512,
+        }
 
         [Flags]
         private enum SmallLabelFlags

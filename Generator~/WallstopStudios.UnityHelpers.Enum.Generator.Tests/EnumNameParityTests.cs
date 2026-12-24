@@ -193,7 +193,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             return new List<T>(samples);
         }
 
-        private static Dictionary<T, string> FirstDeclaredLabels<T>()
+        private static Dictionary<T, string> DeclaredLabels<T>()
             where T : unmanaged, Enum
         {
             Dictionary<T, string> labels = new();
@@ -201,9 +201,15 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             Array.Sort(fields, (left, right) => left.MetadataToken.CompareTo(right.MetadataToken));
             foreach (FieldInfo field in fields)
             {
-                EnumDisplayNameAttribute label =
-                    field.GetCustomAttribute<EnumDisplayNameAttribute>();
-                labels.TryAdd((T)field.GetValue(null), label?.DisplayName ?? field.Name);
+                string label = field.GetCustomAttribute<EnumDisplayNameAttribute>()?.DisplayName;
+                if (label != null)
+                {
+                    labels.TryAdd((T)field.GetValue(null), label);
+                }
+            }
+            foreach (FieldInfo field in fields)
+            {
+                labels.TryAdd((T)field.GetValue(null), field.Name);
             }
             return labels;
         }
@@ -225,7 +231,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                 Array.Reverse(displays);
             }
 
-            Dictionary<T, string> labels = FirstDeclaredLabels<T>();
+            Dictionary<T, string> labels = DeclaredLabels<T>();
             List<T> samples = Samples<T>();
             if (reversed)
             {
@@ -241,6 +247,12 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                     {
                         Assert.That(name(value), Is.EqualTo(runtime), "name of " + runtime);
                     }
+                    Assert.That(
+                        EnumNameCache<T>.TryParseWithFallback(runtime.AsSpan(), out T restored),
+                        Is.True,
+                        runtime
+                    );
+                    Assert.That(restored, Is.EqualTo(value), runtime);
 
                     string display = displays[0](value);
                     Assert.That(displays[1](value), Is.EqualTo(display), "label of " + runtime);
@@ -310,8 +322,8 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         [TestCase(ReversedAliasedFlags, 1UL, "Sprint")]
         [TestCase(ReversedAliasedFlags, 5UL, "Wait, Sprint")]
         [TestCase(ReversedAliasedFlags + ", Another = 512", 5UL, "Wait, Sprint")]
-        [TestCase(PartlyLabelledFlags, 5UL, "Walk, Wait")]
-        [TestCase(PartlyLabelledFlags + ", Another = 512", 5UL, "Walk, Wait")]
+        [TestCase(PartlyLabelledFlags, 5UL, "Sprint, Wait")]
+        [TestCase(PartlyLabelledFlags + ", Another = 512", 5UL, "Sprint, Wait")]
         public void FlagsLabelsUseExactMembersThenDeclaredCovers(
             string members,
             ulong value,
@@ -324,6 +336,49 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                 value,
                 expected
             );
+        }
+
+        [TestCase("Old = 1, [EnumDisplayName(\"Nice\")] New = 1", 1UL, "Nice")]
+        [TestCase("[EnumDisplayName(\"Nice\")] New = 1, Old = 1", 1UL, "Nice")]
+        [TestCase("Old = 1, New = 1", 1UL, "Old")]
+        [TestCase("New = 1, Old = 1", 1UL, "New")]
+        [TestCase(
+            "Old = 1, [EnumDisplayName(\"Go\")] Walk = 1, [EnumDisplayName(\"Sprint\")] Run = 1",
+            1UL,
+            "Go"
+        )]
+        [TestCase(
+            "[EnumDisplayName(\"Sprint\")] Run = 1, [EnumDisplayName(\"Go\")] Walk = 1, Old = 1",
+            1UL,
+            "Sprint"
+        )]
+        [TestCase(
+            "[EnumDisplayName(null)] Old = 1, [EnumDisplayName(\"Nice\")] New = 1",
+            1UL,
+            "Nice"
+        )]
+        [TestCase("[EnumDisplayName(null)] Old = 1, New = 1", 1UL, "Old")]
+        [TestCase("Old = 1, [EnumDisplayName(null)] New = 1", 1UL, "Old")]
+        [TestCase("Old = 1, [EnumDisplayName(\"\")] New = 1", 1UL, "")]
+        [TestCase("Off = 0, [EnumDisplayName(\"Nothing\")] Zero = 0, New = 1", 0UL, "Nothing")]
+        public void AnAuthoredLabelWinsOverUnlabelledAliases(
+            string members,
+            ulong value,
+            string expected
+        )
+        {
+            foreach (string prefix in new[] { "enum E { ", "[Flags] enum E { " })
+            {
+                foreach (string suffix in new[] { ", Wait = 4 }", ", Wait = 4, Far = 512 }" })
+                {
+                    byte[] image = Compile(prefix + members + suffix);
+                    Invoke(image, nameof(VerifyDisplay), value, expected);
+                    if (prefix.StartsWith("[Flags]", StringComparison.Ordinal) && value != 0)
+                    {
+                        Invoke(image, nameof(VerifyDisplay), value | 4, expected + ", Wait");
+                    }
+                }
+            }
         }
 
         [TestCase(AliasedFlags, "int", "int")]

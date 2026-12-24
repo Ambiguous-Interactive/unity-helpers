@@ -13,6 +13,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Obsolete("Reserved zero value.")]
         None = 0,
 
+        Stroll = 1,
+
         [EnumDisplayName("Go")]
         Walk = 1,
 
