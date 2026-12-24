@@ -367,18 +367,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         );
                     }
                 }
-
-                if (!dryRun && 0 < written.Count)
-                {
-                    try
-                    {
-                        AssetDatabase.SaveAssets();
-                    }
-                    catch (Exception error)
-                    {
-                        result.AddError($"Failed to save extracted assets: {error.Message}");
-                    }
-                }
             }
 
             return result;

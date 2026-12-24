@@ -172,6 +172,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// </summary>
         /// <remarks>
         /// Copy, delete, and reimport side effects cannot be fully reversed by Unity Undo.
+        /// Copying a clip that has no destination yet uses <see cref="AssetDatabase.CopyAsset"/>, which
+        /// also writes every other unsaved asset in the project. The other operations do not.
         /// Counts describe eligible operations during a preview and completed operations when applying.
         /// </remarks>
         public static Result Run(
@@ -329,7 +331,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     try
                     {
-                        AssetDatabase.SaveAssets();
                         AssetDatabaseBatchHelper.RefreshIfNotBatching();
                     }
                     catch (Exception exception)

@@ -96,6 +96,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+            List<Object> changedObjects = new();
             AssetDatabaseBatchScope batch = default;
             bool batchStarted = false;
             try
@@ -133,7 +134,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                     try
                     {
-                        if (ProcessAsset(path, replacements, applyChanges, result))
+                        if (ProcessAsset(path, replacements, applyChanges, result, changedObjects))
                         {
                             ++result.ModifiedAssets;
                         }
@@ -156,15 +157,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            if (applyChanges && 0 < result.ModifiedAssets)
+            foreach (Object changedObject in changedObjects)
             {
-                try
+                if (!ScopedAssetSave.TrySave(changedObject, out string saveError))
                 {
-                    AssetDatabase.SaveAssets();
-                }
-                catch (Exception error)
-                {
-                    result.AddError($"Failed to save changed assets: {error.Message}");
+                    result.AddError($"Failed to save changed assets: {saveError}");
                 }
             }
 
@@ -196,7 +193,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             string path,
             IReadOnlyDictionary<Sprite, Sprite> replacements,
             bool applyChanges,
-            SpriteReferenceReplacementResult result
+            SpriteReferenceReplacementResult result,
+            List<Object> changedObjects
         )
         {
             bool assetModified = false;
@@ -255,6 +253,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         Undo.FlushUndoRecordObjects();
                         assetModified = true;
                         EditorUtility.SetDirty(target);
+                        changedObjects.Add(target);
                     }
                 }
                 catch (Exception error)

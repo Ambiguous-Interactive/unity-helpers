@@ -6,9 +6,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 #if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
+    using System.IO;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Editor.Utils;
 
     /// <summary>
     /// Saves sprite frames to an existing animation clip without an editor window.
@@ -155,7 +157,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     AnimationUtility.SetObjectReferenceCurve(clip, binding, replacement);
                     clip.frameRate = framesPerSecond;
                     EditorUtility.SetDirty(clip);
-                    AssetDatabase.SaveAssets();
+                    if (!ScopedAssetSave.TrySave(clip, out string saveError))
+                    {
+                        throw new IOException(saveError);
+                    }
                 }
                 catch (Exception exception)
                 {
@@ -165,7 +170,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         AnimationUtility.SetObjectReferenceCurve(clip, binding, original);
                         clip.frameRate = originalFrameRate;
                         EditorUtility.SetDirty(clip);
-                        AssetDatabase.SaveAssets();
+                        if (!ScopedAssetSave.TrySave(clip, out string restoreError))
+                        {
+                            failure =
+                                $"{exception.Message} The original frames are back in memory but unsaved: {restoreError}";
+                        }
                     }
                     catch (Exception rollbackException)
                     {

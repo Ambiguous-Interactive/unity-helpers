@@ -2323,8 +2323,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             AnimationCreatorAPI.TryCreateAsset(
                                 data,
                                 out string finalPath,
-                                out string error,
-                                saveAssets: false
+                                out string error
                             )
                         )
                         {
@@ -2354,7 +2353,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     this.LogError($"Animation creation finished with errors. Check console.");
                 }
 
-                AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
             }
         }

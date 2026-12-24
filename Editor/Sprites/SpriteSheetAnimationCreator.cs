@@ -1440,8 +1440,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         definition.cycleOffset,
                         false,
                         out _,
-                        out string error,
-                        saveAssets: false
+                        out string error
                     )
                 )
                 {
@@ -1455,7 +1454,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (0 < createdCount)
             {
-                AssetDatabase.SaveAssets();
                 AssetDatabase.Refresh();
             }
 

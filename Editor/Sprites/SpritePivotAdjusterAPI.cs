@@ -312,7 +312,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                     try
                     {
-                        AssetDatabase.SaveAssets();
                         AssetDatabase.Refresh();
                     }
                     catch (Exception exception)

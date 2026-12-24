@@ -115,9 +115,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// </summary>
         /// <remarks>
         /// A preview returns the prospective path without creating folders or assets. Creating an
-        /// asset writes project files, which Unity Undo cannot fully reverse. When saving several
-        /// clips, pass <c>saveAssets: false</c> and save once after the batch. If saving fails after
-        /// creation, the created asset path remains in <c>assetPath</c>.
+        /// asset writes project files, which Unity Undo cannot fully reverse. Only the new clip is
+        /// saved. Pass <c>saveAssets: false</c> to edit the clip further before saving it yourself.
+        /// If saving fails after creation, the created asset path remains in <c>assetPath</c>.
         /// </remarks>
         public static bool TryCreate(
             string outputFolder,
@@ -297,9 +297,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         return false;
                     }
                     createdAsset = true;
-                    if (saveAssets)
+                    if (saveAssets && !ScopedAssetSave.TrySave(clip, out string saveError))
                     {
-                        AssetDatabase.SaveAssets();
+                        assetPath = plannedAssetPath;
+                        error =
+                            $"Animation asset was created at '{plannedAssetPath}', but saving failed: {saveError}";
+                        return false;
                     }
                     assetPath = plannedAssetPath;
                     error = null;

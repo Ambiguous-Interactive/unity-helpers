@@ -243,9 +243,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     return false;
                 }
                 createdAsset = true;
-                if (saveAssets)
+                if (saveAssets && !ScopedAssetSave.TrySave(clip, out string saveError))
                 {
-                    AssetDatabase.SaveAssets();
+                    error =
+                        $"Animation asset was created at '{finalPath}', but saving failed: {saveError}";
+                    assetPath = finalPath;
+                    return false;
                 }
                 error = null;
                 assetPath = finalPath;

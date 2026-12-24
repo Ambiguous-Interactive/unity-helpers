@@ -3227,8 +3227,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                 }
 
-                AssetDatabase.SaveAssets();
-
                 foreach (SpriteSheetEntry entry in needsReadable)
                 {
                     entry._texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
@@ -3331,8 +3329,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         entry._importer.SaveAndReimport();
                     }
                 }
-
-                AssetDatabase.SaveAssets();
 
                 foreach (SpriteSheetEntry entry in needsRestore)
                 {
