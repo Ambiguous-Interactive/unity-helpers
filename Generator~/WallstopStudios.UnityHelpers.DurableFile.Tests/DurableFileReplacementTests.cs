@@ -824,6 +824,133 @@ namespace WallstopStudios.UnityHelpers.DurableFile.Tests
             Assert.IsFalse(movedIntoOwnSidecar);
         }
 
+        [Platform("Linux")]
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RecoveryMoveRejectsSymbolicLinkInParentPath(bool aliasSource)
+        {
+            string realParent = Path.Combine(_directory, "real");
+            string aliasParent = Path.Combine(_directory, "alias");
+            Directory.CreateDirectory(realParent);
+            Directory.CreateSymbolicLink(aliasParent, realParent);
+            string journal = Path.Combine(realParent, "save.db-journal");
+            RealFile.WriteAllText(journal, "journal");
+
+            Assert.IsFalse(
+                DurableFile.TryMoveGroupForRecovery(
+                    Path.Combine(aliasSource ? aliasParent : realParent, "save.db"),
+                    Path.Combine(aliasSource ? realParent : aliasParent, "save.damaged"),
+                    new[] { "-journal" },
+                    out DurableFileRecoveryMove result,
+                    out Exception error
+                )
+            );
+
+            Assert.IsInstanceOf<IOException>(error);
+            StringAssert.Contains(aliasParent, error.Message);
+            Assert.IsTrue(result == default);
+            Assert.AreEqual("journal", RealFile.ReadAllText(journal));
+            CollectionAssert.AreEqual(new[] { journal }, Directory.GetFiles(realParent));
+        }
+
+        /// <summary>
+        /// A held gate leaves the write pending before control returns, so this needs no timing. Without
+        /// the gate the write meets the file lock and fails at once.
+        /// </summary>
+        [Test]
+        public async Task RecoveryMoveMakesWritersInThisProcessWait(
+            [Values("", "-journal")] string suffix,
+            [Values(false, true)] bool recoveryName
+        )
+        {
+            RealFile.WriteAllText(_source + "-journal", "journal");
+            string path = (recoveryName ? _destination : _source) + suffix;
+            Task<Exception> write = null;
+            bool waited = false;
+
+            Assert.IsTrue(
+                DurableFile.TryMoveGroupForRecovery(
+                    _source,
+                    _destination,
+                    new[] { "-journal" },
+                    (source, destination) =>
+                    {
+                        if (write == null)
+                        {
+                            write = DurableFile.WriteAllTextAsync(path, "later save").AsTask();
+                            waited = !write.IsCompleted;
+                        }
+                        RealFile.Move(source, destination);
+                    },
+                    out DurableFileRecoveryMove result,
+                    out Exception error
+                ),
+                error?.ToString()
+            );
+
+            Assert.AreEqual(2, result.MovedCount);
+            Exception writeError = await write;
+            Assert.IsTrue(writeError == null, writeError?.ToString());
+            Assert.IsTrue(waited);
+            Assert.AreEqual("later save", RealFile.ReadAllText(path));
+        }
+
+        /// <summary>A name that cannot be checked may hold a journal, so nothing returns beside it.</summary>
+        [Test]
+        public void RecoveryMoveStaysTogetherWhenAnOriginalNameCannotBeChecked()
+        {
+            string journal = _source + "-journal";
+            string log = _source + "-wal";
+            RealFile.WriteAllText(journal, "journal");
+            RealFile.WriteAllText(log, "log");
+            IOException failure = new("The move was denied.");
+            UnauthorizedAccessException denied = new("The check was denied.");
+            bool failed = false;
+            SimulatedFile.AfterMissingTextRead = path =>
+            {
+                if (failed && string.Equals(path, journal, StringComparison.Ordinal))
+                {
+                    throw denied;
+                }
+            };
+            void MoveFile(string source, string destination)
+            {
+                if (string.Equals(source, log, StringComparison.Ordinal))
+                {
+                    failed = true;
+                    throw failure;
+                }
+
+                RealFile.Move(source, destination);
+            }
+
+            Assert.IsFalse(
+                DurableFile.TryMoveGroupForRecovery(
+                    _source,
+                    _destination,
+                    new[] { "-journal", "-wal" },
+                    MoveFile,
+                    out DurableFileRecoveryMove result,
+                    out Exception error
+                )
+            );
+
+            Assert.IsInstanceOf<AggregateException>(error);
+            AggregateException aggregate = (AggregateException)error;
+            Assert.AreEqual(2, aggregate.InnerExceptions.Count);
+            Assert.AreSame(failure, aggregate.InnerExceptions[0]);
+            Assert.AreSame(denied, aggregate.InnerExceptions[1].InnerException);
+            Assert.AreEqual(2, result.MovedCount);
+            CollectionAssert.AreEqual(
+                new[] { _destination, _destination + "-journal" },
+                result.DisplacedPaths
+            );
+            Assert.IsFalse(RealFile.Exists(_source));
+            CollectionAssert.AreEqual(ReplacementBytes, RealFile.ReadAllBytes(_destination));
+            Assert.AreEqual("journal", RealFile.ReadAllText(_destination + "-journal"));
+            Assert.AreEqual("log", RealFile.ReadAllText(log));
+        }
+
         [TestCaseSource(nameof(UnsupportedCases))]
         public async Task UnsupportedReplacementPreservesPreviousBytes(
             string operation,

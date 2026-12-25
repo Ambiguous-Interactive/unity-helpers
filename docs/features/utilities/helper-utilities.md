@@ -1464,6 +1464,58 @@ access these files directly. Other processes can observe intermediate names duri
 A process interruption can leave the group partly moved. For crash-atomic publication of related
 data, put it in one file or use a transactional store.
 
+Use `DurableFile.TryMoveGroupForRecovery` to set a damaged save aside before you create a new one.
+It differs from `TryMoveWithSidecars` in two ways:
+
+- The database can be missing. The call moves exactly the files that exist. If none exist, it
+  succeeds and sets `result.GroupWasEmpty`, even when an earlier recovery already used the recovery
+  names.
+- After a failed move, the database goes back last, and only when every original name in the group
+  is free at the last check. If it cannot go back, the call returns any restored journals to their
+  recovery names. If one of them cannot move again, the group stays split.
+
+A program that ignores the locks can still create a journal after that last check. Stop every
+program that uses the database before you call this method. The path rules, locks and platform
+limits are otherwise the same.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+string[] sqliteSidecars = { "-journal", "-wal", "-shm" };
+bool setAside = DurableFile.TryMoveGroupForRecovery(
+    "/saves/save.db",
+    "/saves/save.damaged",
+    sqliteSidecars,
+    out DurableFileRecoveryMove result,
+    out Exception recoveryError
+);
+
+if (setAside)
+{
+    // None of the old files remain at their original names. Create the new save.db here.
+    Debug.Log($"Moved {result.MovedCount} files. Nothing to move: {result.GroupWasEmpty}.");
+}
+else if (result.DisplacedPaths.Count == 0)
+{
+    // Every file is still at its original name. Fix the cause, then try again.
+    Debug.LogError($"The save was not moved: {recoveryError}");
+}
+else
+{
+    // The group is split or stuck at the recovery names. Open neither database.
+    Debug.LogError($"Restore by hand: {string.Join(", ", result.DisplacedPaths)}. {recoveryError}");
+}
+```
+
+After a failure, `DisplacedPaths` lists the full path of each file that is at its recovery name, with
+the database first. Any other file of the group is still at its original name. A process or power interruption during
+the call can still split the group, and nothing repairs it on the next start
+([#1354](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1354)).
+
 An interrupted write can leave a unique sibling ending in `.tmp` (`DurableFile.TemporarySuffix`)
 and a `.tmp.lock` file. Reserve the lock name for `DurableFile`. The operating system releases
 ownership when the process stops. A later writer can reuse a leftover empty lock. Discard a

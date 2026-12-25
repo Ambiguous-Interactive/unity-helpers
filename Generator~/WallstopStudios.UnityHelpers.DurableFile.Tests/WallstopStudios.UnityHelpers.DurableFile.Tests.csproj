@@ -37,6 +37,14 @@
       Link="DurableFileOwnershipStream.cs"
     />
     <Compile
+      Include="../../Runtime/Core/Helper/DurableFileRecoveryMove.cs"
+      Link="DurableFileRecoveryMove.cs"
+    />
+    <Compile
+      Include="../../Tests/Runtime/Helper/DurableFileRecoveryMoveTests.cs"
+      Link="DurableFileRecoveryMoveTests.cs"
+    />
+    <Compile
       Include="../../Tests/Runtime/Helper/DurableFileSidecarMoveTests.cs"
       Link="DurableFileSidecarMoveTests.cs"
     />
