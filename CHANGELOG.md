@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix the Sprite Cropper losing a crop when two sprites with the same file name went to one output folder. The second one now fails with a message, and reference replacement no longer points both at one crop ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-cropper), [#1675](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1675)).
 - Fix `AnimationEventSaveAPI.TrySave` and the Animation Event Editor reporting success when the clip file could not be written, for example because it was read-only or locked ([guide](./docs/features/editor-tools/editor-tools-guide.md#animation-event-editor), [#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 - Fix sprite atlas configuration assets with the same output path replacing each other's atlas. All of them are now refused and named, and `TryCreateConfig` and **Create New Config** pick an unused output name. One failed configuration no longer stops the others ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-atlas-generator), [#1681](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1681)).
+- Fix the Animation Copier reporting an unchanged copy as changed when one of its curves has stepped keys ([guide](./docs/features/editor-tools/editor-tools-guide.md#animation-copier), [#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 
 ### Changed
 

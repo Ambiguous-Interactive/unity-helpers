@@ -797,17 +797,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             string secondPath = Path.Combine(sourceFolder, "Second.png").SanitizePath();
             Sprite first = CreateSprites(firstPath, "First")[0];
             Sprite second = CreateSprites(secondPath, "Second")[0];
+            Sprite kept = CreateSprites(
+                Path.Combine(sourceFolder, "Kept.png").SanitizePath(),
+                "Kept"
+            )[0];
             string source = Path.Combine(sourceFolder, "Clip.anim").SanitizePath();
             string destination = Path.Combine(destinationFolder, "Clip.anim").SanitizePath();
+            // The missing sprite comes first, so a later loaded one must not hide it.
             if (inEvent)
             {
-                CreateClipWithEvent(source, first);
-                CreateClipWithEvent(destination, sameSprite ? first : second);
+                CreateClipWithEvents(source, first, kept);
+                CreateClipWithEvents(destination, sameSprite ? first : second, kept);
             }
             else
             {
-                CreateClipWithSprites(source, first);
-                CreateClipWithSprites(destination, sameSprite ? first : second);
+                CreateClipWithSprites(source, first, kept);
+                CreateClipWithSprites(destination, sameSprite ? first : second, kept);
             }
             Assert.IsTrue(AssetDatabase.DeleteAsset(firstPath));
             Assert.IsTrue(AssetDatabase.DeleteAsset(secondPath));
@@ -1042,22 +1047,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             TrackAssetPath(relPath);
         }
 
-        private void CreateClipWithEvent(string relPath, Object reference)
+        private void CreateClipWithEvents(string relPath, params Object[] references)
         {
             EnsureFolder(Path.GetDirectoryName(relPath).SanitizePath());
             AnimationClip clip = new() { frameRate = 12f };
-            AnimationUtility.SetAnimationEvents(
-                clip,
-                new[]
+            int count = references.Length;
+            AnimationEvent[] events = new AnimationEvent[count];
+            for (int i = 0; i < count; ++i)
+            {
+                events[i] = new AnimationEvent
                 {
-                    new AnimationEvent { functionName = "Play" },
-                    new AnimationEvent
-                    {
-                        functionName = "Play",
-                        objectReferenceParameter = reference,
-                    },
-                }
-            );
+                    functionName = "Play",
+                    time = i / 12f,
+                    objectReferenceParameter = references[i],
+                };
+            }
+            AnimationUtility.SetAnimationEvents(clip, events);
             AssetDatabase.CreateAsset(clip, relPath);
             AssetDatabase.SaveAssets();
             TrackAssetPath(relPath);

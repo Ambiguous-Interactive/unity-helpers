@@ -5,22 +5,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 {
 #if UNITY_EDITOR
     using System;
-    using System.Collections.Generic;
     using UnityEditor;
     using UnityEngine;
-    using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
-    using WallstopStudios.UnityHelpers.Utils;
 
     internal static class AnimationClipContentComparer
     {
-        private const float ContentEqualityTolerance = 0f;
         private const string AdditivePosePath =
             "m_AnimationClipSettings.m_AdditiveReferencePoseClip";
-        private const string ObjectCurvesPath = "m_PPtrCurves";
 
-        private static readonly Comparison<EditorCurveBinding> BindingOrder =
-            CompareEditorCurveBinding;
+        private static readonly Comparison<EditorCurveBinding> BindingOrder = CompareBindings;
 
         /// <summary>
         /// Compares two loaded clips, including their curves, events, settings, and referenced assets,
@@ -34,342 +28,284 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             AnimationClip destClip
         )
         {
-            if (sourceClip == null || destClip == null)
+            if (
+                sourceClip == null
+                || destClip == null
+                || !IsSame(sourceClip.frameRate, destClip.frameRate)
+                || !IsSame(sourceClip.length, destClip.length)
+                || sourceClip.wrapMode != destClip.wrapMode
+                || sourceClip.isLooping != destClip.isLooping
+                || sourceClip.legacy != destClip.legacy
+                || !AreSettingsEqual(sourceClip, destClip)
+                || !AreFloatCurvesEqual(sourceClip, destClip)
+            )
             {
                 return false;
             }
 
-            if (!sourceClip.frameRate.Approximately(destClip.frameRate, ContentEqualityTolerance))
-            {
-                return false;
-            }
-            if (!sourceClip.length.Approximately(destClip.length, ContentEqualityTolerance))
-            {
-                return false;
-            }
-            if (sourceClip.wrapMode != destClip.wrapMode)
-            {
-                return false;
-            }
-            if (sourceClip.isLooping != destClip.isLooping)
-            {
-                return false;
-            }
-            if (sourceClip.legacy != destClip.legacy)
-            {
-                return false;
-            }
-
-            AnimationClipSettings sourceSettings = AnimationUtility.GetAnimationClipSettings(
-                sourceClip
-            );
-            AnimationClipSettings destSettings = AnimationUtility.GetAnimationClipSettings(
-                destClip
-            );
-            if (!AreAnimationClipSettingsEqual(sourceClip, destClip, sourceSettings, destSettings))
-            {
-                return false;
-            }
-
-            AnimationEvent[] sourceEvents = AnimationUtility.GetAnimationEvents(sourceClip);
-            AnimationEvent[] destEvents = AnimationUtility.GetAnimationEvents(destClip);
             bool eventsHoldNull = false;
-            if (
-                !AreAnimationEventsEqual(
-                    sourceClip,
-                    destClip,
-                    sourceEvents,
-                    destEvents,
-                    ref eventsHoldNull
-                )
-            )
-            {
-                return false;
-            }
-
-            EditorCurveBinding[] sourceFloatBindings = AnimationUtility.GetCurveBindings(
+            bool keyframesHoldNull = false;
+            EditorCurveBinding[] sourceBindings = AnimationUtility.GetObjectReferenceCurveBindings(
                 sourceClip
             );
-            EditorCurveBinding[] destFloatBindings = AnimationUtility.GetCurveBindings(destClip);
-            if (
-                !AreCurveBindingsEqual(sourceClip, destClip, sourceFloatBindings, destFloatBindings)
-            )
-            {
-                return false;
-            }
-
-            EditorCurveBinding[] sourceObjBindings =
-                AnimationUtility.GetObjectReferenceCurveBindings(sourceClip);
-            EditorCurveBinding[] destObjBindings = AnimationUtility.GetObjectReferenceCurveBindings(
+            EditorCurveBinding[] destBindings = AnimationUtility.GetObjectReferenceCurveBindings(
                 destClip
             );
-            bool keyframesHoldNull = false;
-            if (
-                !AreObjectReferenceCurveBindingsEqual(
+            return AreEventsEqual(sourceClip, destClip, ref eventsHoldNull)
+                && SortAndMatch(sourceBindings, destBindings)
+                && AreObjectCurvesEqual(sourceClip, destClip, sourceBindings, ref keyframesHoldNull)
+                && AreMissingReferencesEqual(
                     sourceClip,
                     destClip,
-                    sourceObjBindings,
-                    destObjBindings,
-                    ref keyframesHoldNull
-                )
-            )
-            {
-                return false;
-            }
-
-            return AreMissingReferencesEqual(
-                sourceClip,
-                destClip,
-                eventsHoldNull,
-                keyframesHoldNull ? -1 : sourceObjBindings.Length
-            );
+                    sourceBindings,
+                    eventsHoldNull,
+                    keyframesHoldNull
+                );
         }
 
-        private static bool AreAnimationClipSettingsEqual(
-            AnimationClip sourceClip,
-            AnimationClip destClip,
-            AnimationClipSettings a,
-            AnimationClipSettings b
-        )
+        private static bool AreSettingsEqual(AnimationClip sourceClip, AnimationClip destClip)
         {
-            if (a.loopTime != b.loopTime)
-            {
-                return false;
-            }
-            if (a.loopBlend != b.loopBlend)
-            {
-                return false;
-            }
-            if (!a.cycleOffset.Approximately(b.cycleOffset, ContentEqualityTolerance))
-            {
-                return false;
-            }
-            if (a.keepOriginalOrientation != b.keepOriginalOrientation)
-            {
-                return false;
-            }
-            if (a.keepOriginalPositionXZ != b.keepOriginalPositionXZ)
-            {
-                return false;
-            }
-            if (a.keepOriginalPositionY != b.keepOriginalPositionY)
-            {
-                return false;
-            }
-            if (a.heightFromFeet != b.heightFromFeet)
-            {
-                return false;
-            }
-            if (a.mirror != b.mirror)
-            {
-                return false;
-            }
-            if (!a.startTime.Approximately(b.startTime, ContentEqualityTolerance))
-            {
-                return false;
-            }
-            if (!a.stopTime.Approximately(b.stopTime, ContentEqualityTolerance))
-            {
-                return false;
-            }
-            if (a.loopBlendOrientation != b.loopBlendOrientation)
-            {
-                return false;
-            }
-            if (a.loopBlendPositionXZ != b.loopBlendPositionXZ)
-            {
-                return false;
-            }
-            if (a.loopBlendPositionY != b.loopBlendPositionY)
-            {
-                return false;
-            }
-            if (!a.level.Approximately(b.level, ContentEqualityTolerance))
-            {
-                return false;
-            }
-            if (!a.orientationOffsetY.Approximately(b.orientationOffsetY, ContentEqualityTolerance))
-            {
-                return false;
-            }
-            if (a.hasAdditiveReferencePose != b.hasAdditiveReferencePose)
-            {
-                return false;
-            }
-            if (
-                !a.additiveReferencePoseTime.Approximately(
-                    b.additiveReferencePoseTime,
-                    ContentEqualityTolerance
-                )
-            )
-            {
-                return false;
-            }
-            return AreObjectReferencesEqual(
-                sourceClip,
-                destClip,
-                a.additiveReferencePoseClip,
-                b.additiveReferencePoseClip
-            );
+            AnimationClipSettings a = AnimationUtility.GetAnimationClipSettings(sourceClip);
+            AnimationClipSettings b = AnimationUtility.GetAnimationClipSettings(destClip);
+            return a.loopTime == b.loopTime
+                && a.loopBlend == b.loopBlend
+                && a.loopBlendOrientation == b.loopBlendOrientation
+                && a.loopBlendPositionXZ == b.loopBlendPositionXZ
+                && a.loopBlendPositionY == b.loopBlendPositionY
+                && a.keepOriginalOrientation == b.keepOriginalOrientation
+                && a.keepOriginalPositionXZ == b.keepOriginalPositionXZ
+                && a.keepOriginalPositionY == b.keepOriginalPositionY
+                && a.heightFromFeet == b.heightFromFeet
+                && a.mirror == b.mirror
+                && a.hasAdditiveReferencePose == b.hasAdditiveReferencePose
+                && IsSame(a.cycleOffset, b.cycleOffset)
+                && IsSame(a.startTime, b.startTime)
+                && IsSame(a.stopTime, b.stopTime)
+                && IsSame(a.level, b.level)
+                && IsSame(a.orientationOffsetY, b.orientationOffsetY)
+                && IsSame(a.additiveReferencePoseTime, b.additiveReferencePoseTime)
+                && IsSameReference(
+                    sourceClip,
+                    destClip,
+                    a.additiveReferencePoseClip,
+                    b.additiveReferencePoseClip
+                );
         }
 
-        private static bool AreAnimationEventsEqual(
+        private static bool AreEventsEqual(
             AnimationClip sourceClip,
             AnimationClip destClip,
-            AnimationEvent[] a,
-            AnimationEvent[] b,
             ref bool holdsNull
         )
         {
-            if (a == null && b == null)
-            {
-                return true;
-            }
-            if (a == null || b == null)
-            {
-                return false;
-            }
-            if (a.Length != b.Length)
+            AnimationEvent[] source = AnimationUtility.GetAnimationEvents(sourceClip);
+            AnimationEvent[] dest = AnimationUtility.GetAnimationEvents(destClip);
+            int count = source.Length;
+            if (count != dest.Length)
             {
                 return false;
             }
-            int aLength = a.Length;
-            for (int i = 0; i < aLength; ++i)
+            for (int i = 0; i < count; ++i)
             {
-                AnimationEvent evtA = a[i];
-                AnimationEvent evtB = b[i];
-                if (!evtA.time.Approximately(evtB.time, ContentEqualityTolerance))
-                {
-                    return false;
-                }
-                if (!string.Equals(evtA.functionName, evtB.functionName, StringComparison.Ordinal))
-                {
-                    return false;
-                }
+                AnimationEvent a = source[i];
+                AnimationEvent b = dest[i];
                 if (
-                    !evtA.floatParameter.Approximately(
-                        evtB.floatParameter,
-                        ContentEqualityTolerance
-                    )
-                )
-                {
-                    return false;
-                }
-                if (evtA.intParameter != evtB.intParameter)
-                {
-                    return false;
-                }
-                if (evtA.messageOptions != evtB.messageOptions)
-                {
-                    return false;
-                }
-                if (
-                    !string.Equals(
-                        evtA.stringParameter,
-                        evtB.stringParameter,
+                    !IsSame(a.time, b.time)
+                    || !string.Equals(a.functionName, b.functionName, StringComparison.Ordinal)
+                    || !IsSame(a.floatParameter, b.floatParameter)
+                    || a.intParameter != b.intParameter
+                    || a.messageOptions != b.messageOptions
+                    || !string.Equals(
+                        a.stringParameter,
+                        b.stringParameter,
                         StringComparison.Ordinal
                     )
-                )
-                {
-                    return false;
-                }
-                if (
-                    !AreObjectReferencesEqual(
+                    || !IsSameReference(
                         sourceClip,
                         destClip,
-                        evtA.objectReferenceParameter,
-                        evtB.objectReferenceParameter
+                        a.objectReferenceParameter,
+                        b.objectReferenceParameter
                     )
                 )
                 {
                     return false;
                 }
-                holdsNull = holdsNull || evtA.objectReferenceParameter == null;
+                holdsNull = holdsNull || a.objectReferenceParameter == null;
+            }
+            return true;
+        }
+
+        private static bool AreFloatCurvesEqual(AnimationClip sourceClip, AnimationClip destClip)
+        {
+            EditorCurveBinding[] bindings = AnimationUtility.GetCurveBindings(sourceClip);
+            if (!SortAndMatch(bindings, AnimationUtility.GetCurveBindings(destClip)))
+            {
+                return false;
+            }
+            foreach (EditorCurveBinding binding in bindings)
+            {
+                if (
+                    !AreCurvesEqual(
+                        AnimationUtility.GetEditorCurve(sourceClip, binding),
+                        AnimationUtility.GetEditorCurve(destClip, binding)
+                    )
+                )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool AreCurvesEqual(AnimationCurve source, AnimationCurve dest)
+        {
+            if (
+                source == null
+                || dest == null
+                || source.preWrapMode != dest.preWrapMode
+                || source.postWrapMode != dest.postWrapMode
+            )
+            {
+                return false;
+            }
+            int count = source.length;
+            if (count != dest.length)
+            {
+                return false;
+            }
+            for (int i = 0; i < count; ++i)
+            {
+                Keyframe a = source[i];
+                Keyframe b = dest[i];
+                if (
+                    !IsSame(a.time, b.time)
+                    || !IsSame(a.value, b.value)
+                    || !IsSame(a.inTangent, b.inTangent)
+                    || !IsSame(a.outTangent, b.outTangent)
+                    || !IsSame(a.inWeight, b.inWeight)
+                    || !IsSame(a.outWeight, b.outWeight)
+                    || a.weightedMode != b.weightedMode
+                )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool AreObjectCurvesEqual(
+            AnimationClip sourceClip,
+            AnimationClip destClip,
+            EditorCurveBinding[] bindings,
+            ref bool holdsNull
+        )
+        {
+            foreach (EditorCurveBinding binding in bindings)
+            {
+                ObjectReferenceKeyframe[] source = AnimationUtility.GetObjectReferenceCurve(
+                    sourceClip,
+                    binding
+                );
+                ObjectReferenceKeyframe[] dest = AnimationUtility.GetObjectReferenceCurve(
+                    destClip,
+                    binding
+                );
+                if (source == null || dest == null)
+                {
+                    return false;
+                }
+                int count = source.Length;
+                if (count != dest.Length)
+                {
+                    return false;
+                }
+                for (int i = 0; i < count; ++i)
+                {
+                    ObjectReferenceKeyframe a = source[i];
+                    ObjectReferenceKeyframe b = dest[i];
+                    if (
+                        !IsSame(a.time, b.time)
+                        || !IsSameReference(sourceClip, destClip, a.value, b.value)
+                    )
+                    {
+                        return false;
+                    }
+                    holdsNull = holdsNull || a.value == null;
+                }
             }
             return true;
         }
 
         /*
-            Sprites of one sheet share an asset path, and files in different folders share a name, so
-            only object identity proves that two clips use the same reference. A copy of a clip that
-            refers to itself refers to the copy, and a copy that refers to its source would lose that
-            reference with the source.
-        */
-        private static bool AreObjectReferencesEqual(
-            AnimationClip sourceClip,
-            AnimationClip destClip,
-            UnityEngine.Object a,
-            UnityEngine.Object b
-        )
-        {
-            return a == sourceClip ? b == destClip : a == b;
-        }
-
-        /*
             Every missing asset loads as null, so only the stored identity tells two of them apart. The
             loaded references are equal here, so events and keyframes need a second look only when one of
-            them is null, or when Unity did not list every stored curve.
+            them is null.
         */
         private static bool AreMissingReferencesEqual(
             AnimationClip sourceClip,
             AnimationClip destClip,
+            EditorCurveBinding[] bindings,
             bool eventsHoldNull,
-            int curvesWithoutNull
+            bool keyframesHoldNull
         )
         {
             using SerializedObject source = new(sourceClip);
             using SerializedObject dest = new(destClip);
             using SerializedProperty sourcePose = source.FindProperty(AdditivePosePath);
             using SerializedProperty destPose = dest.FindProperty(AdditivePosePath);
+            using SerializedProperty sourceEvents = source.FindProperty("m_Events");
+            using SerializedProperty destEvents = dest.FindProperty("m_Events");
+            using SerializedProperty sourceCurves = source.FindProperty("m_PPtrCurves");
+            using SerializedProperty destCurves = dest.FindProperty("m_PPtrCurves");
             if (
                 sourcePose == null
                 || destPose == null
-                || GetMissingId(sourcePose) != GetMissingId(destPose)
+                || sourceEvents == null
+                || destEvents == null
+                || sourceCurves == null
+                || destCurves == null
             )
             {
                 return false;
             }
 
-            if (eventsHoldNull && !AreMissingEventReferencesEqual(source, dest))
-            {
-                return false;
-            }
-
-            using SerializedProperty sourceCurves = source.FindProperty(ObjectCurvesPath);
-            using SerializedProperty destCurves = dest.FindProperty(ObjectCurvesPath);
-            if (sourceCurves == null || destCurves == null)
-            {
-                return false;
-            }
-
-            return (
-                    sourceCurves.arraySize == curvesWithoutNull
-                    && destCurves.arraySize == curvesWithoutNull
-                ) || AreMissingKeyframeReferencesEqual(sourceCurves, destCurves);
+            // A stored curve without a binding was not compared, so it may differ.
+            int curveCount = bindings.Length;
+            return sourceCurves.arraySize == curveCount
+                && destCurves.arraySize == curveCount
+                && GetMissingId(sourcePose) == GetMissingId(destPose)
+                && (
+                    !eventsHoldNull
+                    || AreMissingIdsEqual(
+                        sourceEvents,
+                        destEvents,
+                        "objectReferenceParameter",
+                        true
+                    )
+                )
+                && (
+                    !keyframesHoldNull
+                    || AreMissingKeyframesEqual(sourceCurves, destCurves, !SharesOwner(bindings))
+                );
         }
 
-        private static bool AreMissingEventReferencesEqual(
-            SerializedObject source,
-            SerializedObject dest
+        private static bool AreMissingKeyframesEqual(
+            SerializedProperty sourceCurves,
+            SerializedProperty destCurves,
+            bool ownersAreUnique
         )
         {
-            using SerializedProperty sourceEvents = source.FindProperty("m_Events");
-            using SerializedProperty destEvents = dest.FindProperty("m_Events");
-            if (sourceEvents == null || destEvents == null)
-            {
-                return false;
-            }
-
-            int count = sourceEvents.arraySize;
-            if (count != destEvents.arraySize)
-            {
-                return false;
-            }
+            int count = sourceCurves.arraySize;
             for (int i = 0; i < count; ++i)
             {
+                using SerializedProperty source = sourceCurves.GetArrayElementAtIndex(i);
+                using SerializedProperty dest = destCurves.GetArrayElementAtIndex(i);
+                using SerializedProperty sourceKeyframes = source.FindPropertyRelative("curve");
+                using SerializedProperty destKeyframes = dest.FindPropertyRelative("curve");
                 if (
-                    GetMissingId(sourceEvents, i, "objectReferenceParameter")
-                    != GetMissingId(destEvents, i, "objectReferenceParameter")
+                    !IsSameText(source, dest, "path")
+                    || !IsSameText(source, dest, "attribute")
+                    || !AreMissingIdsEqual(sourceKeyframes, destKeyframes, "value", ownersAreUnique)
                 )
                 {
                     return false;
@@ -378,80 +314,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return true;
         }
 
-        private static bool AreMissingKeyframeReferencesEqual(
-            SerializedProperty sourceCurves,
-            SerializedProperty destCurves
+        private static bool AreMissingIdsEqual(
+            SerializedProperty source,
+            SerializedProperty dest,
+            string referenceName,
+            bool ownerIsKnown
         )
         {
-            using PooledResource<List<(string, string, int, ulong)>> sourceLease = Buffers<(
-                string,
-                string,
-                int,
-                ulong
-            )>.List.Get(out List<(string, string, int, ulong)> source);
-            using PooledResource<List<(string, string, int, ulong)>> destLease = Buffers<(
-                string,
-                string,
-                int,
-                ulong
-            )>.List.Get(out List<(string, string, int, ulong)> dest);
-            if (
-                !TryFindMissingKeyframes(sourceCurves, source)
-                || !TryFindMissingKeyframes(destCurves, dest)
-            )
-            {
-                return false;
-            }
-
-            int count = source.Count;
-            if (count != dest.Count)
+            int count = source.arraySize;
+            if (count != dest.arraySize)
             {
                 return false;
             }
             for (int i = 0; i < count; ++i)
             {
-                if (!source[i].Equals(dest[i]))
+                ulong id = GetMissingId(source, i, referenceName);
+                if (id != GetMissingId(dest, i, referenceName) || (id != 0 && !ownerIsKnown))
                 {
                     return false;
                 }
             }
             return true;
-        }
-
-        private static bool TryFindMissingKeyframes(
-            SerializedProperty curves,
-            List<(string path, string attribute, int keyframe, ulong id)> missing
-        )
-        {
-            using PooledResource<HashSet<(string, string)>> ownerLease = Buffers<(
-                string,
-                string
-            )>.HashSet.Get(out HashSet<(string, string)> owners);
-            bool ownersAreUnique = true;
-            int curveCount = curves.arraySize;
-            for (int i = 0; i < curveCount; ++i)
-            {
-                using SerializedProperty curve = curves.GetArrayElementAtIndex(i);
-                using SerializedProperty path = curve.FindPropertyRelative("path");
-                using SerializedProperty attribute = curve.FindPropertyRelative("attribute");
-                using SerializedProperty keyframes = curve.FindPropertyRelative("curve");
-                (string path, string attribute) owner = (path.stringValue, attribute.stringValue);
-                ownersAreUnique = owners.Add(owner) && ownersAreUnique;
-                int keyframeCount = keyframes.arraySize;
-                for (int j = 0; j < keyframeCount; ++j)
-                {
-                    ulong id = GetMissingId(keyframes, j, "value");
-                    if (id != 0)
-                    {
-                        missing.Add((owner.path, owner.attribute, j, id));
-                    }
-                }
-            }
-            /*
-                Unity does not let a script read the component type of a curve here, so two components of
-                one object can share an owner. Nothing then shows which of them misses a reference.
-            */
-            return ownersAreUnique || missing.Count == 0;
         }
 
         private static ulong GetMissingId(SerializedProperty array, int index, string referenceName)
@@ -476,44 +359,49 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 #endif
         }
 
-        private static bool AreCurveBindingsEqual(
+        private static bool IsSameText(SerializedProperty a, SerializedProperty b, string name)
+        {
+            using SerializedProperty textA = a.FindPropertyRelative(name);
+            using SerializedProperty textB = b.FindPropertyRelative(name);
+            return string.Equals(textA.stringValue, textB.stringValue, StringComparison.Ordinal);
+        }
+
+        /*
+            Sprites of one sheet share an asset path, and files in different folders share a name, so
+            only object identity proves that two clips use the same reference. A copy of a clip that
+            refers to itself refers to the copy, and a copy that refers to its source would lose that
+            reference with the source.
+        */
+        private static bool IsSameReference(
             AnimationClip sourceClip,
             AnimationClip destClip,
-            EditorCurveBinding[] sourceBindings,
-            EditorCurveBinding[] destBindings
+            UnityEngine.Object a,
+            UnityEngine.Object b
         )
         {
-            if (sourceBindings == null && destBindings == null)
-            {
-                return true;
-            }
-            if (sourceBindings == null || destBindings == null)
+            return a == sourceClip ? b == destClip : a == b;
+        }
+
+        private static bool IsSame(float a, float b)
+        {
+            // Stepped keys have infinite tangents, which are never approximately equal.
+            return a.Equals(b) || a.Approximately(b, 0f);
+        }
+
+        /// <summary>Sorts both arrays and reports whether they hold the same bindings, each one once.</summary>
+        private static bool SortAndMatch(EditorCurveBinding[] source, EditorCurveBinding[] dest)
+        {
+            int count = source.Length;
+            if (count != dest.Length)
             {
                 return false;
             }
-            if (sourceBindings.Length != destBindings.Length)
+            Array.Sort(source, BindingOrder);
+            Array.Sort(dest, BindingOrder);
+            for (int i = 0; i < count; ++i)
             {
-                return false;
-            }
-
-            Array.Sort(sourceBindings, BindingOrder);
-            Array.Sort(destBindings, BindingOrder);
-
-            int sourceBindingsLength = sourceBindings.Length;
-            for (int i = 0; i < sourceBindingsLength; ++i)
-            {
-                EditorCurveBinding srcBinding = sourceBindings[i];
-                EditorCurveBinding dstBinding = destBindings[i];
-
-                if (!AreBindingsEqual(srcBinding, dstBinding))
-                {
-                    return false;
-                }
-
-                AnimationCurve srcCurve = AnimationUtility.GetEditorCurve(sourceClip, srcBinding);
-                AnimationCurve dstCurve = AnimationUtility.GetEditorCurve(destClip, dstBinding);
-
-                if (!AreAnimationCurvesEqual(srcCurve, dstCurve))
+                // Unity reads only the first of two curves with one binding.
+                if (source[i] != dest[i] || (0 < i && source[i] == source[i - 1]))
                 {
                     return false;
                 }
@@ -521,203 +409,33 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return true;
         }
 
-        private static bool AreObjectReferenceCurveBindingsEqual(
-            AnimationClip sourceClip,
-            AnimationClip destClip,
-            EditorCurveBinding[] sourceBindings,
-            EditorCurveBinding[] destBindings,
-            ref bool holdsNull
-        )
+        /*
+            Unity does not let a script read the component type of a stored curve, so two components of
+            one object can share an owner. Nothing then shows which of them misses a reference.
+        */
+        private static bool SharesOwner(EditorCurveBinding[] sorted)
         {
-            if (sourceBindings == null && destBindings == null)
+            int count = sorted.Length;
+            for (int i = 1; i < count; ++i)
             {
-                return true;
-            }
-            if (sourceBindings == null || destBindings == null)
-            {
-                return false;
-            }
-            if (sourceBindings.Length != destBindings.Length)
-            {
-                return false;
-            }
-
-            Array.Sort(sourceBindings, BindingOrder);
-            Array.Sort(destBindings, BindingOrder);
-
-            int sourceBindingsLength = sourceBindings.Length;
-            for (int i = 0; i < sourceBindingsLength; ++i)
-            {
-                EditorCurveBinding srcBinding = sourceBindings[i];
-                EditorCurveBinding dstBinding = destBindings[i];
-
-                if (!AreBindingsEqual(srcBinding, dstBinding))
+                if (CompareOwners(sorted[i - 1], sorted[i]) == 0)
                 {
-                    return false;
-                }
-
-                ObjectReferenceKeyframe[] srcKeyframes = AnimationUtility.GetObjectReferenceCurve(
-                    sourceClip,
-                    srcBinding
-                );
-                ObjectReferenceKeyframe[] dstKeyframes = AnimationUtility.GetObjectReferenceCurve(
-                    destClip,
-                    dstBinding
-                );
-
-                if (
-                    !AreObjectReferenceKeyframesEqual(
-                        sourceClip,
-                        destClip,
-                        srcKeyframes,
-                        dstKeyframes,
-                        ref holdsNull
-                    )
-                )
-                {
-                    return false;
+                    return true;
                 }
             }
-            return true;
+            return false;
         }
 
-        private static bool AreBindingsEqual(EditorCurveBinding a, EditorCurveBinding b)
+        private static int CompareBindings(EditorCurveBinding a, EditorCurveBinding b)
         {
-            if (!string.Equals(a.path, b.path, StringComparison.Ordinal))
-            {
-                return false;
-            }
-            if (!string.Equals(a.propertyName, b.propertyName, StringComparison.Ordinal))
-            {
-                return false;
-            }
-            if (a.type != b.type)
-            {
-                return false;
-            }
-            return true;
+            int owners = CompareOwners(a, b);
+            return owners != 0 ? owners : string.CompareOrdinal(a.type?.FullName, b.type?.FullName);
         }
 
-        private static int CompareEditorCurveBinding(EditorCurveBinding a, EditorCurveBinding b)
+        private static int CompareOwners(EditorCurveBinding a, EditorCurveBinding b)
         {
-            int pathCompare = string.Compare(a.path, b.path, StringComparison.Ordinal);
-            if (pathCompare != 0)
-            {
-                return pathCompare;
-            }
-            int propCompare = string.Compare(
-                a.propertyName,
-                b.propertyName,
-                StringComparison.Ordinal
-            );
-            if (propCompare != 0)
-            {
-                return propCompare;
-            }
-            return string.Compare(
-                a.type?.FullName ?? "",
-                b.type?.FullName ?? "",
-                StringComparison.Ordinal
-            );
-        }
-
-        private static bool AreAnimationCurvesEqual(AnimationCurve a, AnimationCurve b)
-        {
-            if (a == null && b == null)
-            {
-                return true;
-            }
-            if (a == null || b == null)
-            {
-                return false;
-            }
-            if (a.preWrapMode != b.preWrapMode)
-            {
-                return false;
-            }
-            if (a.postWrapMode != b.postWrapMode)
-            {
-                return false;
-            }
-            int keyCount = a.length;
-            if (keyCount != b.length)
-            {
-                return false;
-            }
-
-            for (int i = 0; i < keyCount; ++i)
-            {
-                Keyframe kA = a[i];
-                Keyframe kB = b[i];
-                if (!kA.time.Approximately(kB.time, ContentEqualityTolerance))
-                {
-                    return false;
-                }
-                if (!kA.value.Approximately(kB.value, ContentEqualityTolerance))
-                {
-                    return false;
-                }
-                if (!kA.inTangent.Approximately(kB.inTangent, ContentEqualityTolerance))
-                {
-                    return false;
-                }
-                if (!kA.outTangent.Approximately(kB.outTangent, ContentEqualityTolerance))
-                {
-                    return false;
-                }
-                if (!kA.inWeight.Approximately(kB.inWeight, ContentEqualityTolerance))
-                {
-                    return false;
-                }
-                if (!kA.outWeight.Approximately(kB.outWeight, ContentEqualityTolerance))
-                {
-                    return false;
-                }
-                if (kA.weightedMode != kB.weightedMode)
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-
-        private static bool AreObjectReferenceKeyframesEqual(
-            AnimationClip sourceClip,
-            AnimationClip destClip,
-            ObjectReferenceKeyframe[] a,
-            ObjectReferenceKeyframe[] b,
-            ref bool holdsNull
-        )
-        {
-            if (a == null && b == null)
-            {
-                return true;
-            }
-            if (a == null || b == null)
-            {
-                return false;
-            }
-            if (a.Length != b.Length)
-            {
-                return false;
-            }
-
-            int aLength = a.Length;
-            for (int i = 0; i < aLength; ++i)
-            {
-                ObjectReferenceKeyframe kA = a[i];
-                ObjectReferenceKeyframe kB = b[i];
-                if (!kA.time.Approximately(kB.time, ContentEqualityTolerance))
-                {
-                    return false;
-                }
-                if (!AreObjectReferencesEqual(sourceClip, destClip, kA.value, kB.value))
-                {
-                    return false;
-                }
-                holdsNull = holdsNull || kA.value == null;
-            }
-            return true;
+            int paths = string.CompareOrdinal(a.path, b.path);
+            return paths != 0 ? paths : string.CompareOrdinal(a.propertyName, b.propertyName);
         }
     }
 #endif
