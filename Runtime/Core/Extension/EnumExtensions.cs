@@ -347,32 +347,37 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             out ulong distinctBits
         )
         {
-            mask = 0;
+            ulong declared = 0;
             foreach (T value in values)
             {
                 if (!EnumNumericHelper<T>.TryConvertToUInt64(value, out ulong key))
                 {
+                    mask = 0;
                     distinctBits = 0;
                     return 0;
                 }
-                mask |= key;
+                declared |= key;
             }
 
             // A negative member also sets every bit above its own width. Those copies are not flags.
             T sample = default;
             ReadOnlySpan<T> single = MemoryMarshal.CreateReadOnlySpan(ref sample, 1);
             int width = 8 * MemoryMarshal.AsBytes(single).Length;
-            distinctBits = mask & (ulong.MaxValue >> (64 - width));
+            ulong distinct = declared & (ulong.MaxValue >> (64 - width));
 
             int count = 1;
-            for (ulong bits = distinctBits; bits != 0; bits &= bits - 1)
+            for (ulong bits = distinct; bits != 0; bits &= bits - 1)
             {
                 count <<= 1;
                 if (MaximumCombinations < count)
                 {
+                    mask = 0;
+                    distinctBits = 0;
                     return 0;
                 }
             }
+            mask = declared;
+            distinctBits = distinct;
             return count;
         }
 
