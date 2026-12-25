@@ -39,18 +39,29 @@ public class WeaponConfig : MonoBehaviour
 
 ![Toggling isRanged checkbox and fields appearing/disappearing](../../images/inspector/conditional/basic-conditional-usage.gif)
 
+> **Warning:** `[WShowIf(nameof(flag), true)]` shows the field while `flag` is **false**. A `bool` right
+> after the name is `inverse`, not the value to match.
+
+| You want the field to show while | Write                                    |
+| -------------------------------- | ---------------------------------------- |
+| `flag` is true                   | `[WShowIf(nameof(flag))]`                |
+| `flag` is false                  | `[WShowIf(nameof(flag), inverse: true)]` |
+
 ---
 
 ## Parameters
 
 ```csharp
-[WShowIf(
-    string conditionField,                    // Required: Field/property name to evaluate
-    WShowIfComparison comparison = Equal,     // Comparison operator
-    bool inverse = false,                     // Invert the result
-    params object[] expectedValues            // Expected values for equality checks
-)]
+[WShowIf(string conditionField, params object[] expectedValues)]
+[WShowIf(string conditionField, bool inverse, params object[] expectedValues)]
+[WShowIf(string conditionField, WShowIfComparison comparison, params object[] expectedValues)]
+[WShowIf(string conditionField, bool inverse, WShowIfComparison comparison, params object[] expectedValues)]
 ```
+
+- `conditionField`: the field, property or method to evaluate
+- `inverse`: `true` turns the result around
+- `comparison`: how to compare, `Equal` by default
+- `expectedValues`: the values to compare with
 
 `conditionField` must contain a nonblank member name; null, empty, or whitespace-only names
 throw `ArgumentException` when the attribute is constructed. Use `nameof` for direct members.

@@ -151,6 +151,11 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
         /// <summary>
         /// Configures a conditional visibility rule with explicit inversion for an inspector field.
         /// </summary>
+        /// <remarks>
+        /// The <c>bool</c> is not the value to match: <c>[WShowIf(nameof(flag), true)]</c> shows the field while
+        /// <c>flag</c> is <b>false</b>. Write <c>[WShowIf(nameof(flag))]</c> to show it while <c>flag</c> is true, and
+        /// <c>[WShowIf(nameof(flag), inverse: true)]</c> to show it while <c>flag</c> is false.
+        /// </remarks>
         /// <param name="conditionField">Nonblank name of the member used for evaluation, preserved exactly.</param>
         /// <param name="inverse">Set to <c>true</c> to flip the visibility result.</param>
         /// <param name="expectedValues">Optional explicit values that should evaluate as visible.</param>

@@ -666,6 +666,10 @@ public float value;
 public float value;
 ```
 
+> **Warning:** Do not carry a second `true` over. Odin's `[ShowIf("flag", true)]` shows the field while
+> `flag` is true, but `[WShowIf(nameof(flag), true)]` shows it while `flag` is false. Write
+> `[WShowIf(nameof(flag))]`.
+
 ### Enum Value Comparison
 
 **Odin:**
