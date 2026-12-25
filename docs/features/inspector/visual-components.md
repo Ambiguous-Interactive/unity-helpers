@@ -424,6 +424,64 @@ characterImage.Fps = 24f; // Speed up animation
 characterImage.Fps = 6f;  // Slow down animation
 ```
 
+### Releasing an Image
+
+A `LayeredImage` owns one composed texture per animation frame. Unity does not destroy those textures
+when the element leaves its panel, so call `Dispose()` when you no longer need the image. This view
+replaces its image without leaving old textures behind:
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using UnityEngine;
+using UnityEngine.UIElements;
+using WallstopStudios.UnityHelpers.Visuals;
+using WallstopStudios.UnityHelpers.Visuals.UIToolkit;
+
+public sealed class PortraitView : IDisposable
+{
+    private readonly VisualElement _host;
+    private LayeredImage _portrait;
+
+    public PortraitView(VisualElement host)
+    {
+        _host = host;
+    }
+
+    public void Show(AnimatedSpriteLayer[] layers)
+    {
+        Dispose();
+        _portrait = new LayeredImage(layers, Color.clear);
+        _host.Add(_portrait);
+    }
+
+    public void Dispose()
+    {
+        if (_portrait == null)
+        {
+            return;
+        }
+
+        _portrait.RemoveFromHierarchy();
+        _portrait.Dispose();
+        _portrait = null;
+    }
+}
+```
+
+- Call `Dispose()` on the main thread. A second call does nothing.
+- The source sprites and their textures are kept, and so is a background image you assigned yourself.
+- A disposed image can stay in its panel. It keeps its size, shows nothing and ignores `Update` and
+  `Fps`. It cannot draw its layers again, so create a new image to show them.
+- Do not keep using a composed texture that you read from the element's style. `Dispose()` destroys it.
+- Removing an image from its panel keeps its textures, so you can add the same image again later.
+- An editor window should dispose its images in `OnDisable`, which Unity also calls before it reloads
+  scripts.
+- If you drop an image without disposing it, its textures stay in memory until Unity unloads unused
+  assets. That usually happens when a new scene replaces the current one, or when you call
+  `Resources.UnloadUnusedAssets()`. Garbage collection alone does not free them.
+
 ### Visual Demo
 
 > **LayeredImage in Action**
@@ -558,6 +616,7 @@ does not bind material or generate vertices. Set **Shape** in the Inspector or a
 - **Profile on target hardware**: Mobile devices may struggle with 512×512+ composites
 - **Use manual updates** when syncing with non-UI systems (like gameplay state)
 - **Pre-render** if combinations are limited and performance is critical
+- **Dispose** each image you no longer need, because it [owns its textures](#releasing-an-image)
 
 ### EnhancedImage
 
@@ -584,7 +643,7 @@ A: No, all layers must have the same frame count. Pad shorter animations with du
 A: Check that sprite pivots are set correctly (usually center). LayeredImage respects sprite pivot points.
 
 **Q: Can I change layers at runtime?**
-A: Currently no, LayeredImage is immutable after construction. Create a new instance with updated layers.
+A: Currently no, LayeredImage is immutable after construction. Create a new instance with updated layers and [dispose the old one](#releasing-an-image).
 
 **Q: Performance impact vs pre-rendered sprites?**
 A: Compositing trades construction work and cached-texture memory for a smaller set of source sprites. Pre-rendered sprites avoid compositing work at runtime but use more memory/storage for every combination.

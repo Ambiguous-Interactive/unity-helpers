@@ -51,6 +51,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             );
         }
 
+        private static void AssertStopped(LayeredImage image)
+        {
+            Assert.IsTrue(image._selfUpdateItem == null);
+            Assert.IsTrue(image.style.backgroundImage.value.texture == null);
+        }
+
         [Test]
         public void ComputeTexturesWithNoLayersReturnsEmptyArray()
         {
@@ -287,6 +293,154 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
                 image.style.backgroundImage.value.texture,
                 "Expected panel detachment to stop self-update playback."
             );
+        }
+
+        [UnityTest]
+        public IEnumerator ReattachedImageStillDrawsWithoutDispose()
+        {
+            if (!Application.isPlaying)
+            {
+                Assert.Ignore("LayeredImage panel playback is covered in PlayMode.");
+            }
+
+            LayeredImage image = CreateLayeredImage(
+                new[] { CreateRgbLayer() },
+                Color.clear,
+                fps: 60f,
+                updatesSelf: true
+            );
+            Texture2D[] computed = VisualsTestHelpers.GetComputedTextures(image, _trackedObjects);
+            yield return AttachToRuntimePanel(image);
+            VisualElement root = image.parent;
+            yield return WaitUntilBackgroundIs(image, computed[1], "attached self-update");
+
+            image.RemoveFromHierarchy();
+            yield return null;
+            foreach (Texture2D texture in computed)
+            {
+                Assert.IsTrue(texture != null, "Detaching must keep the composed textures.");
+            }
+
+            root.Add(image);
+            yield return null;
+
+            Assert.IsTrue(image._selfUpdateItem != null);
+            yield return WaitUntilBackgroundIs(image, computed[2], "reattached self-update");
+            yield return WaitUntilBackgroundIs(image, computed[0], "reattached wrap");
+        }
+
+        [UnityTest]
+        public IEnumerator DisposeDuringPlaybackStopsItAndDestroysTheTextures()
+        {
+            if (!Application.isPlaying)
+            {
+                Assert.Ignore("LayeredImage panel playback is covered in PlayMode.");
+            }
+
+            AnimatedSpriteLayer layer = CreateRgbLayer();
+            LayeredImage image = CreateLayeredImage(
+                new[] { layer },
+                Color.clear,
+                fps: 60f,
+                updatesSelf: true
+            );
+            Texture2D[] computed = VisualsTestHelpers.GetComputedTextures(image, _trackedObjects);
+            yield return AttachToRuntimePanel(image);
+            VisualElement root = image.parent;
+            yield return WaitUntilBackgroundIs(image, computed[1], "attached self-update");
+
+            image.Dispose();
+            image.Dispose();
+
+            Assert.IsTrue(image._selfUpdateItem == null);
+            Assert.IsTrue(image.style.backgroundImage.value.texture == null);
+            foreach (Texture2D texture in computed)
+            {
+                yield return WaitUntilDestroyed(texture);
+                Assert.IsTrue(texture == null);
+            }
+
+            foreach (float fps in new[] { 30f, 0f, 60f, 60f })
+            {
+                image.Fps = fps;
+                image.Update(force: true);
+                yield return null;
+                AssertStopped(image);
+            }
+
+            image.RemoveFromHierarchy();
+            yield return null;
+            root.Add(image);
+            yield return null;
+            Assert.IsTrue(image.panel != null);
+            AssertStopped(image);
+
+            foreach (Sprite sprite in layer.frames)
+            {
+                Assert.IsTrue(sprite != null);
+                Assert.IsTrue(sprite.texture != null);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator DisposeInsideAScheduledCallbackStopsPlayback()
+        {
+            if (!Application.isPlaying)
+            {
+                Assert.Ignore("LayeredImage self-update scheduling is covered in PlayMode.");
+            }
+
+            LayeredImage image = CreateLayeredImage(
+                new[] { CreateRgbLayer() },
+                Color.clear,
+                fps: 60f,
+                updatesSelf: true
+            );
+            Texture2D[] computed = VisualsTestHelpers.GetComputedTextures(image, _trackedObjects);
+            yield return AttachToRuntimePanel(image);
+            bool disposed = false;
+            image.schedule.Execute(() =>
+            {
+                image.Update(force: true);
+                image.Dispose();
+                disposed = true;
+            });
+
+            for (int frame = 0; frame < 300 && !disposed; ++frame)
+            {
+                yield return null;
+            }
+
+            Assert.IsTrue(disposed, "The scheduled callback must run.");
+            foreach (Texture2D texture in computed)
+            {
+                yield return WaitUntilDestroyed(texture);
+                Assert.IsTrue(texture == null);
+            }
+
+            AssertStopped(image);
+        }
+
+        [UnityTest]
+        public IEnumerator DisposeBeforeAttachmentKeepsPlaybackOff()
+        {
+            if (!Application.isPlaying)
+            {
+                Assert.Ignore("LayeredImage panel playback is covered in PlayMode.");
+            }
+
+            LayeredImage image = CreateLayeredImage(
+                new[] { CreateRgbLayer() },
+                Color.clear,
+                fps: 60f,
+                updatesSelf: true
+            );
+            VisualsTestHelpers.GetComputedTextures(image, _trackedObjects);
+            image.Dispose();
+
+            yield return AttachToRuntimePanel(image);
+
+            AssertStopped(image);
         }
 
         [Test]
