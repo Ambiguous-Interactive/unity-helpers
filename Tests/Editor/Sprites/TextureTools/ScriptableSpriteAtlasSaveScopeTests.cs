@@ -331,16 +331,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             "Shared",
             TestName = "SharedOutput.BackslashSeparator"
         )]
-        [TestCase(
-            Root + "/../" + FolderName,
-            "Shared",
-            TestName = "SharedOutput.ParentSegmentInDirectory"
-        )]
-        [TestCase(
-            "Assets/Temp",
-            "./" + FolderName + "/Shared",
-            TestName = "SharedOutput.RelativeSegmentInName"
-        )]
         public void GenerateAllRefusesEveryConfigOfASharedOutput(string directory, string name)
         {
             ScriptableSpriteAtlas shared = CreateConfig("Shared");
@@ -372,6 +362,74 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.AreEqual(2, twin.spritesToPack.Count);
             Assert.IsFalse(File.Exists(AtlasPath("Twin")));
             _unrelated.AssertUntouched();
+        }
+
+        [TestCase(
+            Root + "/../" + FolderName,
+            "Shared",
+            TestName = "RejectedOutput.ParentSegmentInDirectory"
+        )]
+        [TestCase(
+            "Assets/Temp",
+            "./" + FolderName + "/Shared",
+            TestName = "RejectedOutput.RelativeSegmentInName"
+        )]
+        public void ConfigWithARejectedPathDoesNotBlockAValidConfig(string directory, string name)
+        {
+            CreateConfig("Shared");
+            ScriptableSpriteAtlas twin = CreateConfig("Twin");
+            twin.outputSpriteAtlasDirectory = directory;
+            twin.outputSpriteAtlasName = name;
+            AssertOwnsEveryRecipe(2);
+            LogAssert.Expect(LogType.Error, new Regex("'TwinConfig': Output atlas path"));
+
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.TryGenerateAll(out int changed));
+
+            Assert.AreEqual(1, changed);
+            AssertSavedAtlas("Shared", 4);
+        }
+
+        [TestCase("/Icon.png", 6, TestName = "FailedOutput.DirectoryIsAFile")]
+        [TestCase("", 300, TestName = "FailedOutput.NameIsTooLong")]
+        public void ConfigThatCannotBeWrittenIsNamedOnceAndDoesNotStopOtherConfigs(
+            string directory,
+            int nameLength
+        )
+        {
+            ScriptableSpriteAtlas broken = CreateConfig("Broken");
+            broken.outputSpriteAtlasDirectory = Root + directory;
+            broken.outputSpriteAtlasName = new string('n', nameLength);
+            CreateConfig("Usable");
+            AssertOwnsEveryRecipe(2);
+            // Unity logs its own errors for such paths, and their text depends on its version.
+            using EditorLogScope logs = new();
+            bool previousIgnore = LogAssert.ignoreFailingMessages;
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                Assert.IsFalse(ScriptableSpriteAtlasGenerator.TryGenerateAll(out int changed));
+                Assert.AreEqual(1, changed);
+            }
+            finally
+            {
+                LogAssert.ignoreFailingMessages = previousIgnore;
+            }
+
+            int namedErrors = 0;
+            foreach (EditorLogScope.LogRecord error in logs.Errors)
+            {
+                if (
+                    error.Condition.StartsWith(
+                        "'BrokenConfig': Failed",
+                        System.StringComparison.Ordinal
+                    )
+                )
+                {
+                    ++namedErrors;
+                }
+            }
+            Assert.AreEqual(1, namedErrors);
+            AssertSavedAtlas("Usable", 4);
         }
 
         [Test]
@@ -427,27 +485,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
-        public void RecipeBuiltInCodeDoesNotReplaceTheAtlasOfAConfigAsset()
+        public void CopyOfAConfigAssetStillUpdatesTheAtlas()
         {
-            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(CreateConfig("Owned")));
-            byte[] atlasBytes = File.ReadAllBytes(AtlasPath("Owned"));
-            ScriptableSpriteAtlas recipe = Track(
-                ScriptableObject.CreateInstance<ScriptableSpriteAtlas>()
-            );
-            recipe.name = "InMemory";
-            recipe.outputSpriteAtlasDirectory = Root;
-            recipe.outputSpriteAtlasName = "Owned";
-            LogAssert.Expect(
-                LogType.Error,
-                new Regex(
-                    "'InMemory': .*'InMemory' \\(not an asset\\), 'OwnedConfig' "
-                        + Regex.Escape($"({ConfigPath("Owned")})")
-                )
-            );
+            ScriptableSpriteAtlas owned = CreateConfig("Owned");
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(owned));
+            byte[] configBytes = File.ReadAllBytes(ConfigPath("Owned"));
+            ScriptableSpriteAtlas copy = Track(Object.Instantiate(owned));
+            copy.padding = 8;
 
-            Assert.IsFalse(ScriptableSpriteAtlasGenerator.Generate(recipe));
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(copy));
 
-            CollectionAssert.AreEqual(atlasBytes, File.ReadAllBytes(AtlasPath("Owned")));
+            AssertSavedAtlas("Owned", 8);
+            CollectionAssert.AreEqual(configBytes, File.ReadAllBytes(ConfigPath("Owned")));
+            List<string> differences = new();
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.TryFindDrift(copy, differences));
+            Assert.IsEmpty(differences);
         }
 
         [Test]
@@ -457,7 +509,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             unusable.outputSpriteAtlasName = "Un\0usable";
             ScriptableSpriteAtlas usable = CreateConfig("Usable");
             AssertOwnsEveryRecipe(2);
-            LogAssert.Expect(LogType.Error, new Regex("'UnusableConfig': Output atlas path"));
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex("'UnusableConfig': Output directory or file name has a character")
+            );
 
             Assert.IsFalse(ScriptableSpriteAtlasGenerator.TryGenerateAll(out int changed));
 

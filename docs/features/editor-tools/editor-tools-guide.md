@@ -1218,9 +1218,9 @@ to create a config at an explicit path outside an active asset batch. The parent
 the API refuses an occupied
 path at preflight. External writers are not locked out between that check and Unity asset creation.
 The window chooses a unique path before calling this API.
-The new config starts with an output name that no other config or file uses: `MyNewAtlas`, then
-`MyNewAtlas 1`, and so on. Configs from the **Create** menu and copies of a config keep the name they
-come with, so give each one its own output name.
+`TryCreateConfig`, and so the window, gives the new config an output name that no other config asset or
+file uses: `MyNewAtlas`, then `MyNewAtlas 1`, and so on. Configs from the **Create** menu and copies of
+a config asset keep the name they come with, so give each one its own output name.
 Creation writes an asset file, which Unity Undo cannot fully reverse. If finalization fails after
 creation, the returned config remains at that path for inspection.
 Call
@@ -1238,11 +1238,13 @@ whether every config was valid.
 `TryFindDrift(config, differences)` and fail if it returns `false` or adds any differences. It checks
 packables and generated settings without changing the atlas.
 
-Two configs cannot write one atlas. When configs have the same output file, every generate button and
-method refuses all of them: `Generate` and `TryGenerateAll` return `false`, the Console names each
-config, and neither the atlas nor the configs change. `TryGenerateAll` still generates the other
+Two configuration assets cannot write one atlas. When they have the same output file, every generate
+button and method refuses all of them: `Generate` and `TryGenerateAll` return `false`, the Console names
+each asset, and neither the atlas nor the assets change. `TryGenerateAll` still generates the other
 configs, and `TryFindDrift` reports the shared path as a difference. Paths that differ only in letter
-case, separators or relative segments count as the same file.
+case or separators count as the same file. A config that is not an asset, for example a copy that a
+build script makes to change one setting, is not compared and updates the atlas as before.
+An output path must be under `Assets`, and no folder or file name in it can start with a dot.
 
 To regenerate and pack in Unity batch
 mode, use `-executeMethod WallstopStudios.UnityHelpers.Editor.Sprites.ScriptableSpriteAtlasGenerator.GenerateAndPackAllForBatch`.

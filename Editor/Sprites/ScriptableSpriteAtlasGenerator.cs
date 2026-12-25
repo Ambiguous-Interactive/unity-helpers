@@ -174,18 +174,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <remarks>
         /// Only the configuration and its output atlas are written. If a write fails, the call logs an
         /// error naming the file and returns <c>false</c>. The asset stays dirty, so make the file writable
-        /// and call again. If another configuration in the project has the same output path, the call logs
-        /// an error naming each of them, writes nothing and returns <c>false</c>.
+        /// and call again. If another configuration asset has the same output path, the call logs an error
+        /// naming each of them, writes nothing and returns <c>false</c>. A configuration that is not an
+        /// asset, such as a copy with other settings, is not compared.
         /// </remarks>
         public static bool Generate(ScriptableSpriteAtlas config)
         {
-            if (!CanGenerate(config))
-            {
-                return false;
-            }
-
-            bool normalized = RemoveNullSprites(config);
-            (bool changed, bool succeeded) = GenerateCore(config);
+            (bool changed, bool normalized, bool succeeded) = GenerateOne(config);
             if (!succeeded)
             {
                 return false;
@@ -207,8 +202,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <remarks>
         /// Only the configurations and their output atlases are written. A failed write is logged, leaves
         /// that asset dirty and makes the call return <c>false</c>. Configurations that share one output
-        /// path are logged, not written, and also make the call return <c>false</c>. Other configurations
-        /// are still processed.
+        /// path are logged, not written, and also make the call return <c>false</c>. So does any other
+        /// failure of one configuration. Other configurations are still processed.
         /// </remarks>
         public static bool TryGenerateAll(out int changed)
         {
@@ -243,7 +238,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>Checks an atlas against its configuration without changing either asset.</summary>
-        /// <remarks>An output path that another configuration also uses is a difference, because one atlas cannot match both.</remarks>
+        /// <remarks>An output path that another configuration asset also uses is a difference, because one atlas cannot match both. A configuration that is not an asset is compared only with the atlas.</remarks>
         public static bool TryFindDrift(ScriptableSpriteAtlas config, List<string> differences)
         {
             if (differences == null)
@@ -251,21 +246,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return false;
             }
             differences.Clear();
-            if (!IsValid(config))
+            if (GetOutput(config) == null)
             {
-                differences.Add("Configuration or output path is missing.");
+                differences.Add(DescribeInvalidOutput(config));
                 return false;
             }
-            using PooledResource<List<ScriptableSpriteAtlas>> configLease =
-                Buffers<ScriptableSpriteAtlas>.List.Get(out List<ScriptableSpriteAtlas> configs);
-            using PooledResource<List<string>> outputLease = Buffers<string>.List.Get(
-                out List<string> outputs
-            );
-            FindProjectConfigs(configs);
-            FindOutputs(configs, outputs);
-            if (IsOutputShared(config, configs, outputs))
+            if (EditorUtility.IsPersistent(config))
             {
-                differences.Add(DescribeSharedOutput(config, configs, outputs));
+                using PooledResource<List<ScriptableSpriteAtlas>> configLease =
+                    Buffers<ScriptableSpriteAtlas>.List.Get(
+                        out List<ScriptableSpriteAtlas> configs
+                    );
+                using PooledResource<List<string>> outputLease = Buffers<string>.List.Get(
+                    out List<string> outputs
+                );
+                FindProjectConfigs(configs);
+                FindOutputs(configs, outputs);
+                if (IsOutputShared(config, configs, outputs))
+                {
+                    differences.Add(DescribeSharedOutput(config, configs, outputs));
+                }
             }
             AddAtlasDifferences(config, differences);
             return true;
@@ -289,13 +289,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         internal static bool GenerateWithoutRefresh(ScriptableSpriteAtlas config)
         {
-            if (!CanGenerate(config))
-            {
-                return false;
-            }
-            bool normalized = RemoveNullSprites(config);
-            (bool changed, bool succeeded) = GenerateCore(config);
+            (bool changed, bool normalized, bool succeeded) = GenerateOne(config);
             return succeeded && (changed || normalized);
+        }
+
+        internal static string DescribeInvalidOutput(ScriptableSpriteAtlas config)
+        {
+            if (config == null)
+            {
+                return "Sprite atlas configuration is missing.";
+            }
+            if (
+                string.IsNullOrWhiteSpace(config.outputSpriteAtlasDirectory)
+                || string.IsNullOrWhiteSpace(config.outputSpriteAtlasName)
+            )
+            {
+                return "Output directory and file name must be set to generate the atlas.";
+            }
+            string path = config.FullOutputPath;
+            return path == null
+                ? "Output directory or file name has a character that a path cannot contain."
+                : $"Output atlas path '{path}' must be under Assets/, and no folder or file name in it can start with a dot.";
         }
 
         private static ValueTuple<bool, int> GenerateEach(
@@ -321,19 +335,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     {
                         progress?.Invoke(config.name, index + 1, configCount);
                     }
-                    if (!CanGenerate(config, projectConfigs, projectOutputs))
-                    {
-                        succeeded = false;
-                        continue;
-                    }
-                    bool nullSpritesRemoved = RemoveNullSprites(config);
-                    normalized = normalized || nullSpritesRemoved;
-                    (bool coreChanged, bool coreSucceeded) = GenerateCore(config);
-                    if (!coreSucceeded)
-                    {
-                        succeeded = false;
-                    }
-                    if (coreChanged)
+                    (bool configChanged, bool configNormalized, bool configSucceeded) = GenerateOne(
+                        config,
+                        projectConfigs,
+                        projectOutputs
+                    );
+                    succeeded = succeeded && configSucceeded;
+                    normalized = normalized || configNormalized;
+                    if (configChanged)
                     {
                         ++generated;
                     }
@@ -344,6 +353,48 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 AssetDatabase.Refresh();
             }
             return (succeeded, generated);
+        }
+
+        private static ValueTuple<bool, bool, bool> GenerateOne(ScriptableSpriteAtlas config)
+        {
+            using PooledResource<List<ScriptableSpriteAtlas>> configLease =
+                Buffers<ScriptableSpriteAtlas>.List.Get(out List<ScriptableSpriteAtlas> configs);
+            using PooledResource<List<string>> outputLease = Buffers<string>.List.Get(
+                out List<string> outputs
+            );
+            if (GetOutput(config) != null && EditorUtility.IsPersistent(config))
+            {
+                FindProjectConfigs(configs);
+                FindOutputs(configs, outputs);
+            }
+            return GenerateOne(config, configs, outputs);
+        }
+
+        private static ValueTuple<bool, bool, bool> GenerateOne(
+            ScriptableSpriteAtlas config,
+            List<ScriptableSpriteAtlas> projectConfigs,
+            List<string> projectOutputs
+        )
+        {
+            bool normalized = false;
+            try
+            {
+                if (!CanGenerate(config, projectConfigs, projectOutputs))
+                {
+                    return (false, false, false);
+                }
+                normalized = RemoveNullSprites(config);
+                (bool changed, bool succeeded) = GenerateCore(config);
+                return (changed, normalized, succeeded);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogError(
+                    $"'{config.name}': Failed to generate Sprite Atlas at '{config.FullOutputPath}': {exception}",
+                    config
+                );
+                return (false, normalized, false);
+            }
         }
 
         private static void FindProjectConfigs(List<ScriptableSpriteAtlas> configs)
@@ -362,27 +413,40 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         {
             foreach (ScriptableSpriteAtlas config in configs)
             {
-                outputs.Add(GetOutputFile(config));
+                outputs.Add(GetOutput(config));
             }
         }
 
-        private static string GetOutputFile(ScriptableSpriteAtlas config)
+        private static string GetOutput(ScriptableSpriteAtlas config)
         {
+            string path = config == null ? null : config.FullOutputPath;
+            // Unity never imports a file or folder whose name starts with a dot.
             return
-                config != null
-                && DirectoryHelper.TryResolveAssetsPath(
-                    config.FullOutputPath,
-                    out string outputFile,
-                    out _
-                )
-                ? outputFile
+                path != null
+                && path.StartsWith("Assets/", StringComparison.Ordinal)
+                && !path.Contains("/.")
+                ? path
                 : null;
         }
 
         private static bool IsSameOutput(string left, string right)
         {
+            if (left == null || right == null)
+            {
+                return false;
+            }
             // Two spellings that differ only by case are one file on Windows and macOS.
-            return left != null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(left, right, StringComparison.OrdinalIgnoreCase)
+                || (
+                    left.AsSpan(left.LastIndexOf('/') + 1)
+                        .Equals(
+                            right.AsSpan(right.LastIndexOf('/') + 1),
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    && DirectoryHelper.TryResolveAssetsPath(left, out string leftFile, out _)
+                    && DirectoryHelper.TryResolveAssetsPath(right, out string rightFile, out _)
+                    && string.Equals(leftFile, rightFile, StringComparison.OrdinalIgnoreCase)
+                );
         }
 
         private static bool IsOutputShared(
@@ -391,11 +455,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             List<string> projectOutputs
         )
         {
-            string output = GetOutputFile(config);
+            string output = GetOutput(config);
             int projectCount = projectConfigs.Count;
             for (int index = 0; index < projectCount; ++index)
             {
-                if (IsSameOutput(projectOutputs[index], output) && projectConfigs[index] != config)
+                if (projectConfigs[index] != config && IsSameOutput(projectOutputs[index], output))
                 {
                     return true;
                 }
@@ -413,7 +477,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 out List<string> names
             );
             names.Add(DescribeConfig(config));
-            string output = GetOutputFile(config);
+            string output = GetOutput(config);
             int projectCount = projectConfigs.Count;
             for (int index = 0; index < projectCount; ++index)
             {
@@ -432,22 +496,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         private static string DescribeConfig(ScriptableSpriteAtlas config)
         {
-            string path = AssetDatabase.GetAssetPath(config);
-            return string.IsNullOrWhiteSpace(path)
-                ? $"'{config.name}' (not an asset)"
-                : $"'{config.name}' ({path})";
-        }
-
-        private static bool CanGenerate(ScriptableSpriteAtlas config)
-        {
-            using PooledResource<List<ScriptableSpriteAtlas>> configLease =
-                Buffers<ScriptableSpriteAtlas>.List.Get(out List<ScriptableSpriteAtlas> configs);
-            using PooledResource<List<string>> outputLease = Buffers<string>.List.Get(
-                out List<string> outputs
-            );
-            FindProjectConfigs(configs);
-            FindOutputs(configs, outputs);
-            return CanGenerate(config, configs, outputs);
+            return $"'{config.name}' ({AssetDatabase.GetAssetPath(config)})";
         }
 
         private static bool CanGenerate(
@@ -456,7 +505,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             List<string> projectOutputs
         )
         {
-            if (IsOutputShared(config, projectConfigs, projectOutputs))
+            if (GetOutput(config) == null)
+            {
+                string problem = DescribeInvalidOutput(config);
+                Debug.LogError(config == null ? problem : $"'{config.name}': {problem}", config);
+                return false;
+            }
+            // A configuration built or copied in code is a deliberate one-off, so only assets compete.
+            if (
+                EditorUtility.IsPersistent(config)
+                && IsOutputShared(config, projectConfigs, projectOutputs)
+            )
             {
                 Debug.LogError(
                     $"'{config.name}': {DescribeSharedOutput(config, projectConfigs, projectOutputs)}",
@@ -464,7 +523,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 );
                 return false;
             }
-            return IsValidForGeneration(config) && !IsBlockedByOtherAsset(config);
+            return !IsBlockedByOtherAsset(config);
         }
 
         private static void UseUnclaimedOutputName(ScriptableSpriteAtlas config)
@@ -1501,35 +1560,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return true;
         }
 
-        private static bool IsValid(ScriptableSpriteAtlas config)
-        {
-            if (config == null)
-            {
-                return false;
-            }
-            string path = config.FullOutputPath;
-            return !string.IsNullOrWhiteSpace(path)
-                && path.StartsWith("Assets/", StringComparison.Ordinal)
-                && !path.Contains("/../")
-                && !path.Contains("/./");
-        }
-
-        private static bool IsValidForGeneration(ScriptableSpriteAtlas config)
-        {
-            if (IsValid(config))
-            {
-                return true;
-            }
-
-            Debug.LogError(
-                config == null
-                    ? "Sprite atlas configuration is missing."
-                    : $"'{config.name}': Output atlas path '{config.FullOutputPath}' must be under Assets/ and cannot be empty or contain relative segments.",
-                config
-            );
-            return false;
-        }
-
         private static bool IsOutputOccupied(string path)
         {
             return File.Exists(Path.Combine(Path.GetDirectoryName(Application.dataPath), path));
@@ -1707,28 +1737,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             if (created)
             {
-                AssetDatabaseBatchHelper.EnsureAssetParentFolder(outputPath);
-                AssetDatabase.CreateAsset(atlas, outputPath);
-                bool pendingInBatch =
-                    0 < AssetDatabaseBatchHelper.CurrentBatchDepth
-                    && EditorUtility.IsPersistent(atlas)
-                    && IsOutputOccupied(outputPath);
-                if (
-                    !string.Equals(
-                        AssetDatabase.GetAssetPath(atlas),
-                        outputPath,
-                        StringComparison.Ordinal
-                    ) && !pendingInBatch
-                )
+                if (!TryCreateOutput(config, atlas, outputPath))
                 {
-                    Debug.LogError(
-                        $"'{config.name}': Failed to create Sprite Atlas at '{outputPath}'.",
-                        config
-                    );
-                    if (!EditorUtility.IsPersistent(atlas))
-                    {
-                        Object.DestroyImmediate(atlas);
-                    }
                     return (false, false);
                 }
             }
@@ -1737,6 +1747,46 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 EditorUtility.SetDirty(atlas);
             }
             return TrySaveOutput(config, atlas) ? (true, true) : (false, false);
+        }
+
+        private static bool TryCreateOutput(
+            ScriptableSpriteAtlas config,
+            SpriteAtlas atlas,
+            string outputPath
+        )
+        {
+            try
+            {
+                AssetDatabaseBatchHelper.EnsureAssetParentFolder(outputPath);
+                AssetDatabase.CreateAsset(atlas, outputPath);
+                bool pendingInBatch =
+                    0 < AssetDatabaseBatchHelper.CurrentBatchDepth
+                    && EditorUtility.IsPersistent(atlas)
+                    && IsOutputOccupied(outputPath);
+                if (
+                    pendingInBatch
+                    || string.Equals(
+                        AssetDatabase.GetAssetPath(atlas),
+                        outputPath,
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    return true;
+                }
+                Debug.LogError(
+                    $"'{config.name}': Failed to create Sprite Atlas at '{outputPath}'.",
+                    config
+                );
+                return false;
+            }
+            finally
+            {
+                if (!EditorUtility.IsPersistent(atlas))
+                {
+                    Object.DestroyImmediate(atlas);
+                }
+            }
         }
 
         private static bool TrySaveOutput(ScriptableSpriteAtlas config, SpriteAtlas atlas)
