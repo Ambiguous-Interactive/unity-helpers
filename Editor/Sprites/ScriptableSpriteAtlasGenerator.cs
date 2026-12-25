@@ -1404,7 +1404,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         private static ValueTuple<bool, bool> GenerateCore(ScriptableSpriteAtlas config)
         {
-            if (!ScopedAssetSave.TrySave(config, out string configError))
+            // A recipe built in code is not an asset, so it has no file to bring up to date.
+            string configError = null;
+            if (
+                EditorUtility.IsPersistent(config)
+                && !ScopedAssetSave.TrySave(config, out configError)
+            )
             {
                 Debug.LogError(
                     $"'{config.name}': Failed to save sprite atlas configuration before generation: {configError}",

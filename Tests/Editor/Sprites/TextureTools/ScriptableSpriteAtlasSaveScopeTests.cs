@@ -220,6 +220,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void RecipeBuiltInCodeGeneratesItsAtlas()
+        {
+            ScriptableSpriteAtlas config = Track(
+                ScriptableObject.CreateInstance<ScriptableSpriteAtlas>()
+            );
+            config.name = "InMemory";
+            config.outputSpriteAtlasDirectory = Root;
+            config.outputSpriteAtlasName = "InMemory";
+            config.spritesToPack.Add(_sprite);
+            TrackAssetPath(AtlasPath("InMemory"));
+
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(config));
+
+            Assert.IsTrue(File.Exists(AtlasPath("InMemory")));
+            Assert.IsFalse(EditorUtility.IsPersistent(config));
+            _unrelated.AssertUntouched();
+        }
+
+        [Test]
         public void ReadOnlyConfigFailsBeforeCreatingTheAtlas()
         {
             ScriptableSpriteAtlas config = CreateConfig("LockedConfig");
