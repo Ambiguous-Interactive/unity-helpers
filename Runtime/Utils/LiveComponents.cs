@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// <remarks>
     /// No object setup or lifecycle changes are required. Valid first matches use the cache;
     /// misses, counts and copies reconcile loaded scenes, including DontDestroyOnLoad.
+    /// CopyToAllocating on a built-in type uses Unity's object search instead.
     /// Results retain first-discovery order and exclude inactive objects and disabled Behaviours.
     /// Main-thread operations observe same-frame changes. Workers return empty results and leave buffers unchanged.
     /// </remarks>
@@ -102,11 +103,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             Copy(destination, false);
         }
 
-        /// <summary>Copies like CopyTo, but lets Unity find built-in component types, which allocates an array per call.</summary>
+        /// <summary>Copies like CopyTo, but finds built-in component types with Unity's search, which allocates on every call.</summary>
         /// <remarks>
-        /// For a class such as Canvas the cost follows the number of matches, not the size of the scenes.
+        /// Meant for rare queries of a class such as Canvas in a large scene. On Unity 6000.6 a prototype took the same
+        /// time with 100 and with 10,000 objects in the scene (issue #1642); other versions were not measured.
         /// Unity's search skips objects marked HideFlags.DontSave; one is returned only after another query has found it.
-        /// Scripts, interfaces, Component, Behaviour and MonoBehaviour take the same path as CopyTo and need no array.
+        /// Scripts, interfaces, Component, Behaviour and MonoBehaviour take the same path as CopyTo.
         /// </remarks>
         public static void CopyToAllocating(List<T> destination)
         {

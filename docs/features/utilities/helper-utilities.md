@@ -81,26 +81,28 @@ public sealed class RegisteredLevelStatus : MonoBehaviour
 }
 ```
 
-| Operation                       | Behavior                                                                          |
-| ------------------------------- | --------------------------------------------------------------------------------- |
-| `Count`                         | Reconcile scenes and count all active matches.                                    |
-| `TryGetFirst(out found)`        | Return the first active cached match; reconcile on a miss.                        |
-| `TryGetIn(scene, out found)`    | Return the first active match in the object's current scene; reconcile on a miss. |
-| `CopyTo(destination)`           | Reconcile and replace a reusable list with all active matches. Null is ignored.   |
-| `CopyToAllocating(destination)` | Do the same, but let Unity find a built-in type at the cost of an array per call. |
+| Operation                       | Behavior                                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `Count`                         | Reconcile scenes and count all active matches.                                           |
+| `TryGetFirst(out found)`        | Return the first active cached match; reconcile on a miss.                               |
+| `TryGetIn(scene, out found)`    | Return the first active match in the object's current scene; reconcile on a miss.        |
+| `CopyTo(destination)`           | Reconcile and replace a reusable list with all active matches. Null is ignored.          |
+| `CopyToAllocating(destination)` | Do the same, but find built-in types with Unity's search, which allocates on every call. |
 
 Results retain first-discovery order. Initial discovery order is unspecified. Inactive GameObjects,
 disabled `Behaviour` components and destroyed objects are excluded. Enabling, adding, instantiating,
 and moving components take effect in subsequent queries, even within the same frame.
 A cached first match remains first when later components are discovered. No negative result is
-cached across calls. Counts and complete copies always reconcile to include new instances.
+cached across calls. Counts and complete copies always reconcile to include new instances, except that
+`CopyToAllocating` uses Unity's object search for a built-in type.
 
 Only queried types retain entries. Per-type lists and identity sets are reused. A valid cached first
 match avoids scene traversal. Reconciliation visits loaded scene roots and collects only components
 assignable to `T`; its cost grows with the loaded hierarchy. This is a completeness tradeoff, not a
 constant-time replacement for every scene search. Initial discovery and queries during scene loading
 also use Unity's object search and can allocate. Stable warmed queries allocate no managed memory
-when internal buffers and the caller's list have enough capacity.
+when internal buffers and the caller's list have enough capacity, except `CopyToAllocating` on a
+built-in type.
 
 The registry includes the `DontDestroyOnLoad` scene. It creates one hidden, scriptless persistent
 GameObject to access that scene through supported Unity APIs; this internal object is excluded from
@@ -128,8 +130,9 @@ public static void FindCanvasesAfterLoad(List<Canvas> canvases)
 
 [Measurements by the issue author](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1642)
 on Unity 6000.6 in the editor show the cost of `CopyTo` growing with the scene while a search for the
-same two canvases stays flat. The search skips objects marked `HideFlags.DontSave`, such as TextMeshPro
-sub-meshes; this call returns one only after another query for the same type has found it.
+same two canvases stays flat. Other versions were not measured. The search skips objects marked
+`HideFlags.DontSave`, such as TextMeshPro sub-meshes; this call returns one only after another query
+for the same type has found it.
 
 ## Coroutine Wait Pools
 

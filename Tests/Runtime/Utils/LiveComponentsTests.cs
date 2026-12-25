@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using UnityEngine.SceneManagement;
     using UnityEngine.TestTools;
     using UnityEngine.TestTools.Constraints;
+    using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
@@ -24,46 +25,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     [Category("Fast")]
     public sealed class LiveComponentsTests : CommonTestBase
     {
-        private static void Copy<T>(bool search, List<T> destination)
-            where T : class
-        {
-            if (search)
-            {
-                LiveComponents<T>.CopyToAllocating(destination);
-            }
-            else
-            {
-                LiveComponents<T>.CopyTo(destination);
-            }
-        }
-
-        private static void AssertCopies(bool search, params Canvas[] expected)
-        {
-            List<Canvas> actual = new();
-            Copy(search, actual);
-            CollectionAssert.AreEqual(expected, actual);
-            Assert.IsTrue(LiveComponents<Canvas>.TryGetFirst(out Canvas first));
-            Assert.AreSame(expected[0], first);
-        }
-
-        private static void AssertSearchMatchesWalk<T>(List<GameObject> owners)
-            where T : class
-        {
-            List<T> expected = owners.ConvertAll(owner => owner.GetComponent<T>());
-            foreach (bool search in new[] { true, false })
-            {
-                LiveComponentRegistry.OnSubsystemRegistration();
-                List<T> initial = new();
-                Copy(search, initial);
-                CollectionAssert.AreEquivalent(expected, initial);
-                List<T> repeated = new();
-                Copy(!search, repeated);
-                CollectionAssert.AreEqual(initial, repeated);
-                Copy(search, repeated);
-                CollectionAssert.AreEqual(initial, repeated);
-                Assert.AreEqual(expected.Count, LiveComponents<T>.Count);
-            }
-        }
+        private readonly HashSet<GameObject> _searchTargets = new();
 
         private static bool TryFindAnchor(out GameObject anchor)
         {
@@ -95,6 +57,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         [SetUp]
         public void ResetRegistrations()
         {
+            _searchTargets.Clear();
             Assert.IsTrue(UnityMainThreadGuard.IsInitialized);
             CreateTempScene("LiveRegistryFixture");
             LiveComponentRegistry.OnSubsystemRegistration();
@@ -137,7 +100,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.DoesNotThrow(() => LiveComponents<LiveRegistryTestComponent>.CopyTo(null));
             List<Canvas> canvases = new() { null };
             LiveComponents<Canvas>.CopyToAllocating(canvases);
-            Assert.IsEmpty(canvases);
+            Assert.IsFalse(canvases.Contains(null));
             Assert.DoesNotThrow(() => LiveComponents<Canvas>.CopyToAllocating(null));
         }
 
@@ -312,19 +275,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         [Test]
         public void SearchKeepsKnownObjectsThatUnityLeavesOutOfItsSearch()
         {
-            GameObject unsaved = CreateSearchTarget("Unsaved");
+            GameObject parent = Track(new GameObject("Parent"));
+            Canvas unsaved = CreateSearchTarget("Unsaved").GetComponent<Canvas>();
+            unsaved.transform.SetParent(parent.transform);
+            AssertCopies(false, unsaved);
+            Canvas saved = CreateSearchTarget("Saved").GetComponent<Canvas>();
+            AssertCopies(false, unsaved, saved);
+            unsaved.gameObject.hideFlags = HideFlags.DontSave;
             unsaved.hideFlags = HideFlags.DontSave;
-            CreateSearchTarget("Saved");
-            List<Canvas> walked = new();
-            LiveComponents<Canvas>.CopyTo(walked);
-            Assert.IsTrue(LiveComponents<Canvas>.TryGetFirst(out Canvas first));
-            List<Canvas> actual = new();
-            LiveComponents<Canvas>.CopyToAllocating(actual);
-            CollectionAssert.AreEqual(walked, actual);
-            Assert.IsTrue(LiveComponents<Canvas>.TryGetFirst(out Canvas afterSearch));
-            Assert.AreSame(first, afterSearch);
-            LiveComponents<Canvas>.CopyTo(actual);
-            CollectionAssert.AreEqual(walked, actual);
+            List<Canvas> searched = new(UnityObjectExtensions.FindObjectsOfTypeShim<Canvas>(true));
+            Assert.IsTrue(searched.Contains(saved));
+            Assert.IsFalse(searched.Contains(unsaved));
+            AssertCopies(true, unsaved, saved);
+            AssertCopies(false, unsaved, saved);
         }
 
         [Test]
@@ -655,7 +618,53 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             owner.AddComponent<Canvas>();
             owner.AddComponent<SpriteRenderer>();
             owner.AddComponent<LiveRegistryTestComponent>();
+            _searchTargets.Add(owner);
             return owner;
+        }
+
+        private List<T> CopyTargets<T>(bool search)
+            where T : class
+        {
+            List<T> copied = new();
+            if (search)
+            {
+                LiveComponents<T>.CopyToAllocating(copied);
+            }
+            else
+            {
+                LiveComponents<T>.CopyTo(copied);
+            }
+            // Other fixtures can leave objects of the same type behind.
+            copied.RemoveAll(item =>
+                !_searchTargets.Contains(((Component)(object)item).gameObject)
+            );
+            return copied;
+        }
+
+        private void AssertCopies(bool search, params Canvas[] expected)
+        {
+            CollectionAssert.AreEqual(expected, CopyTargets<Canvas>(search));
+            Scene scene = expected[0].gameObject.scene;
+            Assert.IsTrue(LiveComponents<Canvas>.TryGetIn(scene, out Canvas first));
+            Assert.AreSame(expected[0], first);
+        }
+
+        private void AssertSearchMatchesWalk<T>(List<GameObject> owners)
+            where T : class
+        {
+            List<T> expected = owners.ConvertAll(owner => owner.GetComponent<T>());
+            foreach (bool search in new[] { true, false })
+            {
+                LiveComponentRegistry.OnSubsystemRegistration();
+                List<T> initial = CopyTargets<T>(search);
+                CollectionAssert.AreEquivalent(expected, initial);
+                CollectionAssert.AreEqual(initial, CopyTargets<T>(!search));
+                CollectionAssert.AreEqual(initial, CopyTargets<T>(search));
+                int count = LiveComponents<T>.Count;
+                List<T> everything = new();
+                LiveComponents<T>.CopyTo(everything);
+                Assert.AreEqual(everything.Count, count);
+            }
         }
     }
 }

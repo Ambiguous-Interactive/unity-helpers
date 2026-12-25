@@ -15,30 +15,38 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     [NUnit.Framework.Category("Fast")]
     public sealed class LiveComponentsPreviewSceneTests : CommonTestBase
     {
+        private static bool Copies(bool search, Light expected)
+        {
+            List<Light> actual = new();
+            if (search)
+            {
+                LiveComponents<Light>.CopyToAllocating(actual);
+            }
+            else
+            {
+                LiveComponents<Light>.CopyTo(actual);
+            }
+            return actual.Contains(expected);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void CopiesLeaveOutObjectsInPreviewScenes(bool search)
         {
             Light moved = Track(new GameObject("Moved")).AddComponent<Light>();
-            List<Light> actual = new();
-            LiveComponents<Light>.CopyTo(actual);
-            Assert.IsTrue(actual.Contains(moved));
+            Scene main = moved.gameObject.scene;
+            Assert.IsTrue(Copies(false, moved));
             Scene preview = EditorSceneManager.NewPreviewScene();
             try
             {
                 Light added = Track(new GameObject("Added")).AddComponent<Light>();
                 SceneManager.MoveGameObjectToScene(moved.gameObject, preview);
                 SceneManager.MoveGameObjectToScene(added.gameObject, preview);
-                if (search)
-                {
-                    LiveComponents<Light>.CopyToAllocating(actual);
-                }
-                else
-                {
-                    LiveComponents<Light>.CopyTo(actual);
-                }
-                Assert.IsFalse(actual.Contains(moved));
-                Assert.IsFalse(actual.Contains(added));
+                Assert.IsFalse(Copies(search, moved));
+                Assert.IsFalse(Copies(search, added));
+                SceneManager.MoveGameObjectToScene(moved.gameObject, main);
+                Assert.IsTrue(Copies(search, moved));
+                Assert.IsTrue(Copies(!search, moved));
             }
             finally
             {
