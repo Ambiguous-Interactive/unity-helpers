@@ -16,8 +16,13 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
 #endif
 
     /// <summary>Composites sprite animation layers into one UI Toolkit image.</summary>
-    /// <remarks>Web players and SINGLE_THREADED builds composite rows on the calling thread.</remarks>
-    public sealed class LayeredImage : VisualElement
+    /// <remarks>
+    /// The constructor composes one texture per animation frame, and the image owns them. Call <see cref="Dispose"/>
+    /// when you no longer need it. Removing it from its panel keeps the textures, so you can add it again. The textures
+    /// of an image dropped without Dispose stay in memory until Unity unloads unused assets.
+    /// Web players and SINGLE_THREADED builds composite rows on the calling thread.
+    /// </remarks>
+    public sealed class LayeredImage : VisualElement, IDisposable
     {
 #if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
         private const int ParallelBlendThreshold = 2048;
@@ -52,9 +57,9 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
                 StartSelfUpdate();
             }
         }
-        internal readonly Texture2D[] _computed;
         internal readonly Stopwatch _timer;
 
+        internal Texture2D[] _computed;
         internal TimeSpan _lastTick;
         internal IVisualElementScheduledItem _selfUpdateItem;
 
@@ -324,6 +329,14 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
             }
         }
 
+        private static void DestroyTextures(Texture2D[] textures)
+        {
+            foreach (Texture2D texture in textures)
+            {
+                texture.SmartDestroy();
+            }
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static bool TryGetLayerFrame(
             in AnimatedSpriteLayer layer,
@@ -389,6 +402,37 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
             _lastTick += deltaTime;
 
             Render(_index);
+        }
+
+        /// <summary>Destroys the textures this image composed and stops its animation.</summary>
+        /// <remarks>
+        /// It is safe to repeat. A call from another thread returns at once, and the main thread releases the textures
+        /// soon after. The source sprites and their textures are kept. The element can stay in its panel, where it keeps
+        /// its size but shows nothing. It cannot draw its layers again, so create a new image to show them.
+        /// </remarks>
+        public void Dispose()
+        {
+            if (!UnityMainThreadGuard.IsMainThread)
+            {
+                UnityMainThreadGuard.RunOnMainThread(Dispose);
+                return;
+            }
+
+            Texture2D[] composed = _computed;
+            if (composed.Length == 0)
+            {
+                return;
+            }
+
+            _computed = Array.Empty<Texture2D>();
+            StopSelfUpdate();
+            Texture2D shown = style.backgroundImage.value.texture;
+            if (shown != null && 0 <= Array.IndexOf(composed, shown))
+            {
+                style.backgroundImage = null;
+            }
+
+            DestroyTextures(composed);
         }
 
         private bool CanSelfUpdate()
@@ -509,9 +553,17 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
             FrameCompositor compositor = new(layers, _backgroundColor, _pixelCutoff);
             Texture2D[] computed = new Texture2D[frameCount];
 
-            for (int frameIndex = 0; frameIndex < frameCount; ++frameIndex)
+            try
             {
-                computed[frameIndex] = compositor.ComposeFrame(frameIndex);
+                for (int frameIndex = 0; frameIndex < frameCount; ++frameIndex)
+                {
+                    computed[frameIndex] = compositor.ComposeFrame(frameIndex);
+                }
+            }
+            catch
+            {
+                DestroyTextures(computed);
+                throw;
             }
 
             return computed;
@@ -808,8 +860,17 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
                     wrapMode = TextureWrapMode.Clamp,
                 };
 
-                finalTexture.SetPixels(finalPixels);
-                finalTexture.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+                try
+                {
+                    finalTexture.SetPixels(finalPixels);
+                    finalTexture.Apply(updateMipmaps: false, makeNoLongerReadable: false);
+                }
+                catch
+                {
+                    finalTexture.SmartDestroy();
+                    throw;
+                }
+
                 return finalTexture;
             }
 

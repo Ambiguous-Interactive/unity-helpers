@@ -3,16 +3,23 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Visuals
 {
+    using System;
+    using System.Collections;
+    using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEngine;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Visuals.UGUI;
+    using Object = UnityEngine.Object;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
     public sealed class EnhancedImageTests : CommonTestBase
     {
+        private static readonly bool[] SameColorStates = { false, true };
+
         private static readonly object[] HdrColorPreservedTestCases =
         {
             new object[] { new Color(2f, 1.5f, 1f, 1f), "Standard HDR color" },
@@ -1385,6 +1392,184 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
                 materialColor.Approximately(hdrColor),
                 $"Material color {materialColor} should match HdrColor {hdrColor}"
             );
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseResourcesFreesTheMaterialOfAnImageThatWasNeverActive()
+        {
+            Shader shader = Shader.Find("UI/Default");
+            Assert.IsTrue(shader != null, "Expected UI/Default shader to be available for tests.");
+            Material baseMaterial = Track(new Material(shader));
+            GameObject owner = Track(new GameObject("Inactive EnhancedImage Owner"));
+            owner.SetActive(false);
+            EnhancedImage image = owner.AddComponent<EnhancedImage>();
+            image.material = baseMaterial;
+            image.HdrColor = new Color(2f, 1f, 0.5f, 1f);
+            Material instance = Track(image._cachedMaterialInstance);
+            Assert.IsTrue(instance != null);
+
+            owner.Destroy();
+            yield return WaitUntilDestroyed(owner);
+            Assert.IsTrue(image == null);
+            Assert.IsTrue(instance != null, "Control: Unity sends no OnDestroy to this image.");
+
+            image.ReleaseResources();
+            image.ReleaseResources();
+            yield return WaitUntilDestroyed(instance);
+
+            Assert.IsTrue(instance == null);
+            Assert.IsTrue(baseMaterial != null);
+        }
+
+        [UnityTest]
+        public IEnumerator SettingHdrColorAfterReleaseResourcesDrawsItAgain(
+            [ValueSource(nameof(SameColorStates))] bool sameColor
+        )
+        {
+            EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
+            Color hdrColor = new(2f, 1f, 0.5f, 1f);
+            image.HdrColor = hdrColor;
+            // Unity sends Start on the next frame, and Start creates a copy of its own.
+            yield return null;
+            Material released = Track(image._cachedMaterialInstance);
+            Assert.AreSame(released, image.material);
+
+            image.ReleaseResources();
+
+            Assert.AreSame(baseMaterial, image.material);
+            yield return WaitUntilDestroyed(released);
+            Assert.IsTrue(released == null);
+            Assert.IsTrue(baseMaterial != null);
+
+            Color nextColor = sameColor ? hdrColor : Color.green;
+            image.HdrColor = nextColor;
+
+            Material redrawn = Track(image._cachedMaterialInstance);
+            Assert.IsTrue(redrawn != null);
+            Assert.IsTrue(redrawn.GetColor("_Color").Approximately(nextColor));
+            Assert.AreNotSame(baseMaterial, redrawn);
+            Assert.AreSame(redrawn, image.material);
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseResourcesKeepsAMaterialAssignedAfterTheLastRefresh()
+        {
+            EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
+            // Unity sends Start on the next frame, and Start replaces an assigned material with a copy.
+            yield return null;
+            Material released = Track(image._cachedMaterialInstance);
+            Assert.IsTrue(released != null);
+            Material callerMaterial = Track(new Material(baseMaterial));
+            image.material = callerMaterial;
+
+            image.ReleaseResources();
+            image.ReleaseResources();
+            yield return WaitUntilDestroyed(released);
+
+            Assert.IsTrue(released == null);
+            Assert.IsTrue(callerMaterial != null);
+            Assert.AreSame(callerMaterial, image.material);
+        }
+
+        [UnityTest]
+        public IEnumerator CloneKeepsDrawingNewColorsAfterItsTemplateIsReleased()
+        {
+            EnhancedImage template = CreateEnhancedImage(out _);
+            template.gameObject.SetActive(false);
+            template.HdrColor = new Color(2f, 1f, 0.5f, 1f);
+            Material templateCopy = Track(template._cachedMaterialInstance);
+            GameObject cloneOwner = Track(Object.Instantiate(template.gameObject));
+            cloneOwner.SetActive(true);
+            EnhancedImage clone = cloneOwner.GetComponent<EnhancedImage>();
+            clone.UpdateMaterialInstance();
+            Material cloneCopy = Track(clone._cachedMaterialInstance);
+            Assert.IsTrue(cloneCopy != null);
+            Assert.AreNotSame(templateCopy, cloneCopy);
+
+            template.ReleaseResources();
+            yield return WaitUntilDestroyed(templateCopy);
+            Assert.IsTrue(templateCopy == null);
+            clone.HdrColor = Color.green;
+
+            Assert.AreSame(cloneCopy, clone.material);
+            Assert.IsTrue(cloneCopy.GetColor("_Color").Approximately(Color.green));
+        }
+
+        [UnityTest]
+        public IEnumerator CloneReleasedAfterItsTemplateCanDrawAgain()
+        {
+            EnhancedImage template = CreateEnhancedImage(out Material baseMaterial);
+            template.gameObject.SetActive(false);
+            template.HdrColor = new Color(2f, 1f, 0.5f, 1f);
+            Material templateCopy = Track(template._cachedMaterialInstance);
+            GameObject cloneOwner = Track(Object.Instantiate(template.gameObject));
+            cloneOwner.SetActive(true);
+            EnhancedImage clone = cloneOwner.GetComponent<EnhancedImage>();
+            clone.UpdateMaterialInstance();
+            Material cloneCopy = Track(clone._cachedMaterialInstance);
+
+            template.ReleaseResources();
+            yield return WaitUntilDestroyed(templateCopy);
+            clone.ReleaseResources();
+            yield return WaitUntilDestroyed(cloneCopy);
+            Assert.AreSame(baseMaterial, clone.material);
+            clone.HdrColor = Color.green;
+
+            Material redrawn = Track(clone._cachedMaterialInstance);
+            Assert.IsTrue(redrawn != null);
+            Assert.AreSame(redrawn, clone.material);
+            Assert.IsTrue(redrawn.GetColor("_Color").Approximately(Color.green));
+        }
+
+        [UnityTest]
+        public IEnumerator HiddenMaterialAssignedAfterTheCopyIsGoneIsRestoredByRelease()
+        {
+            EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
+            yield return null;
+            Object.DestroyImmediate(image._cachedMaterialInstance); // UNH-SUPPRESS: The lost copy is the subject.
+            Material callerMaterial = Track(new Material(baseMaterial));
+            callerMaterial.hideFlags = HideFlags.HideAndDontSave;
+            image.material = callerMaterial;
+            image.HdrColor = Color.green;
+            Material copy = Track(image._cachedMaterialInstance);
+            Assert.AreNotSame(callerMaterial, copy);
+
+            image.ReleaseResources();
+            yield return WaitUntilDestroyed(copy);
+
+            Assert.IsTrue(callerMaterial != null);
+            Assert.AreSame(callerMaterial, image.material);
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseResourcesOffTheMainThreadReleasesOnTheMainThread()
+        {
+            EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
+            // Unity sends Start on the next frame, and Start creates a copy of its own.
+            yield return null;
+            Material instance = Track(image._cachedMaterialInstance);
+            Assert.IsTrue(instance != null);
+
+            Exception failure = Task.Run(() =>
+                {
+                    try
+                    {
+                        image.ReleaseResources();
+                        return null;
+                    }
+                    catch (Exception exception)
+                    {
+                        return exception;
+                    }
+                })
+                .GetAwaiter()
+                .GetResult();
+
+            Assert.IsTrue(failure == null, $"Unexpected {failure}");
+            Assert.IsTrue(instance != null, "The main thread has not run yet.");
+            yield return WaitUntilDestroyed(instance);
+            Assert.IsTrue(instance == null);
+            Assert.AreSame(baseMaterial, image.material);
         }
 
         private EnhancedImage CreateEnhancedImage(out Material baseMaterial)

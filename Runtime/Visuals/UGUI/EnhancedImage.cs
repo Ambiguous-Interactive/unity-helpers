@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
     using UnityEngine;
     using UnityEngine.Serialization;
     using UnityEngine.UI;
+    using WallstopStudios.UnityHelpers.Core.Helper;
 
     /// <summary>
     /// Extends Unity's <see cref="Image"/> with per-instance material instancing, HDR color support, and optional shape mask textures.
@@ -81,7 +82,7 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
             get => _hdrColor;
             set
             {
-                if (_hdrColor == value)
+                if (_hdrColor == value && _cachedMaterialInstance != null)
                 {
                     return;
                 }
@@ -122,6 +123,46 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
         [SerializeField]
         [HideInInspector]
         internal Material _baseMaterial;
+
+        /// <summary>
+        /// The last copy an image created. Serialized so a clone can tell its template's copy from an assigned material.
+        /// </summary>
+        [SerializeField]
+        [HideInInspector]
+        internal Material _lastMaterialCopy;
+
+        /// <summary>Destroys the material copy this image created. Setting <see cref="HdrColor"/> creates a new one.</summary>
+        /// <remarks>
+        /// Call this for an image on a GameObject that was never active, where Unity does not send OnDestroy. It is safe
+        /// to repeat, and to call after the GameObject is destroyed. A call from another thread returns at once, and the
+        /// main thread releases the copy soon after. Until you set <see cref="HdrColor"/>, the image shows the material
+        /// you assigned, without the HDR color and shape mask. Do not keep using a material you read from
+        /// <see cref="Image.material"/>, because it can be the destroyed copy.
+        /// </remarks>
+        public void ReleaseResources()
+        {
+            if (!UnityMainThreadGuard.IsMainThread)
+            {
+                UnityMainThreadGuard.RunOnMainThread(ReleaseResources);
+                return;
+            }
+
+            Material instance = _cachedMaterialInstance;
+            if (instance == null)
+            {
+                return;
+            }
+
+            Material baseMaterial = _baseMaterial;
+            _cachedMaterialInstance = null;
+            _baseMaterial = null;
+            if (this != null && ReferenceEquals(material, instance))
+            {
+                material = baseMaterial;
+            }
+
+            instance.SmartDestroy();
+        }
 
         /// <inheritdoc/>
         protected override void Start()
@@ -189,7 +230,11 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
             else
             {
                 baseMaterial = currentMaterial;
-                _baseMaterial = baseMaterial;
+                // A new clone still shows its template's copy. Keep the assigned material, which outlives that copy.
+                if (!hasValidBaseMaterial || currentMaterial != _lastMaterialCopy)
+                {
+                    _baseMaterial = baseMaterial;
+                }
 
                 if (_cachedMaterialInstance != null)
                 {
@@ -198,16 +243,17 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
                 }
             }
 
-            if (baseMaterial == null || ReferenceEquals(baseMaterial, defaultGraphicMaterial))
-            {
-                return;
-            }
-
             if (_cachedMaterialInstance == null)
             {
+                if (baseMaterial == null || ReferenceEquals(baseMaterial, defaultGraphicMaterial))
+                {
+                    return;
+                }
+
                 _cachedMaterialInstance = new Material(baseMaterial);
                 // Keep session instances out of serialized scenes and prefabs.
                 _cachedMaterialInstance.hideFlags = HideFlags.HideAndDontSave;
+                _lastMaterialCopy = _cachedMaterialInstance;
             }
 
             Texture spriteTexture = mainTexture;

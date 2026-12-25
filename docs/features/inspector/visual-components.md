@@ -38,12 +38,27 @@ accepts values through five. `Segments` is clamped from one through 4,096.
 New lines start with zero `Progress`. Set it directly or call `AnimateLine(forward: true,
 resetProgress: true)` to draw the line. `AnimateLine(false)` retracts it from the current fraction.
 Changing `End` after the first successful draw animates the endpoint over `AnimationDuration`.
+`SetEndImmediate(position)` moves it at once instead and stops a running endpoint animation.
 Both animations use scaled time and pause while the line cannot be drawn, preserving elapsed
 progress across temporary invalid states. Changing to a positive duration keeps the current
 fraction and applies the new duration to the remaining animation. A nonpositive or nonfinite
 duration settles immediately. Both animations are linear by default. Set
 `line.AnimationEase = MotionCurve.QuadraticOut;` for a quick start and a gradual stop.
 Back and elastic curves can overshoot the endpoint while draw progress stays within `[0, 1]`.
+
+Use `SetEndImmediate` when the target moves while the line draws, such as a speech bubble that
+follows a character. The draw animation keeps its progress, timing and direction. Given a Transform
+named `bubble`:
+
+```csharp
+line.AnimateLine(forward: true, resetProgress: true);
+
+// Later, each time the target moves:
+line.SetEndImmediate(bubble.position);
+```
+
+A null or nonfinite position clears the endpoint and pauses the draw animation until the next valid
+position, as it does for `End`.
 
 `WallstopStudios.UnityHelpers.Core.Animation.MotionCurves.Sample(curve, progress)` also
 works independently of the line. `MotionCurve` offers linear and in, out, and in-out variants
@@ -68,11 +83,32 @@ The bundled shader requires shader model 3.0; OpenGL ES 2.0 is unsupported.
 See the [rendered regression captures](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/bendable-line-sampling.md) for the
 D3D11 filtering and mip-bias controls.
 
-The component creates and releases its own mesh and material and retains segment buffers between
-updates. Sprite textures remain caller-owned. Changing the segment count allocates new buffers;
-changing sprites reads Unity's UV/vertex arrays for packed sprites. The bundled resource shader
-is included in players, so no Shader.Find setup or tween package is required. Sorting uses
-`SortingLayerId` and `SortingOrder`; unknown layer IDs leave the current selection unchanged.
+Each line creates and releases its own mesh and material. All lines share one set of working arrays
+to build geometry, so a new line or a changed segment count reuses that memory once it is large
+enough. The arrays grow to fit the largest line and keep at most about 256 KiB in total. Sprite
+textures remain caller-owned. Changing sprites reads Unity's UV/vertex arrays for packed sprites.
+The bundled resource shader is included in players, so no Shader.Find setup or tween package is
+required. Sorting uses `SortingLayerId` and `SortingOrder`; unknown layer IDs leave the current
+selection unchanged.
+
+In play mode, destroying a line releases both objects if its GameObject has ever been active. Unity
+does not send `OnDestroy` to a line refreshed in edit mode or on a GameObject that was never active,
+so an editor preview or test must release them itself:
+
+```csharp
+line.TryRefresh();
+// Capture or inspect the preview.
+line.ReleaseResources();
+Object.DestroyImmediate(host);
+```
+
+You can call `ReleaseResources()` from any thread, more than once, and after the GameObject is
+destroyed. The main thread does the work, so a call from another thread returns before that. It keeps
+the sprite, its texture and any mesh or material you assigned to the filter or renderer yourself.
+A later refresh creates a new mesh and material and assigns them. An enabled line refreshes after
+its next change or animation frame, so disable it first if it should stay released. In play mode,
+disabling a line also resets its `Progress` to zero. After you enable it again, it stays hidden until
+you set `Progress` or call `AnimateLine`.
 
 ## Copying Sprite Pivots
 
@@ -389,6 +425,65 @@ characterImage.Fps = 24f; // Speed up animation
 characterImage.Fps = 6f;  // Slow down animation
 ```
 
+### Releasing an Image
+
+A `LayeredImage` owns one composed texture per animation frame. Unity does not destroy those textures
+when the element leaves its panel, so call `Dispose()` when you no longer need the image. This view
+replaces its image without leaving old textures behind:
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using UnityEngine;
+using UnityEngine.UIElements;
+using WallstopStudios.UnityHelpers.Visuals;
+using WallstopStudios.UnityHelpers.Visuals.UIToolkit;
+
+public sealed class PortraitView : IDisposable
+{
+    private readonly VisualElement _host;
+    private LayeredImage _portrait;
+
+    public PortraitView(VisualElement host)
+    {
+        _host = host;
+    }
+
+    public void Show(AnimatedSpriteLayer[] layers)
+    {
+        Dispose();
+        _portrait = new LayeredImage(layers, Color.clear);
+        _host.Add(_portrait);
+    }
+
+    public void Dispose()
+    {
+        if (_portrait == null)
+        {
+            return;
+        }
+
+        _portrait.RemoveFromHierarchy();
+        _portrait.Dispose();
+        _portrait = null;
+    }
+}
+```
+
+- You can call `Dispose()` from any thread. The main thread frees the textures, so a call from another
+  thread returns before that happens. A second call does nothing.
+- The source sprites and their textures are kept, and so is a background image you assigned yourself.
+- A disposed image can stay in its panel. It keeps its size, shows nothing and ignores `Update` and
+  `Fps`. It cannot draw its layers again, so create a new image to show them.
+- Do not keep using a composed texture that you read from the element's style. `Dispose()` destroys it.
+- Removing an image from its panel keeps its textures, so you can add the same image again later.
+- An editor window should dispose its images in `OnDisable`, which Unity also calls before it reloads
+  scripts.
+- If you drop an image without disposing it, its textures stay in memory until Unity unloads unused
+  assets. That usually happens when a new scene replaces the current one, or when you call
+  `Resources.UnloadUnusedAssets()`. Garbage collection alone does not free them.
+
 ### Visual Demo
 
 > **LayeredImage in Action**
@@ -523,11 +618,14 @@ does not bind material or generate vertices. Set **Shape** in the Inspector or a
 - **Profile on target hardware**: Mobile devices may struggle with 512×512+ composites
 - **Use manual updates** when syncing with non-UI systems (like gameplay state)
 - **Pre-render** if combinations are limited and performance is critical
+- **Dispose** each image you no longer need, because it [owns its textures](#releasing-an-image)
 
 ### EnhancedImage
 
 - **Don't mix with Image**: EnhancedImage replaces Unity's Image, don't use both
-- **Material cleanup** is automatic but test in edit mode transitions
+- **Material cleanup** is automatic once the image's GameObject has been active. Unity sends no
+  `OnDestroy` to an image that was never active, so call `ReleaseResources()` to free
+  its material copy. To use the image again, set `HdrColor`
 - **HDR requires post-processing**: Ensure Bloom is enabled in your camera's post-processing
 
 ---
@@ -549,7 +647,7 @@ A: No, all layers must have the same frame count. Pad shorter animations with du
 A: Check that sprite pivots are set correctly (usually center). LayeredImage respects sprite pivot points.
 
 **Q: Can I change layers at runtime?**
-A: Currently no, LayeredImage is immutable after construction. Create a new instance with updated layers.
+A: Currently no, LayeredImage is immutable after construction. Create a new instance with updated layers and [dispose the old one](#releasing-an-image).
 
 **Q: Performance impact vs pre-rendered sprites?**
 A: Compositing trades construction work and cached-texture memory for a smaller set of source sprites. Pre-rendered sprites avoid compositing work at runtime but use more memory/storage for every combination.

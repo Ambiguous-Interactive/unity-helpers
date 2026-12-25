@@ -156,6 +156,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             throw new InvalidOperationException(message);
         }
 
+        /// <summary>Asks the main thread to run <paramref name="action"/> once, soon after this call.</summary>
+        internal static void RunOnMainThread(Action action)
+        {
+            // Without a Unity context the post runs on a worker thread, where the action must not run.
+            _ = TryPostToMainThread(() =>
+            {
+                if (IsMainThread)
+                {
+                    action();
+                }
+            });
+        }
+
         internal static bool TryPostToMainThread(Action action)
         {
             if (action == null)

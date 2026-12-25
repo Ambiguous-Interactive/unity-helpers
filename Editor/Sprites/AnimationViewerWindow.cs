@@ -56,6 +56,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private const string DirToolName = "SpriteAnimationEditor";
         private const string DirContextKey = "Clips";
 
+        internal VisualElement _previewPanelHost;
+        internal LayeredImage _animationPreview;
+
+        internal readonly List<EditorLayerData> _loadedEditorLayers = new();
+
         private VisualTreeAsset _visualTree;
         private StyleSheet _styleSheet;
 
@@ -65,14 +70,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private Button _applyFpsButton;
         private Button _saveClipButton;
         private VisualElement _loadedClipsContainer;
-        private VisualElement _previewPanelHost;
-        private LayeredImage _animationPreview;
         private VisualElement _framesContainer;
         private Label _fpsDebugLabel;
         private Label _framesPanelTitle;
         private MultiFileSelectorElement _fileSelector;
-
-        private readonly List<EditorLayerData> _loadedEditorLayers = new();
 
         private EditorLayerData _activeEditorLayer;
         private float _currentPreviewFps = AnimatedSpriteLayer.FrameRate;
@@ -255,6 +256,40 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             UpdateFramesPanelTitle();
             RebuildLoadedClipsUI();
             RecreatePreviewImage();
+        }
+
+        internal void RecreatePreviewImage()
+        {
+            ReleasePreviewImage();
+            if (_previewPanelHost == null)
+            {
+                return;
+            }
+
+            using PooledResource<List<AnimatedSpriteLayer>> layerLease =
+                Buffers<AnimatedSpriteLayer>.List.Get(
+                    out List<AnimatedSpriteLayer> animatedSpriteLayers
+                );
+
+            if (0 < _loadedEditorLayers.Count)
+            {
+                foreach (EditorLayerData editorLayer in _loadedEditorLayers)
+                {
+                    animatedSpriteLayers.Add(new AnimatedSpriteLayer(editorLayer.Sprites));
+                }
+            }
+
+            _animationPreview = new LayeredImage(
+                animatedSpriteLayers,
+                Color.clear,
+                _currentPreviewFps,
+                updatesSelf: false
+            )
+            {
+                name = "animationPreviewElement",
+            };
+
+            _previewPanelHost.Add(_animationPreview);
         }
 
         private void Update()
@@ -952,47 +987,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             DragAndDrop.SetGenericData("DraggedLoadedClipIndex", null);
         }
 
-        private void RecreatePreviewImage()
+        private void ReleasePreviewImage()
         {
-            if (_animationPreview != null)
-            {
-                if (_animationPreview.parent == _previewPanelHost)
-                {
-                    _previewPanelHost.Remove(_animationPreview);
-                }
-
-                _animationPreview = null;
-            }
-
-            if (_previewPanelHost == null)
+            if (_animationPreview == null)
             {
                 return;
             }
 
-            using PooledResource<List<AnimatedSpriteLayer>> layerLease =
-                Buffers<AnimatedSpriteLayer>.List.Get(
-                    out List<AnimatedSpriteLayer> animatedSpriteLayers
-                );
-
-            if (0 < _loadedEditorLayers.Count)
-            {
-                foreach (EditorLayerData editorLayer in _loadedEditorLayers)
-                {
-                    animatedSpriteLayers.Add(new AnimatedSpriteLayer(editorLayer.Sprites));
-                }
-            }
-
-            _animationPreview = new LayeredImage(
-                animatedSpriteLayers,
-                Color.clear,
-                _currentPreviewFps,
-                updatesSelf: false
-            )
-            {
-                name = "animationPreviewElement",
-            };
-
-            _previewPanelHost.Add(_animationPreview);
+            _animationPreview.RemoveFromHierarchy();
+            _animationPreview.Dispose();
+            _animationPreview = null;
         }
 
         private void OnFramesContainerDragUpdated(DragUpdatedEvent evt)
@@ -1478,11 +1482,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             CleanupFrameDragState(InvalidPointerId);
             CleanupLoadedClipDragState(InvalidPointerId);
 
-            if (_animationPreview != null && _animationPreview.parent == _previewPanelHost)
-            {
-                _previewPanelHost.Remove(_animationPreview);
-            }
-            _animationPreview = null;
+            ReleasePreviewImage();
         }
 
         internal sealed class EditorLayerData

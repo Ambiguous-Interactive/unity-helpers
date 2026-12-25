@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the `Philox4x32` random number generator and a [Rust crate](./docs/features/utilities/random-generators.md#replay-the-same-words-in-rust) that replays its raw draws ([#1598](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1598), [#1609](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1609)).
 - Add `AuthoredAssetYaml.TryEnumerateAuthoredAssets`, which names an unreadable folder instead of returning a partial list. The project-wide authored asset reports now stop with that path ([#1612](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1612)).
 - Add `MonoScriptIndex.TryGetScriptGuids` to find the script GUIDs of many types at once without loading every script in the project ([#1627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1627)).
+- Add `BendableLine.SetEndImmediate()` to move the endpoint at once while the line draws or retracts, without changing the draw animation ([#1624](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1624)).
+- Add `BendableLine.ReleaseResources()` to free the mesh and material of edit-mode previews and lines that were never active ([#1630](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1630)).
 
 ### Fixed
 
@@ -30,11 +32,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix `AuthoredAssetYaml` field reads missing Unity keys that contain spaces, such as `near clip plane`, and reading text inside list block scalars and wrapped quoted values as fields ([#1614](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1614)).
 - Fix `AuthoredAssetYaml.EnumerateAuthoredAssets` repeating files, or running without end, when a linked folder leads back to one of its parents ([#1612](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1612)).
 - Fix `MonoScriptIndex` lookups throwing when they run off Unity's main thread. They now return `false` ([#1627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1627)).
+- Fix a `LayeredImage` texture leak: its new `Dispose()` frees the composed textures, and the Sprite Animation Editor now calls it for its previews. `EnhancedImage.ReleaseResources()` frees the material of an image that was never active ([guide](./docs/features/inspector/visual-components.md#releasing-an-image), [#1667](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1667)).
 
 ### Changed
 
 - Show the first declared label in `ToDisplayName` when enum members share a value, or the first declared name if none has a label. The choice used to depend on the range of the values, so some text can change ([#1647](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1647)).
 - Avoid extra startup work on Unity Mono when `[WEnumHelpers]` already generated the enum's names and labels ([#1650](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1650)).
+- Reduce allocations when a new `BendableLine` is drawn or a line changes its segment count ([#1625](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1625)).
 - Remove temporary snapshot arrays from `IRandom.Copy()` for nine managed generators and keep `Sfc64Random` copies in sync when the counter wraps. Custom generators can call the protected `AbstractRandom` copy constructor to retain pending draws ([#1622](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1622)).
 - Verify Odin migration backups before editing assets and refuse occupied backup names. Recover interrupted backup transactions for up to 31 assets on supported local storage ([guide](./docs/guides/odin-migration-guide.md#backup-publication-and-recovery), [#1608](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1608), [#1617](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1617)).
 - Return Windows replacement contention after one `DurableFile` attempt. Editor settings defer one save without blocking the editor ([#1142](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1142), [#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
