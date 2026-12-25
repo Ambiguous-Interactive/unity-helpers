@@ -159,7 +159,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             result.TotalCandidates = assetPaths.Count;
             HashSet<string> processedPaths = new(StringComparer.OrdinalIgnoreCase);
-            List<TextureImporter> changedImporters = new();
+            List<(TextureImporter importer, bool settingsChanged)> changedImporters = new();
             AssetDatabaseBatchScope? batchScope = null;
             try
             {
@@ -269,12 +269,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             Undo.RecordObject(importer, "Adjust Sprite Pivot");
                             TextureImporterSettings settings = new();
                             importer.ReadTextureSettings(settings);
+                            bool settingsChanged =
+                                settings.spritePivot != newPivot
+                                || settings.spriteAlignment != (int)SpriteAlignment.Custom;
                             settings.spritePivot = newPivot;
                             settings.spriteAlignment = (int)SpriteAlignment.Custom;
                             importer.SetTextureSettings(settings);
                             importer.spritePivot = newPivot;
                             Undo.FlushUndoRecordObjects();
-                            changedImporters.Add(importer);
+                            changedImporters.Add((importer, settingsChanged));
                         }
                         else
                         {
@@ -304,9 +307,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 if (applyChanges && changedImporters.Count != 0)
                 {
-                    foreach (TextureImporter importer in changedImporters)
+                    foreach ((TextureImporter importer, bool settingsChanged) in changedImporters)
                     {
-                        if (ImportSettingsSave.TrySave(importer, reimport: true, out string error))
+                        if (
+                            ImportSettingsSave.TrySave(
+                                importer,
+                                reimport: true,
+                                settingsChanged,
+                                out string error
+                            )
+                        )
                         {
                             ++result.Changed;
                         }

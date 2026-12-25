@@ -491,7 +491,12 @@ namespace WallstopStudios.UnityHelpers.Editor
             );
             ApplyPlatformOverride(importer, "Android", targetSize, options.ApplyToAndroid, options);
             ApplyPlatformOverride(importer, "iPhone", targetSize, options.ApplyToiOS, options);
-            return ImportSettingsSave.TrySave(importer, reimport: false, out error);
+            return ImportSettingsSave.TrySave(
+                importer,
+                reimport: false,
+                settingsChanged: true,
+                out error
+            );
         }
 
         private static void ApplyPlatformOverride(

@@ -1114,6 +1114,9 @@ Transparency-based grid detection requires a threshold in `[0, 1)`.
   one prefix, the first one is extracted and the other one is skipped as a whole, with an error. The same
   happens when the output folder already has files of that series from another sheet. Extract such sheets
   one at a time, each to its own output folder.
+- A selected sheet is never replaced, also when it is skipped or none of its sprites are selected. When
+  earlier outputs are in the input folders, **Find Sprite Sheets** selects them too. Deselect them to
+  overwrite them.
 - A sheet is also skipped, with an error, when the files that are already there have no record of their
   sheet, unless every one of its files exists and **Overwrite Existing Files** is off. To update files from
   version 3.8.0 or earlier and keep the references to them, extract to an empty folder, and then copy the
@@ -1127,7 +1130,8 @@ Transparency-based grid detection requires a threshold in `[0, 1)`.
   would lose quality. Set **Max Size** to the size of the image or more, **Non-Power of 2** to `None` and
   **Format** to `RGBA 32 bit`, and find the sprites again.
 - When a sheet or its import settings change after **Find Sprite Sheets**, the found rectangles can be wrong.
-  The sheet is then skipped with an error until you find the sheets again.
+  The sheet is then skipped with an error until you find the sheets again. When the source preview shows
+  sprite outlines, a new image size finds the sprites again by itself, so check the selection.
 - **Preserve Import Settings** (on by default) copies the source's importer settings to each output.
 - Previews and detection leave the import settings of a sheet as they are. A sheet that is not a PNG or
   JPEG, or that the import resized, gets **Read/Write** only while its pixels are read.

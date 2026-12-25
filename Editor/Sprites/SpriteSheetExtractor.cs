@@ -145,9 +145,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         [SerializeField]
         internal List<Object> _inputDirectories = new();
 
-        /// <summary>Answers for the user when files have no record of their sheet, or null to ask.</summary>
-        internal Func<string, bool> _confirmUnknownFiles;
-
         [SerializeField]
         internal string _spriteNameRegex = ".*";
 
@@ -296,6 +293,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private ExtractionMode _lastExtractionMode;
         private bool _lastShowOverlay;
         private bool _regenerationInProgress;
+
+        // Only the last sheet that was read, because many large sheets would fill the memory.
+        private Color32[] _sheetPixels;
+        private string _sheetPixelsPath;
+        private (Hash128 import, DateTime fileTime)? _sheetPixelsImport;
+
         private Vector2 _scrollPosition;
 
         /// <summary>
@@ -1316,72 +1319,33 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return (cellWidth, cellHeight);
         }
 
+        internal static string DescribeUnknownFiles(List<string> files)
+        {
+            int fileCount = files.Count;
+            string shownFiles =
+                fileCount <= MaxFilesInDialog
+                    ? string.Join("\n", files)
+                    : $"{string.Join("\n", files.GetRange(0, MaxFilesInDialog))}\nand {fileCount - MaxFilesInDialog} more";
+            return $"Nothing shows which sheet these files came from. They can hold sprites of another sheet, and then the references would show those sprites:\n\n{shownFiles}\n\nUse them only if you know that they came from the selected sheets.";
+        }
+
         [MenuItem("Tools/Wallstop Studios/Unity Helpers/" + Name)]
         private static void ShowWindow()
         {
             GetWindow<SpriteSheetExtractor>(Name);
         }
 
-        /// <summary>
-        /// Reads the pixels of a sheet at the size of its imported texture, or returns null.
-        /// </summary>
-        /// <remarks>
-        /// Every detection and preview reads a sheet here, so they see the same pixels. A PNG or JPEG file is
-        /// read directly when the import kept its size, so most sheets need no reimport. Any other sheet has
-        /// Read/Write on only during the read, also when the read fails, and its pixels are kept until its import
-        /// changes. Callers must not change the returned array.
-        /// </remarks>
-        private static Color32[] ReadSheetPixels(SpriteSheetEntry entry, Texture2D texture)
+        private static Color32[] ReadPixelsWithReadWrite(
+            SpriteSheetEntry entry,
+            TextureImporter importer,
+            int width,
+            int height
+        )
         {
-            bool isReadable = texture.isReadable;
-            if (isReadable && IsTextureFormatSupportedForGetPixels(texture.format))
-            {
-                return texture.GetPixels32();
-            }
-
             string assetPath = entry._assetPath;
-            TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
-            if (importer == null)
-            {
-                return isReadable ? texture.GetPixels32() : null;
-            }
-
-            int width = texture.width;
-            int height = texture.height;
-            if (
-                SourceImageFile.CanDecode(assetPath)
-                && SourceImageFile.ImportsSourceAlpha(importer)
-                && SourceImageFile.TryDecode(assetPath, out Texture2D decoded, out _, out _)
-            )
-            {
-                try
-                {
-                    if (decoded.width == width && decoded.height == height)
-                    {
-                        return decoded.GetPixels32();
-                    }
-                }
-                finally
-                {
-                    DestroyImmediate(decoded);
-                }
-            }
-
-            if (isReadable)
-            {
-                return texture.GetPixels32();
-            }
-            if (
-                entry._importedPixels != null
-                && entry._importedPixelsHash == AssetDatabase.GetAssetDependencyHash(assetPath)
-            )
-            {
-                return entry._importedPixels;
-            }
-
-            bool isUnchanged = entry.IsUnchangedSinceDetection();
             bool wasReadable = importer.isReadable;
             Color32[] pixels = null;
+            bool isUnchanged = entry.IsUnchangedSinceDetection();
             try
             {
                 importer.isReadable = true;
@@ -1406,10 +1370,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (isUnchanged)
             {
-                entry.RememberImport();
+                entry.AcceptOwnReimport();
             }
-            entry._importedPixels = pixels;
-            entry._importedPixelsHash = AssetDatabase.GetAssetDependencyHash(assetPath);
             return pixels;
         }
 
@@ -2058,6 +2020,36 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>
+        /// Checks if an entry's cache is stale and regenerates if needed.
+        /// Call this before accessing sprite data to ensure freshness.
+        /// </summary>
+        /// <param name="entry">The sprite sheet entry to check.</param>
+        internal void CheckAndRegenerateIfNeeded(SpriteSheetEntry entry)
+        {
+            if (entry == null)
+            {
+                return;
+            }
+
+            int currentCacheKey = entry.GetBoundsCacheKey(this);
+            if (entry._needsRegeneration || entry._lastCacheKey != currentCacheKey)
+            {
+                if (DiagnosticsEnabled)
+                {
+                    this.Log(
+                        $"CheckAndRegenerateIfNeeded: regenerating '{entry._assetPath}' (needsRegeneration={entry._needsRegeneration}, cacheKeyMismatch={entry._lastCacheKey != currentCacheKey})"
+                    );
+                }
+                RegenerateSpritesForEntry(entry);
+                CheckAndEvictLRUCache();
+            }
+            else
+            {
+                entry._lastAccessTime = DateTime.UtcNow.Ticks;
+            }
+        }
+
+        /// <summary>
         /// Invalidates all entries that are using global settings.
         /// Call this when global extraction settings change.
         /// </summary>
@@ -2337,16 +2329,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int detectedCellHeight = 0;
 
             // Resolve cache hits before requiring pixels so cached queries can run without pixel data.
-            if (entry != null && entry._cachedAlgorithmResult.HasValue)
+            if (
+                entry != null
+                && entry.TryGetGrid(
+                    this,
+                    out SpriteSheetAlgorithms.AlgorithmResult cached,
+                    out string cachedDisplayText
+                )
+            )
             {
-                SpriteSheetAlgorithms.AlgorithmResult cached = entry._cachedAlgorithmResult.Value;
-                if (cached.IsValid)
-                {
-                    detectedCellWidth = cached.CellWidth;
-                    detectedCellHeight = cached.CellHeight;
-                    detectedFromAlgorithm = true;
-                    entry._lastAlgorithmDisplayText = $"{cached.Algorithm}: {cached.Confidence:P0}";
-                }
+                detectedCellWidth = cached.CellWidth;
+                detectedCellHeight = cached.CellHeight;
+                detectedFromAlgorithm = true;
+                entry._lastAlgorithmDisplayText = cachedDisplayText;
             }
 
             if (
@@ -2378,12 +2373,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     detectedCellWidth = result.CellWidth;
                     detectedCellHeight = result.CellHeight;
                     detectedFromAlgorithm = true;
-                    if (entry != null)
-                    {
-                        entry._cachedAlgorithmResult = result;
-                        entry._lastAlgorithmDisplayText =
-                            $"{result.Algorithm}: {result.Confidence:P0}";
-                    }
+                    string displayText = $"{result.Algorithm}: {result.Confidence:P0}";
 
                     // Respect an explicit sprite count; anti-aliasing and shadows can falsely fail automatic split verification.
                     bool skipVerification = 0 < expectedSpriteCount;
@@ -2418,12 +2408,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         {
                             detectedCellWidth = regionCellWidth;
                             detectedCellHeight = regionCellHeight;
-                            if (entry != null)
-                            {
-                                entry._lastAlgorithmDisplayText =
-                                    $"{result.Algorithm}: {result.Confidence:P0} (adjusted)";
-                            }
+                            displayText += " (adjusted)";
                         }
+                    }
+
+                    if (entry != null)
+                    {
+                        entry._lastAlgorithmDisplayText = displayText;
+                        entry.RememberGrid(
+                            this,
+                            new SpriteSheetAlgorithms.AlgorithmResult(
+                                detectedCellWidth,
+                                detectedCellHeight,
+                                result.Confidence,
+                                result.Algorithm
+                            ),
+                            displayText
+                        );
                     }
                 }
             }
@@ -2854,14 +2855,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 string hash = ComputeFileHash(textureFullPath);
 
                 CachedAlgorithmResult cachedResult = null;
-                if (
-                    entry._cachedAlgorithmResult.HasValue
-                    && entry._cachedAlgorithmResult.Value.IsValid
-                )
+                if (entry.TryGetGrid(this, out SpriteSheetAlgorithms.AlgorithmResult grid, out _))
                 {
-                    cachedResult = CachedAlgorithmResult.FromResult(
-                        entry._cachedAlgorithmResult.Value
-                    );
+                    cachedResult = CachedAlgorithmResult.FromResult(grid);
                 }
 
                 SpriteSheetConfig config = new()
@@ -3221,20 +3217,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 TryAutoLoadConfig(entry);
                 entry._lastCacheKey = entry.GetBoundsCacheKey(this);
                 _discoveredSheets.Add(entry);
-            }
-
-            if (generatePreviews)
-            {
-                if (DiagnosticsEnabled)
+                if (generatePreviews)
                 {
-                    this.Log(
-                        $"DiscoverSpriteSheets: About to call GenerateAllPreviewTexturesInBatch with {_discoveredSheets?.Count ?? 0} entries"
-                    );
-                }
-                GenerateAllPreviewTexturesInBatch(_discoveredSheets);
-                if (DiagnosticsEnabled)
-                {
-                    this.Log($"DiscoverSpriteSheets: GenerateAllPreviewTexturesInBatch completed");
+                    // Before the next sheet, while the pixels of this one are still at hand.
+                    GeneratePreviewTextures(entry);
                 }
             }
 
@@ -3269,62 +3255,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             foreach (SpriteSheetEntry entry in entries)
             {
-                if (
-                    entry == null
-                    || entry._sprites == null
-                    || entry._sprites.Count == 0
-                    || entry._texture == null
-                )
-                {
-                    continue;
-                }
-
-                try
-                {
-                    int sourceWidth = entry._texture.width;
-                    int sourceHeight = entry._texture.height;
-                    Color32[] sourcePixels = ReadSheetPixels(entry, entry._texture);
-                    if (sourcePixels == null)
-                    {
-                        this.LogWarn(
-                            $"Could not read the pixels of {entry._assetPath}. Preview generation skipped."
-                        );
-                        continue;
-                    }
-
-                    foreach (SpriteEntryData sprite in entry._sprites)
-                    {
-                        if (sprite == null)
-                        {
-                            continue;
-                        }
-
-                        // Keep old texture until new one is ready to avoid grey question marks
-                        Texture2D oldTexture = sprite._previewTexture;
-                        Texture2D preview = GenerateSinglePreviewTexture(
-                            sourcePixels,
-                            sourceWidth,
-                            sourceHeight,
-                            sprite
-                        );
-                        sprite._previewTexture = preview;
-                        if (DiagnosticsEnabled)
-                        {
-                            this.Log(
-                                $"GenerateAllPreviewTexturesInBatch: Generated preview for sprite '{sprite._originalName}' in '{entry._assetPath}', preview={preview != null}"
-                            );
-                        }
-
-                        if (oldTexture != null)
-                        {
-                            DestroyImmediate(oldTexture);
-                        }
-                    }
-                }
-                catch (Exception e)
-                {
-                    this.LogWarn($"Failed to generate preview textures for {entry._assetPath}", e);
-                }
+                GeneratePreviewTextures(entry);
             }
 
             if (DiagnosticsEnabled)
@@ -3392,13 +3323,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
 
                 RepopulateSpritesForEntry(entry);
+                GeneratePreviewTextures(entry);
 
                 entry._needsRegeneration = false;
                 entry._lastCacheKey = entry.GetBoundsCacheKey(this);
                 entry._lastAccessTime = DateTime.UtcNow.Ticks;
             }
-
-            GenerateAllPreviewTexturesInBatch(_discoveredSheets);
 
             foreach (Texture2D oldTexture in oldTextures)
             {
@@ -3667,10 +3597,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             >
                 .GetDictionaryPool(StringComparer.OrdinalIgnoreCase)
                 .Get(out Dictionary<string, string> sheetsByPrefix);
+            using PooledResource<List<string>> selectedSheetsLease = Buffers<string>.List.Get(
+                out List<string> selectedSheets
+            );
             int refusedSheets = 0;
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
-                if (!entry._isSelected || entry._sprites == null)
+                if (!entry._isSelected)
+                {
+                    continue;
+                }
+
+                // Also a sheet that is refused below, or has no selected sprites, must not be replaced.
+                selectedSheets.Add(entry._assetPath);
+                if (entry._sprites == null)
                 {
                     continue;
                 }
@@ -3754,6 +3694,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
                     requests,
+                    selectedSheets,
                     _overwriteExisting,
                     _preserveImportSettings,
                     _dryRun,
@@ -3781,7 +3722,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     if (sheetsByPrefix.ContainsValue(entry._assetPath))
                     {
-                        entry.RememberImport();
+                        entry.AcceptOwnReimport();
                     }
                 }
 
@@ -3801,6 +3742,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 Utils.EditorUi.ClearProgress();
             }
+        }
+
+        /// <summary>
+        /// Keeps files without a record of their sheet in a mapping when the user wants them, or takes them out.
+        /// </summary>
+        internal void ApplyUnknownFilesAnswer(
+            Dictionary<Sprite, Sprite> mapping,
+            List<Sprite> unknownOriginals,
+            List<string> unknownFiles,
+            bool useFiles
+        )
+        {
+            string files = string.Join("\n", unknownFiles);
+            if (useFiles)
+            {
+                this.LogWarn($"You confirmed files that have no record of their sheet:\n{files}");
+                return;
+            }
+
+            foreach (Sprite original in unknownOriginals)
+            {
+                mapping.Remove(original);
+            }
+            this.LogError(
+                $"References to {unknownFiles.Count} sprite(s) were left alone, because nothing shows that these files came from the selected sheets. Extract the sheets again to an empty folder, or confirm the files when this window asks:\n{files}"
+            );
         }
 
         internal void ReplaceSpriteReferences()
@@ -3931,7 +3898,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         }
                     }
                 }
-                RemoveUnconfirmedOutputs(mapping, unknownOriginals);
+                using PooledResource<List<string>> unknownFilesLease = Buffers<string>.List.Get(
+                    out List<string> unknownFiles
+                );
+                foreach (Sprite original in unknownOriginals)
+                {
+                    if (mapping.TryGetValue(original, out Sprite extracted))
+                    {
+                        unknownFiles.Add(AssetDatabase.GetAssetPath(extracted));
+                    }
+                }
+                if (0 < unknownFiles.Count)
+                {
+                    bool useFiles = Utils.EditorUi.Confirm(
+                        "Files Without a Record",
+                        DescribeUnknownFiles(unknownFiles),
+                        "Use These Files",
+                        "Leave References Alone",
+                        defaultWhenSuppressed: false
+                    );
+                    ApplyUnknownFilesAnswer(mapping, unknownOriginals, unknownFiles, useFiles);
+                }
 
                 if (mapping.Count == 0)
                 {
@@ -3980,64 +3967,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 Utils.EditorUi.ClearProgress();
             }
-        }
-
-        /// <summary>
-        /// Takes files without a record of their sheet out of a mapping, unless the user confirms them.
-        /// </summary>
-        private void RemoveUnconfirmedOutputs(
-            Dictionary<Sprite, Sprite> mapping,
-            List<Sprite> unknownOriginals
-        )
-        {
-            using PooledResource<List<string>> filesLease = Buffers<string>.List.Get(
-                out List<string> files
-            );
-            foreach (Sprite original in unknownOriginals)
-            {
-                if (mapping.TryGetValue(original, out Sprite extracted))
-                {
-                    files.Add(AssetDatabase.GetAssetPath(extracted));
-                }
-            }
-
-            int fileCount = files.Count;
-            if (fileCount == 0)
-            {
-                return;
-            }
-
-            string allFiles = string.Join("\n", files);
-            string shownFiles =
-                fileCount <= MaxFilesInDialog
-                    ? allFiles
-                    : $"{string.Join("\n", files.GetRange(0, MaxFilesInDialog))}\nand {fileCount - MaxFilesInDialog} more";
-            string message =
-                $"Nothing shows which sheet these files came from. They can hold sprites of another sheet, and then the references would show those sprites:\n\n{shownFiles}\n\nUse them only if you know that they came from the selected sheets.";
-            if (
-                _confirmUnknownFiles?.Invoke(message)
-                ?? Utils.EditorUi.Confirm(
-                    "Files Without a Record",
-                    message,
-                    "Use These Files",
-                    "Leave References Alone",
-                    defaultWhenSuppressed: false
-                )
-            )
-            {
-                this.LogWarn(
-                    $"You confirmed files that have no record of their sheet:\n{allFiles}"
-                );
-                return;
-            }
-
-            foreach (Sprite original in unknownOriginals)
-            {
-                mapping.Remove(original);
-            }
-            this.LogError(
-                $"References to {fileCount} sprite(s) were left alone, because nothing shows that these files came from the selected sheets. Extract the sheets again to an empty folder, or confirm the files when this window asks:\n{allFiles}"
-            );
         }
 
         private void BindSerializedState()
@@ -4169,6 +4098,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         private void CleanupPreviewTextures()
         {
+            _sheetPixels = null;
+            _sheetPixelsImport = null;
             if (_discoveredSheets == null)
             {
                 return;
@@ -5776,36 +5707,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>
-        /// Checks if an entry's cache is stale and regenerates if needed.
-        /// Call this before accessing sprite data to ensure freshness.
-        /// </summary>
-        /// <param name="entry">The sprite sheet entry to check.</param>
-        private void CheckAndRegenerateIfNeeded(SpriteSheetEntry entry)
-        {
-            if (entry == null)
-            {
-                return;
-            }
-
-            int currentCacheKey = entry.GetBoundsCacheKey(this);
-            if (entry._needsRegeneration || entry._lastCacheKey != currentCacheKey)
-            {
-                if (DiagnosticsEnabled)
-                {
-                    this.Log(
-                        $"CheckAndRegenerateIfNeeded: regenerating '{entry._assetPath}' (needsRegeneration={entry._needsRegeneration}, cacheKeyMismatch={entry._lastCacheKey != currentCacheKey})"
-                    );
-                }
-                RegenerateSpritesForEntry(entry);
-                CheckAndEvictLRUCache();
-            }
-            else
-            {
-                entry._lastAccessTime = DateTime.UtcNow.Ticks;
-            }
-        }
-
-        /// <summary>
         /// Regenerates previews for all entries that are using global settings.
         /// Call this when global extraction settings change to immediately update previews.
         /// </summary>
@@ -5880,7 +5781,66 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             entry._needsRegeneration = true;
             entry._cachedAlgorithmResult = null;
             entry._lastAlgorithmDisplayText = null;
-            entry._importedPixels = null;
+        }
+
+        private void GeneratePreviewTextures(SpriteSheetEntry entry)
+        {
+            if (
+                entry == null
+                || entry._sprites == null
+                || entry._sprites.Count == 0
+                || entry._texture == null
+            )
+            {
+                return;
+            }
+
+            try
+            {
+                int sourceWidth = entry._texture.width;
+                int sourceHeight = entry._texture.height;
+                Color32[] sourcePixels = ReadSheetPixels(entry, entry._texture);
+                if (sourcePixels == null)
+                {
+                    this.LogWarn(
+                        $"Could not read the pixels of {entry._assetPath}. Preview generation skipped."
+                    );
+                    return;
+                }
+
+                foreach (SpriteEntryData sprite in entry._sprites)
+                {
+                    if (sprite == null)
+                    {
+                        continue;
+                    }
+
+                    // Keep old texture until new one is ready to avoid grey question marks
+                    Texture2D oldTexture = sprite._previewTexture;
+                    Texture2D preview = GenerateSinglePreviewTexture(
+                        sourcePixels,
+                        sourceWidth,
+                        sourceHeight,
+                        sprite
+                    );
+                    sprite._previewTexture = preview;
+                    if (DiagnosticsEnabled)
+                    {
+                        this.Log(
+                            $"GeneratePreviewTextures: Generated preview for sprite '{sprite._originalName}' in '{entry._assetPath}', preview={preview != null}"
+                        );
+                    }
+
+                    if (oldTexture != null)
+                    {
+                        DestroyImmediate(oldTexture);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                this.LogWarn($"Failed to generate preview textures for {entry._assetPath}", e);
+            }
         }
 
         private void DrawSourceTexturePreview(SpriteSheetEntry entry)
@@ -6264,13 +6224,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             GridSizeMode effectiveGridSizeMode = GetEffectiveGridSizeMode(entry);
             if (effectiveGridSizeMode == GridSizeMode.Auto)
             {
-                if (
-                    entry._cachedAlgorithmResult.HasValue
-                    && entry._cachedAlgorithmResult.Value.IsValid
-                )
+                if (entry.TryGetGrid(this, out SpriteSheetAlgorithms.AlgorithmResult grid, out _))
                 {
-                    cellWidth = entry._cachedAlgorithmResult.Value.CellWidth;
-                    cellHeight = entry._cachedAlgorithmResult.Value.CellHeight;
+                    cellWidth = grid.CellWidth;
+                    cellHeight = grid.CellHeight;
                     columns = textureWidth / cellWidth;
                     rows = textureHeight / cellHeight;
                 }
@@ -7016,6 +6973,77 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        /// <summary>
+        /// Reads the pixels of a sheet at the size of its imported texture, or returns null.
+        /// </summary>
+        /// <remarks>
+        /// Every detection and preview reads a sheet here, so they see the same pixels. A PNG or JPEG file is
+        /// read directly when the import kept its size, so most sheets need no reimport. Any other sheet has
+        /// Read/Write on only during the read, also when the read fails. The pixels of the last sheet are kept
+        /// until its file or import changes. Callers must not change the returned array.
+        /// </remarks>
+        private Color32[] ReadSheetPixels(SpriteSheetEntry entry, Texture2D texture)
+        {
+            bool isReadable = texture.isReadable;
+            if (isReadable && IsTextureFormatSupportedForGetPixels(texture.format))
+            {
+                return texture.GetPixels32();
+            }
+
+            string assetPath = entry._assetPath;
+            int width = texture.width;
+            int height = texture.height;
+            (Hash128 import, DateTime fileTime)? import = SpriteSheetEntry.DescribeImport(
+                assetPath
+            );
+            if (
+                import.HasValue
+                && import == _sheetPixelsImport
+                && string.Equals(assetPath, _sheetPixelsPath, StringComparison.Ordinal)
+                && _sheetPixels.Length == width * height
+            )
+            {
+                return _sheetPixels;
+            }
+
+            Color32[] pixels = null;
+            TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (
+                importer != null
+                && SourceImageFile.CanDecode(assetPath)
+                && SourceImageFile.ImportsSourceAlpha(importer)
+                && SourceImageFile.TryDecode(assetPath, out Texture2D decoded, out _, out _)
+            )
+            {
+                try
+                {
+                    if (decoded.width == width && decoded.height == height)
+                    {
+                        pixels = decoded.GetPixels32();
+                    }
+                }
+                finally
+                {
+                    DestroyImmediate(decoded);
+                }
+            }
+
+            if (pixels == null && isReadable)
+            {
+                pixels = texture.GetPixels32();
+            }
+            if (pixels == null && importer != null)
+            {
+                pixels = ReadPixelsWithReadWrite(entry, importer, width, height);
+                import = SpriteSheetEntry.DescribeImport(assetPath);
+            }
+
+            _sheetPixels = pixels;
+            _sheetPixelsPath = assetPath;
+            _sheetPixelsImport = pixels == null ? null : import;
+            return pixels;
+        }
+
         private void PopulateSpritesFromAlphaDetection(
             SpriteSheetEntry entry,
             Texture2D texture,
@@ -7146,24 +7174,57 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             /// </summary>
             internal long _lastAccessTime;
 
-            /// <summary>
-            /// The pixels of a sheet that had to be imported again to read them, and the import they belong to.
-            /// </summary>
-            internal Color32[] _importedPixels;
-            internal Hash128 _importedPixelsHash;
-
-            private Hash128 _detectedImport;
-            private DateTime _detectedFileTime;
+            // A sheet whose file is out of reach has no import, and then it counts as changed.
+            private (Hash128 import, DateTime fileTime)? _detectedImport;
             private bool _isDetected;
+
+            private (Hash128 import, DateTime fileTime)? _gridImport;
+            private int _gridSettings;
+            private string _gridDisplayText;
+
+            /// <summary>Names the current file and import of a sheet, or returns null when its file is out of reach.</summary>
+            internal static (Hash128 import, DateTime fileTime)? DescribeImport(string assetPath)
+            {
+                if (string.IsNullOrWhiteSpace(assetPath))
+                {
+                    return null;
+                }
+
+                try
+                {
+                    DateTime fileTime = File.GetLastWriteTimeUtc(
+                        SourceImageFile.ToPhysicalPath(assetPath)
+                    );
+                    return (AssetDatabase.GetAssetDependencyHash(assetPath), fileTime);
+                }
+                catch (Exception exception)
+                    when (exception is IOException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+            }
 
             /// <summary>Notes the file and import that the current sprite rectangles belong to.</summary>
             internal void RememberImport()
             {
-                if (TryDescribeImport(out Hash128 import, out DateTime fileTime))
+                _detectedImport = DescribeImport(_assetPath);
+                _isDetected = true;
+            }
+
+            /// <summary>
+            /// Notes that this window imported the sheet again to read it. A file that changed meanwhile still
+            /// counts as changed.
+            /// </summary>
+            internal void AcceptOwnReimport()
+            {
+                (Hash128 import, DateTime fileTime)? current = DescribeImport(_assetPath);
+                if (
+                    current.HasValue
+                    && _detectedImport.HasValue
+                    && current.Value.fileTime == _detectedImport.Value.fileTime
+                )
                 {
-                    _detectedImport = import;
-                    _detectedFileTime = fileTime;
-                    _isDetected = true;
+                    _detectedImport = current;
                 }
             }
 
@@ -7174,11 +7235,37 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             internal bool IsUnchangedSinceDetection()
             {
                 return !_isDetected
-                    || (
-                        TryDescribeImport(out Hash128 import, out DateTime fileTime)
-                        && import == _detectedImport
-                        && fileTime == _detectedFileTime
-                    );
+                    || (_detectedImport.HasValue && _detectedImport == DescribeImport(_assetPath));
+            }
+
+            /// <summary>Keeps a detected grid for as long as the sheet, its import and the settings stay the same.</summary>
+            internal void RememberGrid(
+                SpriteSheetExtractor extractor,
+                SpriteSheetAlgorithms.AlgorithmResult grid,
+                string displayText
+            )
+            {
+                _cachedAlgorithmResult = grid;
+                _gridDisplayText = displayText;
+                _gridImport = DescribeImport(_assetPath);
+                _gridSettings = GetBoundsCacheKey(extractor);
+            }
+
+            /// <summary>Gets the grid that was detected in the current import with the current settings.</summary>
+            internal bool TryGetGrid(
+                SpriteSheetExtractor extractor,
+                out SpriteSheetAlgorithms.AlgorithmResult grid,
+                out string displayText
+            )
+            {
+                bool isCurrent =
+                    _cachedAlgorithmResult is { IsValid: true }
+                    && _gridImport.HasValue
+                    && _gridSettings == GetBoundsCacheKey(extractor)
+                    && _gridImport == DescribeImport(_assetPath);
+                grid = isCurrent ? _cachedAlgorithmResult.Value : default;
+                displayText = isCurrent ? _gridDisplayText : null;
+                return isCurrent;
             }
 
             /// <summary>
@@ -7231,30 +7318,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     textureWidth,
                     textureHeight
                 );
-            }
-
-            private bool TryDescribeImport(out Hash128 import, out DateTime fileTime)
-            {
-                if (!string.IsNullOrWhiteSpace(_assetPath))
-                {
-                    try
-                    {
-                        fileTime = File.GetLastWriteTimeUtc(
-                            SourceImageFile.ToPhysicalPath(_assetPath)
-                        );
-                        import = AssetDatabase.GetAssetDependencyHash(_assetPath);
-                        return true;
-                    }
-                    catch (Exception exception)
-                        when (exception is IOException or UnauthorizedAccessException)
-                    {
-                        // A sheet whose file is out of reach counts as changed.
-                    }
-                }
-
-                import = default;
-                fileTime = default;
-                return false;
             }
         }
 

@@ -114,7 +114,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             foreach (TextureImporter importer in changed)
             {
-                if (ImportSettingsSave.TrySave(importer, reimport: true, out string saveError))
+                if (
+                    ImportSettingsSave.TrySave(
+                        importer,
+                        reimport: true,
+                        settingsChanged: true,
+                        out string saveError
+                    )
+                )
                 {
                     ++localChangedCount;
                 }

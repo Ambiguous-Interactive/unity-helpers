@@ -70,8 +70,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         }
 
         /// <summary>Writes the changed settings of an importer, and imports its asset again if asked to.</summary>
+        /// <param name="settingsChanged">
+        /// Whether a setting has another value now. Unity need not write equal settings again, so only then is a
+        /// file that was not written an error.
+        /// </param>
         /// <returns>Whether no sign was found that the .meta file still has the old settings.</returns>
-        internal static bool TrySave(AssetImporter importer, bool reimport, out string error)
+        internal static bool TrySave(
+            AssetImporter importer,
+            bool reimport,
+            bool settingsChanged,
+            out string error
+        )
         {
             if (importer == null)
             {
@@ -98,19 +107,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             {
                 string fullPath = ToFullMetaPath(importer);
                 DateTime writtenBefore = File.GetLastWriteTimeUtc(fullPath);
+                // An import waits while the caller has an asset batch open, so the write does not rely on it.
+                AssetDatabase.WriteImportSettingsIfDirty(path);
                 if (reimport)
                 {
                     importer.SaveAndReimport();
-                }
-                else
-                {
-                    AssetDatabase.WriteImportSettingsIfDirty(path);
                 }
 
                 bool notWritten =
                     !File.Exists(fullPath)
                     || (
-                        importer != null
+                        settingsChanged
+                        && importer != null
                         && EditorUtility.IsDirty(importer)
                         && File.GetLastWriteTimeUtc(fullPath) == writtenBefore
                     );

@@ -252,6 +252,77 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             Func<int, int, bool> cancelRequested = null
         )
         {
+            return Extract(
+                requests,
+                null,
+                overwriteExisting,
+                preserveImportSettings,
+                dryRun,
+                cancelRequested
+            );
+        }
+
+        /// <summary>
+        /// Checks that an existing output file holds the sprite of a request, before references move to it.
+        /// </summary>
+        /// <param name="request">The request that names the sheet, the sprite rectangle and the output.</param>
+        /// <param name="error">Why the file must not be used and what to do, or null on success.</param>
+        /// <returns>Whether the file is known to hold this sprite of this sheet.</returns>
+        /// <remarks>
+        /// Extraction skips existing files by default, and such a file can hold a sprite of another sheet. Call
+        /// this for every pair that you give to <see cref="SpriteSheetReferenceReplacementAPI"/>. A file without
+        /// a record of its sheet is refused.
+        /// </remarks>
+        public static bool TryVerifyOutput(SpriteSheetExtractionRequest request, out string error)
+        {
+            SpriteSheetExtractionResult validation = new();
+            string problem;
+            if (!Validate(request, validation))
+            {
+                problem = validation.Errors[0];
+            }
+            else if (!File.Exists(ToFullPath(request.OutputAssetPath)))
+            {
+                problem = $"'{request.OutputAssetPath}' does not exist.";
+            }
+            else
+            {
+                problem = DescribeOtherContent(
+                    request.OutputAssetPath,
+                    request.SourceAssetPath,
+                    request.SourceRect,
+                    out _
+                );
+            }
+
+            error = problem;
+            return problem == null;
+        }
+
+        internal static bool TryPublishNewFile(
+            string stagedPath,
+            string destinationPath,
+            out Exception cleanupWarning
+        )
+        {
+            return ExclusiveFilePublisher.TryPublishNewFile(
+                stagedPath,
+                destinationPath,
+                out cleanupWarning
+            );
+        }
+
+        /// <summary>Extracts sprites and also protects sheets that no request names.</summary>
+        /// <param name="protectedSheets">The other sheets that no output may replace, or null.</param>
+        internal static SpriteSheetExtractionResult Extract(
+            IReadOnlyList<SpriteSheetExtractionRequest> requests,
+            IReadOnlyList<string> protectedSheets,
+            bool overwriteExisting,
+            bool preserveImportSettings,
+            bool dryRun,
+            Func<int, int, bool> cancelRequested
+        )
+        {
             SpriteSheetExtractionResult result = new();
             if (requests == null)
             {
@@ -293,6 +364,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     SpriteSheetExtractionRequest request = requests[i];
                     batch.Add(request);
                     AddSourceFiles(request?.SourceAssetPath, sourceFiles);
+                }
+                int protectedCount = protectedSheets?.Count ?? 0;
+                for (int i = 0; i < protectedCount; ++i)
+                {
+                    AddSourceFiles(protectedSheets[i], sourceFiles);
                 }
 
                 for (int i = 0; i < requestCount; ++i)
@@ -513,56 +589,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             return result;
-        }
-
-        /// <summary>
-        /// Checks that an existing output file holds the sprite of a request, before references move to it.
-        /// </summary>
-        /// <param name="request">The request that names the sheet, the sprite rectangle and the output.</param>
-        /// <param name="error">Why the file must not be used and what to do, or null on success.</param>
-        /// <returns>Whether the file is known to hold this sprite of this sheet.</returns>
-        /// <remarks>
-        /// Extraction skips existing files by default, and such a file can hold a sprite of another sheet. Call
-        /// this for every pair that you give to <see cref="SpriteSheetReferenceReplacementAPI"/>. A file without
-        /// a record of its sheet is refused.
-        /// </remarks>
-        public static bool TryVerifyOutput(SpriteSheetExtractionRequest request, out string error)
-        {
-            SpriteSheetExtractionResult validation = new();
-            string problem;
-            if (!Validate(request, validation))
-            {
-                problem = validation.Errors[0];
-            }
-            else if (!File.Exists(ToFullPath(request.OutputAssetPath)))
-            {
-                problem = $"'{request.OutputAssetPath}' does not exist.";
-            }
-            else
-            {
-                problem = DescribeOtherContent(
-                    request.OutputAssetPath,
-                    request.SourceAssetPath,
-                    request.SourceRect,
-                    out _
-                );
-            }
-
-            error = problem;
-            return problem == null;
-        }
-
-        internal static bool TryPublishNewFile(
-            string stagedPath,
-            string destinationPath,
-            out Exception cleanupWarning
-        )
-        {
-            return ExclusiveFilePublisher.TryPublishNewFile(
-                stagedPath,
-                destinationPath,
-                out cleanupWarning
-            );
         }
 
         /// <summary>
@@ -937,11 +963,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return HasPixels(source, result);
             }
 
-            if (!importer.isReadable)
+            if (texture != null && !importer.isReadable)
             {
+                int width = texture.width;
+                int height = texture.height;
                 importer.isReadable = true;
                 importer.SaveAndReimport();
                 texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+                // The reimport also reads a file that changed on disk. At the same size every rectangle still fits.
+                if (
+                    texture == null
+                    || texture.width != width
+                    || texture.height != height
+                    || !SourceImageFile.IsImportedInFull(importer, texture)
+                )
+                {
+                    source = new SourcePixels(
+                        assetPath,
+                        $"The image file at '{assetPath}' changed after its import, so the sprite rectangles no longer match it. Find its sprites and extract again."
+                    );
+                    return HasPixels(source, result);
+                }
             }
             if (texture == null)
             {

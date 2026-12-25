@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Editor;
     using WallstopStudios.UnityHelpers.Editor.Sprites;
+    using WallstopStudios.UnityHelpers.Editor.Utils;
     using WallstopStudios.UnityHelpers.Tests.Core;
 
     [TestFixture]
@@ -153,6 +154,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             Assert.IsTrue(string.IsNullOrWhiteSpace(error), error);
             CollectionAssert.AreNotEqual(refusedMeta, File.ReadAllBytes(RefusedMetaPath));
+        }
+
+        [TestCase(nameof(FitTextureSizeAPI))]
+        [TestCase(nameof(SpritePivotAdjusterAPI))]
+        [TestCase(nameof(SpriteSettingsApplierAPI))]
+        [TestCase(nameof(TextureSettingsApplierAPI))]
+        public void SavingInsideAnOpenAssetBatchIsNotAnError(string tool)
+        {
+            byte[] otherMeta = File.ReadAllBytes(OtherMetaPath);
+            using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: false))
+            {
+                int changed = Apply(tool, out string error);
+
+                Assert.IsTrue(string.IsNullOrWhiteSpace(error), error);
+                Assert.AreEqual(2, changed);
+                CollectionAssert.AreNotEqual(otherMeta, File.ReadAllBytes(OtherMetaPath));
+            }
+        }
+
+        [Test]
+        public void SavingTheSamePivotAgainIsNotAnError()
+        {
+            _ = Apply(nameof(SpritePivotAdjusterAPI), out string error);
+            Assert.IsTrue(string.IsNullOrWhiteSpace(error), error);
+
+            int changed = Apply(nameof(SpritePivotAdjusterAPI), out error);
+
+            Assert.IsTrue(string.IsNullOrWhiteSpace(error), error);
+            Assert.AreEqual(2, changed);
         }
 
         private void CreateReadableSprite(string path)
