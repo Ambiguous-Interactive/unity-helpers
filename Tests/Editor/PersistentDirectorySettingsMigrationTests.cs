@@ -593,6 +593,10 @@ namespace WallstopStudios.UnityHelpers.Tests
                 PersistentDirectorySettings.LegacyAssetPath
             );
             _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            string targetName = target.name;
+            int instanceCount = Resources
+                .FindObjectsOfTypeAll<PersistentDirectorySettings>()
+                .Length;
             File.SetAttributes(targetPath, FileAttributes.ReadOnly);
             try
             {
@@ -604,6 +608,11 @@ namespace WallstopStudios.UnityHelpers.Tests
                     );
                     PersistentDirectorySettings.RunMigration();
                     Assert.AreEqual(1, target.GetPaths("Tool", "Context")[0].count);
+                    Assert.AreEqual(targetName, target.name);
+                    Assert.AreEqual(
+                        instanceCount,
+                        Resources.FindObjectsOfTypeAll<PersistentDirectorySettings>().Length
+                    );
                 }
             }
             finally
