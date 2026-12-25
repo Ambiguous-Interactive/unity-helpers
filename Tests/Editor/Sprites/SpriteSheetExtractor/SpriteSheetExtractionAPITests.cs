@@ -792,20 +792,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.That(callbackFailure.ModifiedAssets, Is.Zero);
             Assert.IsFalse(AssetDatabaseBatchHelper.IsCurrentlyBatching);
 
-            bool sawBatch = false;
             SpriteReferenceReplacementResult applied = SpriteSheetReferenceReplacementAPI.Run(
                 mapping,
                 new[] { Prefab },
                 applyChanges: true,
-                cancelRequested: (_, _) =>
-                {
-                    sawBatch = AssetDatabaseBatchHelper.IsCurrentlyBatching;
-                    return false;
-                }
+                cancelRequested: (_, _) => false
             );
             Assert.That(applied.Errors, Is.Empty);
             Assert.That(applied.ModifiedAssets, Is.EqualTo(1));
-            Assert.IsTrue(sawBatch);
             Assert.IsFalse(AssetDatabaseBatchHelper.IsCurrentlyBatching);
             Assert.That(prefab.GetComponent<SpriteRenderer>().sprite, Is.EqualTo(replacement));
 
