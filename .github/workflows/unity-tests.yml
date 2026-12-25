@@ -560,6 +560,38 @@ jobs:
       # signal now comes from runner-preflight, which already holds build-lock
       # credentials for work it actually does. See #596 and #322.
 
+  main-queue-wait:
+    # Runners take jobs in queue order, and each push to main queues about an hour of Unity work. The
+    # next pull request would wait behind it, so main waits until no pull request needs a machine.
+    # Main never loses coverage: the wait has a limit, and no step can fail this job. A failed job would
+    # turn a tested main commit red, and re-running it would repeat both Unity jobs.
+    name: Let waiting pull requests start first
+    if: ${{ github.event_name == 'push' && github.ref_protected }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Setup Python tooling
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: ./.github/actions/setup-python-tools
+
+      - name: Wait for pull requests that need a Unity machine
+        continue-on-error: true
+        timeout-minutes: 50
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --project scripts/python~ --locked --no-dev python scripts/unity/wait_for_pull_requests.py
+
   runner-preflight:
     name: Self-hosted runner access preflight
     # Enrollment contract (Preconditions item 2): fork and Dependabot runs must
@@ -624,6 +656,7 @@ jobs:
     needs:
       - matrix-config
       - runner-preflight
+      - main-queue-wait
     if: >-
       ${{ !cancelled() &&
         !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') &&
@@ -1906,6 +1939,7 @@ jobs:
     needs:
       - matrix-config
       - runner-preflight
+      - main-queue-wait
     if: >-
       ${{ !cancelled() &&
         (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_protected)) &&

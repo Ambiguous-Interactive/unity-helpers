@@ -156,6 +156,8 @@ def render_job(job: str, block: str) -> str:
             count=1,
         )
         block = block.replace("    strategy:\n", "    strategy:\n      max-parallel: 1\n", 1)
+        # One leg runs at a time here, so a waiting pull request already gets the next machine.
+        block = block.replace("      - main-queue-wait\n", "", 1)
         # Older-editor legs can land on single-core hosts; serialize their
         # editors so CPU starvation cannot trip per-test or no-output guards.
         block = block.replace(

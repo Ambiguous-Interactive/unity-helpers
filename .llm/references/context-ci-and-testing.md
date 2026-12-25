@@ -18,6 +18,10 @@ run native tests. See [task validation](../../Tests/PerformanceEvidence/agent-it
 Batch verified changes before pushing: a new push supersedes the prior native run and spends
 runner and review capacity.
 
+A main push does not queue its latest-editor jobs while a pull request waits for a Unity machine
+(`scripts/unity/wait_for_pull_requests.py`, job `main-queue-wait`). The wait ends after 45 minutes at most,
+and no outcome of it skips a main job.
+
 The separate 6000.6 `SINGLE_THREADED` job runs core EditMode, PlayMode, and IL2CPP Standalone
 assemblies with the define in every assembly. Its Standalone result is independently verified,
 redacted, uploaded, and required by the aggregate gate (#813).
