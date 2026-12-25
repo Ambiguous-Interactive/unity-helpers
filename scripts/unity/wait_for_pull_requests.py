@@ -58,7 +58,7 @@ def waits_for_a_machine(jobs: list[dict[str, object]]) -> bool:
 
 
 def is_stale(run: dict[str, object], now: datetime) -> bool:
-    started = datetime.fromisoformat(str(run.get("run_started_at")))
+    started = datetime.fromisoformat(str(run.get("run_started_at") or run.get("created_at")))
     return now - started > STALE_RUN
 
 

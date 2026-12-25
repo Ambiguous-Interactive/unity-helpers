@@ -206,12 +206,14 @@ def test_an_unexpected_payload_is_a_failed_read(payload: object) -> None:
         subject.waiting_pull_requests(lambda _: payload, datetime.now(UTC))
 
 
+@pytest.mark.parametrize("known", ["run_started_at", "created_at"])
 @pytest.mark.parametrize(("minutes", "expected"), [(0, [7]), (170, [7]), (190, []), (1440, [])])
 def test_a_run_that_no_machine_takes_stops_holding_main(
-    minutes: float, expected: list[int]
+    minutes: float, expected: list[int], known: str
 ) -> None:
-    started = started_ago(minutes=minutes)
-    listing: Record = {"workflow_runs": [{"id": 7, "status": "queued", "run_started_at": started}]}
+    listed: Record = {"id": 7, "status": "queued", "run_started_at": None}
+    listed[known] = started_ago(minutes=minutes)
+    listing: Record = {"workflow_runs": [listed]}
     waiting = subject.waiting_pull_requests(
         lambda endpoint: listing if "/workflows/" in endpoint else {"jobs": []},
         datetime.now(UTC),
