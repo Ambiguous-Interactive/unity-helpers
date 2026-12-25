@@ -436,7 +436,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                 for (int round = 0; round < rounds; ++round)
                 {
                     Meet(barrier);
-                    histories[round].Record(1f, worker + 1);
+                    histories[round].Record(5f, worker + 1);
                     PooledResource<object> lease = pools[round].Get();
                     Meet(barrier);
                     lease.Dispose();
@@ -448,7 +448,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             {
                 Assert.AreEqual(workerCount, histories[round].SampleCount, $"Round {round}");
                 Assert.AreEqual(workerCount, histories[round].Peak, $"Round {round}");
-                Assert.AreEqual(2.5f, histories[round].GetAverage(1f), $"Round {round}");
+                Assert.AreEqual(2.5f, histories[round].GetAverage(5f), $"Round {round}");
+
+                // An older sample that expires makes the history read its stored samples again.
+                histories[round].Record(1f, 100);
+                Assert.AreEqual(workerCount, histories[round].GetPeak(12.5f), $"Round {round}");
+                Assert.AreEqual(workerCount, histories[round].SampleCount, $"Round {round}");
 
                 PoolStatistics statistics = pools[round].GetStatistics();
                 Assert.AreEqual(workerCount, statistics.RentCount, $"Round {round}");
@@ -458,6 +463,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                 Assert.AreEqual((float)workerCount, statistics.RentalsPerMinute, $"Round {round}");
                 Assert.AreEqual(0, pools[round].CurrentlyRented, $"Round {round}");
             }
+        }
+
+        [Test]
+        public void PoolWithoutAClockUsesRealTime()
+        {
+            WallstopGenericPool<object> pool = new(() => new object());
+            using (pool.Get()) { }
+            float first = pool.GetStatistics().LastAccessTime;
+
+            Thread.Sleep(50);
+            using (pool.Get()) { }
+
+            Assert.Less(first, pool.GetStatistics().LastAccessTime);
         }
 
         [Test]

@@ -377,7 +377,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                     }
                 },
                 Is.Not.AllocatingGCMemory(),
-                "the sample ring is sized once at construction, so recording never grows it"
+                "the first sample creates the ring at its full size, so recording never grows it"
             );
         }
 

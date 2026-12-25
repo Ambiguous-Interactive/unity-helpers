@@ -2363,7 +2363,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /*
          * Created by the first rent that needs each, so that a pool nobody rents from stays small.
-         * Both are written under _lock, and every rent takes _lock before it reads one.
+         * Both are written under _lock, or before the constructor publishes the pool, and every rent
+         * takes _lock before it reads one.
          */
         private Action<T> _returnAction;
         private Action<T> _untrackedReturnAction;
