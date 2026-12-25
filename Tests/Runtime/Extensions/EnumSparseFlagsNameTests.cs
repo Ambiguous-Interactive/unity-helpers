@@ -91,6 +91,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         {
             NineBits combined = NineBits.A | NineBits.I;
             Assert.That(combined.ToCachedName(), Is.EqualTo(combined.ToString("G")));
+            Assert.That(combined.ToCachedName(), Is.Not.SameAs(combined.ToCachedName()));
             Assert.That(MeasureRepeatedReads(new[] { combined }), Is.GreaterThan(0));
             Assert.That(MeasureRepeatedReads(new[] { NineBits.A, NineBits.I }), Is.Zero);
         }
