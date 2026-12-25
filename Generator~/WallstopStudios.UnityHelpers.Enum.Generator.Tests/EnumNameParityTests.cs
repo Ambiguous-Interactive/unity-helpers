@@ -18,6 +18,9 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
     [TestFixture]
     public sealed class EnumNameParityTests
     {
+        private const string BridgeSource =
+            " public sealed class Bridge : WallstopStudios.UnityHelpers.Enum.Generator.Tests.EnumNameParityTests.IEnumBridge { public void Accept(WallstopStudios.UnityHelpers.Enum.Generator.Tests.EnumNameParityTests.IEnumProbe probe) { probe.Run<E>(typeof(EWEnumHelpers)); } }";
+
         private const string AliasedFlags =
             "None = 0, [EnumDisplayName(\"Go\")] Walk = 1, [EnumDisplayName(\"Sprint\")] Run = 1, Wait = 4";
 
@@ -124,6 +127,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             string source =
                 "namespace Fixture { using System; using WallstopStudios.UnityHelpers.Core.Attributes; [WEnumHelpers] "
                 + declaration.Replace("enum E", "public enum E", StringComparison.Ordinal)
+                + BridgeSource
                 + " }";
             CSharpCompilation compilation = GeneratorContractTests.CreateCompilation(
                 "ParityFixture",
@@ -141,18 +145,11 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             return stream.ToArray();
         }
 
-        private static void Invoke(byte[] image, string method, params object[] arguments)
+        private static void Run(byte[] image, IEnumProbe probe)
         {
             // Each load is a separate assembly, so the caches start cold for every call order.
-            Assembly assembly = Assembly.Load(image);
-            object[] parameters = new object[arguments.Length + 1];
-            parameters[0] = assembly.GetType("Fixture.EWEnumHelpers", throwOnError: true);
-            arguments.CopyTo(parameters, 1);
-            // Reflection is unavoidable: Compile emits the enum at run time, so typed code cannot name it.
-            typeof(EnumNameParityTests)
-                .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)
-                .MakeGenericMethod(assembly.GetType("Fixture.E", throwOnError: true))
-                .Invoke(null, BindingFlags.DoNotWrapExceptions, null, parameters, null);
+            Type bridge = Assembly.Load(image).GetType("Fixture.Bridge", throwOnError: true);
+            ((IEnumBridge)Activator.CreateInstance(bridge)).Accept(probe);
         }
 
         private static Func<T, string> Bind<T>(Type helpers, string method)
@@ -298,10 +295,10 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         public void GenericGeneratedAndRuntimeResultsAgree(string declaration)
         {
             byte[] image = Compile(declaration);
-            Invoke(image, nameof(VerifyParity), true, false);
-            Invoke(image, nameof(VerifyParity), true, true);
-            Invoke(image, nameof(VerifyParity), false, false);
-            Invoke(image, nameof(VerifyParity), false, true);
+            Run(image, new ParityProbe(generatedFirst: true, reversed: false));
+            Run(image, new ParityProbe(generatedFirst: true, reversed: true));
+            Run(image, new ParityProbe(generatedFirst: false, reversed: false));
+            Run(image, new ParityProbe(generatedFirst: false, reversed: true));
         }
 
         [TestCase("None = 0, Low = 3, High = 6", 7UL, "Low, High")]
@@ -331,12 +328,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             string expected
         )
         {
-            Invoke(
-                Compile("[Flags] enum E { " + members + " }"),
-                nameof(VerifyDisplay),
-                value,
-                expected
-            );
+            Run(Compile("[Flags] enum E { " + members + " }"), new DisplayProbe(value, expected));
         }
 
         [TestCase("Old = 1, [EnumDisplayName(\"Nice\")] New = 1", 1UL, "Nice")]
@@ -373,10 +365,10 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                 foreach (string suffix in new[] { ", Wait = 4 }", ", Wait = 4, Far = 512 }" })
                 {
                     byte[] image = Compile(prefix + members + suffix);
-                    Invoke(image, nameof(VerifyDisplay), value, expected);
+                    Run(image, new DisplayProbe(value, expected));
                     if (prefix.StartsWith("[Flags]", StringComparison.Ordinal) && value != 0)
                     {
-                        Invoke(image, nameof(VerifyDisplay), value | 4, expected + ", Wait");
+                        Run(image, new DisplayProbe(value | 4, expected + ", Wait"));
                     }
                 }
             }
@@ -397,18 +389,81 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         {
             List<string> small = new();
             List<string> wide = new();
-            Invoke(
+            Run(
                 Compile("[Flags] enum E : " + smallType + " { " + members + " }"),
-                nameof(CollectDisplays),
-                small
+                new CollectProbe(small)
             );
-            Invoke(
+            Run(
                 Compile("[Flags] enum E : " + wideType + " { " + members + ", Another = 512 }"),
-                nameof(CollectDisplays),
-                wide
+                new CollectProbe(wide)
             );
             Assert.That(small, Is.Not.Empty);
             Assert.That(wide, Is.EqualTo(small));
+        }
+
+        /// <summary>Test code that runs on an enum type known only after its fixture is compiled.</summary>
+        public interface IEnumProbe
+        {
+            void Run<T>(Type helpers)
+                where T : unmanaged, Enum;
+        }
+
+        /// <summary>Implemented by the compiled fixture, which passes its own enum type to a probe.</summary>
+        public interface IEnumBridge
+        {
+            void Accept(IEnumProbe probe);
+        }
+
+        private sealed class ParityProbe : IEnumProbe
+        {
+            private readonly bool _generatedFirst;
+            private readonly bool _reversed;
+
+            public ParityProbe(bool generatedFirst, bool reversed)
+            {
+                _generatedFirst = generatedFirst;
+                _reversed = reversed;
+            }
+
+            public void Run<T>(Type helpers)
+                where T : unmanaged, Enum
+            {
+                VerifyParity<T>(helpers, _generatedFirst, _reversed);
+            }
+        }
+
+        private sealed class DisplayProbe : IEnumProbe
+        {
+            private readonly ulong _bits;
+            private readonly string _expected;
+
+            public DisplayProbe(ulong bits, string expected)
+            {
+                _bits = bits;
+                _expected = expected;
+            }
+
+            public void Run<T>(Type helpers)
+                where T : unmanaged, Enum
+            {
+                VerifyDisplay<T>(helpers, _bits, _expected);
+            }
+        }
+
+        private sealed class CollectProbe : IEnumProbe
+        {
+            private readonly List<string> _displays;
+
+            public CollectProbe(List<string> displays)
+            {
+                _displays = displays;
+            }
+
+            public void Run<T>(Type helpers)
+                where T : unmanaged, Enum
+            {
+                CollectDisplays<T>(helpers, _displays);
+            }
         }
     }
 }
