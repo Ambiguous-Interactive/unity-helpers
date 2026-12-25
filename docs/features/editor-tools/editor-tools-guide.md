@@ -1196,8 +1196,9 @@ Creating and generating save only the configs and `.spriteatlas` files they proc
 unsaved assets stay unsaved. If a file is read-only or version control refuses the checkout,
 `Generate` returns `false`, `TryGenerateAll` returns `false`, and the Console names the file. The
 asset stays dirty in the Editor, so make the file writable and generate again. These saves use
-`AssetDatabase.SaveAssetIfDirty`, so your own `AssetModificationProcessor.OnWillSaveAssets` callbacks
-do not run for them.
+`AssetDatabase.SaveAssetIfDirty`. Unity's documentation says this call skips your
+`AssetModificationProcessor.OnWillSaveAssets` callbacks, but Unity 6000.6 runs them, so do not rely
+on either behavior.
 
 `ScriptableSpriteAtlasGenerator.TrySetSourceTexturesUncompressed(config, applyChanges, out count, out error)`
 previews how many distinct source textures need uncompressed importer settings when `applyChanges`

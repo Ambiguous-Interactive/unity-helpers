@@ -19,10 +19,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         /// <summary>Writes an asset if it is dirty, and leaves it dirty when the write does not land.</summary>
         /// <returns>Whether the asset's current state is on disk, so an older copy can be removed.</returns>
         /// <remarks>
-        /// <see cref="AssetDatabase.SaveAssetIfDirty(Object)"/> skips
+        /// Unity documents that <see cref="AssetDatabase.SaveAssetIfDirty(Object)"/> skips
         /// <c>AssetModificationProcessor.OnWillSaveAssets</c>, where version control normally checks
-        /// files out, so this checks the file out itself and refuses a read-only file. It also
-        /// queues the on-save validation that the callback would have queued.
+        /// files out, although 6000.6 calls it. So this checks the file out itself, refuses a
+        /// read-only file, and queues the on-save validation that the callback would have queued.
         /// </remarks>
         internal static bool TrySave(Object asset, out string error)
         {

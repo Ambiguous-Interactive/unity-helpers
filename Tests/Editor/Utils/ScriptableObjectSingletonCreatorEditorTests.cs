@@ -409,7 +409,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Type[] candidates = { typeof(CreatorPathSingleton) };
             EnsureMetadataAsset();
             ScriptableObjectSingletonCreator.EnsureSingletonAssets(candidates);
-            DeleteAssetIfExists(TargetAssetPath);
+            ScriptableObjectSingletonMetadata metadata =
+                AssetDatabase.LoadAssetAtPath<ScriptableObjectSingletonMetadata>(metadataPath);
+            metadata.RemoveEntry(typeof(CreatorPathSingleton).AssemblyQualifiedName);
+            EditorUtility.SetDirty(metadata);
+            Assert.IsTrue(ScopedAssetSave.TrySave(metadata, out string error), error);
             File.SetAttributes(metadataPath, FileAttributes.ReadOnly);
             try
             {
@@ -423,12 +427,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             {
                 File.SetAttributes(metadataPath, FileAttributes.Normal);
             }
-            string guid = AssetDatabase.AssetPathToGUID(TargetAssetPath);
-            StringAssert.DoesNotContain(guid, File.ReadAllText(metadataPath));
+            StringAssert.DoesNotContain(
+                nameof(CreatorPathSingleton),
+                File.ReadAllText(metadataPath)
+            );
 
             ScriptableObjectSingletonCreator.EnsureSingletonAssets(candidates);
 
-            StringAssert.Contains(guid, File.ReadAllText(metadataPath));
+            StringAssert.Contains(nameof(CreatorPathSingleton), File.ReadAllText(metadataPath));
         }
 
         [Test]
