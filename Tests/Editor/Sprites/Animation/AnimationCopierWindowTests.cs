@@ -784,13 +784,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.AreEqual(AnimationCopierAPI.Status.Unchanged, entries[0].Classification);
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
+        [Test]
         public void ApiDeletesASourceWithAMissingSpriteOnlyWhenTheCopyMissesTheSameOne(
-            bool sameSprite
+            [Values] bool sameSprite,
+            [Values] bool inEvent
         )
         {
-            string folder = $"MissingSprite{sameSprite}";
+            string folder = $"MissingSprite{sameSprite}{inEvent}";
             string sourceFolder = Path.Combine(SrcRoot, folder).SanitizePath();
             string destinationFolder = Path.Combine(DstRoot, folder).SanitizePath();
             string firstPath = Path.Combine(sourceFolder, "First.png").SanitizePath();
@@ -799,8 +799,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Sprite second = CreateSprites(secondPath, "Second")[0];
             string source = Path.Combine(sourceFolder, "Clip.anim").SanitizePath();
             string destination = Path.Combine(destinationFolder, "Clip.anim").SanitizePath();
-            CreateClipWithSprites(source, first);
-            CreateClipWithSprites(destination, sameSprite ? first : second);
+            if (inEvent)
+            {
+                CreateClipWithEvent(source, first);
+                CreateClipWithEvent(destination, sameSprite ? first : second);
+            }
+            else
+            {
+                CreateClipWithSprites(source, first);
+                CreateClipWithSprites(destination, sameSprite ? first : second);
+            }
             Assert.IsTrue(AssetDatabase.DeleteAsset(firstPath));
             Assert.IsTrue(AssetDatabase.DeleteAsset(secondPath));
             AssetDatabase.ImportAsset(source, ImportAssetOptions.ForceUpdate);
@@ -1028,6 +1036,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 clip,
                 EditorCurveBinding.PPtrCurve("", typeof(SpriteRenderer), "m_Sprite"),
                 keyframes
+            );
+            AssetDatabase.CreateAsset(clip, relPath);
+            AssetDatabase.SaveAssets();
+            TrackAssetPath(relPath);
+        }
+
+        private void CreateClipWithEvent(string relPath, Object reference)
+        {
+            EnsureFolder(Path.GetDirectoryName(relPath).SanitizePath());
+            AnimationClip clip = new() { frameRate = 12f };
+            AnimationUtility.SetAnimationEvents(
+                clip,
+                new[]
+                {
+                    new AnimationEvent { functionName = "Play" },
+                    new AnimationEvent
+                    {
+                        functionName = "Play",
+                        objectReferenceParameter = reference,
+                    },
+                }
             );
             AssetDatabase.CreateAsset(clip, relPath);
             AssetDatabase.SaveAssets();

@@ -15,6 +15,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     internal static class AnimationClipContentComparer
     {
         private const float ContentEqualityTolerance = 0f;
+        private const string AdditivePosePath =
+            "m_AnimationClipSettings.m_AdditiveReferencePoseClip";
+        private const string ObjectCurvesPath = "m_PPtrCurves";
+
+        private static readonly Comparison<EditorCurveBinding> BindingOrder =
+            CompareEditorCurveBinding;
 
         /// <summary>
         /// Compares two loaded clips, including their curves, events, settings, and referenced assets,
@@ -67,7 +73,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             AnimationEvent[] sourceEvents = AnimationUtility.GetAnimationEvents(sourceClip);
             AnimationEvent[] destEvents = AnimationUtility.GetAnimationEvents(destClip);
-            if (!AreAnimationEventsEqual(sourceClip, destClip, sourceEvents, destEvents))
+            bool eventsHoldNull = false;
+            if (
+                !AreAnimationEventsEqual(
+                    sourceClip,
+                    destClip,
+                    sourceEvents,
+                    destEvents,
+                    ref eventsHoldNull
+                )
+            )
             {
                 return false;
             }
@@ -88,19 +103,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             EditorCurveBinding[] destObjBindings = AnimationUtility.GetObjectReferenceCurveBindings(
                 destClip
             );
+            bool keyframesHoldNull = false;
             if (
                 !AreObjectReferenceCurveBindingsEqual(
                     sourceClip,
                     destClip,
                     sourceObjBindings,
-                    destObjBindings
+                    destObjBindings,
+                    ref keyframesHoldNull
                 )
             )
             {
                 return false;
             }
 
-            return AreMissingReferencesEqual(sourceClip, destClip);
+            return AreMissingReferencesEqual(
+                sourceClip,
+                destClip,
+                eventsHoldNull,
+                keyframesHoldNull ? -1 : sourceObjBindings.Length
+            );
         }
 
         private static bool AreAnimationClipSettingsEqual(
@@ -195,7 +217,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             AnimationClip sourceClip,
             AnimationClip destClip,
             AnimationEvent[] a,
-            AnimationEvent[] b
+            AnimationEvent[] b,
+            ref bool holdsNull
         )
         {
             if (a == null && b == null)
@@ -261,6 +284,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return false;
                 }
+                holdsNull = holdsNull || evtA.objectReferenceParameter == null;
             }
             return true;
         }
@@ -281,17 +305,99 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return a == sourceClip ? b == destClip : a == b;
         }
 
-        // Every missing asset loads as null, so only the stored identity tells two of them apart.
+        /*
+            Every missing asset loads as null, so only the stored identity tells two of them apart. The
+            loaded references are equal here, so events and keyframes need a second look only when one of
+            them is null, or when Unity did not list every stored curve.
+        */
         private static bool AreMissingReferencesEqual(
             AnimationClip sourceClip,
-            AnimationClip destClip
+            AnimationClip destClip,
+            bool eventsHoldNull,
+            int curvesWithoutNull
         )
         {
-            List<string> source = new();
-            List<string> dest = new();
+            using SerializedObject source = new(sourceClip);
+            using SerializedObject dest = new(destClip);
+            using SerializedProperty sourcePose = source.FindProperty(AdditivePosePath);
+            using SerializedProperty destPose = dest.FindProperty(AdditivePosePath);
             if (
-                !TryFindMissingReferences(sourceClip, source)
-                || !TryFindMissingReferences(destClip, dest)
+                sourcePose == null
+                || destPose == null
+                || GetMissingId(sourcePose) != GetMissingId(destPose)
+            )
+            {
+                return false;
+            }
+
+            if (eventsHoldNull && !AreMissingEventReferencesEqual(source, dest))
+            {
+                return false;
+            }
+
+            using SerializedProperty sourceCurves = source.FindProperty(ObjectCurvesPath);
+            using SerializedProperty destCurves = dest.FindProperty(ObjectCurvesPath);
+            if (sourceCurves == null || destCurves == null)
+            {
+                return false;
+            }
+
+            return (
+                    sourceCurves.arraySize == curvesWithoutNull
+                    && destCurves.arraySize == curvesWithoutNull
+                ) || AreMissingKeyframeReferencesEqual(sourceCurves, destCurves);
+        }
+
+        private static bool AreMissingEventReferencesEqual(
+            SerializedObject source,
+            SerializedObject dest
+        )
+        {
+            using SerializedProperty sourceEvents = source.FindProperty("m_Events");
+            using SerializedProperty destEvents = dest.FindProperty("m_Events");
+            if (sourceEvents == null || destEvents == null)
+            {
+                return false;
+            }
+
+            int count = sourceEvents.arraySize;
+            if (count != destEvents.arraySize)
+            {
+                return false;
+            }
+            for (int i = 0; i < count; ++i)
+            {
+                if (
+                    GetMissingId(sourceEvents, i, "objectReferenceParameter")
+                    != GetMissingId(destEvents, i, "objectReferenceParameter")
+                )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool AreMissingKeyframeReferencesEqual(
+            SerializedProperty sourceCurves,
+            SerializedProperty destCurves
+        )
+        {
+            using PooledResource<List<(string, string, int, ulong)>> sourceLease = Buffers<(
+                string,
+                string,
+                int,
+                ulong
+            )>.List.Get(out List<(string, string, int, ulong)> source);
+            using PooledResource<List<(string, string, int, ulong)>> destLease = Buffers<(
+                string,
+                string,
+                int,
+                ulong
+            )>.List.Get(out List<(string, string, int, ulong)> dest);
+            if (
+                !TryFindMissingKeyframes(sourceCurves, source)
+                || !TryFindMissingKeyframes(destCurves, dest)
             )
             {
                 return false;
@@ -304,7 +410,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             for (int i = 0; i < count; ++i)
             {
-                if (!string.Equals(source[i], dest[i], StringComparison.Ordinal))
+                if (!source[i].Equals(dest[i]))
                 {
                     return false;
                 }
@@ -312,22 +418,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return true;
         }
 
-        private static bool TryFindMissingReferences(AnimationClip clip, List<string> missing)
+        private static bool TryFindMissingKeyframes(
+            SerializedProperty curves,
+            List<(string path, string attribute, int keyframe, ulong id)> missing
+        )
         {
-            using SerializedObject serialized = new(clip);
-            using SerializedProperty events = serialized.FindProperty("m_Events");
-            using SerializedProperty curves = serialized.FindProperty("m_PPtrCurves");
-            using SerializedProperty additivePose = serialized.FindProperty(
-                "m_AnimationClipSettings.m_AdditiveReferencePoseClip"
-            );
-            if (events == null || curves == null || additivePose == null)
-            {
-                return false;
-            }
-
-            AddIfMissing(additivePose, "pose", 0, missing);
-            AddMissingElements(events, "objectReferenceParameter", "event", missing);
-            HashSet<string> owners = new(StringComparer.Ordinal);
+            using PooledResource<HashSet<(string, string)>> ownerLease = Buffers<(
+                string,
+                string
+            )>.HashSet.Get(out HashSet<(string, string)> owners);
             bool ownersAreUnique = true;
             int curveCount = curves.arraySize;
             for (int i = 0; i < curveCount; ++i)
@@ -336,9 +435,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 using SerializedProperty path = curve.FindPropertyRelative("path");
                 using SerializedProperty attribute = curve.FindPropertyRelative("attribute");
                 using SerializedProperty keyframes = curve.FindPropertyRelative("curve");
-                string owner = $"{path.stringValue}|{attribute.stringValue}";
+                (string path, string attribute) owner = (path.stringValue, attribute.stringValue);
                 ownersAreUnique = owners.Add(owner) && ownersAreUnique;
-                AddMissingElements(keyframes, "value", owner, missing);
+                int keyframeCount = keyframes.arraySize;
+                for (int j = 0; j < keyframeCount; ++j)
+                {
+                    ulong id = GetMissingId(keyframes, j, "value");
+                    if (id != 0)
+                    {
+                        missing.Add((owner.path, owner.attribute, j, id));
+                    }
+                }
             }
             /*
                 Unity does not let a script read the component type of a curve here, so two components of
@@ -347,43 +454,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return ownersAreUnique || missing.Count == 0;
         }
 
-        private static void AddMissingElements(
-            SerializedProperty array,
-            string referenceName,
-            string owner,
-            List<string> missing
-        )
+        private static ulong GetMissingId(SerializedProperty array, int index, string referenceName)
         {
-            int count = array.arraySize;
-            for (int i = 0; i < count; ++i)
-            {
-                using SerializedProperty element = array.GetArrayElementAtIndex(i);
-                using SerializedProperty reference = element.FindPropertyRelative(referenceName);
-                AddIfMissing(reference, owner, i, missing);
-            }
+            using SerializedProperty element = array.GetArrayElementAtIndex(index);
+            using SerializedProperty reference = element.FindPropertyRelative(referenceName);
+            return GetMissingId(reference);
         }
 
-        private static void AddIfMissing(
-            SerializedProperty reference,
-            string owner,
-            int index,
-            List<string> missing
-        )
+        /// <summary>The stored identity of a reference whose asset is missing, or zero.</summary>
+        private static ulong GetMissingId(SerializedProperty reference)
         {
             if (reference.objectReferenceValue != null)
             {
-                return;
+                return 0;
             }
 
 #if UNITY_6000_4_OR_NEWER
-            ulong storedId = EntityId.ToULong(reference.objectReferenceEntityIdValue);
+            return EntityId.ToULong(reference.objectReferenceEntityIdValue);
 #else
-            int storedId = reference.objectReferenceInstanceIDValue;
+            return unchecked((ulong)reference.objectReferenceInstanceIDValue);
 #endif
-            if (storedId != 0)
-            {
-                missing.Add($"{owner}|{index}|{storedId}");
-            }
         }
 
         private static bool AreCurveBindingsEqual(
@@ -406,8 +496,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return false;
             }
 
-            Array.Sort(sourceBindings, CompareEditorCurveBinding);
-            Array.Sort(destBindings, CompareEditorCurveBinding);
+            Array.Sort(sourceBindings, BindingOrder);
+            Array.Sort(destBindings, BindingOrder);
 
             int sourceBindingsLength = sourceBindings.Length;
             for (int i = 0; i < sourceBindingsLength; ++i)
@@ -435,7 +525,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             AnimationClip sourceClip,
             AnimationClip destClip,
             EditorCurveBinding[] sourceBindings,
-            EditorCurveBinding[] destBindings
+            EditorCurveBinding[] destBindings,
+            ref bool holdsNull
         )
         {
             if (sourceBindings == null && destBindings == null)
@@ -451,8 +542,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return false;
             }
 
-            Array.Sort(sourceBindings, CompareEditorCurveBinding);
-            Array.Sort(destBindings, CompareEditorCurveBinding);
+            Array.Sort(sourceBindings, BindingOrder);
+            Array.Sort(destBindings, BindingOrder);
 
             int sourceBindingsLength = sourceBindings.Length;
             for (int i = 0; i < sourceBindingsLength; ++i)
@@ -479,7 +570,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         sourceClip,
                         destClip,
                         srcKeyframes,
-                        dstKeyframes
+                        dstKeyframes,
+                        ref holdsNull
                     )
                 )
                 {
@@ -547,23 +639,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 return false;
             }
-            if (a.length != b.length)
+            int keyCount = a.length;
+            if (keyCount != b.length)
             {
                 return false;
             }
 
-            Keyframe[] keysA = a.keys;
-            Keyframe[] keysB = b.keys;
-            if (keysA.Length != keysB.Length)
+            for (int i = 0; i < keyCount; ++i)
             {
-                return false;
-            }
-
-            int keysALength = keysA.Length;
-            for (int i = 0; i < keysALength; ++i)
-            {
-                Keyframe kA = keysA[i];
-                Keyframe kB = keysB[i];
+                Keyframe kA = a[i];
+                Keyframe kB = b[i];
                 if (!kA.time.Approximately(kB.time, ContentEqualityTolerance))
                 {
                     return false;
@@ -600,7 +685,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             AnimationClip sourceClip,
             AnimationClip destClip,
             ObjectReferenceKeyframe[] a,
-            ObjectReferenceKeyframe[] b
+            ObjectReferenceKeyframe[] b,
+            ref bool holdsNull
         )
         {
             if (a == null && b == null)
@@ -629,6 +715,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return false;
                 }
+                holdsNull = holdsNull || kA.value == null;
             }
             return true;
         }
