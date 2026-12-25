@@ -136,6 +136,67 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void OperationThatReturnsAValueTaskIsRefusedBeforeItRuns()
+        {
+            bool ran = false;
+            Task<FileOperationResult<ValueTask<int>>> typed = FileOperationQueue.Enqueue(
+                _path,
+                Count
+            );
+            Task<FileOperationResult<ValueTask>> untyped = FileOperationQueue.Enqueue(_path, Run);
+
+            Assert.IsTrue(typed.IsCompleted && untyped.IsCompleted);
+            Assert.That(typed.Result.Error, Is.InstanceOf<ArgumentException>());
+            Assert.That(untyped.Result.Error, Is.InstanceOf<ArgumentException>());
+            Assert.IsFalse(ran);
+
+            ValueTask<int> Count(string _)
+            {
+                ran = true;
+                return new ValueTask<int>(1);
+            }
+
+            ValueTask Run(string _)
+            {
+                ran = true;
+                return default;
+            }
+        }
+
+        [Test]
+        public void AnyExceptionIsAFailedResultAndLaterOperationsRun()
+        {
+            InvalidOperationException failure = new("not a file error");
+            Task<FileOperationResult> action = FileOperationQueue.Enqueue(_path, _ =>
+                throw failure
+            );
+            Task<FileOperationResult<int>> function = FileOperationQueue.Enqueue(_path, Fail);
+            Task<FileOperationResult> last = FileOperationQueue.Enqueue(_path, _ => { });
+
+            Assert.IsTrue(last.Wait(Watchdog), "A failure stopped the queue.");
+            Assert.That(action.Result.Error, Is.SameAs(failure));
+            Assert.That(function.Result.Error, Is.SameAs(failure));
+            Assert.IsTrue(last.Result.Succeeded, last.Result.Error?.ToString());
+
+            int Fail(string _)
+            {
+                throw failure;
+            }
+        }
+
+        [Test]
+        public void PathRootKeepsItsSeparator()
+        {
+            string root = Path.GetPathRoot(_path);
+            Task<FileOperationResult<string>> request = FileOperationQueue.Enqueue(root, path =>
+                path
+            );
+
+            Assert.IsTrue(request.Wait(Watchdog));
+            Assert.That(request.Result.Value, Is.EqualTo(root));
+        }
+
+        [Test]
         public void WaitingForItsOwnPathInsideAnOperationReturnsFalseAtOnce()
         {
             string alias = Path.Combine(_directory, "unused", "..", "ledger.txt");
@@ -254,6 +315,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void OperationCanWaitForAnotherPath()
+        {
+            string otherPath = Path.Combine(_directory, "other.txt");
+            using ManualResetEventSlim release = new();
+            Task<FileOperationResult<bool>> other = FileOperationQueue.Enqueue(otherPath, _ =>
+                release.Wait(Watchdog)
+            );
+            Task<FileOperationResult<(bool busy, bool waited)>> request =
+                FileOperationQueue.Enqueue(_path, _ =>
+                {
+                    bool busy = !FileOperationQueue.TryWait(otherPath, TimeSpan.Zero);
+                    release.Set();
+                    return (busy, FileOperationQueue.TryWait(otherPath, Watchdog));
+                });
+
+            Assert.IsTrue(request.Wait(Watchdog));
+            Assert.IsTrue(request.Result.Value.busy);
+            Assert.IsTrue(request.Result.Value.waited);
+            Assert.IsTrue(other.IsCompleted);
+        }
+
+        [Test]
         public void OperationsRunOnAnotherThreadWithoutTheCallersContext()
         {
             SynchronizationContext previous = SynchronizationContext.Current;
@@ -350,6 +433,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Path.Combine(folder, "unused", "..", name),
                 folder + Path.AltDirectorySeparatorChar + name,
                 folder + Path.DirectorySeparatorChar + Path.DirectorySeparatorChar + name,
+                full + Path.DirectorySeparatorChar,
+                full + Path.AltDirectorySeparatorChar + Path.AltDirectorySeparatorChar,
             };
             using ManualResetEventSlim release = new();
             List<Task<FileOperationResult<string>>> requests = new();
@@ -388,7 +473,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
-        public void BlockedPathsDoNotDelayOthersOrFillTheThreadPool()
+        public void BlockedPathsDoNotDelayOthersOrUseTheThreadPool()
         {
             ThreadPool.GetMinThreads(out int readyThreads, out _);
             int blockedPaths = readyThreads + 40;
@@ -408,7 +493,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Assert.IsTrue(started.Wait(Watchdog), $"{started.CurrentCount} paths never ran.");
                 Task<FileOperationResult> free = FileOperationQueue.Enqueue(_path, _ => { });
                 Assert.IsTrue(free.Wait(Watchdog), "A blocked path delayed another one.");
-                Assert.That(pooled, Is.LessThanOrEqualTo(readyThreads / 2));
+                Assert.That(pooled, Is.Zero, "Callers on pool threads could starve the queue.");
                 Assert.That(inherited, Is.Zero, "An operation inherited its caller's state.");
             }
             finally

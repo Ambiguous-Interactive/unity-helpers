@@ -1692,8 +1692,11 @@ Nothing is logged, so check the result. Later operations still run after a failu
 **Inside an operation:**
 
 - The operation receives the normalized full path. Links are not followed, so a link has its own queue.
-- The work must be synchronous. An operation that returns a `Task`, such as an async lambda, is refused.
-  Return finished data, not an open stream or a lazy sequence such as `File.ReadLines`.
+- The work must be synchronous. An operation that returns a `Task` or `ValueTask`, such as an async lambda,
+  is refused. Other awaitable types, such as `Awaitable` or `UniTask`, are not detected, so do not return them.
+- Return finished data, not an open stream or a lazy sequence such as `File.ReadLines`.
+- If you change thread state, such as the current culture, restore it. A later operation can use the same
+  thread.
 - You can queue more work for the same path. It runs after everything already waiting. Do not block on
   its task, because it cannot start until the current operation ends.
 - `TryWait` for the same path returns `false` at once. To wait for another path, use a finite limit, because
@@ -1712,10 +1715,9 @@ that opens the file, or a `LatestWriteFile` for the same path. To survive a cras
 [`DurableFile`](#durable-writes-for-player-data) inside the operation, and throw its error if it returns
 `false` so that the result reports the failure.
 
-**Threads:** operations run in the background, never on the calling thread. Each busy path uses one thread.
-Paths share at most half of the thread pool's ready threads. When more paths are busy, each extra one
-gets its own thread, so blocked paths cannot hold up others or use up the pool. To process hundreds of
-files, group them into fewer operations.
+**Threads:** operations run in the background, never on the calling thread. Each busy path has its own
+thread, which ends when the path has no more work, so blocked paths or a busy thread pool cannot hold up
+others. Starting a thread has a cost, so to process hundreds of files, group them into fewer operations.
 
 **Web players and `SINGLE_THREADED` builds:** each operation runs before `Enqueue` returns, and the task is
 already complete. An operation queued inside another one runs right away, before the outer one

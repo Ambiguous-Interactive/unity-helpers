@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 {
     using System;
     using System.Collections.Generic;
+    using System.IO;
     using System.Threading;
     using System.Threading.Tasks;
 
@@ -13,7 +14,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// Operations for one normalized path run one at a time in the order they were requested, whoever
     /// requests them. Other paths do not wait for them. Tasks never fault: a refused request or a
     /// throwing operation is a failed result, and later operations still run.
-    /// Operations run on background threads, so work still queued when the player quits is lost.
+    /// Each busy path uses one background thread, so group the work for hundreds of files into fewer
+    /// operations. Work still queued when the player quits is lost.
     /// Web players and SINGLE_THREADED builds run each operation before Enqueue returns.
     /// This orders work inside one process. It adds no crash durability and no lock against other processes.
     /// </remarks>
@@ -36,8 +38,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
 #if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
         private static readonly TimeSpan MaximumWait = TimeSpan.FromMilliseconds(int.MaxValue);
-        private static readonly WaitCallback PooledWorker = RunOperations;
-        private static readonly ParameterizedThreadStart DedicatedWorker = RunOperations;
 
         [ThreadStatic]
         private static string _runningPath;
@@ -46,7 +46,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Queues an operation that receives the normalized full path.</summary>
         /// <returns>A task that never faults and completes after the operation ends.</returns>
         /// <remarks>
-        /// Inside an operation, do not block on the task of a later operation for the same path.
+        /// Inside an operation, do not block on the task of a later operation for the same path. Restore
+        /// thread state you change, such as the culture, because a later operation can use the thread.
         /// </remarks>
         public static Task<FileOperationResult> Enqueue(string path, Action<string> operation)
         {
@@ -63,8 +64,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Queues an operation that receives the normalized full path and returns a value.</summary>
         /// <returns>A task that never faults and completes after the operation ends.</returns>
         /// <remarks>
-        /// Operations are synchronous. One that returns a <see cref="Task"/>, such as an async lambda, is
-        /// refused because it would end before its work does.
+        /// Operations are synchronous. One that returns a <see cref="Task"/> or <see cref="ValueTask"/>,
+        /// such as an async lambda, is refused because it would end before its work does. Other awaitable
+        /// types are not detected.
         /// </remarks>
         public static Task<FileOperationResult<T>> Enqueue<T>(
             string path,
@@ -72,7 +74,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         )
         {
             bool valid = TryValidate(path, operation, out string fullPath, out Exception error);
-            if (valid && typeof(Task).IsAssignableFrom(typeof(T)))
+            if (valid && IsTask(typeof(T)))
             {
                 valid = false;
                 error = new ArgumentException(
@@ -135,6 +137,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 #endif
         }
 
+        private static bool IsTask(Type type)
+        {
+            return typeof(Task).IsAssignableFrom(type)
+                || type == typeof(ValueTask)
+                || (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ValueTask<>));
+        }
+
         private static bool TryValidate(
             string path,
             Delegate operation,
@@ -151,11 +160,24 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return TryNormalize(path, out fullPath, out error);
         }
 
+        private static bool IsSeparator(char value)
+        {
+            return value == Path.DirectorySeparatorChar || value == Path.AltDirectorySeparatorChar;
+        }
+
         private static bool TryNormalize(string path, out string fullPath, out Exception error)
         {
             try
             {
                 fullPath = LatestWriteFile.NormalizePath(path);
+                // "folder" and "folder/" are one path, but the separator of a root belongs to it.
+                int length = fullPath.Length;
+                int rootLength = Path.GetPathRoot(fullPath).Length;
+                while (rootLength < length && IsSeparator(fullPath[length - 1]))
+                {
+                    --length;
+                }
+                fullPath = fullPath.Substring(0, length);
                 error = null;
                 return true;
             }
@@ -188,7 +210,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 #else
         private static void Accept(Operation operation)
         {
-            bool pooled;
             lock (LastOperations)
             {
                 string path = operation.path;
@@ -198,19 +219,19 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     LastOperations[path] = operation;
                     return;
                 }
-                ThreadPool.GetMinThreads(out int readyWorkers, out _);
-                pooled = LastOperations.Count < readyWorkers / 2;
                 LastOperations.Add(path, operation);
             }
-            if (!pooled && TryStartDedicatedWorker(operation))
+            /*
+                The thread pool runs an operation only when it has a free thread, so pool threads that
+                wait for an operation could keep it from starting. It is used only if no thread starts.
+            */
+            if (!TryStartWorker(operation))
             {
-                return;
+                ThreadPool.UnsafeQueueUserWorkItem(RunOperations, operation);
             }
-            // If no thread could start, the pool runs the operation as soon as it has one.
-            ThreadPool.UnsafeQueueUserWorkItem(PooledWorker, operation);
         }
 
-        private static bool TryStartDedicatedWorker(Operation operation)
+        private static bool TryStartWorker(Operation operation)
         {
             // A worker serves every caller of its path, so it must not carry the first one's async state.
             bool restoreFlow = !ExecutionContext.IsFlowSuppressed();
@@ -220,7 +241,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             try
             {
-                Thread worker = new(DedicatedWorker)
+                Thread worker = new(RunOperations)
                 {
                     IsBackground = true,
                     Name = nameof(FileOperationQueue),
