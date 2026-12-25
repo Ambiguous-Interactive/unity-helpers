@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections.Generic;
     using System.IO;
     using System.Text.RegularExpressions;
     using NUnit.Framework;
@@ -52,12 +53,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(unexpectedError == null, unexpectedError);
         }
 
-        protected static void ReplaceInFile(string path, string oldText, string newText)
+        /* Unity 2021.3 and 2022.3 crash when an import takes a script or managed type away from an object
+           that is still loaded. Deleting the assets unloads them, so the changed files import as new ones.
+           Dependents are assets built on the changed one, such as its variants. */
+        protected static void ReplaceInFile(
+            string path,
+            string oldText,
+            string newText,
+            params string[] dependents
+        )
         {
             string saved = File.ReadAllText(path);
             StringAssert.Contains(oldText, saved);
-            File.WriteAllText(path, saved.Replace(oldText, newText));
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            List<string> paths = new() { path };
+            paths.AddRange(dependents);
+            List<string> texts = paths.ConvertAll(File.ReadAllText);
+            List<string> metas = paths.ConvertAll(static file => File.ReadAllText(file + ".meta"));
+            texts[0] = saved.Replace(oldText, newText);
+            for (int index = paths.Count - 1; 0 <= index; --index)
+            {
+                Assert.IsTrue(AssetDatabase.DeleteAsset(paths[index]), paths[index]);
+            }
+            for (int index = 0; index < paths.Count; ++index)
+            {
+                File.WriteAllText(paths[index] + ".meta", metas[index]);
+                File.WriteAllText(paths[index], texts[index]);
+            }
+            foreach (string file in paths)
+            {
+                AssetDatabase.ImportAsset(file, ImportAssetOptions.ForceSynchronousImport);
+            }
         }
 
         protected Sprite CreateSprite(string path)
