@@ -272,41 +272,51 @@ namespace WallstopStudios.UnityHelpers.Editor
                     if (target != null && 0 < candidatePaths.Count)
                     {
                         List<string> mergedPaths = new();
-                        string stateBeforeMerge = EditorJsonUtility.ToJson(target);
-                        foreach (string path in candidatePaths)
+                        PersistentDirectorySettings beforeMerge = Instantiate(target);
+                        try
                         {
-                            if (PathsEqual(path, targetAssetPath))
+                            beforeMerge.name = target.name;
+                            foreach (string path in candidatePaths)
                             {
-                                continue;
+                                if (PathsEqual(path, targetAssetPath))
+                                {
+                                    continue;
+                                }
+
+                                PersistentDirectorySettings other =
+                                    AssetDatabase.LoadAssetAtPath<PersistentDirectorySettings>(
+                                        path
+                                    );
+                                if (other == null)
+                                {
+                                    continue;
+                                }
+
+                                MergeSettings(target, other);
+                                EditorUtility.SetDirty(target);
+                                mergedPaths.Add(path);
                             }
 
-                            PersistentDirectorySettings other =
-                                AssetDatabase.LoadAssetAtPath<PersistentDirectorySettings>(path);
-                            if (other == null)
+                            // The merged copy must be on disk before its sources are deleted.
+                            if (!ScopedAssetSave.SaveOrWarn(target))
                             {
-                                continue;
+                                // The sources remain, so keeping the merge would add their usage again.
+                                EditorUtility.CopySerialized(beforeMerge, target);
                             }
+                            else if (0 < mergedPaths.Count)
+                            {
+                                mergedPaths.RemoveAll(path => !AssetDatabase.DeleteAsset(path));
+                                AssetDatabase.Refresh();
 
-                            MergeSettings(target, other);
-                            EditorUtility.SetDirty(target);
-                            mergedPaths.Add(path);
+                                foreach (string deletedPath in mergedPaths)
+                                {
+                                    TryDeleteEmptyParentFolders(deletedPath);
+                                }
+                            }
                         }
-
-                        // The merged copy must be on disk before its sources are deleted.
-                        if (!ScopedAssetSave.SaveOrWarn(target))
+                        finally
                         {
-                            // The sources remain, so keeping the merge would add their usage again.
-                            EditorJsonUtility.FromJsonOverwrite(stateBeforeMerge, target);
-                        }
-                        else if (0 < mergedPaths.Count)
-                        {
-                            mergedPaths.RemoveAll(path => !AssetDatabase.DeleteAsset(path));
-                            AssetDatabase.Refresh();
-
-                            foreach (string deletedPath in mergedPaths)
-                            {
-                                TryDeleteEmptyParentFolders(deletedPath);
-                            }
+                            DestroyImmediate(beforeMerge);
                         }
                     }
 
