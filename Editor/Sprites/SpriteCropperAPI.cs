@@ -219,7 +219,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 if (result.Status == CropStatus.Success && result.OutputImporter != null)
                 {
                     result.OutputImporter.SaveAndReimport();
-                    AssetDatabase.SaveAssets();
                 }
                 return result;
             }

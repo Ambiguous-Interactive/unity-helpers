@@ -172,6 +172,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// </summary>
         /// <remarks>
         /// Copy, delete, and reimport side effects cannot be fully reversed by Unity Undo.
+        /// Copying a clip that has no destination yet uses <see cref="AssetDatabase.CopyAsset"/>, which
+        /// also writes every other unsaved asset in the project. The other operations do not.
         /// Counts describe eligible operations during a preview and completed operations when applying.
         /// </remarks>
         public static Result Run(
@@ -329,7 +331,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     try
                     {
-                        AssetDatabase.SaveAssets();
                         AssetDatabaseBatchHelper.RefreshIfNotBatching();
                     }
                     catch (Exception exception)
@@ -414,12 +415,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     return new ProcessOneResult(true, eligible, error);
                 }
                 eligible = true;
-                if (applyChanges && !AssetDatabase.DeleteAsset(sourcePath))
+                if (!applyChanges)
+                {
+                    return new ProcessOneResult(true, eligible, error);
+                }
+                // The clips were compared in memory, so the remaining copy must be on disk first.
+                AnimationClip destinationClip = AssetDatabase.LoadAssetAtPath<AnimationClip>(
+                    destinationPath
+                );
+                if (!ScopedAssetSave.TrySave(destinationClip, out error))
+                {
+                    return new ProcessOneResult(false, eligible, error);
+                }
+                if (!AssetDatabase.DeleteAsset(sourcePath))
                 {
                     error = "Could not delete the source clip.";
                     return new ProcessOneResult(false, eligible, error);
                 }
-                return new ProcessOneResult(true, eligible, error);
+                return new ProcessOneResult(true, eligible, string.Empty);
             }
 
             eligible = operation switch
@@ -433,6 +446,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 return new ProcessOneResult(true, eligible, error);
             }
+            // The copy below reads the source file, so unsaved source edits must be on disk first.
+            if (!ScopedAssetSave.TrySave(sourceClip, out error))
+            {
+                return new ProcessOneResult(false, eligible, error);
+            }
+            error = string.Empty;
             if (status == Status.New)
             {
                 if (!AssetDatabaseBatchHelper.EnsureAssetParentFolder(destinationPath))

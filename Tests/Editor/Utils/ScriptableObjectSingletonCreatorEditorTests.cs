@@ -47,6 +47,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             }
         }
 
+        private static void EnsureMetadataAsset()
+        {
+            // Suppressed sessions update existing metadata but never create it.
+            if (
+                AssetDatabase.LoadAssetAtPath<ScriptableObjectSingletonMetadata>(
+                    ScriptableObjectSingletonMetadata.AssetPath
+                ) == null
+            )
+            {
+                Assert.IsTrue(
+                    ScriptableObjectSingletonMetadataUtility.CreateMetadataAsset() != null
+                );
+            }
+        }
+
         private static void DeleteFolderHierarchy(string folderPath)
         {
             string path = ResolveExistingFolderPath(folderPath);
@@ -360,6 +375,66 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 AssetDatabase.LoadAssetAtPath<CreatorPathSingleton>(TargetAssetPath) != null
             );
             Assert.IsFalse(ScriptableObjectSingletonCreator._isEnsuring);
+        }
+
+        [Test]
+        public void CreatingSingletonLeavesUnrelatedAssetUnsaved()
+        {
+            const string unrelatedFolder =
+                "Assets/Temp/ScriptableObjectSingletonCreatorEditorTests";
+            EnsureFolder(unrelatedFolder);
+            EnsureMetadataAsset();
+            using UnrelatedDirtyClip unrelated = new(unrelatedFolder);
+
+            ScriptableObjectSingletonCreator.EnsureSingletonAssets(
+                new[] { typeof(CreatorPathSingleton) }
+            );
+
+            unrelated.AssertUntouched();
+            CreatorPathSingleton created = AssetDatabase.LoadAssetAtPath<CreatorPathSingleton>(
+                TargetAssetPath
+            );
+            Assert.IsTrue(created != null);
+            Assert.IsFalse(EditorUtility.IsDirty(created));
+            StringAssert.Contains(
+                nameof(CreatorPathSingleton),
+                File.ReadAllText(ScriptableObjectSingletonMetadata.AssetPath)
+            );
+        }
+
+        [Test]
+        public void FailedMetadataSaveIsRetriedByTheNextEnsure()
+        {
+            const string metadataPath = ScriptableObjectSingletonMetadata.AssetPath;
+            Type[] candidates = { typeof(CreatorPathSingleton) };
+            EnsureMetadataAsset();
+            ScriptableObjectSingletonCreator.EnsureSingletonAssets(candidates);
+            ScriptableObjectSingletonMetadata metadata =
+                AssetDatabase.LoadAssetAtPath<ScriptableObjectSingletonMetadata>(metadataPath);
+            metadata.RemoveEntry(typeof(CreatorPathSingleton).AssemblyQualifiedName);
+            EditorUtility.SetDirty(metadata);
+            Assert.IsTrue(ScopedAssetSave.TrySave(metadata, out string error), error);
+            File.SetAttributes(metadataPath, FileAttributes.ReadOnly);
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Warning,
+                    new Regex(Regex.Escape(metadataPath) + ".*read-only")
+                );
+                ScriptableObjectSingletonCreator.EnsureSingletonAssets(candidates);
+            }
+            finally
+            {
+                File.SetAttributes(metadataPath, FileAttributes.Normal);
+            }
+            StringAssert.DoesNotContain(
+                nameof(CreatorPathSingleton),
+                File.ReadAllText(metadataPath)
+            );
+
+            ScriptableObjectSingletonCreator.EnsureSingletonAssets(candidates);
+
+            StringAssert.Contains(nameof(CreatorPathSingleton), File.ReadAllText(metadataPath));
         }
 
         [Test]

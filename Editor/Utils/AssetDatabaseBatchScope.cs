@@ -552,7 +552,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         /// <summary>
         ///     Calls <see cref="AssetDatabase.SaveAssets"/> followed by <see cref="AssetDatabase.Refresh(ImportAssetOptions)"/>
         ///     only if no batch scope is currently active.
-        ///     Use this for the common pattern of saving and refreshing assets together.
+        ///     This writes every dirty asset in the project, not only the ones the caller changed.
         /// </summary>
         /// <remarks>
         ///     <para>
@@ -577,7 +577,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         /// <summary>
         ///     Calls <see cref="AssetDatabase.SaveAssets"/> followed by <see cref="AssetDatabase.Refresh(ImportAssetOptions)"/>
         ///     only if no batch scope is currently active.
-        ///     Use this for the common pattern of saving and refreshing assets together.
+        ///     This writes every dirty asset in the project, not only the ones the caller changed.
         /// </summary>
         /// <param name="options">The import options to use if refresh is performed.</param>
         /// <remarks>

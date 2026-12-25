@@ -162,7 +162,6 @@ namespace WallstopStudios.UnityHelpers.Editor
                 bool anyDeleted = CleanupEmptyFoldersRecursive(wallstopRoot);
                 if (anyDeleted)
                 {
-                    AssetDatabase.SaveAssets();
                     AssetDatabase.Refresh();
                 }
             }
@@ -222,7 +221,7 @@ namespace WallstopStudios.UnityHelpers.Editor
                     {
                         target = CreateInstance<PersistentDirectorySettings>();
                         AssetDatabase.CreateAsset(target, targetAssetPath);
-                        AssetDatabase.SaveAssets();
+                        ScopedAssetSave.SaveOrWarn(target);
                         AssetDatabase.Refresh();
                         return target;
                     }
@@ -240,7 +239,7 @@ namespace WallstopStudios.UnityHelpers.Editor
                             );
                             if (string.IsNullOrWhiteSpace(moveResult))
                             {
-                                AssetDatabase.SaveAssets();
+                                ScopedAssetSave.SaveOrWarn(primary);
                                 AssetDatabase.Refresh();
                                 TryDeleteEmptyParentFolders(primaryPath);
                                 target = AssetDatabase.LoadAssetAtPath<PersistentDirectorySettings>(
@@ -255,22 +254,11 @@ namespace WallstopStudios.UnityHelpers.Editor
                                 );
 
                                 EnsureFolderExists(targetFolder);
-                                AssetDatabase.SaveAssets();
                                 AssetDatabase.Refresh();
 
+                                // The primary stays a candidate, so the merge below saves it here before deleting it.
                                 target = CreateInstance<PersistentDirectorySettings>();
-
-                                MergeSettings(target, primary);
-
                                 AssetDatabase.CreateAsset(target, targetAssetPath);
-                                EditorUtility.SetDirty(target);
-                                AssetDatabase.SaveAssets();
-
-                                if (AssetDatabase.DeleteAsset(primaryPath))
-                                {
-                                    TryDeleteEmptyParentFolders(primaryPath);
-                                }
-                                candidatePaths.RemoveAt(0);
                             }
                         }
                         else if (primary == null)
@@ -283,41 +271,52 @@ namespace WallstopStudios.UnityHelpers.Editor
 
                     if (target != null && 0 < candidatePaths.Count)
                     {
-                        bool anyMerged = false;
-                        List<string> deletedPaths = new();
-                        foreach (string path in candidatePaths)
+                        List<string> mergedPaths = new();
+                        PersistentDirectorySettings beforeMerge = Instantiate(target);
+                        try
                         {
-                            if (PathsEqual(path, targetAssetPath))
+                            beforeMerge.name = target.name;
+                            foreach (string path in candidatePaths)
                             {
-                                continue;
+                                if (PathsEqual(path, targetAssetPath))
+                                {
+                                    continue;
+                                }
+
+                                PersistentDirectorySettings other =
+                                    AssetDatabase.LoadAssetAtPath<PersistentDirectorySettings>(
+                                        path
+                                    );
+                                if (other == null)
+                                {
+                                    continue;
+                                }
+
+                                MergeSettings(target, other);
+                                EditorUtility.SetDirty(target);
+                                mergedPaths.Add(path);
                             }
 
-                            PersistentDirectorySettings other =
-                                AssetDatabase.LoadAssetAtPath<PersistentDirectorySettings>(path);
-                            if (other == null)
+                            // The merged copy must be on disk before its sources are deleted.
+                            if (!ScopedAssetSave.SaveOrWarn(target))
                             {
-                                continue;
+                                // The sources remain, so keeping the merge would add their usage again.
+                                EditorUtility.CopySerialized(beforeMerge, target);
                             }
-
-                            MergeSettings(target, other);
-                            EditorUtility.SetDirty(target);
-                            anyMerged = true;
-
-                            if (AssetDatabase.DeleteAsset(path))
+                            else if (0 < mergedPaths.Count)
                             {
-                                deletedPaths.Add(path);
+                                mergedPaths.RemoveAll(path => !AssetDatabase.DeleteAsset(path));
+                                AssetDatabase.Refresh();
+
+                                foreach (string deletedPath in mergedPaths)
+                                {
+                                    TryDeleteEmptyParentFolders(deletedPath);
+                                }
                             }
                         }
-
-                        if (anyMerged)
+                        finally
                         {
-                            AssetDatabase.SaveAssets();
-                            AssetDatabase.Refresh();
-
-                            foreach (string deletedPath in deletedPaths)
-                            {
-                                TryDeleteEmptyParentFolders(deletedPath);
-                            }
+                            DestroyImmediate(beforeMerge);
                         }
                     }
 
@@ -750,6 +749,10 @@ namespace WallstopStudios.UnityHelpers.Editor
             DirectoryUsageData dirData = context.GetOrAddDirectory(sanitizedPath);
             dirData.MarkUsed();
             EditorUtility.SetDirty(this);
+            if (EditorUtility.IsPersistent(this))
+            {
+                ScopedAssetSave.SaveOrWarn(this);
+            }
         }
 
         public DirectoryUsageData[] GetPaths(

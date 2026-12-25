@@ -41,6 +41,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
         internal static bool _mainThreadConfirmed;
         internal static bool _mainThreadConfirmationPending;
         internal static int _capturedMainThreadId;
+        private static readonly List<Object> UnsavedCreatedAssets = new();
         private static bool _ensureScheduled;
 
         static ScriptableObjectSingletonCreator()
@@ -343,6 +344,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                             $"ScriptableObjectSingletonCreator: Created missing singleton for type {derivedType.FullName} at {targetAssetPath}."
                         );
                         UpdateSingletonMetadataEntry(derivedType, targetAssetPath);
+                        UnsavedCreatedAssets.Add(createdAsset);
                         anyChanges = true;
                         ++singletonsSucceeded;
                     }
@@ -372,10 +374,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 foldersDeleted = CleanupEmptyFolders(emptyFolderCandidates);
             }
 
-            // Save and refresh once at the end to avoid reserialization loops.
+            // An earlier save may have failed, so these run even when this call changed nothing.
+            UnsavedCreatedAssets.RemoveAll(createdAsset =>
+                createdAsset == null || ScopedAssetSave.SaveOrWarn(createdAsset)
+            );
+            ScriptableObjectSingletonMetadataUtility.SaveMetadata();
+
+            // Refresh once at the end to avoid reserialization loops.
             if (anyChanges || foldersDeleted)
             {
-                AssetDatabase.SaveAssets();
                 // Refresh during scene loading can deadlock; defer until critical initialization finishes.
                 if (
                     EditorApplication.isCompiling
@@ -703,6 +710,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         $"ScriptableObjectSingletonCreator: Duplicate singleton asset for {type.FullName} at '{assetPath}' was already deleted."
                     );
                     continue;
+                }
+
+                // The contents were compared in memory, so the canonical copy must be on disk first.
+                if (!ScopedAssetSave.SaveOrWarn(canonicalAsset))
+                {
+                    return removed;
                 }
 
                 if (AssetDatabase.DeleteAsset(assetPath))

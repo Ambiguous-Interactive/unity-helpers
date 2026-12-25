@@ -323,6 +323,48 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DuplicateIsRemovedOnlyAfterTheCanonicalAssetIsSaved(bool readOnly)
+        {
+            EnsureFolder(NestedFolder);
+            string canonicalPath = TestRoot + "/CleanupWithDataSingleton.asset";
+            string duplicatePath = NestedFolder + "/CleanupWithDataSingleton.asset";
+            CleanupWithDataSingleton canonical =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            AssetDatabase.CreateAsset(canonical, canonicalPath);
+            CleanupWithDataSingleton duplicate =
+                ScriptableObject.CreateInstance<CleanupWithDataSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            duplicate.TestString = "Only copy";
+            AssetDatabase.CreateAsset(duplicate, duplicatePath);
+            canonical.TestString = duplicate.TestString;
+            EditorUtility.SetDirty(canonical);
+
+            try
+            {
+                if (readOnly)
+                {
+                    File.SetAttributes(canonicalPath, FileAttributes.ReadOnly);
+                    LogAssert.Expect(
+                        LogType.Warning,
+                        new Regex(Regex.Escape(canonicalPath) + ".*read-only")
+                    );
+                }
+
+                ScriptableObjectSingletonCreatorTestAccess.EnsureSingletonAssets();
+            }
+            finally
+            {
+                File.SetAttributes(canonicalPath, FileAttributes.Normal);
+            }
+
+            Assert.AreEqual(readOnly, File.Exists(duplicatePath));
+            Assert.AreEqual(
+                !readOnly,
+                File.ReadAllText(canonicalPath).Contains("Only copy", StringComparison.Ordinal)
+            );
+        }
+
         [UnityTest]
         public IEnumerator CleanupDoesNotRemoveDuplicateWhenNotOptedIn()
         {

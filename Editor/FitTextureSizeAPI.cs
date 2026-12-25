@@ -327,7 +327,6 @@ namespace WallstopStudios.UnityHelpers.Editor
                         batch.Dispose();
                         if (0 < changed)
                         {
-                            AssetDatabase.SaveAssets();
                             AssetDatabase.Refresh();
                         }
                     }

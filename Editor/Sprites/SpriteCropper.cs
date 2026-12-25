@@ -436,7 +436,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             }
                             CheckPreProcessNeeded(file, originalReadable);
                         }
-                        AssetDatabase.SaveAssets();
                     }
 
                     int totalSuccessfullyProcessed = 0;
@@ -494,7 +493,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             {
                                 newImporter.SaveAndReimport();
                             }
-                            AssetDatabase.SaveAssets();
                         }
                     }
 
@@ -520,7 +518,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             {
                                 newImporter.SaveAndReimport();
                             }
-                            AssetDatabase.SaveAssets();
                         }
                     }
 
@@ -554,7 +551,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                     );
                                 }
                             }
-                            AssetDatabase.SaveAssets();
                         }
                     }
 

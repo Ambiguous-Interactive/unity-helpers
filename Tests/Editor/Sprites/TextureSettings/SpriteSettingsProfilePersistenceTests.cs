@@ -22,12 +22,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         private const string Root = "Assets/Temp/SpriteSettingsProfilePersistenceTests";
         private const string ProfilePath = Root + "/Profiles.asset";
 
-        private static string[] StagedAssetFiles()
-        {
-            string rootPath = Path.Combine(Path.GetDirectoryName(Application.dataPath), Root);
-            return Directory.GetFiles(rootPath, "Profiles.staging.*.asset");
-        }
-
         private static void AssertProfileValues(SpriteSettings expected, SpriteSettings actual)
         {
             Assert.AreEqual(expected.matchBy, actual.matchBy, nameof(SpriteSettings.matchBy));
@@ -583,7 +577,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
-        public void OverwritePreservesStagingChangedDuringAssetSave()
+        public void OverwriteKeepsTheOriginalWhenStagingCannotBeRemoved()
         {
             Assert.IsTrue(
                 SpriteSettingsApplierAPI.TrySaveProfiles(
@@ -595,59 +589,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 error
             );
             byte[] original = File.ReadAllBytes(ProfilePath);
-            string triggerPath = Root + "/SaveTrigger.asset";
-            SpriteSettingsProfileCollection trigger = Track(
-                ScriptableObject.CreateInstance<SpriteSettingsProfileCollection>()
-            );
-            AssetDatabase.CreateAsset(trigger, triggerPath);
-            trigger.profiles = new() { new() { name = "Dirty save trigger" } };
-            EditorUtility.SetDirty(trigger);
-
-            string editedStage = null;
-            byte[] editedContents = null;
-            SpriteProfileStagingEditProcessor.BeforeSave = paths =>
-            {
-                if (
-                    editedStage != null
-                    || !Array.Exists(paths, path =>
-                        string.Equals(path, triggerPath, StringComparison.Ordinal)
-                    )
-                )
-                {
-                    return;
-                }
-
-                string[] stages = StagedAssetFiles();
-                if (stages.Length != 1)
-                {
-                    return;
-                }
-                editedStage = stages[0];
-                File.AppendAllText(editedStage, "\n# staged edit during save\n");
-                editedContents = File.ReadAllBytes(editedStage);
-            };
+            bool saved;
+            string refusedPath;
+            SpriteProfileStagingDeleteProcessor.RefusedPathPrefix = Root + "/Profiles.staging.";
             try
             {
-                bool saved = SpriteSettingsApplierAPI.TrySaveProfiles(
+                saved = SpriteSettingsApplierAPI.TrySaveProfiles(
                     ProfilePath,
                     new List<SpriteSettings> { new() { name = "Replacement" } },
                     true,
                     out error
                 );
-
-                Assert.IsTrue(
-                    editedStage != null,
-                    "Unity did not run the staged edit during SaveAssets."
-                );
-                Assert.IsFalse(saved);
-                StringAssert.Contains("changed before cleanup", error);
-                CollectionAssert.AreEqual(original, File.ReadAllBytes(ProfilePath));
-                CollectionAssert.AreEqual(editedContents, File.ReadAllBytes(editedStage));
             }
             finally
             {
-                SpriteProfileStagingEditProcessor.BeforeSave = null;
+                refusedPath = SpriteProfileStagingDeleteProcessor.RefusedPath;
+                SpriteProfileStagingDeleteProcessor.Reset();
             }
+
+            Assert.IsTrue(refusedPath != null, "Unity did not ask to delete the staged asset.");
+            TrackAssetPath(refusedPath);
+            Assert.IsFalse(saved);
+            StringAssert.Contains(refusedPath, error);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(ProfilePath));
+            StringAssert.Contains("Replacement", File.ReadAllText(refusedPath));
         }
 
         [Test]

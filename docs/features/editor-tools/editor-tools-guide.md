@@ -785,9 +785,8 @@ Editor scripts can call `AnimationCreatorAPI.TryCreateClip(data, frames, out cli
 build a clip in the supplied frame order without writing an asset. Call
 `AnimationCreatorAPI.TryCreateAsset(data, out path, out error)` to ignore null frames, naturally
 sort the remaining sprites, and save a uniquely named `.anim` beside the first sprite. The
-sprite must already be an asset under `Assets`. When creating several clips inside an
-`AssetDatabaseBatchHelper` scope, pass `saveAssets: false` and call `AssetDatabase.SaveAssets()`
-after the batch.
+sprite must already be an asset under `Assets`. Only the new clip is saved, including inside an
+`AssetDatabaseBatchHelper` scope.
 If saving fails after asset creation, `TryCreateAsset` returns `false` with the created path so the
 caller can inspect or remove it.
 
@@ -868,6 +867,13 @@ and never creates folders during a preview.
 Copying a changed clip preserves its GUID, so every Animator that already references it keeps
 working.
 
+Unsaved edits to a source clip are saved before it is copied. Deleting an unchanged source clip
+saves the destination clip first. If either save fails, that clip counts as failed and neither file
+is replaced or deleted.
+
+Copying a new clip uses Unity's `AssetDatabase.CopyAsset`, which also saves your other unsaved assets.
+Replacing or deleting clips leaves them unsaved.
+
 Enable **Include Unchanged in Copy All (force replace)** when you need to refresh selected clips
 that the last analysis classified as unchanged. **Copy All** then replaces those destination files
 too and preserves their GUIDs.
@@ -920,9 +926,9 @@ defaultFrameRate, frameRateCurve, loop, cycleOffset, dryRun, out assetPath, out 
 sprite frames and an `Assets/` output folder or an existing `Packages/` folder. It generates a
 unique `.anim` name and normalizes the `Assets` prefix casing. Set `dryRun: true`
 to preview the path without creating folders or assets. A successful creation saves the asset;
-Unity Undo cannot reverse the file write. For several clips, pass `saveAssets: false` and call
-`AssetDatabase.SaveAssets()` once after the batch. If saving fails after creation, the call returns
-`false` and retains the created asset path in `assetPath` so the caller can inspect or remove it.
+Unity Undo cannot reverse the file write. Your other unsaved assets stay unsaved. If saving fails
+after creation, the call returns `false` and retains the created asset path in `assetPath` so the
+caller can inspect or remove it.
 
 Call `SpriteSheetAnimationAPI.TryDiscoverFrames(texture, configureImporter, frames, out error)` to
 load sprite frames into a caller-owned list without opening the window. It clears the list first and
@@ -1185,6 +1191,14 @@ mode, use `-executeMethod WallstopStudios.UnityHelpers.Editor.Sprites.Scriptable
 That command skips packing and exits with code 1 if a config has an invalid or occupied output path.
 Generation and packing write assets and may trigger imports; Unity Undo cannot reverse all file and
 import effects.
+
+Creating and generating save only the configs and `.spriteatlas` files they process. Your other
+unsaved assets stay unsaved. If a file is read-only or version control refuses the checkout,
+`Generate` returns `false`, `TryGenerateAll` returns `false`, and the Console names the file. The
+asset stays dirty in the Editor, so make the file writable and generate again. These saves use
+`AssetDatabase.SaveAssetIfDirty`. Unity's documentation says this call skips your
+`AssetModificationProcessor.OnWillSaveAssets` callbacks, but Unity 6000.6 runs them, so do not rely
+on either behavior.
 
 `ScriptableSpriteAtlasGenerator.TrySetSourceTexturesUncompressed(config, applyChanges, out count, out error)`
 previews how many distinct source textures need uncompressed importer settings when `applyChanges`

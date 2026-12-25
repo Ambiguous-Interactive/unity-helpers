@@ -12,9 +12,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
     using System.Collections.Generic;
     using System.IO;
     using System.Linq;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.CustomDrawers;
@@ -23,6 +25,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
     using WallstopStudios.UnityHelpers.Editor.Utils.WButton;
     using WallstopStudios.UnityHelpers.Editor.Validation;
     using WallstopStudios.UnityHelpers.Settings;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
@@ -2745,6 +2748,69 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
                 EditorUtility.SetDirty(asset);
                 AssetDatabase.SaveAssets();
             }
+        }
+
+        [Test]
+        public void ApplyingBufferDefaultsWritesOnlyTheBufferAsset()
+        {
+            string assetPath = UnityHelpersBufferSettingsAsset.AssetPath;
+            using UnrelatedDirtyClip unrelated = new("Assets");
+            UnityHelpersSettings settings = UnityHelpersSettings.instance;
+            settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+            UnityHelpersBufferSettingsAsset asset =
+                AssetDatabase.LoadAssetAtPath<UnityHelpersBufferSettingsAsset>(assetPath);
+            string expected = File.ReadAllText(assetPath);
+            string setting =
+                $"{UnityHelpersBufferSettingsAsset.MaxDistinctEntriesPropertyName}: {asset.MaxDistinctEntries}";
+            StringAssert.Contains(setting, expected);
+            File.WriteAllText(assetPath, expected.Replace(setting, setting + "1"));
+            AssetDatabase.ImportAsset(
+                assetPath,
+                ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport
+            );
+
+            settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+
+            Assert.IsFalse(EditorUtility.IsDirty(asset));
+            Assert.AreEqual(expected, File.ReadAllText(assetPath));
+            unrelated.AssertUntouched();
+        }
+
+        [Test]
+        public void FailedBufferDefaultsSaveIsRetriedByTheNextApply()
+        {
+            const string assetPath = UnityHelpersBufferSettingsAsset.AssetPath;
+            UnityHelpersSettings settings = UnityHelpersSettings.instance;
+            settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+            UnityHelpersBufferSettingsAsset asset =
+                AssetDatabase.LoadAssetAtPath<UnityHelpersBufferSettingsAsset>(assetPath);
+            string expected = File.ReadAllText(assetPath);
+            string setting =
+                $"{UnityHelpersBufferSettingsAsset.MaxDistinctEntriesPropertyName}: {asset.MaxDistinctEntries}";
+            string stale = expected.Replace(setting, setting + "1");
+            File.WriteAllText(assetPath, stale);
+            AssetDatabase.ImportAsset(
+                assetPath,
+                ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport
+            );
+            File.SetAttributes(assetPath, FileAttributes.ReadOnly);
+            try
+            {
+                LogAssert.Expect(
+                    LogType.Warning,
+                    new Regex(Regex.Escape(assetPath) + ".*read-only")
+                );
+                settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+            }
+            finally
+            {
+                File.SetAttributes(assetPath, FileAttributes.Normal);
+            }
+            Assert.AreEqual(stale, File.ReadAllText(assetPath));
+
+            settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+
+            Assert.AreEqual(expected, File.ReadAllText(assetPath));
         }
 
         /// <summary>

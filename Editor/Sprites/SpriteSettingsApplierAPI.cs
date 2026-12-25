@@ -114,7 +114,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 try
                 {
-                    AssetDatabase.SaveAssets();
                     AssetDatabase.Refresh();
                 }
                 catch (Exception exception)
@@ -866,7 +865,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     string stageFile = ProfileFullPath(writePath);
                     stagedBytes = File.ReadAllBytes(stageFile);
                 }
-                AssetDatabase.SaveAssets();
+                if (!ScopedAssetSave.TrySave(target, out string saveError))
+                {
+                    throw new IOException(saveError);
+                }
                 if (
                     AssetDatabase.LoadAssetAtPath<SpriteSettingsProfileCollection>(writePath)
                     == null
