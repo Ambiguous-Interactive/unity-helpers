@@ -18,6 +18,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
     [NUnit.Framework.Category("Fast")]
     public sealed class EnhancedImageTests : CommonTestBase
     {
+        private static readonly bool[] SameColorStates = { false, true };
+
         private static readonly object[] HdrColorPreservedTestCases =
         {
             new object[] { new Color(2f, 1.5f, 1f, 1f), "Standard HDR color" },
@@ -1420,7 +1422,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
         }
 
         [UnityTest]
-        public IEnumerator SettingHdrColorAfterReleaseResourcesDrawsItAgain([Values] bool sameColor)
+        public IEnumerator SettingHdrColorAfterReleaseResourcesDrawsItAgain(
+            [ValueSource(nameof(SameColorStates))] bool sameColor
+        )
         {
             EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
             Color hdrColor = new(2f, 1f, 0.5f, 1f);
@@ -1489,6 +1493,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
 
             Assert.AreSame(cloneCopy, clone.material);
             Assert.IsTrue(cloneCopy.GetColor("_Color").Approximately(Color.green));
+        }
+
+        [UnityTest]
+        public IEnumerator CloneReleasedAfterItsTemplateCanDrawAgain()
+        {
+            EnhancedImage template = CreateEnhancedImage(out Material baseMaterial);
+            template.gameObject.SetActive(false);
+            template.HdrColor = new Color(2f, 1f, 0.5f, 1f);
+            Material templateCopy = Track(template._cachedMaterialInstance);
+            GameObject cloneOwner = Track(Object.Instantiate(template.gameObject));
+            cloneOwner.SetActive(true);
+            EnhancedImage clone = cloneOwner.GetComponent<EnhancedImage>();
+            clone.UpdateMaterialInstance();
+            Material cloneCopy = Track(clone._cachedMaterialInstance);
+
+            template.ReleaseResources();
+            yield return WaitUntilDestroyed(templateCopy);
+            clone.ReleaseResources();
+            yield return WaitUntilDestroyed(cloneCopy);
+            Assert.AreSame(baseMaterial, clone.material);
+            clone.HdrColor = Color.green;
+
+            Material redrawn = Track(clone._cachedMaterialInstance);
+            Assert.IsTrue(redrawn != null);
+            Assert.AreSame(redrawn, clone.material);
+            Assert.IsTrue(redrawn.GetColor("_Color").Approximately(Color.green));
         }
 
         [Test]

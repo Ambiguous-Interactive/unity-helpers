@@ -4,10 +4,12 @@
 namespace WallstopStudios.UnityHelpers.Tests.Editor.Visuals
 {
     using System;
+    using System.Collections;
     using System.Collections.Generic;
     using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEngine;
+    using UnityEngine.TestTools;
     using UnityEngine.UIElements;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Visuals;
@@ -191,8 +193,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Visuals
             Assert.AreEqual(0, CountAlive(composed));
         }
 
-        [Test]
-        public void DisposeOffTheMainThreadChangesNothing()
+        [UnityTest]
+        public IEnumerator DisposeOffTheMainThreadReleasesOnTheMainThread()
         {
             LayeredImage image = CreateImage(new AnimatedSpriteLayer(CreateSprites(3)));
             Texture2D[] composed = Track(image);
@@ -212,13 +214,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Visuals
                 .GetAwaiter()
                 .GetResult();
 
-            Assert.IsInstanceOf<InvalidOperationException>(failure);
+            Assert.IsNull(failure);
             Assert.AreEqual(3, CountAlive(composed));
-            Assert.AreSame(composed[0], image.style.backgroundImage.value.texture);
 
-            image.Dispose();
+            yield return WaitUntilDestroyed(composed[0]);
 
             Assert.AreEqual(0, CountAlive(composed));
+            Assert.IsTrue(image.style.backgroundImage.value.texture == null);
+            Assert.DoesNotThrow(() => image.Dispose());
         }
 
         [Test]

@@ -470,7 +470,8 @@ public sealed class PortraitView : IDisposable
 }
 ```
 
-- Call `Dispose()` on the main thread. A second call does nothing.
+- You can call `Dispose()` from any thread. The main thread frees the textures, so a call from another
+  thread returns before that happens. A second call does nothing.
 - The source sprites and their textures are kept, and so is a background image you assigned yourself.
 - A disposed image can stay in its panel. It keeps its size, shows nothing and ignores `Update` and
   `Fps`. It cannot draw its layers again, so create a new image to show them.

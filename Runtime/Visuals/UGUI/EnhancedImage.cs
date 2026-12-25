@@ -218,7 +218,15 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
             else
             {
                 baseMaterial = currentMaterial;
-                _baseMaterial = baseMaterial;
+                // A new clone still shows its template's copy. Keep the assigned material, which outlives that copy.
+                bool isTemplateCopy =
+                    hasValidBaseMaterial
+                    && cachedInstanceIsInvalid
+                    && currentMaterial.hideFlags == HideFlags.HideAndDontSave;
+                if (!isTemplateCopy)
+                {
+                    _baseMaterial = baseMaterial;
+                }
 
                 if (_cachedMaterialInstance != null)
                 {

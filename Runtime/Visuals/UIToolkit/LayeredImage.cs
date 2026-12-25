@@ -406,14 +406,25 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
 
         /// <summary>Destroys the textures this image composed and stops its animation.</summary>
         /// <remarks>
-        /// Call it on the main thread. It is safe to repeat. The source sprites and their textures are kept. The element
-        /// can stay in its panel, where it keeps its size but shows nothing. It cannot draw its layers again, so create a
-        /// new image to show them.
+        /// It is safe to repeat. A call from another thread returns at once, and the main thread releases the textures
+        /// soon after. The source sprites and their textures are kept. The element can stay in its panel, where it keeps
+        /// its size but shows nothing. It cannot draw its layers again, so create a new image to show them.
         /// </remarks>
-        /// <exception cref="System.InvalidOperationException">Called off the main thread. Nothing is released.</exception>
         public void Dispose()
         {
-            UnityMainThreadGuard.EnsureMainThread();
+            if (!UnityMainThreadGuard.IsMainThread)
+            {
+                // Without a Unity context the post runs on another worker thread, which must not post again.
+                _ = UnityMainThreadGuard.TryPostToMainThread(() =>
+                {
+                    if (UnityMainThreadGuard.IsMainThread)
+                    {
+                        Dispose();
+                    }
+                });
+                return;
+            }
+
             Texture2D[] composed = _computed;
             if (composed.Length == 0)
             {
