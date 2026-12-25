@@ -71,6 +71,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private const int MaxCachedEntries = 50;
 
         /// <summary>
+        /// How many files a confirmation lists, so that the dialog fits on the screen.
+        /// </summary>
+        private const int MaxFilesInDialog = 15;
+
+        /// <summary>
         /// EditorPrefs key for persisting splitter position.
         /// </summary>
         private const string SplitterPositionPrefsKey =
@@ -139,6 +144,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         [SerializeField]
         internal List<Object> _inputDirectories = new();
+
+        /// <summary>Answers for the user when files have no record of their sheet, or null to ask.</summary>
+        internal Func<string, bool> _confirmUnknownFiles;
 
         [SerializeField]
         internal string _spriteNameRegex = ".*";
@@ -1314,6 +1322,97 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             GetWindow<SpriteSheetExtractor>(Name);
         }
 
+        /// <summary>
+        /// Reads the pixels of a sheet at the size of its imported texture, or returns null.
+        /// </summary>
+        /// <remarks>
+        /// Every detection and preview reads a sheet here, so they see the same pixels. A PNG or JPEG file is
+        /// read directly when the import kept its size, so most sheets need no reimport. Any other sheet has
+        /// Read/Write on only during the read, also when the read fails, and its pixels are kept until its import
+        /// changes. Callers must not change the returned array.
+        /// </remarks>
+        private static Color32[] ReadSheetPixels(SpriteSheetEntry entry, Texture2D texture)
+        {
+            bool isReadable = texture.isReadable;
+            if (isReadable && IsTextureFormatSupportedForGetPixels(texture.format))
+            {
+                return texture.GetPixels32();
+            }
+
+            string assetPath = entry._assetPath;
+            TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            if (importer == null)
+            {
+                return isReadable ? texture.GetPixels32() : null;
+            }
+
+            int width = texture.width;
+            int height = texture.height;
+            if (
+                SourceImageFile.CanDecode(assetPath)
+                && SourceImageFile.ImportsSourceAlpha(importer)
+                && SourceImageFile.TryDecode(assetPath, out Texture2D decoded, out _, out _)
+            )
+            {
+                try
+                {
+                    if (decoded.width == width && decoded.height == height)
+                    {
+                        return decoded.GetPixels32();
+                    }
+                }
+                finally
+                {
+                    DestroyImmediate(decoded);
+                }
+            }
+
+            if (isReadable)
+            {
+                return texture.GetPixels32();
+            }
+            if (
+                entry._importedPixels != null
+                && entry._importedPixelsHash == AssetDatabase.GetAssetDependencyHash(assetPath)
+            )
+            {
+                return entry._importedPixels;
+            }
+
+            bool isUnchanged = entry.IsUnchangedSinceDetection();
+            bool wasReadable = importer.isReadable;
+            Color32[] pixels = null;
+            try
+            {
+                importer.isReadable = true;
+                importer.SaveAndReimport();
+                Texture2D readable = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+                if (
+                    readable != null
+                    && readable.isReadable
+                    && readable.width == width
+                    && readable.height == height
+                )
+                {
+                    pixels = readable.GetPixels32();
+                }
+            }
+            finally
+            {
+                importer.isReadable = wasReadable;
+                importer.SaveAndReimport();
+                entry._texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+            }
+
+            if (isUnchanged)
+            {
+                entry.RememberImport();
+            }
+            entry._importedPixels = pixels;
+            entry._importedPixelsHash = AssetDatabase.GetAssetDependencyHash(assetPath);
+            return pixels;
+        }
+
         private static bool IsTextureFormatSupportedForGetPixels(TextureFormat format)
         {
             switch (format)
@@ -1899,24 +1998,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 entry._sprites = new List<SpriteEntryData>();
             }
 
-            ExtractionMode effectiveMode = GetEffectiveExtractionMode(entry);
-
-            switch (effectiveMode)
-            {
-                case ExtractionMode.GridBased:
-                    PopulateSpritesFromGrid(entry, entry._texture);
-                    break;
-                case ExtractionMode.PaddedGrid:
-                    PopulateSpritesFromPaddedGrid(entry, entry._texture);
-                    break;
-                case ExtractionMode.AlphaDetection:
-                    PopulateSpritesFromAlphaDetection(entry, entry._texture);
-                    break;
-                case ExtractionMode.FromMetadata:
-                default:
-                    PopulateSpritesFromMetadata(entry, entry._assetPath, entry._importer);
-                    break;
-            }
+            RepopulateSpritesForEntryIntoList(entry, entry._sprites);
         }
 
         /// <summary>
@@ -2154,24 +2236,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             switch (effectiveMode)
             {
                 case ExtractionMode.GridBased:
-                    PopulateSpritesFromGridIntoList(entry, entry._texture, targetList);
+                    PopulateSpritesFromGrid(entry, entry._texture, targetList);
                     break;
                 case ExtractionMode.PaddedGrid:
-                    PopulateSpritesFromPaddedGridIntoList(entry, entry._texture, targetList);
+                    PopulateSpritesFromPaddedGrid(entry, entry._texture, targetList);
                     break;
                 case ExtractionMode.AlphaDetection:
-                    PopulateSpritesFromAlphaDetectionIntoList(entry, entry._texture, targetList);
+                    PopulateSpritesFromAlphaDetection(entry, entry._texture, targetList);
                     break;
                 case ExtractionMode.FromMetadata:
                 default:
-                    PopulateSpritesFromMetadataIntoList(
-                        entry,
-                        entry._assetPath,
-                        entry._importer,
-                        targetList
-                    );
+                    PopulateSpritesFromMetadata(entry._assetPath, entry._importer, targetList);
                     break;
             }
+
+            entry.RememberImport();
         }
 
         internal void CalculateGridDimensions(
@@ -3085,7 +3164,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
-            List<string> folders = new(_inputDirectories.Count);
+            using PooledResource<List<string>> foldersLease = Buffers<string>.List.Get(
+                out List<string> folders
+            );
             foreach (Object directory in _inputDirectories)
             {
                 if (directory == null)
@@ -3166,9 +3247,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// </summary>
         /// <param name="entries">The list of sprite sheet entries to generate previews for.</param>
         /// <remarks>
-        /// This method batches texture readability changes to minimize reimport operations.
-        /// It uses <see cref="AssetDatabaseBatchHelper.BeginBatch"/> to batch all import changes together,
-        /// improving performance when processing multiple textures.
+        /// The import settings of the sheets stay as they are. A sheet whose pixels cannot be read keeps its
+        /// old previews and is reported.
         /// </remarks>
         internal void GenerateAllPreviewTexturesInBatch(List<SpriteSheetEntry> entries)
         {
@@ -3187,60 +3267,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 this.Log($"GenerateAllPreviewTexturesInBatch: START with {entries.Count} entries");
             }
-            WallstopGenericPool<Dictionary<string, bool>> originalReadablePool = DictionaryBuffer<
-                string,
-                bool
-            >.GetDictionaryPool(StringComparer.OrdinalIgnoreCase);
-            using PooledResource<Dictionary<string, bool>> originalReadableLease =
-                originalReadablePool.Get(out Dictionary<string, bool> originalReadable);
-
-            using PooledResource<List<SpriteSheetEntry>> needsReadableLease =
-                Buffers<SpriteSheetEntry>.List.Get(out List<SpriteSheetEntry> needsReadable);
-
-            foreach (SpriteSheetEntry entry in entries)
-            {
-                if (
-                    entry == null
-                    || entry._sprites == null
-                    || entry._sprites.Count == 0
-                    || entry._texture == null
-                    || entry._importer == null
-                )
-                {
-                    continue;
-                }
-
-                originalReadable[entry._assetPath] = entry._importer.isReadable;
-                if (!entry._importer.isReadable)
-                {
-                    needsReadable.Add(entry);
-                }
-            }
-
-            if (0 < needsReadable.Count)
-            {
-                using (AssetDatabaseBatchHelper.BeginBatch())
-                {
-                    foreach (SpriteSheetEntry entry in needsReadable)
-                    {
-                        entry._importer.isReadable = true;
-                        entry._importer.SaveAndReimport();
-                    }
-                }
-
-                foreach (SpriteSheetEntry entry in needsReadable)
-                {
-                    entry._texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
-                    if (entry._texture == null)
-                    {
-                        this.LogWarn(
-                            $"Failed to reload texture after making readable: {entry._assetPath}"
-                        );
-                        continue;
-                    }
-                }
-            }
-
             foreach (SpriteSheetEntry entry in entries)
             {
                 if (
@@ -3250,22 +3276,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     || entry._texture == null
                 )
                 {
-                    continue;
-                }
-
-                if (!IsTextureFormatSupportedForGetPixels(entry._texture.format))
-                {
-                    this.LogWarn(
-                        $"Texture format '{entry._texture.format}' does not support GetPixels32 for {entry._assetPath}. Preview generation skipped."
-                    );
                     continue;
                 }
 
                 try
                 {
-                    Color32[] sourcePixels = entry._texture.GetPixels32();
                     int sourceWidth = entry._texture.width;
                     int sourceHeight = entry._texture.height;
+                    Color32[] sourcePixels = ReadSheetPixels(entry, entry._texture);
+                    if (sourcePixels == null)
+                    {
+                        this.LogWarn(
+                            $"Could not read the pixels of {entry._assetPath}. Preview generation skipped."
+                        );
+                        continue;
+                    }
+
                     foreach (SpriteEntryData sprite in entry._sprites)
                     {
                         if (sprite == null)
@@ -3301,50 +3327,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            using PooledResource<List<SpriteSheetEntry>> needsRestoreLease =
-                Buffers<SpriteSheetEntry>.List.Get(out List<SpriteSheetEntry> needsRestore);
-
-            foreach (SpriteSheetEntry entry in entries)
-            {
-                if (entry == null || entry._importer == null)
-                {
-                    continue;
-                }
-
-                if (
-                    originalReadable.TryGetValue(entry._assetPath, out bool wasReadable)
-                    && !wasReadable
-                )
-                {
-                    needsRestore.Add(entry);
-                }
-            }
-
-            if (0 < needsRestore.Count)
-            {
-                using (AssetDatabaseBatchHelper.BeginBatch())
-                {
-                    foreach (SpriteSheetEntry entry in needsRestore)
-                    {
-                        entry._importer.isReadable = false;
-                        entry._importer.SaveAndReimport();
-                    }
-                }
-
-                foreach (SpriteSheetEntry entry in needsRestore)
-                {
-                    entry._texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
-                }
-
-                SpriteSheetExtractor windowRef = this;
-                EditorApplication.delayCall += () =>
-                {
-                    if (windowRef)
-                    {
-                        windowRef.Repaint();
-                    }
-                };
-            }
             if (DiagnosticsEnabled)
             {
                 this.Log($"GenerateAllPreviewTexturesInBatch: END");
@@ -3484,7 +3466,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             Repaint();
         }
 
-        internal void PopulateSpritesFromGrid(SpriteSheetEntry entry, Texture2D texture)
+        internal void PopulateSpritesFromGrid(
+            SpriteSheetEntry entry,
+            Texture2D texture,
+            List<SpriteEntryData> targetList
+        )
         {
             int columns;
             int rows;
@@ -3492,14 +3478,28 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int cellHeight;
 
             Color32[] pixels = null;
-            if (texture.isReadable)
+
+            GridSizeMode effectiveGridSizeMode = GetEffectiveGridSizeMode(entry);
+            bool needsPixels = effectiveGridSizeMode == GridSizeMode.Auto;
+
+            int textureWidth = texture.width;
+            int textureHeight = texture.height;
+            if (needsPixels)
             {
-                pixels = texture.GetPixels32();
+                pixels = ReadSheetPixels(entry, texture);
+            }
+            if (needsPixels && pixels == null)
+            {
+                this.LogError(
+                    $"Failed to read the pixels of {entry._assetPath}. Cannot detect grid automatically."
+                );
+                entry._lastAlgorithmDisplayText = "Error: Texture not readable";
+                return;
             }
 
             CalculateGridDimensions(
-                texture.width,
-                texture.height,
+                textureWidth,
+                textureHeight,
                 entry,
                 pixels,
                 out columns,
@@ -3507,6 +3507,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 out cellWidth,
                 out cellHeight
             );
+
+            if (DiagnosticsEnabled && entry != null)
+            {
+                this.Log(
+                    $"PopulateSpritesFromGrid for '{Path.GetFileName(entry._assetPath)}': columns={columns}, rows={rows}, cellWidth={cellWidth}, cellHeight={cellHeight}, totalSprites={columns * rows}"
+                );
+            }
 
             int spriteIndex = 0;
             for (int row = 0; row < rows; ++row)
@@ -3534,12 +3541,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         _usePivotColorOverride = false,
                         _pivotColorOverride = Color.cyan,
                     };
-                    entry._sprites.Add(spriteEntry);
+                    targetList.Add(spriteEntry);
                 }
             }
         }
 
-        internal void PopulateSpritesFromPaddedGrid(SpriteSheetEntry entry, Texture2D texture)
+        internal void PopulateSpritesFromPaddedGrid(
+            SpriteSheetEntry entry,
+            Texture2D texture,
+            List<SpriteEntryData> targetList
+        )
         {
             int columns;
             int rows;
@@ -3547,14 +3558,28 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int cellHeight;
 
             Color32[] pixels = null;
-            if (texture.isReadable)
+
+            GridSizeMode effectiveGridSizeMode = GetEffectiveGridSizeMode(entry);
+            bool needsPixels = effectiveGridSizeMode == GridSizeMode.Auto;
+
+            int textureWidth = texture.width;
+            int textureHeight = texture.height;
+            if (needsPixels)
             {
-                pixels = texture.GetPixels32();
+                pixels = ReadSheetPixels(entry, texture);
+            }
+            if (needsPixels && pixels == null)
+            {
+                this.LogError(
+                    $"Failed to read the pixels of {entry._assetPath}. Cannot detect grid automatically."
+                );
+                entry._lastAlgorithmDisplayText = "Error: Texture not readable";
+                return;
             }
 
             CalculateGridDimensions(
-                texture.width,
-                texture.height,
+                textureWidth,
+                textureHeight,
                 entry,
                 pixels,
                 out columns,
@@ -3608,59 +3633,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         _usePivotColorOverride = false,
                         _pivotColorOverride = Color.cyan,
                     };
-                    entry._sprites.Add(spriteEntry);
+                    targetList.Add(spriteEntry);
                 }
-            }
-        }
-
-        internal void PopulateSpritesFromAlphaDetection(SpriteSheetEntry entry, Texture2D texture)
-        {
-            if (!texture.isReadable)
-            {
-                this.LogWarn(
-                    $"Texture {entry._assetPath} is not readable. Enable 'Read/Write' in import settings for alpha detection."
-                );
-                return;
-            }
-
-            int textureWidth = texture.width;
-            int textureHeight = texture.height;
-            Color32[] pixels = texture.GetPixels32();
-
-            using PooledResource<List<Rect>> rectsLease = Buffers<Rect>.List.Get(
-                out List<Rect> detectedRects
-            );
-
-            float effectiveAlphaThreshold = GetEffectiveAlphaThreshold(entry);
-            DetectSpriteBoundsByAlpha(
-                pixels,
-                textureWidth,
-                textureHeight,
-                effectiveAlphaThreshold,
-                detectedRects
-            );
-
-            int spriteIndex = 0;
-            foreach (Rect rect in detectedRects)
-            {
-                SpriteEntryData spriteEntry = new()
-                {
-                    _originalName = $"sprite_{spriteIndex}",
-                    _outputName = $"sprite_{spriteIndex}",
-                    _rect = rect,
-                    _pivot = new Vector2(0.5f, 0.5f),
-                    _border = Vector4.zero,
-                    _sortIndex = spriteIndex,
-                    _isSelected = true,
-                    _previewTexture = null,
-                    _usePivotOverride = false,
-                    _pivotModeOverride = PivotMode.Center,
-                    _customPivotOverride = new Vector2(0.5f, 0.5f),
-                    _usePivotColorOverride = false,
-                    _pivotColorOverride = Color.cyan,
-                };
-                entry._sprites.Add(spriteEntry);
-                ++spriteIndex;
             }
         }
 
@@ -3679,7 +3653,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
-            List<SpriteSheetExtractionRequest> requests = new();
+            using PooledResource<List<SpriteSheetExtractionRequest>> requestsLease =
+                Buffers<SpriteSheetExtractionRequest>.List.Get(
+                    out List<SpriteSheetExtractionRequest> requests
+                );
+            using PooledResource<List<SpriteSheetExtractionRequest>> sheetRequestsLease =
+                Buffers<SpriteSheetExtractionRequest>.List.Get(
+                    out List<SpriteSheetExtractionRequest> sheetRequests
+                );
+            using PooledResource<Dictionary<string, string>> sheetsByPrefixLease = DictionaryBuffer<
+                string,
+                string
+            >
+                .GetDictionaryPool(StringComparer.OrdinalIgnoreCase)
+                .Get(out Dictionary<string, string> sheetsByPrefix);
+            int refusedSheets = 0;
             foreach (SpriteSheetEntry entry in _discoveredSheets)
             {
                 if (!entry._isSelected || entry._sprites == null)
@@ -3705,7 +3693,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         continue;
                     }
 
-                    requests.Add(
+                    sheetRequests.Add(
                         new SpriteSheetExtractionRequest(
                             entry._assetPath,
                             Path.Combine(outputPath, $"{prefix}_{i:D3}.png").SanitizePath(),
@@ -3715,10 +3703,49 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         )
                     );
                 }
+                if (sheetRequests.Count == 0)
+                {
+                    continue;
+                }
+
+                string conflict = null;
+                if (!entry.IsUnchangedSinceDetection())
+                {
+                    conflict =
+                        $"'{entry._assetPath}' was not extracted: the sheet or its import settings changed after its sprites were found, so their rectangles can be wrong. Click 'Find Sprite Sheets' again and check the preview.";
+                }
+                else if (sheetsByPrefix.TryGetValue(prefix, out string firstSheet))
+                {
+                    conflict =
+                        $"'{entry._assetPath}' was not extracted: '{firstSheet}' already uses the file names '{prefix}_000.png' and up. Extract this sheet to its own output folder.";
+                }
+                conflict ??= SpriteSheetExtractionAPI.DescribeSeriesConflict(
+                    sheetRequests,
+                    _overwriteExisting
+                );
+                if (conflict == null)
+                {
+                    sheetsByPrefix.Add(prefix, entry._assetPath);
+                    requests.AddRange(sheetRequests);
+                }
+                else
+                {
+                    ++refusedSheets;
+                    this.LogError($"{conflict}");
+                }
+                sheetRequests.Clear();
             }
 
             if (requests.Count == 0)
             {
+                _lastExtractedCount = 0;
+                _lastSkippedCount = 0;
+                _lastErrorCount = refusedSheets;
+                if (0 < refusedSheets)
+                {
+                    return;
+                }
+
                 this.LogWarn($"No sprites selected for extraction.");
                 return;
             }
@@ -3739,10 +3766,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 );
                 _lastExtractedCount = result.ExtractedCount;
                 _lastSkippedCount = result.SkippedCount;
-                _lastErrorCount = result.Errors.Count;
+                _lastErrorCount = result.Errors.Count + refusedSheets;
                 foreach (string error in result.Errors.AsValueEnumerableRequired())
                 {
                     this.LogError($"{error}");
+                }
+                if (0 < result.Warnings.Count)
+                {
+                    this.LogWarn($"{string.Join("\n", result.Warnings)}");
+                }
+
+                // Extraction can turn Read/Write on and off again, which may rewrite the import settings.
+                foreach (SpriteSheetEntry entry in _discoveredSheets)
+                {
+                    if (sheetsByPrefix.ContainsValue(entry._assetPath))
+                    {
+                        entry.RememberImport();
+                    }
                 }
 
                 if (result.Canceled)
@@ -3784,6 +3824,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             >.Dictionary;
             using PooledResource<Dictionary<Sprite, Sprite>> mappingLease = mappingPool.Get(
                 out Dictionary<Sprite, Sprite> mapping
+            );
+            using PooledResource<Dictionary<Sprite, Sprite>> originalsByExtractedLease =
+                DictionaryBuffer<Sprite, Sprite>.Dictionary.Get(
+                    out Dictionary<Sprite, Sprite> originalsByExtracted
+                );
+            using PooledResource<List<Sprite>> unknownOriginalsLease = Buffers<Sprite>.List.Get(
+                out List<Sprite> unknownOriginals
             );
 
             try
@@ -3830,16 +3877,61 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         string prefix = string.IsNullOrWhiteSpace(_namingPrefix)
                             ? Path.GetFileNameWithoutExtension(entry._assetPath)
                             : _namingPrefix;
-                        string extractedPath = Path.Combine(outputPath, $"{prefix}_{j:D3}.png");
+                        string extractedPath = Path.Combine(outputPath, $"{prefix}_{j:D3}.png")
+                            .SanitizePath();
                         Sprite extractedSprite = AssetDatabase.LoadAssetAtPath<Sprite>(
                             extractedPath
                         );
-                        if (extractedSprite != null)
+                        if (extractedSprite == null)
                         {
-                            mapping[originalSprite] = extractedSprite;
+                            continue;
+                        }
+
+                        if (originalSprite.rect != spriteData._rect)
+                        {
+                            this.LogError(
+                                $"References to '{originalSprite.name}' in '{entry._assetPath}' were left alone: the sprite is not where 'Find Sprite Sheets' found it, for example because the sheet was sliced again. Find the sheets and extract them again."
+                            );
+                            continue;
+                        }
+
+                        string otherContent = SpriteSheetExtractionAPI.DescribeOtherContent(
+                            extractedPath,
+                            entry._assetPath,
+                            spriteData._rect,
+                            out bool isUnknown
+                        );
+                        if (otherContent != null && !isUnknown)
+                        {
+                            this.LogError(
+                                $"References to '{originalSprite.name}' in '{entry._assetPath}' were left alone: {otherContent}"
+                            );
+                            continue;
+                        }
+
+                        if (
+                            originalsByExtracted.TryGetValue(
+                                extractedSprite,
+                                out Sprite firstOriginal
+                            )
+                        )
+                        {
+                            mapping.Remove(firstOriginal);
+                            this.LogError(
+                                $"References to '{firstOriginal.name}' in '{AssetDatabase.GetAssetPath(firstOriginal)}' and '{originalSprite.name}' in '{entry._assetPath}' were left alone: '{extractedPath}' can come from either. Extract each sheet again to its own output folder."
+                            );
+                            continue;
+                        }
+
+                        originalsByExtracted.Add(extractedSprite, originalSprite);
+                        mapping[originalSprite] = extractedSprite;
+                        if (isUnknown)
+                        {
+                            unknownOriginals.Add(originalSprite);
                         }
                     }
                 }
+                RemoveUnconfirmedOutputs(mapping, unknownOriginals);
 
                 if (mapping.Count == 0)
                 {
@@ -3888,6 +3980,64 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 Utils.EditorUi.ClearProgress();
             }
+        }
+
+        /// <summary>
+        /// Takes files without a record of their sheet out of a mapping, unless the user confirms them.
+        /// </summary>
+        private void RemoveUnconfirmedOutputs(
+            Dictionary<Sprite, Sprite> mapping,
+            List<Sprite> unknownOriginals
+        )
+        {
+            using PooledResource<List<string>> filesLease = Buffers<string>.List.Get(
+                out List<string> files
+            );
+            foreach (Sprite original in unknownOriginals)
+            {
+                if (mapping.TryGetValue(original, out Sprite extracted))
+                {
+                    files.Add(AssetDatabase.GetAssetPath(extracted));
+                }
+            }
+
+            int fileCount = files.Count;
+            if (fileCount == 0)
+            {
+                return;
+            }
+
+            string allFiles = string.Join("\n", files);
+            string shownFiles =
+                fileCount <= MaxFilesInDialog
+                    ? allFiles
+                    : $"{string.Join("\n", files.GetRange(0, MaxFilesInDialog))}\nand {fileCount - MaxFilesInDialog} more";
+            string message =
+                $"Nothing shows which sheet these files came from. They can hold sprites of another sheet, and then the references would show those sprites:\n\n{shownFiles}\n\nUse them only if you know that they came from the selected sheets.";
+            if (
+                _confirmUnknownFiles?.Invoke(message)
+                ?? Utils.EditorUi.Confirm(
+                    "Files Without a Record",
+                    message,
+                    "Use These Files",
+                    "Leave References Alone",
+                    defaultWhenSuppressed: false
+                )
+            )
+            {
+                this.LogWarn(
+                    $"You confirmed files that have no record of their sheet:\n{allFiles}"
+                );
+                return;
+            }
+
+            foreach (Sprite original in unknownOriginals)
+            {
+                mapping.Remove(original);
+            }
+            this.LogError(
+                $"References to {fileCount} sprite(s) were left alone, because nothing shows that these files came from the selected sheets. Extract the sheets again to an empty folder, or confirm the files when this window asks:\n{allFiles}"
+            );
         }
 
         private void BindSerializedState()
@@ -5730,6 +5880,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             entry._needsRegeneration = true;
             entry._cachedAlgorithmResult = null;
             entry._lastAlgorithmDisplayText = null;
+            entry._importedPixels = null;
         }
 
         private void DrawSourceTexturePreview(SpriteSheetEntry entry)
@@ -6668,22 +6819,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 _sprites = new List<SpriteEntryData>(),
             };
 
-            switch (_extractionMode)
-            {
-                case ExtractionMode.GridBased:
-                    PopulateSpritesFromGrid(entry, texture);
-                    break;
-                case ExtractionMode.PaddedGrid:
-                    PopulateSpritesFromPaddedGrid(entry, texture);
-                    break;
-                case ExtractionMode.AlphaDetection:
-                    PopulateSpritesFromAlphaDetection(entry, texture);
-                    break;
-                case ExtractionMode.FromMetadata:
-                default:
-                    PopulateSpritesFromMetadata(entry, assetPath, importer);
-                    break;
-            }
+            RepopulateSpritesForEntryIntoList(entry, entry._sprites);
 
             entry._lastCacheKey = entry.GetBoundsCacheKey(this);
             entry._lastAccessTime = DateTime.UtcNow.Ticks;
@@ -6695,94 +6831,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             return entry;
-        }
-
-        /// <summary>
-        /// Generates preview thumbnails for all sprites in the specified sprite sheet entry.
-        /// </summary>
-        /// <param name="entry">The sprite sheet entry containing sprites to generate previews for.</param>
-        /// <remarks>
-        /// Temporarily enables Read/Write on the texture if needed, generates scaled preview
-        /// textures for each sprite, then restores the original readable state. Compressed or
-        /// unsupported texture formats will skip preview generation with a warning.
-        /// </remarks>
-        private void GeneratePreviewTexturesForEntry(SpriteSheetEntry entry)
-        {
-            if (
-                entry == null
-                || entry._sprites == null
-                || entry._sprites.Count == 0
-                || entry._texture == null
-            )
-            {
-                return;
-            }
-
-            bool wasReadable = entry._importer.isReadable;
-            bool needsReimport = false;
-
-            try
-            {
-                if (!wasReadable)
-                {
-                    entry._importer.isReadable = true;
-                    entry._importer.SaveAndReimport();
-                    needsReimport = true;
-                    entry._texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
-                    if (entry._texture == null)
-                    {
-                        return;
-                    }
-                }
-
-                if (!IsTextureFormatSupportedForGetPixels(entry._texture.format))
-                {
-                    this.LogWarn(
-                        $"Texture format '{entry._texture.format}' does not support GetPixels32 for {entry._assetPath}. Preview generation skipped."
-                    );
-                    return;
-                }
-
-                Color32[] sourcePixels = entry._texture.GetPixels32();
-                int sourceWidth = entry._texture.width;
-                int sourceHeight = entry._texture.height;
-
-                foreach (SpriteEntryData sprite in entry._sprites)
-                {
-                    if (sprite == null)
-                    {
-                        continue;
-                    }
-
-                    // Keep old texture until new one is ready to avoid grey question marks
-                    Texture2D oldTexture = sprite._previewTexture;
-                    Texture2D preview = GenerateSinglePreviewTexture(
-                        sourcePixels,
-                        sourceWidth,
-                        sourceHeight,
-                        sprite
-                    );
-                    sprite._previewTexture = preview;
-
-                    if (oldTexture != null)
-                    {
-                        DestroyImmediate(oldTexture);
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                this.LogWarn($"Failed to generate preview textures for {entry._assetPath}", e);
-            }
-            finally
-            {
-                if (needsReimport)
-                {
-                    entry._importer.isReadable = false;
-                    entry._importer.SaveAndReimport();
-                    entry._texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
-                }
-            }
         }
 
         /// <summary>
@@ -6907,69 +6955,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         private void PopulateSpritesFromMetadata(
-            SpriteSheetEntry entry,
-            string assetPath,
-            TextureImporter importer
-        )
-        {
-            if (importer.spriteImportMode == SpriteImportMode.Multiple)
-            {
-                Object[] allAssets = AssetDatabase.LoadAllAssetsAtPath(assetPath);
-                int spriteIndex = 0;
-                foreach (UnityEngine.Object allAssetsElement in allAssets)
-                {
-                    if (allAssetsElement is not Sprite sprite)
-                    {
-                        continue;
-                    }
-
-                    SpriteEntryData spriteEntry = new()
-                    {
-                        _originalName = sprite.name,
-                        _outputName = sprite.name,
-                        _rect = sprite.rect,
-                        _pivot = sprite.pivot / sprite.rect.size,
-                        _border = sprite.border,
-                        _sortIndex = spriteIndex++,
-                        _isSelected = true,
-                        _previewTexture = null,
-                        _usePivotOverride = false,
-                        _pivotModeOverride = PivotMode.Center,
-                        _customPivotOverride = new Vector2(0.5f, 0.5f),
-                        _usePivotColorOverride = false,
-                        _pivotColorOverride = Color.cyan,
-                    };
-                    entry._sprites.Add(spriteEntry);
-                }
-            }
-            else
-            {
-                Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(assetPath);
-                if (sprite != null)
-                {
-                    SpriteEntryData spriteEntry = new()
-                    {
-                        _originalName = sprite.name,
-                        _outputName = sprite.name,
-                        _rect = sprite.rect,
-                        _pivot = importer.spritePivot,
-                        _border = sprite.border,
-                        _sortIndex = 0,
-                        _isSelected = true,
-                        _previewTexture = null,
-                        _usePivotOverride = false,
-                        _pivotModeOverride = PivotMode.Center,
-                        _customPivotOverride = new Vector2(0.5f, 0.5f),
-                        _usePivotColorOverride = false,
-                        _pivotColorOverride = Color.cyan,
-                    };
-                    entry._sprites.Add(spriteEntry);
-                }
-            }
-        }
-
-        private void PopulateSpritesFromMetadataIntoList(
-            SpriteSheetEntry entry,
             string assetPath,
             TextureImporter importer,
             List<SpriteEntryData> targetList
@@ -7031,217 +7016,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
-        private void PopulateSpritesFromGridIntoList(
+        private void PopulateSpritesFromAlphaDetection(
             SpriteSheetEntry entry,
             Texture2D texture,
             List<SpriteEntryData> targetList
         )
         {
-            int columns;
-            int rows;
-            int cellWidth;
-            int cellHeight;
-
-            Color32[] pixels = null;
-
-            GridSizeMode effectiveGridSizeMode = GetEffectiveGridSizeMode(entry);
-            bool needsPixels = effectiveGridSizeMode == GridSizeMode.Auto;
-
-            if (needsPixels)
-            {
-                texture.MakeReadable();
-
-                if (!texture.isReadable)
-                {
-                    texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
-                    entry._texture = texture;
-                }
-
-                if (texture == null || !texture.isReadable)
-                {
-                    this.LogError(
-                        $"Failed to make texture readable for algorithm detection: {entry._assetPath}. Cannot detect grid automatically."
-                    );
-                    entry._lastAlgorithmDisplayText = "Error: Texture not readable";
-                    return;
-                }
-
-                pixels = texture.GetPixels32();
-            }
-
-            CalculateGridDimensions(
-                texture.width,
-                texture.height,
-                entry,
-                pixels,
-                out columns,
-                out rows,
-                out cellWidth,
-                out cellHeight
-            );
-
-            if (DiagnosticsEnabled && entry != null)
-            {
-                this.Log(
-                    $"PopulateSpritesFromGridIntoList for '{Path.GetFileName(entry._assetPath)}': columns={columns}, rows={rows}, cellWidth={cellWidth}, cellHeight={cellHeight}, totalSprites={columns * rows}"
-                );
-            }
-
-            int spriteIndex = 0;
-            for (int row = 0; row < rows; ++row)
-            {
-                for (int col = 0; col < columns; ++col)
-                {
-                    int x = col * cellWidth;
-                    int y = (rows - 1 - row) * cellHeight;
-
-                    Rect rect = new Rect(x, y, cellWidth, cellHeight);
-
-                    SpriteEntryData spriteEntry = new()
-                    {
-                        _originalName = $"sprite_{row}_{col}",
-                        _outputName = $"sprite_{row}_{col}",
-                        _rect = rect,
-                        _pivot = new Vector2(0.5f, 0.5f),
-                        _border = Vector4.zero,
-                        _sortIndex = spriteIndex++,
-                        _isSelected = true,
-                        _previewTexture = null,
-                        _usePivotOverride = false,
-                        _pivotModeOverride = PivotMode.Center,
-                        _customPivotOverride = new Vector2(0.5f, 0.5f),
-                        _usePivotColorOverride = false,
-                        _pivotColorOverride = Color.cyan,
-                    };
-                    targetList.Add(spriteEntry);
-                }
-            }
-        }
-
-        private void PopulateSpritesFromPaddedGridIntoList(
-            SpriteSheetEntry entry,
-            Texture2D texture,
-            List<SpriteEntryData> targetList
-        )
-        {
-            int columns;
-            int rows;
-            int cellWidth;
-            int cellHeight;
-
-            Color32[] pixels = null;
-
-            GridSizeMode effectiveGridSizeMode = GetEffectiveGridSizeMode(entry);
-            bool needsPixels = effectiveGridSizeMode == GridSizeMode.Auto;
-
-            if (needsPixels)
-            {
-                texture.MakeReadable();
-
-                if (!texture.isReadable)
-                {
-                    texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
-                    entry._texture = texture;
-                }
-
-                if (texture == null || !texture.isReadable)
-                {
-                    this.LogError(
-                        $"Failed to make texture readable for algorithm detection: {entry._assetPath}. Cannot detect grid automatically."
-                    );
-                    entry._lastAlgorithmDisplayText = "Error: Texture not readable";
-                    return;
-                }
-
-                pixels = texture.GetPixels32();
-            }
-
-            CalculateGridDimensions(
-                texture.width,
-                texture.height,
-                entry,
-                pixels,
-                out columns,
-                out rows,
-                out cellWidth,
-                out cellHeight
-            );
-
-            int effectivePaddingLeft = GetEffectivePaddingLeft(entry);
-            int effectivePaddingRight = GetEffectivePaddingRight(entry);
-            int effectivePaddingTop = GetEffectivePaddingTop(entry);
-            int effectivePaddingBottom = GetEffectivePaddingBottom(entry);
-
-            int paddedWidth = cellWidth - effectivePaddingLeft - effectivePaddingRight;
-            int paddedHeight = cellHeight - effectivePaddingTop - effectivePaddingBottom;
-
-            if (paddedWidth <= 0 || paddedHeight <= 0)
-            {
-                this.LogWarn(
-                    $"Padding values result in invalid sprite size for texture {entry._assetPath}. Cell: {cellWidth}x{cellHeight}, Padding removes: {effectivePaddingLeft + effectivePaddingRight}x{effectivePaddingTop + effectivePaddingBottom}"
-                );
-                return;
-            }
-
-            int spriteIndex = 0;
-            for (int row = 0; row < rows; ++row)
-            {
-                for (int col = 0; col < columns; ++col)
-                {
-                    int baseX = col * cellWidth;
-                    int baseY = (rows - 1 - row) * cellHeight;
-
-                    int x = baseX + effectivePaddingLeft;
-                    int y = baseY + effectivePaddingBottom;
-
-                    Rect rect = new Rect(x, y, paddedWidth, paddedHeight);
-
-                    SpriteEntryData spriteEntry = new()
-                    {
-                        _originalName = $"sprite_{row}_{col}",
-                        _outputName = $"sprite_{row}_{col}",
-                        _rect = rect,
-                        _pivot = new Vector2(0.5f, 0.5f),
-                        _border = Vector4.zero,
-                        _sortIndex = spriteIndex++,
-                        _isSelected = true,
-                        _previewTexture = null,
-                        _usePivotOverride = false,
-                        _pivotModeOverride = PivotMode.Center,
-                        _customPivotOverride = new Vector2(0.5f, 0.5f),
-                        _usePivotColorOverride = false,
-                        _pivotColorOverride = Color.cyan,
-                    };
-                    targetList.Add(spriteEntry);
-                }
-            }
-        }
-
-        private void PopulateSpritesFromAlphaDetectionIntoList(
-            SpriteSheetEntry entry,
-            Texture2D texture,
-            List<SpriteEntryData> targetList
-        )
-        {
-            texture.MakeReadable();
-
-            if (!texture.isReadable)
-            {
-                texture = AssetDatabase.LoadAssetAtPath<Texture2D>(entry._assetPath);
-                entry._texture = texture;
-            }
-
-            if (texture == null || !texture.isReadable)
-            {
-                this.LogError(
-                    $"Failed to make texture readable for alpha detection: {entry._assetPath}."
-                );
-                return;
-            }
-
             int textureWidth = texture.width;
             int textureHeight = texture.height;
-            Color32[] pixels = texture.GetPixels32();
+            Color32[] pixels = ReadSheetPixels(entry, texture);
+            if (pixels == null)
+            {
+                this.LogError(
+                    $"Failed to read the pixels of {entry._assetPath} for alpha detection."
+                );
+                return;
+            }
 
             using PooledResource<List<Rect>> rectsLease = Buffers<Rect>.List.Get(
                 out List<Rect> detectedRects
@@ -7357,6 +7147,41 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             internal long _lastAccessTime;
 
             /// <summary>
+            /// The pixels of a sheet that had to be imported again to read them, and the import they belong to.
+            /// </summary>
+            internal Color32[] _importedPixels;
+            internal Hash128 _importedPixelsHash;
+
+            private Hash128 _detectedImport;
+            private DateTime _detectedFileTime;
+            private bool _isDetected;
+
+            /// <summary>Notes the file and import that the current sprite rectangles belong to.</summary>
+            internal void RememberImport()
+            {
+                if (TryDescribeImport(out Hash128 import, out DateTime fileTime))
+                {
+                    _detectedImport = import;
+                    _detectedFileTime = fileTime;
+                    _isDetected = true;
+                }
+            }
+
+            /// <summary>
+            /// Whether the sheet and its import settings are the ones whose sprites were found, so that the
+            /// rectangles still name the same pixels.
+            /// </summary>
+            internal bool IsUnchangedSinceDetection()
+            {
+                return !_isDetected
+                    || (
+                        TryDescribeImport(out Hash128 import, out DateTime fileTime)
+                        && import == _detectedImport
+                        && fileTime == _detectedFileTime
+                    );
+            }
+
+            /// <summary>
             /// Computes a composite cache key based on all settings that affect sprite bounds calculation.
             /// Used to detect when cached sprite data is stale and needs regeneration.
             /// </summary>
@@ -7406,6 +7231,30 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     textureWidth,
                     textureHeight
                 );
+            }
+
+            private bool TryDescribeImport(out Hash128 import, out DateTime fileTime)
+            {
+                if (!string.IsNullOrWhiteSpace(_assetPath))
+                {
+                    try
+                    {
+                        fileTime = File.GetLastWriteTimeUtc(
+                            SourceImageFile.ToPhysicalPath(_assetPath)
+                        );
+                        import = AssetDatabase.GetAssetDependencyHash(_assetPath);
+                        return true;
+                    }
+                    catch (Exception exception)
+                        when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        // A sheet whose file is out of reach counts as changed.
+                    }
+                }
+
+                import = default;
+                fileTime = default;
+                return false;
             }
         }
 

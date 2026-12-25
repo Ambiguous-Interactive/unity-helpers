@@ -657,7 +657,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             extractor._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Manual;
             extractor._gridColumns = 2;
             extractor._gridRows = 2;
-            extractor.PopulateSpritesFromGrid(entry, texture);
+            extractor.PopulateSpritesFromGrid(entry, texture, entry._sprites);
 
             Assert.That(entry._sprites.Count, Is.EqualTo(4), "Should create 4 sprites");
             Assert.That(entry._sprites[0]._rect.width, Is.EqualTo(32), "Sprite width should be 32");
@@ -687,7 +687,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             extractor._paddingRight = 2;
             extractor._paddingTop = 2;
             extractor._paddingBottom = 2;
-            extractor.PopulateSpritesFromPaddedGrid(entry, texture);
+            extractor.PopulateSpritesFromPaddedGrid(entry, texture, entry._sprites);
 
             Assert.That(entry._sprites.Count, Is.EqualTo(4), "Should create 4 sprites");
 
@@ -724,7 +724,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             extractor._paddingRight = 20;
             extractor._paddingTop = 20;
             extractor._paddingBottom = 20;
-            extractor.PopulateSpritesFromPaddedGrid(entry, texture);
+            extractor.PopulateSpritesFromPaddedGrid(entry, texture, entry._sprites);
 
             Assert.That(entry._sprites.Count, Is.EqualTo(0), "Should create no sprites");
         }

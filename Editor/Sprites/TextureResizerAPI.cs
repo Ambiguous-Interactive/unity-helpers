@@ -461,6 +461,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 scratch.EncodeToPNG(),
                                 sourceBytes
                             );
+                            if (
+                                string.Equals(
+                                    finalAssetPath,
+                                    assetPath,
+                                    StringComparison.OrdinalIgnoreCase
+                                )
+                            )
+                            {
+                                bytes = SpriteOutputSource.KeepStamp(bytes, assetPath);
+                            }
                             if (bytes == null || bytes.Length == 0)
                             {
                                 ++errors;

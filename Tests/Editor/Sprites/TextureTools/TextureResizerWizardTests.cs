@@ -744,7 +744,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         private void AssertDoubled(string relPath, Color32[] source, int width, int height)
         {
             Texture2D output = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
-            Assert.IsTrue(output.LoadImage(File.ReadAllBytes(RelToFull(relPath))));
+            bool previousDecoding = ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior;
+            try
+            {
+                ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior = false;
+                Assert.IsTrue(output.LoadImage(File.ReadAllBytes(RelToFull(relPath))));
+            }
+            finally
+            {
+                ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior = previousDecoding;
+            }
             Assert.That(output.width, Is.EqualTo(width * 2));
             Assert.That(output.height, Is.EqualTo(height * 2));
             Color32[] actual = output.GetPixels32();

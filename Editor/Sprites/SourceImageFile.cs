@@ -150,9 +150,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <summary>Whether an imported texture still holds every pixel and channel of its source file.</summary>
         internal static bool IsImportedWithoutLoss(TextureImporter importer, Texture2D imported)
         {
+            return ImportsSourceAlpha(importer) && IsImportedInFull(importer, imported);
+        }
+
+        /// <summary>Whether an imported texture has the size of its source file and is not compressed.</summary>
+        internal static bool IsImportedInFull(TextureImporter importer, Texture2D imported)
+        {
             importer.GetSourceTextureWidthAndHeight(out int width, out int height);
-            return ImportsSourceAlpha(importer)
-                && imported.width == width
+            return imported.width == width
                 && imported.height == height
                 && imported.format
                     is TextureFormat.RGBA32
@@ -187,7 +192,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return result;
         }
 
-        private static string ToPhysicalPath(string assetPath)
+        /// <summary>Finds the file of an asset, also when its package lies outside the project.</summary>
+        internal static string ToPhysicalPath(string assetPath)
         {
             if (!assetPath.StartsWith("Packages/", StringComparison.Ordinal))
             {

@@ -122,7 +122,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return result;
             }
 
-            HashSet<string> candidates = new(StringComparer.OrdinalIgnoreCase);
+            using PooledResource<HashSet<string>> candidatesLease = SetBuffers<string>
+                .GetHashSetPool(StringComparer.OrdinalIgnoreCase)
+                .Get(out HashSet<string> candidates);
             foreach (string path in assetPaths.AsValueEnumerableRequired())
             {
                 if (IsCandidate(path))
@@ -131,11 +133,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-            Dictionary<(string guid, long localId), string> replacedSprites = FindReplacedSprites(
-                replacements
+            using PooledResource<HashSet<string>> seenLease = SetBuffers<string>
+                .GetHashSetPool(StringComparer.OrdinalIgnoreCase)
+                .Get(out HashSet<string> seen);
+            using PooledResource<
+                Dictionary<(string guid, long localId), string>
+            > replacedSpritesLease = DictionaryBuffer<
+                (string guid, long localId),
+                string
+            >.Dictionary.Get(out Dictionary<(string guid, long localId), string> replacedSprites);
+            FindReplacedSprites(replacements, replacedSprites);
+            using PooledResource<List<string>> pendingLease = Buffers<string>.List.Get(
+                out List<string> pending
             );
-            List<string> pending = new();
             bool stopped = false;
             for (int i = 0; i < assetPaths.Count; ++i)
             {
@@ -211,7 +221,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 unchanged then, so Unity cannot record an old inherited sprite as an override. The
                 imports that follow a save only reload prefabs that are already saved.
             */
-            Dictionary<string, int> depths = new(StringComparer.Ordinal);
+            using PooledResource<Dictionary<string, int>> depthsLease = DictionaryBuffer<
+                string,
+                int
+            >
+                .GetDictionaryPool(StringComparer.Ordinal)
+                .Get(out Dictionary<string, int> depths);
             pending.Sort(
                 (left, right) =>
                     GetPrefabDepth(right, depths).CompareTo(GetPrefabDepth(left, depths))
@@ -279,17 +294,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         // Skips sprites that are also a replacement, because a changed file may refer to those.
-        private static Dictionary<(string guid, long localId), string> FindReplacedSprites(
-            IReadOnlyDictionary<Sprite, Sprite> replacements
+        private static void FindReplacedSprites(
+            IReadOnlyDictionary<Sprite, Sprite> replacements,
+            Dictionary<(string guid, long localId), string> replacedSprites
         )
         {
-            HashSet<Sprite> targets = new();
+            using PooledResource<HashSet<Sprite>> targetsLease = Buffers<Sprite>.HashSet.Get(
+                out HashSet<Sprite> targets
+            );
             foreach ((_, Sprite target) in replacements.AsValueDictionaryEnumerableRequired())
             {
                 targets.Add(target);
             }
 
-            Dictionary<(string guid, long localId), string> replacedSprites = new();
             foreach ((Sprite source, _) in replacements.AsValueDictionaryEnumerableRequired())
             {
                 if (
@@ -304,8 +321,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     replacedSprites[(guid, localId)] = source.name;
                 }
             }
-
-            return replacedSprites;
         }
 
         // Finds data that Unity cannot load, such as a missing script, in files saved as text.

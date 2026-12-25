@@ -260,6 +260,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                         if (applyChanges)
                         {
+                            if (!ImportSettingsSave.CanSave(importer, out string saveError))
+                            {
+                                result.AddError(saveError);
+                                continue;
+                            }
+
                             Undo.RecordObject(importer, "Adjust Sprite Pivot");
                             TextureImporterSettings settings = new();
                             importer.ReadTextureSettings(settings);
@@ -270,8 +276,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             Undo.FlushUndoRecordObjects();
                             changedImporters.Add(importer);
                         }
-
-                        ++result.Changed;
+                        else
+                        {
+                            ++result.Changed;
+                        }
                     }
                     catch (Exception exception)
                     {
@@ -298,15 +306,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     foreach (TextureImporter importer in changedImporters)
                     {
-                        try
+                        if (ImportSettingsSave.TrySave(importer, reimport: true, out string error))
                         {
-                            importer.SaveAndReimport();
+                            ++result.Changed;
                         }
-                        catch (Exception exception)
+                        else
                         {
-                            result.AddError(
-                                $"Failed to reimport '{importer.assetPath}': {exception.Message}"
-                            );
+                            result.AddError(error);
                         }
                     }
 

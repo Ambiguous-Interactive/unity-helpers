@@ -53,6 +53,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     {
         private const float DragThresholdSqrMagnitude = 10f * 10f;
         private const int InvalidPointerId = -1;
+        private const float FrameTimeTolerance = 0.0001f;
         private const string DirToolName = "SpriteAnimationEditor";
         private const string DirContextKey = "Clips";
 
@@ -1452,6 +1453,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             AnimationClip clipToSave = _activeEditorLayer.SourceClip;
+            string lostFrames = _activeEditorLayer.DescribeFramesLostBySaving();
+            if (lostFrames != null)
+            {
+                this.LogError($"Cannot save '{clipToSave.name}': {lostFrames}");
+                return;
+            }
             if (
                 !AnimationClipFrameSaveAPI.TrySaveFrames(
                     clipToSave,
@@ -1466,6 +1473,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 this.LogError($"Cannot save '{clipToSave.name}': {error}");
                 return;
             }
+            _activeEditorLayer.RememberFrames();
             if (usedFallbackBinding)
             {
                 this.LogWarn(
@@ -1493,6 +1501,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             public float OriginalClipFps { get; }
             public string BindingPath { get; }
 
+            private ObjectReferenceKeyframe[] _knownKeyframes;
+
             public EditorLayerData(AnimationClip clip)
             {
                 SourceClip = clip;
@@ -1502,38 +1512,118 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         ? clip.frameRate
                         : AnimatedSpriteLayer.FrameRate;
 
-                BindingPath = string.Empty;
-                if (SourceClip != null)
+                BindingPath = TryFindSpriteBinding(null, out EditorCurveBinding binding)
+                    ? binding.path
+                    : string.Empty;
+                RememberFrames();
+                foreach (ObjectReferenceKeyframe keyframe in _knownKeyframes)
                 {
-                    foreach (
-                        EditorCurveBinding binding in AnimationUtility.GetObjectReferenceCurveBindings(
-                            SourceClip
+                    if (keyframe.value is Sprite sprite && sprite != null)
+                    {
+                        Sprites.Add(sprite);
+                    }
+                }
+            }
+
+            /// <summary>Notes the frames that the clip has now, after they were loaded or saved here.</summary>
+            public void RememberFrames()
+            {
+                _knownKeyframes = ReadKeyframes();
+            }
+
+            /// <summary>
+            /// Explains why saving <see cref="Sprites"/> would lose frames of the clip, or returns null.
+            /// </summary>
+            public string DescribeFramesLostBySaving()
+            {
+                ObjectReferenceKeyframe[] keyframes = ReadKeyframes();
+                int withoutSprite = 0;
+                foreach (ObjectReferenceKeyframe keyframe in keyframes)
+                {
+                    if (keyframe.value is not Sprite sprite || sprite == null)
+                    {
+                        ++withoutSprite;
+                    }
+                }
+                if (0 < withoutSprite)
+                {
+                    return $"{withoutSprite} of its frames have an empty or missing sprite, and saving would delete them. Restore the sprites or remove those frames in the Animation window. If you restored them, remove the clip from this window with X and add it again.";
+                }
+
+                return HasKnownFrames(keyframes)
+                    ? null
+                    : "its frames changed after it was loaded here, and saving would undo that. Remove the clip from this window with X and add it again.";
+            }
+
+            private bool HasKnownFrames(ObjectReferenceKeyframe[] keyframes)
+            {
+                int count = keyframes.Length;
+                if (count != _knownKeyframes.Length)
+                {
+                    return false;
+                }
+
+                for (int i = 0; i < count; ++i)
+                {
+                    ObjectReferenceKeyframe known = _knownKeyframes[i];
+                    if (
+                        keyframes[i].value != known.value
+                        || FrameTimeTolerance < Mathf.Abs(keyframes[i].time - known.time)
+                    )
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            }
+
+            /// <summary>Reads the frames of the sprite curve that a save writes.</summary>
+            private ObjectReferenceKeyframe[] ReadKeyframes()
+            {
+                return TryFindSpriteBinding(BindingPath, out EditorCurveBinding binding)
+                    ? AnimationUtility.GetObjectReferenceCurve(SourceClip, binding)
+                        ?? Array.Empty<ObjectReferenceKeyframe>()
+                    : Array.Empty<ObjectReferenceKeyframe>();
+            }
+
+            /// <summary>Finds the sprite curve at a path, or else the first one, as a save does.</summary>
+            private bool TryFindSpriteBinding(string path, out EditorCurveBinding binding)
+            {
+                bool found = false;
+                EditorCurveBinding match = default;
+                EditorCurveBinding[] candidates =
+                    SourceClip != null
+                        ? AnimationUtility.GetObjectReferenceCurveBindings(SourceClip)
+                        : Array.Empty<EditorCurveBinding>();
+                foreach (EditorCurveBinding candidate in candidates)
+                {
+                    if (
+                        candidate.type != typeof(SpriteRenderer)
+                        || !string.Equals(
+                            candidate.propertyName,
+                            UnityExtensions.SpriteBindingProperty,
+                            StringComparison.Ordinal
                         )
                     )
                     {
-                        if (
-                            binding.type == typeof(SpriteRenderer)
-                            && string.Equals(
-                                binding.propertyName,
-                                UnityExtensions.SpriteBindingProperty,
-                                StringComparison.Ordinal
-                            )
-                        )
-                        {
-                            BindingPath = binding.path;
-                            ObjectReferenceKeyframe[] keyframes =
-                                AnimationUtility.GetObjectReferenceCurve(SourceClip, binding);
-                            foreach (ObjectReferenceKeyframe keyframe in keyframes)
-                            {
-                                if (keyframe.value is Sprite sprite && sprite != null)
-                                {
-                                    Sprites.Add(sprite);
-                                }
-                            }
-                            break;
-                        }
+                        continue;
+                    }
+
+                    bool isAtPath = string.Equals(candidate.path, path, StringComparison.Ordinal);
+                    if (!found || isAtPath)
+                    {
+                        match = candidate;
+                        found = true;
+                    }
+                    if (isAtPath)
+                    {
+                        break;
                     }
                 }
+
+                binding = match;
+                return found;
             }
         }
     }
