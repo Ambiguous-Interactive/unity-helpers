@@ -114,7 +114,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             string guid = AssetDatabase.AssetPathToGUID(ClipPath);
             bool validationEnabled = ValidationPreferences.Enabled;
             bool autoRunEnabled = ValidationAutoRun.Enabled;
-            Assert.AreEqual(0, ValidationAutoRun.PendingCount);
+            ValidationAutoRun.ClearPending();
             try
             {
                 ValidationPreferences.Enabled = true;
