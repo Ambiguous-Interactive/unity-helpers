@@ -15,8 +15,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     /// </summary>
     /// <remarks>
     /// A stamp in the PNG file lasts as long as the file, also when a tool of this package changes the picture.
-    /// The editor also keeps a record until it closes,
-    /// which covers tools that do not stamp their files and programs that drop the stamp.
+    /// A program that saves another picture over the file drops the stamp, so only the stamp proves a source.
+    /// The editor also keeps a record until it closes, which covers tools that do not stamp their files. It
+    /// can only warn about another source.
     /// </remarks>
     internal static class SpriteOutputSource
     {
@@ -59,7 +60,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 : png;
         }
 
-        /// <summary>Whether an existing output is known to come from this source, from any part of it.</summary>
+        /// <summary>Whether the stamp of an existing output names this source, or any part of it.</summary>
         /// <param name="outputPath">Asset path of the existing file.</param>
         /// <param name="sourcePath">Asset path of the source texture.</param>
         /// <param name="otherSource">The other source it came from, or null when nothing is known.</param>
@@ -71,16 +72,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             out string region
         )
         {
-            if (!TryGetRecord(outputPath, out string[] record))
+            if (!TryGetStamp(outputPath, out string[] stamp))
             {
                 otherSource = null;
                 region = null;
                 return false;
             }
 
-            bool isSource = IsSource(record, sourcePath, out string recordedSource);
+            bool isSource = IsSource(stamp, sourcePath, out string recordedSource);
             otherSource = isSource ? null : recordedSource;
-            region = record[2];
+            region = stamp[2];
             return isSource;
         }
 
@@ -94,14 +95,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             out string otherSource
         )
         {
-            bool isFrom = IsFrom(
-                outputPath,
-                sourcePath,
-                out string recordedSource,
-                out string region
-            );
-            string other =
-                isFrom && !string.IsNullOrWhiteSpace(region) ? sourcePath : recordedSource;
+            string other = null;
+            if (
+                TryGetStamp(outputPath, out string[] record)
+                || TryGetSessionRecord(outputPath, out record)
+            )
+            {
+                bool isSource = IsSource(record, sourcePath, out string recordedSource);
+                if (!isSource)
+                {
+                    other = recordedSource;
+                }
+                else if (!string.IsNullOrWhiteSpace(record[2]))
+                {
+                    other = sourcePath;
+                }
+            }
             otherSource = other;
             return other != null;
         }
@@ -140,20 +149,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return string.Equals(record[1], sourcePath, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Finds the source GUID, source path and region of an existing output, in that order.</summary>
-        private static bool TryGetRecord(string outputPath, out string[] record)
+        /// <summary>Reads the source GUID, source path and region from a file, in that order.</summary>
+        private static bool TryGetStamp(string outputPath, out string[] stamp)
         {
-            string fullPath = ToFullPath(outputPath);
-            if (TryReadStamp(fullPath, out string stamp))
-            {
-                string[] stamped = stamp.Split(Separator);
-                if (stamped.Length == 3)
-                {
-                    record = stamped;
-                    return true;
-                }
-            }
+            string[] parts = TryReadStamp(ToFullPath(outputPath), out string text)
+                ? text.Split(Separator)
+                : null;
+            bool isComplete = parts is { Length: 3 };
+            stamp = isComplete ? parts : null;
+            return isComplete;
+        }
 
+        /// <summary>Finds what <see cref="Record"/> noted in this editor session, in the order of the stamp.</summary>
+        private static bool TryGetSessionRecord(string outputPath, out string[] record)
+        {
             string[] kept = SessionState
                 .GetString(Key(outputPath), string.Empty)
                 .Split(Separator, 3);

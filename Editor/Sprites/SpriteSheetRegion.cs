@@ -99,6 +99,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         CultureInfo.InvariantCulture,
                         out float part
                     )
+                    || float.IsNaN(part)
+                    || float.IsInfinity(part)
                 )
                 {
                     return false;

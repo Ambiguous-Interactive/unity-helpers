@@ -661,6 +661,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             bool belongsToSheet = false;
+            string unknownOutput = null;
             foreach (string file in files)
             {
                 string name = Path.GetFileName(file);
@@ -678,31 +679,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return $"'{sheet}' was not extracted: '{output}' holds a sprite from '{otherSource}'. Use another output folder or naming prefix.";
                 }
+                else
+                {
+                    unknownOutput ??= output;
+                }
             }
-            if (belongsToSheet)
+            if (belongsToSheet || unknownOutput == null)
             {
                 return null;
             }
 
-            string unknownOutput = null;
             bool writes = overwriteExisting;
             int requestCount = requests.Count;
-            for (int i = 0; i < requestCount; ++i)
+            for (int i = 0; !writes && i < requestCount; ++i)
             {
-                string output = requests[i].OutputAssetPath;
-                if (File.Exists(ToFullPath(output)))
-                {
-                    unknownOutput ??= output;
-                }
-                else
-                {
-                    writes = true;
-                }
+                writes = !File.Exists(ToFullPath(requests[i].OutputAssetPath));
             }
 
-            return writes && unknownOutput != null
-                ? DescribeRefusedOverwrite(sheet, unknownOutput, null)
-                : null;
+            return writes ? DescribeRefusedOverwrite(sheet, unknownOutput, null) : null;
         }
 
         private static bool IsNumberedOutput(string fileName, string prefix)
@@ -941,9 +935,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             ref SourcePixels source
         )
         {
+            Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
             if (
                 source != null
                 && string.Equals(source.AssetPath, assetPath, StringComparison.Ordinal)
+                && (source.Error != null || source.HasSizeOf(texture))
             )
             {
                 return HasPixels(source, result);
@@ -952,7 +948,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             source = null;
             TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(assetPath);
             _ = readability.TryAdd(assetPath, importer.isReadable);
-            Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
             if (
                 texture != null
                 && !SourceImageFile.IsImportedInFull(importer, texture)
@@ -1302,6 +1297,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 Height = height;
                 Scale = scale;
                 Encoded = encoded;
+            }
+
+            /// <summary>Whether the callback of the caller left the import at the size of these pixels.</summary>
+            internal bool HasSizeOf(Texture2D imported)
+            {
+                return imported != null
+                    && Mathf.RoundToInt(Width / Scale.x) == imported.width
+                    && Mathf.RoundToInt(Height / Scale.y) == imported.height;
             }
 
             internal Rect ScaleRect(Rect rect)

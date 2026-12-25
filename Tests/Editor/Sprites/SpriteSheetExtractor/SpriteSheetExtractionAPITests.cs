@@ -1490,6 +1490,80 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         }
 
         [Test]
+        public void OverwriteKeepsAPictureThatAnotherProgramSavedOverAnExtractedSprite()
+        {
+            Assert.That(SpriteSheetExtractionAPI.Extract(Requests()).Errors, Is.Empty);
+            // The editor still has its record of this path, but the picture lost its stamp.
+            CreateSheet(Output, Color.green);
+            byte[] ownArt = File.ReadAllBytes(ToFullPath(Output));
+
+            SpriteSheetExtractionResult refused = SpriteSheetExtractionAPI.Extract(
+                Requests(),
+                overwriteExisting: true
+            );
+
+            Assert.That(refused.ExtractedCount, Is.Zero);
+            Assert.That(refused.Errors, Has.Count.EqualTo(1));
+            Assert.That(refused.Errors[0], Does.Contain("nothing shows"));
+            Assert.That(File.ReadAllBytes(ToFullPath(Output)), Is.EqualTo(ownArt));
+        }
+
+        [Test]
+        public void WindowDoesNotAddToANumberedSeriesThatItCannotIdentify()
+        {
+            string folder =
+                $"{Root}/{nameof(WindowDoesNotAddToANumberedSeriesThatItCannotIdentify)}";
+            string sheet = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string unknown = CreateSheet($"{folder}/Hero_005.png", Color.green);
+            SpriteSheetExtractor window = CreateWindow(
+                folder,
+                SheetEntry(sheet, new Rect(0, 0, 1, 1))
+            );
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(unknown)));
+
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(1));
+        }
+
+        [Test]
+        public void SheetThatIsResizedBetweenRequestsIsReadAgain()
+        {
+            string folder = $"{Root}/{nameof(SheetThatIsResizedBetweenRequestsIsReadAgain)}";
+            string sheet = CreatePattern($"{folder}/Sheet.png", 64, 64, out _);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.maxTextureSize = 32;
+            importer.SaveAndReimport();
+            string firstOutput = $"{folder}/First.png";
+            string secondOutput = $"{folder}/Second.png";
+            Rect rect = new(0, 0, 16, 16);
+
+            SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                new[]
+                {
+                    new SpriteSheetExtractionRequest(sheet, firstOutput, rect, default, default),
+                    new SpriteSheetExtractionRequest(sheet, secondOutput, rect, default, default),
+                },
+                cancelRequested: (index, _) =>
+                {
+                    if (index == 1)
+                    {
+                        importer.maxTextureSize = 64;
+                        importer.SaveAndReimport();
+                    }
+                    return false;
+                }
+            );
+
+            Assert.That(result.Errors, Is.Empty);
+            _ = ReadPixels(firstOutput, out int firstWidth, out _);
+            _ = ReadPixels(secondOutput, out int secondWidth, out _);
+            Assert.That(firstWidth, Is.EqualTo(32));
+            Assert.That(secondWidth, Is.EqualTo(16));
+        }
+
+        [Test]
         public void PublishSkipsOutputCreatedAfterPathSelection()
         {
             string stagedPath = Path.GetTempFileName();

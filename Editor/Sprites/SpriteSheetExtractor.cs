@@ -1358,7 +1358,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     && readable.height == height
                 )
                 {
-                    pixels = readable.GetPixels32();
+                    pixels = GetPixelsOrNull(readable);
                 }
             }
             finally
@@ -1373,6 +1373,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 entry.AcceptOwnReimport();
             }
             return pixels;
+        }
+
+        /// <summary>Reads a texture in any format, or returns null when Unity cannot unpack that format.</summary>
+        private static Color32[] GetPixelsOrNull(Texture2D texture)
+        {
+            try
+            {
+                Color32[] pixels = texture.GetPixels32();
+                return pixels.Length == texture.width * texture.height ? pixels : null;
+            }
+            catch (Exception error) when (error is UnityException or ArgumentException)
+            {
+                return null;
+            }
         }
 
         private static bool IsTextureFormatSupportedForGetPixels(TextureFormat format)
@@ -7030,9 +7044,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (pixels == null && isReadable)
             {
-                pixels = texture.GetPixels32();
+                pixels = GetPixelsOrNull(texture);
             }
-            if (pixels == null && importer != null)
+            if (pixels == null && !isReadable && importer != null)
             {
                 pixels = ReadPixelsWithReadWrite(entry, importer, width, height);
                 import = SpriteSheetEntry.DescribeImport(assetPath);

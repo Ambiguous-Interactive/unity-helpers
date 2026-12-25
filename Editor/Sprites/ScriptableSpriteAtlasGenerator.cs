@@ -1563,7 +1563,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         private static bool IsOutputOccupied(string path)
         {
-            return File.Exists(Path.Combine(Path.GetDirectoryName(Application.dataPath), path));
+            string fullPath = Path.Combine(Path.GetDirectoryName(Application.dataPath), path);
+            return File.Exists(fullPath) || Directory.Exists(fullPath);
         }
 
         private static bool IsBlockedByOtherAsset(ScriptableSpriteAtlas config)

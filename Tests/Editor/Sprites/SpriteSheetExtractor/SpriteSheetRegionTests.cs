@@ -47,6 +47,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         [TestCase("0,0,1,1", "0,0,1,1,1,1", false)]
         [TestCase("a,0,1,1,1,1", "0,0,1,1,1,1", false)]
         [TestCase("other", "other", true)]
+        [TestCase("NaN,NaN,1,1,1,1", "0,0,1,1,1,1", false)]
+        [TestCase("0,0,1,1,1,NaN", "0,0,1,1,1,1", false)]
+        [TestCase("0,0,Infinity,Infinity,1,1", "0,0,1,1,1,1", false)]
         public void TextThatNamesNoRectangleMatchesOnlyItself(
             string first,
             string second,

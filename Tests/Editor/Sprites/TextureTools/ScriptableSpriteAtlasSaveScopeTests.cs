@@ -557,6 +557,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void OutputThatIsAFolderIsReportedAndKept()
+        {
+            ScriptableSpriteAtlas config = CreateConfig("Folder");
+            string folder = AtlasPath("Folder");
+            Assert.IsNotEmpty(AssetDatabase.CreateFolder(Root, Path.GetFileName(folder)));
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex($"{Regex.Escape(folder)}' is occupied by another asset")
+            );
+
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.Generate(config));
+
+            Assert.IsTrue(AssetDatabase.IsValidFolder(folder));
+        }
+
+        [Test]
         public void CreatingConfigLeavesUnrelatedAssetUnsaved()
         {
             string path = ConfigPath("Created");
