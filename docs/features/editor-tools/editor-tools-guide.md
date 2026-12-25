@@ -993,9 +993,12 @@ and an error for an invalid or timed-out regex. Folder paths accept forward or b
 
 `SpriteSheetReferenceReplacementAPI.Run` accepts an explicit map from source sprites to extracted
 sprites and explicit asset paths. It previews matching references by default; pass
-`applyChanges: true` to write them. The window uses this API after its Danger Zone confirmation.
-Unity records object changes for Undo, but saved asset edits should still be protected by version
-control.
+`applyChanges: true` to write them. Sprites in lists, nested types, animation clip keyframes and
+animation event parameters are included. A prefab variant or nested prefab that only inherits a
+sprite is left alone; pass the prefab that sets the sprite, and the others follow it. Scenes are
+skipped. An object marked as not editable is reported in `Errors`, and the other assets still finish.
+The window uses this API after its Danger Zone confirmation. Unity records object changes for Undo,
+but saved asset edits should still be protected by version control.
 
 <!-- doc-sample: compiles-editor -->
 

@@ -16,6 +16,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
     /// <summary>Writes one known asset without saving the project's other dirty assets.</summary>
     internal static class ScopedAssetSave
     {
+        private const string NotWritten = "Unity did not write the file.";
+
         /// <summary>Writes an asset if it is dirty, and leaves it dirty when the write does not land.</summary>
         /// <returns>Whether the asset's current state is on disk, so an older copy can be removed.</returns>
         /// <remarks>
@@ -77,18 +79,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 }
 
                 string writeError = Write(asset, path, absolutePath.SanitizePath());
-                if (
-                    writeError == null
-                    && File.Exists(absolutePath)
-                    && !EditorUtility.IsDirty(asset)
-                )
+                if (writeError == null && File.Exists(absolutePath))
                 {
                     ValidationSaveProcessor.QueueSaved(new[] { path });
                     error = null;
                     return true;
                 }
                 EditorUtility.SetDirty(asset);
-                error = $"Could not save '{path}': {writeError ?? "Unity did not write the file."}";
+                error = $"Could not save '{path}': {writeError ?? NotWritten}";
                 return false;
             }
             catch (Exception exception)
@@ -109,8 +107,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             return false;
         }
 
+        /*
+            Unity saves changed prefab overrides through SavePrefabAsset when it applies them, so an
+            edit to a variant or a nested prefab does the same.
+        */
+        private static GameObject FindPrefabWithOverrides(Object asset)
+        {
+            if (asset is not Component component)
+            {
+                return null;
+            }
+
+            GameObject root = component.transform.root.gameObject;
+            bool hasOverrides =
+                PrefabUtility.GetCorrespondingObjectFromSource(component) != null
+                || PrefabUtility.GetCorrespondingObjectFromSource(root) != null;
+            return hasOverrides ? root : null;
+        }
+
         private static string Write(Object asset, string path, string absolutePath)
         {
+            bool written;
             string nativeError = null;
             Application.LogCallback captureError = (message, _, type) =>
             {
@@ -133,13 +150,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             Application.logMessageReceivedThreaded += captureError;
             try
             {
-                AssetDatabase.SaveAssetIfDirty(asset);
+                GameObject prefabWithOverrides = FindPrefabWithOverrides(asset);
+                if (prefabWithOverrides != null)
+                {
+                    PrefabUtility.SavePrefabAsset(prefabWithOverrides, out written);
+                }
+                else
+                {
+                    AssetDatabase.SaveAssetIfDirty(asset);
+                    written = !EditorUtility.IsDirty(asset);
+                }
             }
             finally
             {
                 Application.logMessageReceivedThreaded -= captureError;
             }
-            return Volatile.Read(ref nativeError);
+            return Volatile.Read(ref nativeError) ?? (written ? null : NotWritten);
         }
     }
 #endif

@@ -13,11 +13,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
     using WallstopStudios.UnityHelpers.Editor.Sprites;
     using WallstopStudios.UnityHelpers.Editor.Utils;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
 
     [TestFixture]
     [NUnit.Framework.Category("Slow")]
     [NUnit.Framework.Category("Integration")]
-    public sealed class SpriteToolSaveScopeTests : CommonTestBase
+    public sealed class SpriteToolSaveScopeTests : SpriteAssetTestBase
     {
         private const string Root = "Assets/Temp/SpriteToolSaveScopeTests";
         private const string FirstPath = Root + "/First.png";
@@ -61,6 +62,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             EditorCurveBinding[] bindings = AnimationUtility.GetObjectReferenceCurveBindings(clip);
             Assert.AreEqual(1, bindings.Length);
             return AnimationUtility.GetObjectReferenceCurve(clip, bindings[0])[0].value as Sprite;
+        }
+
+        private static void AssertOnlySecondIsSaved(string path)
+        {
+            string saved = File.ReadAllText(path);
+            StringAssert.DoesNotContain(AssetDatabase.AssetPathToGUID(FirstPath), saved);
+            StringAssert.Contains(AssetDatabase.AssetPathToGUID(SecondPath), saved);
         }
 
         [SetUp]
@@ -300,16 +308,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             TrackAssetPath(prefabPath);
             _unrelated.AssertUntouched();
 
-            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
-                new Dictionary<Sprite, Sprite> { { _first, _second } },
-                new[] { clipPath, prefabPath },
-                applyChanges: true
-            );
+            SpriteReferenceReplacementResult result = ReplaceFirst(true, clipPath, prefabPath);
 
-            CollectionAssert.IsEmpty(result.Errors);
-            Assert.AreEqual(1, result.ModifiedAssets);
-            string secondGuid = AssetDatabase.AssetPathToGUID(SecondPath);
-            StringAssert.Contains(secondGuid, File.ReadAllText(prefabPath));
+            Assert.AreEqual(2, result.ModifiedAssets);
+            AssertOnlySecondIsSaved(prefabPath);
+            AssertOnlySecondIsSaved(clipPath);
+            Resources.UnloadAsset(AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath));
+            Assert.IsTrue(
+                FirstFrame(AssetDatabase.LoadAssetAtPath<AnimationClip>(clipPath)) == _second
+            );
             Assert.IsFalse(
                 EditorUtility.IsDirty(
                     AssetDatabase
@@ -318,6 +325,180 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 )
             );
             _unrelated.AssertUntouched();
+        }
+
+        [Test]
+        public void NestedReferencesAreReplacedAndCounted()
+        {
+            string path = Root + "/Nested.asset";
+            SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
+            asset.direct = _first;
+            asset.hidden = _first;
+            asset.list.AddRange(new[] { _first, null, _second, _first });
+            asset.nested.Add(new SpriteReferenceTestNode());
+            asset.nested.Add(new SpriteReferenceTestNode { sprites = new[] { _first } });
+            SpriteReferenceTestNode firstNode = new() { sprites = new[] { _first } };
+            SpriteReferenceTestNode secondNode = new() { sprites = new[] { _first } };
+            firstNode.next = secondNode;
+            secondNode.next = firstNode;
+            asset.managed = firstNode;
+            AssetDatabase.CreateAsset(asset, path);
+            TrackAssetPath(path);
+            Assert.IsTrue(ScopedAssetSave.TrySave(asset, out string error), error);
+            byte[] original = File.ReadAllBytes(path);
+            Undo.IncrementCurrentGroup();
+
+            SpriteReferenceReplacementResult preview = ReplaceFirst(false, path);
+
+            Assert.AreEqual(1, preview.ModifiedAssets);
+            Assert.AreEqual(7, preview.MatchedReferences);
+            Assert.IsFalse(EditorUtility.IsDirty(asset));
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+
+            SpriteReferenceReplacementResult applied = ReplaceFirst(true, path);
+
+            Assert.AreEqual(1, applied.ModifiedAssets);
+            Assert.AreEqual(7, applied.MatchedReferences);
+            AssertOnlySecondIsSaved(path);
+            Assert.IsTrue(
+                asset.list[0] == _second && asset.list[1] == null && asset.list[3] == _second
+            );
+            Assert.IsTrue(asset.managed.next.sprites[0] == _second);
+            Undo.PerformUndo();
+            Assert.IsTrue(asset.list[3] == _first);
+            Assert.IsTrue(asset.nested[1].sprites[0] == _first);
+            Assert.IsTrue(asset.managed.next.sprites[0] == _first);
+            _unrelated.AssertUntouched();
+        }
+
+        [Test]
+        public void ClipKeyframesAndEventsAreReplacedAndUndone()
+        {
+            AnimationClip clip = CreateSpriteClip(Root + "/Events.anim", _first);
+            EditorCurveBinding binding = AnimationUtility.GetObjectReferenceCurveBindings(clip)[0];
+            AnimationUtility.SetObjectReferenceCurve(
+                clip,
+                binding,
+                new[]
+                {
+                    new ObjectReferenceKeyframe { time = 0f, value = _first },
+                    new ObjectReferenceKeyframe { time = 0.25f, value = _second },
+                    new ObjectReferenceKeyframe { time = 0.5f, value = _first },
+                }
+            );
+            AnimationUtility.SetObjectReferenceCurve(
+                clip,
+                EditorCurveBinding.PPtrCurve("Child", binding.type, binding.propertyName),
+                new[] { new ObjectReferenceKeyframe { value = _first } }
+            );
+            AnimationUtility.SetAnimationEvents(
+                clip,
+                new[]
+                {
+                    new AnimationEvent { functionName = "Show", objectReferenceParameter = _first },
+                }
+            );
+            EditorUtility.SetDirty(clip);
+            Assert.IsTrue(ScopedAssetSave.TrySave(clip, out string error), error);
+            string path = AssetDatabase.GetAssetPath(clip);
+            byte[] original = File.ReadAllBytes(path);
+            Undo.IncrementCurrentGroup();
+
+            Assert.AreEqual(4, ReplaceFirst(false, path).MatchedReferences);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+            Assert.AreEqual(4, ReplaceFirst(true, path).MatchedReferences);
+
+            AssertOnlySecondIsSaved(path);
+            Assert.IsTrue(
+                AnimationUtility.GetAnimationEvents(clip)[0].objectReferenceParameter == _second
+            );
+
+            Undo.PerformUndo();
+            Assert.IsTrue(
+                AnimationUtility.GetObjectReferenceCurve(clip, binding)[0].value == _first
+            );
+            Assert.IsTrue(
+                AnimationUtility.GetAnimationEvents(clip)[0].objectReferenceParameter == _first
+            );
+        }
+
+        [Test]
+        public void SwappedSpritesAreEachReplacedOnce()
+        {
+            string path = Root + "/Swapped.asset";
+            SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
+            asset.list.AddRange(new[] { _first, _second });
+            AssetDatabase.CreateAsset(asset, path);
+            TrackAssetPath(path);
+
+            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                new Dictionary<Sprite, Sprite> { { _first, _second }, { _second, _first } },
+                new[] { path, path },
+                applyChanges: true
+            );
+
+            CollectionAssert.IsEmpty(result.Errors);
+            Assert.AreEqual(1, result.ModifiedAssets);
+            Assert.AreEqual(2, result.MatchedReferences);
+            Assert.IsTrue(asset.list[0] == _second && asset.list[1] == _first);
+        }
+
+        [Test]
+        public void MeshAndTextureSubAssetsAreLeftAlone()
+        {
+            string path = Root + "/Container.asset";
+            SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
+            asset.list.Add(_first);
+            Mesh mesh = Track(new Mesh { name = "Mesh", vertices = new Vector3[20000] });
+            Texture2D texture = Track(new Texture2D(8, 8) { name = "Texture" });
+            AssetDatabase.CreateAsset(asset, path);
+            TrackAssetPath(path);
+            AssetDatabase.AddObjectToAsset(mesh, asset);
+            AssetDatabase.AddObjectToAsset(texture, asset);
+            Assert.IsTrue(ScopedAssetSave.TrySave(asset, out string error), error);
+
+            SpriteReferenceReplacementResult result = ReplaceFirst(true, path);
+
+            Assert.AreEqual(1, result.MatchedReferences);
+            AssertOnlySecondIsSaved(path);
+            Assert.AreEqual(20000, AssetDatabase.LoadAssetAtPath<Mesh>(path).vertexCount);
+            Assert.IsTrue(AssetDatabase.LoadAssetAtPath<Texture2D>(path) != null);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void FailedAssetIsReportedAndOthersAreSaved(bool notEditable)
+        {
+            string failedPath = Root + "/Failed.asset";
+            string savedPath = Root + "/Saved.asset";
+            foreach (string path in new[] { failedPath, savedPath })
+            {
+                SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
+                asset.list.Add(_first);
+                AssetDatabase.CreateAsset(asset, path);
+                TrackAssetPath(path);
+                Assert.IsTrue(ScopedAssetSave.TrySave(asset, out string error), error);
+            }
+            byte[] original = File.ReadAllBytes(failedPath);
+            if (notEditable)
+            {
+                AssetDatabase.LoadMainAssetAtPath(failedPath).hideFlags = HideFlags.NotEditable;
+            }
+            else
+            {
+                SetReadOnly(failedPath, true);
+            }
+
+            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                new Dictionary<Sprite, Sprite> { { _first, _second } },
+                new[] { failedPath, savedPath },
+                applyChanges: true
+            );
+
+            Assert.AreEqual(1, result.Errors.Count, string.Join("\n", result.Errors));
+            StringAssert.Contains(notEditable ? "not editable" : "read-only", result.Errors[0]);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(failedPath));
+            AssertOnlySecondIsSaved(savedPath);
         }
 
         [Test]
@@ -401,6 +582,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             return CreateSpriteClip(CopierDestinationPath, _first, destinationFrameRate);
         }
 
+        private SpriteReferenceReplacementResult ReplaceFirst(
+            bool applyChanges,
+            params string[] paths
+        )
+        {
+            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                new Dictionary<Sprite, Sprite> { { _first, _second } },
+                paths,
+                applyChanges
+            );
+            CollectionAssert.IsEmpty(result.Errors);
+            return result;
+        }
+
         private AnimationClip CreateSpriteClip(
             string path,
             Sprite sprite,
@@ -423,22 +618,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             AssetDatabase.CreateAsset(clip, path);
             TrackAssetPath(path);
             return clip;
-        }
-
-        private Sprite CreateSprite(string path)
-        {
-            Texture2D texture = Track(new Texture2D(8, 8));
-            File.WriteAllBytes(path, texture.EncodeToPNG());
-            TrackAssetPath(path);
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
-            Assert.IsTrue(importer != null);
-            importer.textureType = TextureImporterType.Sprite;
-            importer.spriteImportMode = SpriteImportMode.Single;
-            importer.SaveAndReimport();
-            Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
-            Assert.IsTrue(sprite != null);
-            return sprite;
         }
     }
 #endif

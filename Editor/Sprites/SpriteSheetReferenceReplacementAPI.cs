@@ -10,6 +10,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Editor.Utils;
+    using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
+    using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
 
     /// <summary>
@@ -42,10 +44,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     /// </summary>
     public static class SpriteSheetReferenceReplacementAPI
     {
+        private const string UndoName = "Replace sprite references";
+
         private static readonly string[] CandidateExtensions =
         {
             ".prefab",
-            ".unity",
             ".asset",
             ".mat",
             ".anim",
@@ -55,6 +58,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <summary>
         /// Scans explicit asset paths and optionally replaces mapped sprite references.
         /// </summary>
+        /// <remarks>
+        /// Every serialized reference counts, including those in lists, nested types, animation clip
+        /// keyframes and animation event parameters. A sprite that a prefab variant or nested prefab
+        /// inherits is changed only in the prefab that sets it. Scenes are skipped.
+        /// </remarks>
         public static SpriteReferenceReplacementResult Run(
             IReadOnlyDictionary<Sprite, Sprite> replacements,
             IReadOnlyList<string> assetPaths,
@@ -96,7 +104,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-            List<Object> changedObjects = new();
+            List<KeyValuePair<int, Object>> changedObjects = new();
             AssetDatabaseBatchScope batch = default;
             bool batchStarted = false;
             try
@@ -157,7 +165,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            foreach (Object changedObject in changedObjects)
+            /*
+                Saving a prefab imports it again and reloads the prefabs built on it, which can drop
+                their unsaved edits. Those have more dependencies, so they are saved first.
+            */
+            changedObjects.Sort(static (left, right) => right.Key.CompareTo(left.Key));
+            foreach ((_, Object changedObject) in changedObjects)
             {
                 if (!ScopedAssetSave.TrySave(changedObject, out string saveError))
                 {
@@ -189,82 +202,346 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return false;
         }
 
+        /*
+            Loading a prefab can also return Unity's hidden prefab instance records. Editing one of
+            those may crash the editor, so only types that can own a sprite field are opened.
+        */
+        private static bool CanOwnSpriteReferences(Object target)
+        {
+            return target != null
+                && target is not Transform
+                && target is Component or ScriptableObject or AnimationClip;
+        }
+
         private static bool ProcessAsset(
             string path,
             IReadOnlyDictionary<Sprite, Sprite> replacements,
             bool applyChanges,
             SpriteReferenceReplacementResult result,
-            List<Object> changedObjects
+            List<KeyValuePair<int, Object>> changedObjects
         )
         {
-            bool assetModified = false;
+            int assetMatches = result.MatchedReferences;
+            Component changedComponent = null;
+            Object changedSubAsset = null;
             Object[] objects = AssetDatabase.LoadAllAssetsAtPath(path);
             foreach (Object target in objects)
             {
-                if (target == null)
+                if (!CanOwnSpriteReferences(target))
                 {
                     continue;
                 }
 
+                int targetMatches = result.MatchedReferences;
                 try
                 {
-                    using SerializedObject serialized = new(target);
-                    serialized.Update();
-                    using SerializedProperty property = serialized.GetIterator();
-                    bool enterChildren = true;
-                    bool objectChanged = false;
-                    while (property.NextVisible(enterChildren))
+                    if (target is AnimationClip clip)
                     {
-                        enterChildren = false;
-                        if (property.propertyType != SerializedPropertyType.ObjectReference)
-                        {
-                            continue;
-                        }
-
-                        Sprite source = property.objectReferenceValue as Sprite;
-                        if (
-                            source == null
-                            || !replacements.TryGetValue(source, out Sprite replacement)
-                            || replacement == source
-                        )
-                        {
-                            continue;
-                        }
-
-                        ++result.MatchedReferences;
-                        if (!applyChanges)
-                        {
-                            assetModified = true;
-                            continue;
-                        }
-
-                        if (!objectChanged)
-                        {
-                            Undo.RecordObject(target, "Replace sprite references");
-                            objectChanged = true;
-                        }
-
-                        property.objectReferenceValue = replacement;
+                        ProcessClip(clip, replacements, applyChanges, result);
                     }
-
-                    if (objectChanged)
+                    else
                     {
-                        serialized.ApplyModifiedPropertiesWithoutUndo();
-                        Undo.FlushUndoRecordObjects();
-                        assetModified = true;
-                        EditorUtility.SetDirty(target);
-                        changedObjects.Add(target);
+                        ProcessProperties(target, replacements, applyChanges, result);
                     }
                 }
                 catch (Exception error)
                 {
                     result.AddError(
-                        $"Failed to inspect '{path}' object '{target.name}': {error.Message}"
+                        $"Failed to inspect '{path}' object '{(target != null ? target.name : null)}': {error.Message}"
                     );
+                }
+
+                if (!applyChanges || result.MatchedReferences == targetMatches || target == null)
+                {
+                    continue;
+                }
+
+                EditorUtility.SetDirty(target);
+                Undo.FlushUndoRecordObjects();
+                if (target is not Component component)
+                {
+                    changedSubAsset = target;
+                }
+                else if (changedComponent == null || IsInherited(component))
+                {
+                    changedComponent = component;
                 }
             }
 
-            return assetModified;
+            if (result.MatchedReferences == assetMatches)
+            {
+                return false;
+            }
+
+            if (applyChanges)
+            {
+                // One save writes the whole file.
+                string[] dependencies = AssetDatabase.GetDependencies(path, recursive: true);
+                foreach (Object changed in new[] { changedComponent, changedSubAsset })
+                {
+                    if (changed != null)
+                    {
+                        changedObjects.Add(new(dependencies.Length, changed));
+                    }
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsInherited(Object target)
+        {
+            return target is Component
+                && PrefabUtility.GetCorrespondingObjectFromSource(target) != null;
+        }
+
+        private static void ThrowIfLocked(Object target)
+        {
+            if ((target.hideFlags & HideFlags.NotEditable) != 0)
+            {
+                throw new InvalidOperationException("The object is marked as not editable.");
+            }
+        }
+
+        // Writing a clip through SerializedObject changes a derived table and keeps the old keyframes.
+        private static void ProcessClip(
+            AnimationClip clip,
+            IReadOnlyDictionary<Sprite, Sprite> replacements,
+            bool applyChanges,
+            SpriteReferenceReplacementResult result
+        )
+        {
+            bool undoRegistered = false;
+            foreach (
+                EditorCurveBinding binding in AnimationUtility.GetObjectReferenceCurveBindings(clip)
+            )
+            {
+                ObjectReferenceKeyframe[] keyframes = AnimationUtility.GetObjectReferenceCurve(
+                    clip,
+                    binding
+                );
+                int curveMatches = 0;
+                int keyframeCount = keyframes.Length;
+                for (int i = 0; i < keyframeCount; ++i)
+                {
+                    if (TryGetReplacement(keyframes[i].value, replacements, out Sprite replacement))
+                    {
+                        ++curveMatches;
+                        keyframes[i].value = replacement;
+                    }
+                }
+
+                if (BeginClipChange(clip, curveMatches, applyChanges, result, ref undoRegistered))
+                {
+                    AnimationUtility.SetObjectReferenceCurve(clip, binding, keyframes);
+                }
+            }
+
+            AnimationEvent[] events = AnimationUtility.GetAnimationEvents(clip);
+            int eventMatches = 0;
+            foreach (AnimationEvent animationEvent in events)
+            {
+                if (
+                    TryGetReplacement(
+                        animationEvent.objectReferenceParameter,
+                        replacements,
+                        out Sprite replacement
+                    )
+                )
+                {
+                    ++eventMatches;
+                    animationEvent.objectReferenceParameter = replacement;
+                }
+            }
+
+            if (BeginClipChange(clip, eventMatches, applyChanges, result, ref undoRegistered))
+            {
+                AnimationUtility.SetAnimationEvents(clip, events);
+            }
+        }
+
+        // Counts before the write, so a clip is still saved when a later write to it throws.
+        private static bool BeginClipChange(
+            AnimationClip clip,
+            int matches,
+            bool applyChanges,
+            SpriteReferenceReplacementResult result,
+            ref bool undoRegistered
+        )
+        {
+            if (matches == 0)
+            {
+                return false;
+            }
+
+            ThrowIfLocked(clip);
+            result.MatchedReferences += matches;
+            if (applyChanges && !undoRegistered)
+            {
+                Undo.RegisterCompleteObjectUndo(clip, UndoName);
+                undoRegistered = true;
+            }
+
+            return applyChanges;
+        }
+
+        private static void ProcessProperties(
+            Object target,
+            IReadOnlyDictionary<Sprite, Sprite> replacements,
+            bool applyChanges,
+            SpriteReferenceReplacementResult result
+        )
+        {
+            using SerializedObject serialized = new(target);
+            using PooledResource<List<KeyValuePair<string, Sprite>>> matchLease = Buffers<
+                KeyValuePair<string, Sprite>
+            >.List.Get(out List<KeyValuePair<string, Sprite>> matches);
+            FindMatches(serialized, IsInherited(target), replacements, matches);
+            if (matches.Count == 0)
+            {
+                return;
+            }
+
+            ThrowIfLocked(target);
+            if (applyChanges)
+            {
+                foreach ((string propertyPath, Sprite replacement) in matches)
+                {
+                    using SerializedProperty property = serialized.FindProperty(propertyPath);
+                    if (property == null)
+                    {
+                        throw new InvalidOperationException(
+                            $"Unity could not find property '{propertyPath}' again."
+                        );
+                    }
+
+                    property.objectReferenceValue = replacement;
+                }
+
+                if (!serialized.ApplyModifiedProperties())
+                {
+                    throw new InvalidOperationException("Unity did not apply the new sprites.");
+                }
+
+                Undo.SetCurrentGroupName(UndoName);
+            }
+
+            result.MatchedReferences += matches.Count;
+        }
+
+        private static void FindMatches(
+            SerializedObject serialized,
+            bool inherited,
+            IReadOnlyDictionary<Sprite, Sprite> replacements,
+            List<KeyValuePair<string, Sprite>> matches
+        )
+        {
+            using PooledResource<HashSet<long>> visitedLease = Buffers<long>.HashSet.Get(
+                out HashSet<long> visitedReferences
+            );
+            using SerializedProperty property = serialized.GetIterator();
+            bool enterChildren = true;
+            while (property.Next(enterChildren))
+            {
+                enterChildren = ShouldEnter(property, visitedReferences);
+                if (
+                    property.propertyType == SerializedPropertyType.ObjectReference
+                    && !IsUnityLink(property)
+                    && TryGetReplacement(
+                        property.objectReferenceValue,
+                        replacements,
+                        out Sprite replacement
+                    )
+                    // The prefab that sets an inherited sprite gets the edit instead.
+                    && (!inherited || property.prefabOverride)
+                )
+                {
+                    matches.Add(
+                        new KeyValuePair<string, Sprite>(property.propertyPath, replacement)
+                    );
+                }
+            }
+        }
+
+        private static bool IsUnityLink(SerializedProperty property)
+        {
+            return property.depth == 0
+                && property.name
+                    is "m_CorrespondingSourceObject"
+                        or "m_PrefabInstance"
+                        or "m_PrefabAsset"
+                        or "m_GameObject"
+                        or "m_Script";
+        }
+
+        private static bool ShouldEnter(
+            SerializedProperty property,
+            HashSet<long> visitedReferences
+        )
+        {
+            switch (property.propertyType)
+            {
+                case SerializedPropertyType.Generic:
+                    return !property.isArray
+                        || (0 < property.arraySize && ElementsMayHoldReferences(property));
+                case SerializedPropertyType.ExposedReference:
+                    return true;
+                case SerializedPropertyType.ManagedReference:
+                    // Managed references can form a cycle, so each instance is entered once.
+                    long referenceId = ValidationManagedReferences.GetId(property);
+                    return 0 <= referenceId && visitedReferences.Add(referenceId);
+                default:
+                    return false;
+            }
+        }
+
+        // Skips large number arrays. Elements share one layout, except for nested arrays.
+        private static bool ElementsMayHoldReferences(SerializedProperty array)
+        {
+            using SerializedProperty element = array.GetArrayElementAtIndex(0);
+            if (element == null)
+            {
+                return true;
+            }
+
+            int elementDepth = element.depth;
+            bool enterChildren;
+            do
+            {
+                enterChildren = element.propertyType == SerializedPropertyType.Generic;
+                if (
+                    enterChildren && element.isArray
+                    || element.propertyType
+                        is SerializedPropertyType.ObjectReference
+                            or SerializedPropertyType.ExposedReference
+                            or SerializedPropertyType.ManagedReference
+                )
+                {
+                    return true;
+                }
+            } while (element.Next(enterChildren) && elementDepth < element.depth);
+
+            return false;
+        }
+
+        private static bool TryGetReplacement(
+            Object value,
+            IReadOnlyDictionary<Sprite, Sprite> replacements,
+            out Sprite replacement
+        )
+        {
+            Sprite source = value as Sprite;
+            if (
+                source != null
+                && replacements.TryGetValue(source, out replacement)
+                && replacement != source
+            )
+            {
+                return true;
+            }
+
+            replacement = null;
+            return false;
         }
     }
 #endif
