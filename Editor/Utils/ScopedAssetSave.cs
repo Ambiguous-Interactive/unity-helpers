@@ -5,12 +5,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections.Generic;
     using System.IO;
     using System.Threading;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
+    using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
 
     /// <summary>Writes one known asset without saving the project's other dirty assets.</summary>
@@ -107,6 +109,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             return false;
         }
 
+        private static bool HasPrefabInstance(GameObject prefab)
+        {
+            using PooledResource<List<Transform>> transformLease = Buffers<Transform>.List.Get(
+                out List<Transform> transforms
+            );
+            prefab.GetComponentsInChildren(true, transforms);
+            foreach (Transform transform in transforms)
+            {
+                if (PrefabUtility.GetPrefabInstanceHandle(transform) != null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         private static string Write(Object asset, string path, string absolutePath)
         {
             bool written;
@@ -133,17 +152,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             try
             {
                 /*
-                    Unity's own inspector saves every prefab through SavePrefabAsset. A plain asset
-                    save may crash the editor when the file holds a variant or a nested prefab.
+                    A plain asset save may crash the editor when the file holds a variant or a nested
+                    prefab. Other prefabs keep it, because SavePrefabAsset can crash some 6000.x
+                    editors (UUM-144557).
                 */
-                if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
+                bool isPrefab = path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
+                GameObject prefab = isPrefab
+                    ? AssetDatabase.LoadMainAssetAtPath(path) as GameObject
+                    : null;
+                if (isPrefab && prefab == null)
                 {
-                    GameObject prefab = AssetDatabase.LoadMainAssetAtPath(path) as GameObject;
-                    if (prefab == null)
-                    {
-                        return "Unity could not load the prefab.";
-                    }
+                    return "Unity could not load the prefab.";
+                }
+                if (isPrefab && HasPrefabInstance(prefab))
+                {
                     PrefabUtility.SavePrefabAsset(prefab, out written);
+                    written = written && !EditorUtility.IsDirty(asset);
                 }
                 else
                 {

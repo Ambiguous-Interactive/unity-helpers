@@ -7,6 +7,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 #if UNITY_EDITOR
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
+    using System.IO;
+    using System.Text.RegularExpressions;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Editor.Utils;
@@ -51,6 +54,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private const string PrefabExtension = ".prefab";
         private const string SceneExtension = ".unity";
 
+        private static readonly Regex SpriteReferencePattern = new(
+            @"fileID: (-?\d+),\s+guid: ([0-9a-f]{32})",
+            RegexOptions.CultureInvariant
+        );
+
         private static readonly string[] CandidateExtensions =
         {
             PrefabExtension,
@@ -69,7 +77,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// inherits is changed only in the prefab that sets it, and reported when that prefab is not in
         /// <paramref name="assetPaths"/> or is outside the Assets folder. Scenes are counted and skipped.
         /// Prefabs with missing scripts or missing managed types, and clips with missing references,
-        /// are reported and left unchanged, because a save could delete that data.
+        /// are reported and left unchanged, because a save could delete that data. A scanned text file
+        /// that still refers to a replaced sprite, in data that Unity cannot load, is reported too.
         /// </remarks>
         public static SpriteReferenceReplacementResult Run(
             IReadOnlyDictionary<Sprite, Sprite> replacements,
@@ -121,7 +130,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-            List<KeyValuePair<string, Object>> changedAssets = new();
+            Dictionary<(string guid, long localId), string> replacedSprites = FindReplacedSprites(
+                replacements
+            );
+            List<KeyValuePair<string, Object[]>> pending = new();
             AssetDatabaseBatchScope batch = default;
             bool batchStarted = false;
             try
@@ -169,24 +181,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                     try
                     {
-                        if (
-                            ProcessAsset(
-                                path,
-                                candidates,
-                                replacements,
-                                applyChanges,
-                                result,
-                                changedAssets
-                            )
-                        )
-                        {
-                            ++result.ModifiedAssets;
-                        }
+                        ScanAsset(
+                            path,
+                            candidates,
+                            replacements,
+                            replacedSprites,
+                            result,
+                            applyChanges ? pending : null
+                        );
                     }
                     catch (Exception error)
                     {
                         result.AddError($"Failed to scan '{path}': {error.Message}");
                     }
+                }
+
+                if (applyChanges)
+                {
+                    ApplyChanges(pending, replacements, replacedSprites, result);
                 }
             }
             catch (Exception error)
@@ -201,35 +213,150 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            SaveChanges(changedAssets, result);
             return result;
         }
 
-        private static void SaveChanges(
-            List<KeyValuePair<string, Object>> changedAssets,
+        private static void ApplyChanges(
+            List<KeyValuePair<string, Object[]>> pending,
+            IReadOnlyDictionary<Sprite, Sprite> replacements,
+            Dictionary<(string guid, long localId), string> replacedSprites,
             SpriteReferenceReplacementResult result
         )
         {
             /*
-                Saving a prefab imports it again and reloads the prefabs built on it, which can drop
-                their unsaved edits. So a prefab is saved before the prefabs it is built on.
+                Unity applies overrides in the same order. A prefab is edited and saved after the
+                prefabs it is built on, so that it does not record their old sprites as its own. The
+                caller's batch delays imports, which could reload a prefab before its save.
             */
             Dictionary<string, int> depths = new(StringComparer.Ordinal);
-            changedAssets.Sort(
+            pending.Sort(
                 (left, right) =>
-                    GetPrefabDepth(right.Key, depths).CompareTo(GetPrefabDepth(left.Key, depths))
+                    GetPrefabDepth(left.Key, depths).CompareTo(GetPrefabDepth(right.Key, depths))
             );
-            foreach ((string path, Object changed) in changedAssets)
+            foreach ((string path, Object[] objects) in pending)
             {
-                if (changed == null || !EditorUtility.IsDirty(changed))
+                int previousErrors = result.Errors.Count;
+                int previousMatches = result.MatchedReferences;
+                try
                 {
-                    result.AddError(
-                        $"Failed to save changed assets: '{path}' lost its changes before the save."
-                    );
+                    Object changed = ProcessObjects(path, objects, replacements, true, result);
+                    if (previousMatches == result.MatchedReferences)
+                    {
+                        continue;
+                    }
+
+                    ++result.ModifiedAssets;
+                    SaveChanges(path, changed, replacements, result);
+                    if (previousErrors == result.Errors.Count)
+                    {
+                        ReportRemainingReference(path, replacedSprites, result);
+                    }
                 }
-                else if (!ScopedAssetSave.TrySave(changed, out string saveError))
+                catch (Exception error)
+                {
+                    result.AddError($"Failed to change '{path}': {error.Message}");
+                }
+            }
+        }
+
+        private static void SaveChanges(
+            string path,
+            Object changed,
+            IReadOnlyDictionary<Sprite, Sprite> replacements,
+            SpriteReferenceReplacementResult result
+        )
+        {
+            if (changed != null && EditorUtility.IsDirty(changed))
+            {
+                if (!ScopedAssetSave.TrySave(changed, out string saveError))
                 {
                     result.AddError($"Failed to save changed assets: {saveError}");
+                }
+
+                return;
+            }
+
+            // Another tool saved the edit already, or reloaded the file without it.
+            SpriteReferenceReplacementResult scan = new();
+            Object[] objects = AssetDatabase.LoadAllAssetsAtPath(path);
+            ProcessObjects(path, objects, replacements, false, scan);
+            if (0 < scan.MatchedReferences)
+            {
+                result.AddError(
+                    $"Failed to save changed assets: '{path}' lost its changes before the save."
+                );
+            }
+        }
+
+        // Skips sprites that are also a replacement, because a changed file may refer to those.
+        private static Dictionary<(string guid, long localId), string> FindReplacedSprites(
+            IReadOnlyDictionary<Sprite, Sprite> replacements
+        )
+        {
+            HashSet<Sprite> targets = new();
+            foreach ((_, Sprite target) in replacements.AsValueDictionaryEnumerableRequired())
+            {
+                targets.Add(target);
+            }
+
+            Dictionary<(string guid, long localId), string> replacedSprites = new();
+            foreach ((Sprite source, _) in replacements.AsValueDictionaryEnumerableRequired())
+            {
+                if (
+                    !targets.Contains(source)
+                    && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(
+                        source,
+                        out string guid,
+                        out long localId
+                    )
+                )
+                {
+                    replacedSprites[(guid, localId)] = source.name;
+                }
+            }
+
+            return replacedSprites;
+        }
+
+        // Finds data that Unity cannot load, such as a missing script, in files saved as text.
+        private static void ReportRemainingReference(
+            string path,
+            Dictionary<(string guid, long localId), string> replacedSprites,
+            SpriteReferenceReplacementResult result
+        )
+        {
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            using StreamReader reader = File.OpenText(path);
+            string firstLine = reader.ReadLine();
+            if (firstLine == null || !firstLine.StartsWith("%YAML", StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            Match match = SpriteReferencePattern.Match(reader.ReadToEnd());
+            for (; match.Success; match = match.NextMatch())
+            {
+                if (
+                    long.TryParse(
+                        match.Groups[1].Value,
+                        NumberStyles.AllowLeadingSign,
+                        CultureInfo.InvariantCulture,
+                        out long localId
+                    )
+                    && replacedSprites.TryGetValue(
+                        (match.Groups[2].Value, localId),
+                        out string spriteName
+                    )
+                )
+                {
+                    result.AddError(
+                        $"'{path}' still refers to the original sprite '{spriteName}'. Unity may not have loaded the data that holds it."
+                    );
+                    return;
                 }
             }
         }
@@ -300,13 +427,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 && target is Component or ScriptableObject or AnimationClip;
         }
 
-        private static bool ProcessAsset(
+        // Counts the matches when pending is null, and otherwise leaves that to the later change.
+        private static void ScanAsset(
             string path,
             HashSet<string> candidates,
             IReadOnlyDictionary<Sprite, Sprite> replacements,
-            bool applyChanges,
+            Dictionary<(string guid, long localId), string> replacedSprites,
             SpriteReferenceReplacementResult result,
-            List<KeyValuePair<string, Object>> changedAssets
+            List<KeyValuePair<string, Object[]>> pending
         )
         {
             Object[] objects = AssetDatabase.LoadAllAssetsAtPath(path);
@@ -314,7 +442,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 out HashSet<string> inheritedFrom
             );
 
-            // The whole file is judged before the first write.
+            int previousErrors = result.Errors.Count;
             SpriteReferenceReplacementResult scan = new();
             ProcessObjects(path, objects, replacements, false, scan, inheritedFrom);
             foreach (string source in inheritedFrom)
@@ -327,31 +455,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            if (0 < scan.MatchedReferences)
+            string problem = 0 < scan.MatchedReferences ? FindPrefabProblem(path) : null;
+            if (problem != null)
             {
-                string problem = FindPrefabProblem(path);
-                if (problem != null)
-                {
-                    result.AddError($"Skipped '{path}': {problem}");
-                    return false;
-                }
+                result.AddError($"Skipped '{path}': {problem}");
+                return;
+            }
 
-                if (applyChanges)
-                {
-                    scan = new SpriteReferenceReplacementResult();
-                    Object changed = ProcessObjects(
-                        path,
-                        objects,
-                        replacements,
-                        true,
-                        scan,
-                        inheritedFrom
-                    );
-                    if (changed != null)
-                    {
-                        changedAssets.Add(new KeyValuePair<string, Object>(path, changed));
-                    }
-                }
+            if (pending != null && 0 < scan.MatchedReferences)
+            {
+                pending.Add(new KeyValuePair<string, Object[]>(path, objects));
+                return;
             }
 
             result.MatchedReferences += scan.MatchedReferences;
@@ -360,7 +474,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 result.AddError(error);
             }
 
-            return 0 < scan.MatchedReferences;
+            if (0 < scan.MatchedReferences)
+            {
+                ++result.ModifiedAssets;
+            }
+            else if (previousErrors == result.Errors.Count)
+            {
+                ReportRemainingReference(path, replacedSprites, result);
+            }
         }
 
         // Unity's inspector refuses to save these prefabs, or warns that the save deletes data.
@@ -405,7 +526,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             IReadOnlyDictionary<Sprite, Sprite> replacements,
             bool applyChanges,
             SpriteReferenceReplacementResult result,
-            HashSet<string> inheritedFrom
+            HashSet<string> inheritedFrom = null
         )
         {
             Object changed = null;
@@ -679,36 +800,44 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
 
                 string propertyPath = property.propertyPath;
-                if (inherited && !property.prefabOverride)
+                Object target = serialized.targetObject;
+                Object owner =
+                    inherited && !property.prefabOverride
+                        ? FindOwner(target, propertyPath)
+                        : target;
+                if (owner == target)
                 {
-                    // The prefab that sets the sprite gets the edit instead.
-                    inheritedFrom.Add(FindSettingPrefab(serialized.targetObject, propertyPath));
+                    matches.Add(new KeyValuePair<string, Sprite>(propertyPath, replacement));
                 }
                 else
                 {
-                    matches.Add(new KeyValuePair<string, Sprite>(propertyPath, replacement));
+                    // The prefab that sets the sprite gets the edit instead.
+                    inheritedFrom?.Add(AssetDatabase.GetAssetPath(owner));
                 }
             }
         }
 
-        private static string FindSettingPrefab(Object target, string propertyPath)
+        // Returns the object that sets the value. A source that lacks the property cannot be it.
+        private static Object FindOwner(Object target, string propertyPath)
         {
-            Object source = PrefabUtility.GetCorrespondingObjectFromSource(target);
-            Object next = PrefabUtility.GetCorrespondingObjectFromSource(source);
-            while (next != null)
+            Object owner = target;
+            Object source = PrefabUtility.GetCorrespondingObjectFromSource(owner);
+            while (source != null)
             {
                 using SerializedObject serialized = new(source);
                 using SerializedProperty property = serialized.FindProperty(propertyPath);
-                if (property == null || property.prefabOverride)
+                if (property == null)
                 {
                     break;
                 }
 
-                source = next;
-                next = PrefabUtility.GetCorrespondingObjectFromSource(source);
+                owner = source;
+                source = property.prefabOverride
+                    ? null
+                    : PrefabUtility.GetCorrespondingObjectFromSource(owner);
             }
 
-            return AssetDatabase.GetAssetPath(source);
+            return owner;
         }
 
         private static bool IsUnityLink(SerializedProperty property)

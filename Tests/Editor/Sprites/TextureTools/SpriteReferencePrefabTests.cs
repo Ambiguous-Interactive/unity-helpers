@@ -49,12 +49,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             );
         }
 
-        private static void ReplaceInFile(string path, string oldText, string newText)
+        private static void AssertNotOverridden(string path, string propertyPath)
         {
-            string saved = File.ReadAllText(path);
-            StringAssert.Contains(oldText, saved);
-            File.WriteAllText(path, saved.Replace(oldText, newText));
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            PropertyModification[] modifications = PrefabUtility.GetPropertyModifications(prefab);
+            Assert.IsTrue(modifications != null, path);
+            Assert.IsFalse(
+                Array.Exists(modifications, change =>
+                    string.Equals(change.propertyPath, propertyPath, StringComparison.Ordinal)
+                ),
+                $"'{path}' overrides '{propertyPath}'."
+            );
+        }
+
+        private static void RemoveScriptFromBase(MonoBehaviour component)
+        {
+            MonoScript script = MonoScript.FromMonoBehaviour(component);
+            string scriptGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(script));
+            Assert.IsNotEmpty(scriptGuid);
+            ReplaceInFile(BasePath, scriptGuid, "ffffffffffffffffffffffffffffffff");
         }
 
         private static GameObject Instantiate(string path)
@@ -110,17 +123,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 component.direct = variant ? null : _first;
             });
             CreateVariant(component => component.direct = _first);
-            MonoScript script = MonoScript.FromMonoBehaviour(
-                Load(BasePath).GetComponent<AssignmentComponent>()
-            );
-            string scriptGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(script));
-            Assert.IsNotEmpty(scriptGuid);
-            ReplaceInFile(BasePath, scriptGuid, "ffffffffffffffffffffffffffffffff");
+            RemoveScriptFromBase(Load(BasePath).GetComponent<AssignmentComponent>());
             string path = variant ? VariantPath : BasePath;
             Component[] components = Load(path).GetComponents<Component>();
             Assert.IsTrue(Array.Exists(components, static component => component == null));
 
             AssertReportedAndNotChanged(path, "missing script");
+        }
+
+        [Test]
+        public void SpriteInsideMissingScriptIsReported()
+        {
+            CreateBase(component => component.direct = _first);
+            RemoveScriptFromBase(Load(BasePath));
+
+            AssertReportedAndNotChanged(BasePath, "still refers to");
         }
 
         [Test]
@@ -132,13 +149,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 SpriteReferenceTestNode next = new() { sprites = new[] { _second } };
                 component.nested.Add(new SpriteReferenceTestNode { next = next });
             });
-            ReplaceInFile(
-                BasePath,
-                "class: " + nameof(SpriteReferenceTestNode),
-                "class: RemovedTestNode"
-            );
 
-            AssertReportedAndNotChanged(BasePath, "missing [SerializeReference] types");
+            RunWithRemovedType(() =>
+            {
+                ReplaceInFile(
+                    BasePath,
+                    "class: " + nameof(SpriteReferenceTestNode),
+                    "class: " + RemovedTypeName
+                );
+                AssertReportedAndNotChanged(BasePath, "missing [SerializeReference] types");
+            });
         }
 
         [Test]
@@ -210,14 +230,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             CreateVariant(component =>
             {
                 component.list.Add(_first);
+                component.nested.Add(new SpriteReferenceTestNode { sprites = new[] { _first } });
                 component.gameObject.AddComponent<SpriteRenderer>().sprite = _first;
             });
 
-            Replace(1, 2, VariantPath);
+            Replace(1, 3, VariantPath);
 
             AssertSaved(VariantPath, first: false, second: true);
             SpriteReferenceTestComponent saved = Load(VariantPath);
             Assert.IsTrue(saved.list[1] == _second);
+            Assert.IsTrue(saved.nested[0].sprites[0] == _second);
             Assert.IsTrue(saved.GetComponent<SpriteRenderer>().sprite == _second);
         }
 
@@ -254,6 +276,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             AssertSaved(VariantPath, first: false, second: true);
             SpriteReferenceTestComponent saved = Load(VariantPath);
             Assert.IsTrue(saved.direct == _second && saved.list[0] == _second);
+            AssertNotOverridden(VariantPath, nameof(SpriteReferenceTestComponent.direct));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void VariantOfVariantOverridesOnlyItsOwnSprites(bool baseFirst)
+        {
+            CreateBase(component => component.direct = _first);
+            CreateVariant(component => component.list.Add(_first));
+            CreateVariant(component => component.list.Add(_first), VariantPath, SecondVariantPath);
+            string[] paths = { BasePath, VariantPath, SecondVariantPath };
+            if (!baseFirst)
+            {
+                Array.Reverse(paths);
+            }
+
+            Replace(3, 3, paths);
+
+            foreach (string path in paths)
+            {
+                AssertSaved(path, first: false, second: true);
+            }
+            SpriteReferenceTestComponent saved = Load(SecondVariantPath);
+            Assert.IsTrue(saved.direct == _second);
+            CollectionAssert.AreEqual(new[] { _second, _second }, saved.list);
+            AssertNotOverridden(VariantPath, nameof(SpriteReferenceTestComponent.direct));
+            AssertNotOverridden(SecondVariantPath, nameof(SpriteReferenceTestComponent.direct));
+            AssertNotOverridden(SecondVariantPath, "list.Array.data[0]");
         }
 
         [Test]

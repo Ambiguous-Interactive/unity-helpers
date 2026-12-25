@@ -497,33 +497,44 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             AssertOnlySecondIsSaved(savedPath);
         }
 
-        [Test]
-        public void ChangesLostBeforeTheSaveAreReported()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ChangeHandledByAnotherToolIsReportedOnlyWhenLost(bool lost)
         {
-            string lostPath = Root + "/Lost.asset";
-            string savedPath = Root + "/Saved.asset";
-            SpriteReferenceTestAsset lost = CreateDirectAsset(lostPath);
-            CreateDirectAsset(savedPath);
-            byte[] original = File.ReadAllBytes(lostPath);
-
-            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
-                new Dictionary<Sprite, Sprite> { { _first, _second } },
-                new[] { lostPath, savedPath },
-                applyChanges: true,
-                cancelRequested: (index, _) =>
+            string path = Root + "/Handled.asset";
+            SpriteReferenceTestAsset asset = CreateDirectAsset(path);
+            Undo.PostprocessModifications handleChange = modifications =>
+            {
+                if (lost)
                 {
-                    if (index == 1)
-                    {
-                        EditorUtility.ClearDirty(lost);
-                    }
-                    return false;
+                    asset.direct = _first;
+                    EditorUtility.ClearDirty(asset);
                 }
-            );
+                else
+                {
+                    ScopedAssetSave.SaveOrWarn(asset);
+                }
+                return modifications;
+            };
 
-            Assert.AreEqual(1, result.Errors.Count, string.Join("\n", result.Errors));
-            StringAssert.Contains($"'{lostPath}' lost its changes", result.Errors[0]);
-            CollectionAssert.AreEqual(original, File.ReadAllBytes(lostPath));
-            AssertOnlySecondIsSaved(savedPath);
+            SpriteReferenceReplacementResult result;
+            Undo.postprocessModifications += handleChange;
+            try
+            {
+                result = SpriteSheetReferenceReplacementAPI.Run(
+                    new Dictionary<Sprite, Sprite> { { _first, _second } },
+                    new[] { path },
+                    applyChanges: true
+                );
+            }
+            finally
+            {
+                Undo.postprocessModifications -= handleChange;
+            }
+
+            Assert.AreEqual(lost ? 1 : 0, result.Errors.Count, string.Join("\n", result.Errors));
+            string saved = File.ReadAllText(path);
+            Assert.AreEqual(lost, saved.Contains(AssetDatabase.AssetPathToGUID(FirstPath)));
         }
 
         [TestCase(false)]
@@ -576,25 +587,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
-        public void AssetWithMissingManagedTypeKeepsItsData()
+        public void MissingManagedTypeKeepsItsDataAndIsReported()
         {
             string path = Root + "/MissingType.asset";
             SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
             asset.direct = _first;
-            asset.managed = new SpriteReferenceTestNode { sprites = new[] { _second } };
+            asset.managed = new SpriteReferenceTestNode { sprites = new[] { _first } };
             AssetDatabase.CreateAsset(asset, path);
             TrackAssetPath(path);
             Assert.IsTrue(ScopedAssetSave.TrySave(asset, out string error), error);
+
+            RunWithRemovedType(() =>
+            {
+                ReplaceInFile(
+                    path,
+                    "class: " + nameof(SpriteReferenceTestNode),
+                    "class: " + RemovedTypeName
+                );
+                SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                    new Dictionary<Sprite, Sprite> { { _first, _second } },
+                    new[] { path },
+                    applyChanges: true
+                );
+
+                Assert.AreEqual(1, result.MatchedReferences);
+                Assert.AreEqual(1, result.Errors.Count, string.Join("\n", result.Errors));
+                StringAssert.Contains($"'{path}' still refers to", result.Errors[0]);
+            });
+
             string saved = File.ReadAllText(path);
-            string savedType = "class: " + nameof(SpriteReferenceTestNode);
-            StringAssert.Contains(savedType, saved);
-            File.WriteAllText(path, saved.Replace(savedType, "class: RemovedTestNode"));
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            StringAssert.Contains("class: " + RemovedTypeName, saved);
+            StringAssert.Contains(AssetDatabase.AssetPathToGUID(FirstPath), saved);
+            StringAssert.Contains(AssetDatabase.AssetPathToGUID(SecondPath), saved);
+        }
 
-            Assert.AreEqual(1, ReplaceFirst(true, path).MatchedReferences);
+        [Test]
+        public void OtherObjectInTheSameImageIsNotReported()
+        {
+            string path = Root + "/Texture.mat";
+            Material material = Track(new Material(Shader.Find("Sprites/Default")));
+            material.mainTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(FirstPath);
+            AssetDatabase.CreateAsset(material, path);
+            TrackAssetPath(path);
+            Assert.IsTrue(ScopedAssetSave.TrySave(material, out string error), error);
+            StringAssert.Contains(AssetDatabase.AssetPathToGUID(FirstPath), File.ReadAllText(path));
 
-            AssertOnlySecondIsSaved(path);
-            StringAssert.Contains("class: RemovedTestNode", File.ReadAllText(path));
+            Assert.AreEqual(0, ReplaceFirst(true, path).MatchedReferences);
         }
 
         [Test]

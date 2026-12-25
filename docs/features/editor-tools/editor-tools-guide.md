@@ -998,12 +998,16 @@ sprites and explicit asset paths. It previews matching references by default; pa
 animation event parameters are included. A prefab variant or nested prefab that only inherits a
 sprite is left alone; pass the prefab that sets the sprite, and the others follow it. Scenes are not
 rewritten; `SkippedScenes` counts them. The other assets still finish when `Errors` reports one of
-these, which stays unchanged:
+these references, which stays as it was:
 
-- a read-only file or an object marked as not editable
-- a variant or nested prefab whose sprite is set in a prefab outside the run or the Assets folder
-- a prefab with a missing script or a missing `[SerializeReference]` type
-- an animation clip with a missing keyframe or event reference
+- in a read-only file, or in an object marked as not editable
+- inherited by a variant or nested prefab from a prefab outside the run or the Assets folder
+- in a prefab with a missing script or a missing `[SerializeReference]` type
+- in an animation clip with a missing keyframe or event reference
+- in other data that Unity cannot load, when the file is saved as text
+
+Only `.prefab`, `.asset`, `.mat`, `.anim` and `.overrideController` files are scanned. Other files
+that can refer to a sprite, such as `.controller`, `.playable` and `.spriteLib`, are not reported.
 
 The window uses this API after its Danger Zone confirmation. Unity records object changes for Undo,
 but saved asset edits should still be protected by version control.
