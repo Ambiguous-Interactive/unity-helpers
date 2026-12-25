@@ -327,22 +327,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             AddIfMissing(additivePose, "pose", 0, missing);
             AddMissingElements(events, "objectReferenceParameter", "event", missing);
+            HashSet<string> owners = new(StringComparer.Ordinal);
+            bool ownersAreUnique = true;
             int curveCount = curves.arraySize;
             for (int i = 0; i < curveCount; ++i)
             {
                 using SerializedProperty curve = curves.GetArrayElementAtIndex(i);
                 using SerializedProperty path = curve.FindPropertyRelative("path");
                 using SerializedProperty attribute = curve.FindPropertyRelative("attribute");
-                using SerializedProperty classId = curve.FindPropertyRelative("classID");
                 using SerializedProperty keyframes = curve.FindPropertyRelative("curve");
-                AddMissingElements(
-                    keyframes,
-                    "value",
-                    $"{path.stringValue}|{attribute.stringValue}|{classId.intValue}",
-                    missing
-                );
+                string owner = $"{path.stringValue}|{attribute.stringValue}";
+                ownersAreUnique = owners.Add(owner) && ownersAreUnique;
+                AddMissingElements(keyframes, "value", owner, missing);
             }
-            return true;
+            /*
+                Unity does not let a script read the component type of a curve here, so two components of
+                one object can share an owner. Nothing then shows which of them misses a reference.
+            */
+            return ownersAreUnique || missing.Count == 0;
         }
 
         private static void AddMissingElements(

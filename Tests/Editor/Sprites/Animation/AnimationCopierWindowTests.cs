@@ -980,6 +980,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(importer != null);
             importer.textureType = TextureImporterType.Sprite;
             importer.spriteImportMode = SpriteImportMode.Multiple;
+            importer.isReadable = true;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
             SpriteMetaData[] sheet = new SpriteMetaData[count];
             for (int i = 0; i < count; ++i)
             {
@@ -992,6 +994,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
 #pragma warning disable CS0618
             importer.spritesheet = sheet;
 #pragma warning restore CS0618
+            // In a 2D project the first import can choose the same settings, and Unity then keeps its own sprite.
+            EditorUtility.SetDirty(importer);
             importer.SaveAndReimport();
 
             Sprite[] sprites = new Sprite[count];
@@ -999,6 +1003,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             {
                 if (asset is Sprite sprite)
                 {
+                    Assert.That(names, Does.Contain(sprite.name));
                     sprites[System.Array.IndexOf(names, sprite.name)] = sprite;
                 }
             }

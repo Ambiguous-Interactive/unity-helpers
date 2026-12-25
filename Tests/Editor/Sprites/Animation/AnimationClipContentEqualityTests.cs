@@ -137,6 +137,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void IdenticalSpriteCurvesOfTwoComponentsOnOneObjectAreEqual()
+        {
+            Sprite sprite = NewSprite();
+            AnimationClip a = NewClip(12f);
+            AnimationClip b = NewClip(12f);
+            ObjectReferenceKeyframe[] keyframes =
+            {
+                new() { time = 0f, value = sprite },
+            };
+            EditorCurveBinding mask = EditorCurveBinding.PPtrCurve(
+                string.Empty,
+                typeof(SpriteMask),
+                "m_Sprite"
+            );
+            SetSpriteCurve(a, keyframes);
+            SetSpriteCurve(b, keyframes);
+            AnimationUtility.SetObjectReferenceCurve(a, mask, keyframes);
+            AnimationUtility.SetObjectReferenceCurve(b, mask, keyframes);
+            Assert.IsTrue(Equal(a, b));
+        }
+
+        [Test]
         public void BothNullReturnsFalse()
         {
             Assert.IsFalse(Equal(null, null));
