@@ -293,6 +293,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return succeeded && (changed || normalized);
         }
 
+        /// <summary>The path that a configuration writes to, or null when Unity cannot write there.</summary>
+        internal static string GetOutput(ScriptableSpriteAtlas config)
+        {
+            string path = config == null ? null : config.FullOutputPath;
+            // Unity never imports a file or folder whose name starts with a dot.
+            return
+                path != null
+                && path.StartsWith("Assets/", StringComparison.Ordinal)
+                && !path.Contains("/.")
+                ? path
+                : null;
+        }
+
         internal static string DescribeInvalidOutput(ScriptableSpriteAtlas config)
         {
             if (config == null)
@@ -415,19 +428,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 outputs.Add(GetOutput(config));
             }
-        }
-
-        /// <summary>The path that a configuration writes to, or null when Unity cannot write there.</summary>
-        internal static string GetOutput(ScriptableSpriteAtlas config)
-        {
-            string path = config == null ? null : config.FullOutputPath;
-            // Unity never imports a file or folder whose name starts with a dot.
-            return
-                path != null
-                && path.StartsWith("Assets/", StringComparison.Ordinal)
-                && !path.Contains("/.")
-                ? path
-                : null;
         }
 
         private static bool IsSameOutput(string left, string right)
