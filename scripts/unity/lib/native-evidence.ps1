@@ -205,11 +205,15 @@ function Read-UnityProcessFailureEvents {
         $captureUtc = [DateTime]::UtcNow
         $endUtc = [DateTime]::Parse($ProcessObservation['EndObservedUtc']).ToUniversalTime().AddSeconds(15)
         if ($endUtc -gt $captureUtc) { $endUtc = $captureUtc }
+        # A hashtable filter reads DateTime bounds as local time and drops fractions of a second.
+        $from = $startUtc.ToString('o', [CultureInfo]::InvariantCulture)
+        $to = $endUtc.ToString('o', [CultureInfo]::InvariantCulture)
+        $xpath = "*[System[((Provider[@Name='Application Error'] and EventID=1000) or " +
+            "(Provider[@Name='Windows Error Reporting'] and EventID=1001)) and " +
+            "TimeCreated[@SystemTime >= '$from' and @SystemTime <= '$to']]]"
         $queryErrors = @()
-        $candidates = @(Get-WinEvent -FilterHashtable @{
-            LogName = 'Application'; ProviderName = @('Application Error', 'Windows Error Reporting')
-            Id = @(1000, 1001); StartTime = $startUtc; EndTime = $endUtc
-        } -MaxEvents 65 -ErrorAction SilentlyContinue -ErrorVariable queryErrors)
+        $candidates = @(Get-WinEvent -LogName Application -FilterXPath $xpath -MaxEvents 65 `
+            -ErrorAction SilentlyContinue -ErrorVariable queryErrors)
         $unavailable = @($queryErrors | Where-Object { $_.FullyQualifiedErrorId -notlike 'NoMatchingEventsFound*' })
         if ($unavailable.Count -gt 0) {
             $report.State = 'query-unavailable'
@@ -217,8 +221,8 @@ function Read-UnityProcessFailureEvents {
         } else {
             $report = Select-UnityProcessFailureEvents -ProcessObservation $ProcessObservation -Candidates $candidates
         }
-        $report.WindowStartUtc = $startUtc.ToString('o')
-        $report.WindowEndUtc = $endUtc.ToString('o')
+        $report.WindowStartUtc = $from
+        $report.WindowEndUtc = $to
         $report.CapturedUtc = $captureUtc.ToString('o')
         $report.Qualification = 'Only events observed by capture time; missing or delayed events do not rule out a crash.'
     } catch {
