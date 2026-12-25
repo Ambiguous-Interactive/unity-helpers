@@ -21,7 +21,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
     [NUnit.Framework.Category("Integration")]
     public sealed class ScriptableSpriteAtlasSaveScopeTests : CommonTestBase
     {
-        private const string Root = "Assets/Temp/ScriptableSpriteAtlasSaveScopeTests";
+        private const string FolderName = "ScriptableSpriteAtlasSaveScopeTests";
+        private const string Root = "Assets/Temp/" + FolderName;
         private const string SpritePath = Root + "/Icon.png";
 
         private Sprite _sprite;
@@ -43,6 +44,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 LogType.Error,
                 new Regex("Failed to save.*" + Regex.Escape(path) + ".*read-only")
             );
+        }
+
+        private static void ExpectSharedOutputErrors(int count)
+        {
+            // Every refused configuration logs the same sorted list of owners.
+            for (int index = 0; index < count; ++index)
+            {
+                LogAssert.Expect(
+                    LogType.Error,
+                    new Regex(
+                        "Output path .* is shared by 'SharedConfig' "
+                            + Regex.Escape($"({ConfigPath("Shared")}), 'TwinConfig' ")
+                            + Regex.Escape($"({ConfigPath("Twin")})")
+                    )
+                );
+            }
         }
 
         private static void AssertOwnsEveryRecipe(int expected)
@@ -306,6 +323,221 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             AssertSavedAtlas("Second", 4);
         }
 
+        [TestCase(Root, "Shared", TestName = "SharedOutput.SamePath")]
+        [TestCase(Root, "SHARED", TestName = "SharedOutput.OtherCase")]
+        [TestCase(Root + "//", "Shared", TestName = "SharedOutput.RepeatedSeparator")]
+        [TestCase(
+            "Assets\\Temp\\" + FolderName,
+            "Shared",
+            TestName = "SharedOutput.BackslashSeparator"
+        )]
+        public void GenerateAllRefusesEveryConfigOfASharedOutput(string directory, string name)
+        {
+            ScriptableSpriteAtlas shared = CreateConfig("Shared");
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(shared));
+            ScriptableSpriteAtlas twin = CreateConfig("Twin");
+            CreateConfig("Alone");
+            AssertOwnsEveryRecipe(3);
+            byte[] atlasBytes = File.ReadAllBytes(AtlasPath("Shared"));
+            byte[] sharedBytes = File.ReadAllBytes(ConfigPath("Shared"));
+            byte[] twinBytes = File.ReadAllBytes(ConfigPath("Twin"));
+            shared.padding = 16;
+            shared.spritesToPack.Add(null);
+            EditorUtility.SetDirty(shared);
+            twin.outputSpriteAtlasDirectory = directory;
+            twin.outputSpriteAtlasName = name;
+            twin.padding = 8;
+            twin.spritesToPack.Add(null);
+            EditorUtility.SetDirty(twin);
+            ExpectSharedOutputErrors(2);
+
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.TryGenerateAll(out int changed));
+
+            Assert.AreEqual(1, changed);
+            AssertSavedAtlas("Alone", 4);
+            CollectionAssert.AreEqual(atlasBytes, File.ReadAllBytes(AtlasPath("Shared")));
+            CollectionAssert.AreEqual(sharedBytes, File.ReadAllBytes(ConfigPath("Shared")));
+            CollectionAssert.AreEqual(twinBytes, File.ReadAllBytes(ConfigPath("Twin")));
+            Assert.AreEqual(2, shared.spritesToPack.Count);
+            Assert.AreEqual(2, twin.spritesToPack.Count);
+            Assert.IsFalse(File.Exists(AtlasPath("Twin")));
+            _unrelated.AssertUntouched();
+        }
+
+        [TestCase(
+            Root + "/../" + FolderName,
+            "Shared",
+            TestName = "RejectedOutput.ParentSegmentInDirectory"
+        )]
+        [TestCase(
+            "Assets/Temp",
+            "./" + FolderName + "/Shared",
+            TestName = "RejectedOutput.RelativeSegmentInName"
+        )]
+        public void ConfigWithARejectedPathDoesNotBlockAValidConfig(string directory, string name)
+        {
+            CreateConfig("Shared");
+            ScriptableSpriteAtlas twin = CreateConfig("Twin");
+            twin.outputSpriteAtlasDirectory = directory;
+            twin.outputSpriteAtlasName = name;
+            AssertOwnsEveryRecipe(2);
+            LogAssert.Expect(LogType.Error, new Regex("'TwinConfig': Output atlas path"));
+
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.TryGenerateAll(out int changed));
+
+            Assert.AreEqual(1, changed);
+            AssertSavedAtlas("Shared", 4);
+        }
+
+        [Test]
+        public void ConfigThatCannotBeWrittenIsNamedOnceAndDoesNotStopOtherConfigs()
+        {
+            ScriptableSpriteAtlas broken = CreateConfig("Broken");
+            broken.outputSpriteAtlasDirectory = SpritePath;
+            CreateConfig("Usable");
+            AssertOwnsEveryRecipe(2);
+            // A file cannot be a folder. Unity logs its own errors, and their text depends on its version.
+            using EditorLogScope logs = new();
+            bool previousIgnore = LogAssert.ignoreFailingMessages;
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                Assert.IsFalse(ScriptableSpriteAtlasGenerator.TryGenerateAll(out int changed));
+                Assert.AreEqual(1, changed);
+            }
+            finally
+            {
+                LogAssert.ignoreFailingMessages = previousIgnore;
+            }
+
+            int namedErrors = 0;
+            foreach (EditorLogScope.LogRecord error in logs.Errors)
+            {
+                if (
+                    error.Condition.StartsWith(
+                        "'BrokenConfig': Failed",
+                        System.StringComparison.Ordinal
+                    )
+                )
+                {
+                    ++namedErrors;
+                }
+            }
+            Assert.AreEqual(1, namedErrors);
+            AssertSavedAtlas("Usable", 4);
+        }
+
+        [Test]
+        public void WindowGenerateAllRefusesASharedOutput()
+        {
+            ScriptableSpriteAtlas shared = CreateConfig("Shared");
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(shared));
+            byte[] atlasBytes = File.ReadAllBytes(AtlasPath("Shared"));
+            ScriptableSpriteAtlas twin = CreateConfig("Twin");
+            twin.outputSpriteAtlasName = "Shared";
+            twin.padding = 8;
+            CreateConfig("Alone");
+            AssertOwnsEveryRecipe(3);
+            ScriptableSpriteAtlasEditor window = Track(
+                ScriptableObject.CreateInstance<ScriptableSpriteAtlasEditor>()
+            );
+            window.LoadAtlasConfigs();
+            ExpectSharedOutputErrors(2);
+
+            window.GenerateAllAtlases();
+
+            CollectionAssert.AreEqual(atlasBytes, File.ReadAllBytes(AtlasPath("Shared")));
+            AssertSavedAtlas("Alone", 4);
+            _unrelated.AssertUntouched();
+        }
+
+        [Test]
+        public void GenerateRefusesASharedOutputUntilOneConfigMoves()
+        {
+            ScriptableSpriteAtlas shared = CreateConfig("Shared");
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(shared));
+            byte[] atlasBytes = File.ReadAllBytes(AtlasPath("Shared"));
+            ScriptableSpriteAtlas twin = CreateConfig("Twin");
+            twin.outputSpriteAtlasName = "Shared";
+            twin.padding = 8;
+            ExpectSharedOutputErrors(2);
+
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.Generate(twin));
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.GenerateWithoutRefresh(twin));
+
+            CollectionAssert.AreEqual(atlasBytes, File.ReadAllBytes(AtlasPath("Shared")));
+            List<string> differences = new();
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.TryFindDrift(shared, differences));
+            Assert.AreEqual(1, differences.Count, string.Join("; ", differences));
+            StringAssert.Contains(ConfigPath("Shared"), differences[0]);
+            StringAssert.Contains(ConfigPath("Twin"), differences[0]);
+
+            twin.outputSpriteAtlasName = "Twin";
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(twin));
+            AssertSavedAtlas("Twin", 8);
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.TryFindDrift(shared, differences));
+            Assert.IsEmpty(differences);
+        }
+
+        [Test]
+        public void CopyOfAConfigAssetStillUpdatesTheAtlas()
+        {
+            ScriptableSpriteAtlas owned = CreateConfig("Owned");
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(owned));
+            byte[] configBytes = File.ReadAllBytes(ConfigPath("Owned"));
+            ScriptableSpriteAtlas copy = Track(Object.Instantiate(owned));
+            copy.padding = 8;
+
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.Generate(copy));
+
+            AssertSavedAtlas("Owned", 8);
+            CollectionAssert.AreEqual(configBytes, File.ReadAllBytes(ConfigPath("Owned")));
+            List<string> differences = new();
+            Assert.IsTrue(ScriptableSpriteAtlasGenerator.TryFindDrift(copy, differences));
+            Assert.IsEmpty(differences);
+        }
+
+        [Test]
+        public void OutputNameThatNoPathCanContainFailsWithoutStoppingOtherConfigs()
+        {
+            ScriptableSpriteAtlas unusable = CreateConfig("Unusable");
+            unusable.outputSpriteAtlasName = "Un\0usable";
+            ScriptableSpriteAtlas usable = CreateConfig("Usable");
+            AssertOwnsEveryRecipe(2);
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex("'UnusableConfig': Output directory or file name has a character")
+            );
+
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.TryGenerateAll(out int changed));
+
+            Assert.IsTrue(unusable.FullOutputPath == null);
+            Assert.AreEqual(1, changed);
+            AssertSavedAtlas("Usable", 4);
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.Generate(usable));
+        }
+
+        [Test]
+        public void CreatedConfigsNeverStartWithAnOutputThatIsInUse()
+        {
+            ScriptableSpriteAtlas first = CreateDefaultConfig("DefaultFirst");
+            ScriptableSpriteAtlas second = CreateDefaultConfig("DefaultSecond");
+            Assert.AreNotEqual(first.FullOutputPath, second.FullOutputPath);
+            StringAssert.Contains(
+                $"outputSpriteAtlasName: {second.outputSpriteAtlasName}",
+                File.ReadAllText(ConfigPath("DefaultSecond"))
+            );
+
+            string occupied = second.FullOutputPath;
+            EnsureFolder(second.outputSpriteAtlasDirectory);
+            Assert.IsTrue(AssetDatabase.DeleteAsset(ConfigPath("DefaultSecond")));
+            AssetDatabase.CreateAsset(new SpriteAtlas(), occupied);
+            TrackAssetPath(occupied);
+            ScriptableSpriteAtlas third = CreateDefaultConfig("DefaultThird");
+            Assert.AreNotEqual(first.FullOutputPath, third.FullOutputPath);
+            Assert.AreNotEqual(occupied, third.FullOutputPath);
+        }
+
         [Test]
         public void WindowGenerateAllSavesOnlyItsAtlases()
         {
@@ -322,6 +554,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             _unrelated.AssertUntouched();
             AssertSavedAtlas("First", 4);
             AssertSavedAtlas("Second", 4);
+        }
+
+        [Test]
+        public void OutputThatIsAFolderIsReportedAndKept()
+        {
+            ScriptableSpriteAtlas config = CreateConfig("Folder");
+            string folder = AtlasPath("Folder");
+            Assert.IsNotEmpty(AssetDatabase.CreateFolder(Root, Path.GetFileName(folder)));
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex($"{Regex.Escape(folder)}' is occupied by another asset")
+            );
+
+            Assert.IsFalse(ScriptableSpriteAtlasGenerator.Generate(config));
+
+            Assert.IsTrue(AssetDatabase.IsValidFolder(folder));
         }
 
         [Test]
@@ -362,6 +610,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.AreEqual(1, changed);
             _unrelated.AssertUntouched();
             StringAssert.Contains("textureCompression: 0", File.ReadAllText(SpritePath + ".meta"));
+        }
+
+        private ScriptableSpriteAtlas CreateDefaultConfig(string name)
+        {
+            string path = ConfigPath(name);
+            TrackAssetPath(path);
+            Assert.IsTrue(
+                ScriptableSpriteAtlasGenerator.TryCreateConfig(
+                    path,
+                    out ScriptableSpriteAtlas config,
+                    out string error
+                ),
+                error
+            );
+            return config;
         }
 
         private ScriptableSpriteAtlas CreateConfig(string name)

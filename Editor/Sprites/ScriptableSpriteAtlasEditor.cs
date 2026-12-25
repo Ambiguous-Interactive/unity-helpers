@@ -293,42 +293,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
-            int totalConfigs = _atlasConfigs.Count;
-            int currentConfig = 0;
-            bool changed = false;
-
             try
             {
-                using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: false))
-                {
-                    foreach (ScriptableSpriteAtlas config in _atlasConfigs)
-                    {
-                        if (config == null)
-                        {
-                            continue;
-                        }
-
-                        ++currentConfig;
-                        float progress = (float)currentConfig / totalConfigs;
+                ScriptableSpriteAtlasGenerator.TryGenerateAll(
+                    _atlasConfigs,
+                    static (configName, index, total) =>
                         Utils.EditorUi.ShowProgress(
                             "Generating Sprite Atlases",
-                            $"Processing: {config.name}",
-                            progress
-                        );
-                        bool atlasChanged = ScriptableSpriteAtlasGenerator.GenerateWithoutRefresh(
-                            config
-                        );
-                        changed = changed || atlasChanged;
-                    }
-                }
+                            $"Processing: {configName}",
+                            (float)index / total
+                        ),
+                    out _
+                );
             }
             finally
             {
                 Utils.EditorUi.ClearProgress();
-            }
-            if (changed)
-            {
-                AssetDatabase.Refresh();
             }
         }
 
@@ -522,7 +502,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 string foldoutLabel =
-                    $"{config.name} (Output: {config.FullOutputPath ?? "Path Not Set"})";
+                    $"{config.name} (Output: {ScriptableSpriteAtlasGenerator.GetOutput(config) ?? "Path Not Set or Invalid"})";
                 if (AssetDatabase.Contains(config))
                 {
                     foldoutLabel += $" - Path: {AssetDatabase.GetAssetPath(config)}";
@@ -619,14 +599,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                     EditorGUILayout.Space();
 
-                    string fullOutputPath = config.FullOutputPath;
-                    if (
-                        string.IsNullOrWhiteSpace(config.outputSpriteAtlasDirectory)
-                        || string.IsNullOrWhiteSpace(config.outputSpriteAtlasName)
-                    )
+                    string fullOutputPath = ScriptableSpriteAtlasGenerator.GetOutput(config);
+                    if (fullOutputPath == null)
                     {
                         EditorGUILayout.HelpBox(
-                            "Output directory and file name must be set to generate the atlas.",
+                            ScriptableSpriteAtlasGenerator.DescribeInvalidOutput(config),
                             MessageType.Warning
                         );
                     }
@@ -648,21 +625,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 PackAllProjectAtlases();
                             }
 
-                            if (!string.IsNullOrWhiteSpace(fullOutputPath))
+                            SpriteAtlas existing = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(
+                                fullOutputPath
+                            );
+                            if (existing != null)
                             {
-                                SpriteAtlas existing = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(
-                                    fullOutputPath
-                                );
-                                if (existing != null)
+                                if (GUILayout.Button("Ping Atlas"))
                                 {
-                                    if (GUILayout.Button("Ping Atlas"))
-                                    {
-                                        PingAtlas(fullOutputPath);
-                                    }
-                                    if (GUILayout.Button("Reveal In Explorer"))
-                                    {
-                                        RevealInExplorer(fullOutputPath);
-                                    }
+                                    PingAtlas(fullOutputPath);
+                                }
+                                if (GUILayout.Button("Reveal In Explorer"))
+                                {
+                                    RevealInExplorer(fullOutputPath);
                                 }
                             }
                         }

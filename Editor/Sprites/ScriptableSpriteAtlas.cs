@@ -123,6 +123,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     )]
     public sealed class ScriptableSpriteAtlas : ScriptableObject
     {
+        private static readonly char[] InvalidPathCharacters = System.IO.Path.GetInvalidPathChars();
+
+        /// <summary>Gets the path of the generated atlas, or <c>null</c> if the directory or the name is empty or has a character that a path cannot contain.</summary>
         public string FullOutputPath
         {
             get
@@ -130,6 +133,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 if (
                     string.IsNullOrWhiteSpace(outputSpriteAtlasDirectory)
                     || string.IsNullOrWhiteSpace(outputSpriteAtlasName)
+                    || 0 <= outputSpriteAtlasDirectory.IndexOfAny(InvalidPathCharacters)
+                    || 0 <= outputSpriteAtlasName.IndexOfAny(InvalidPathCharacters)
                 )
                 {
                     return null;

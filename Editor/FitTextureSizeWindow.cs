@@ -192,6 +192,10 @@ namespace WallstopStudios.UnityHelpers.Editor
             if (result.Cancelled)
             {
                 this.LogWarn($"Operation cancelled by user.");
+                if (!string.IsNullOrWhiteSpace(result.Error))
+                {
+                    this.LogError($"Texture fitting failed: {result.Error}");
+                }
                 return -1;
             }
             if (!result.Succeeded)

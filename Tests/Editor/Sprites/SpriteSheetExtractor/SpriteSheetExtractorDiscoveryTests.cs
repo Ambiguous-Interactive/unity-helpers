@@ -545,7 +545,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.IsTrue(texture != null, "Should load texture");
 
             entry._sprites.Clear();
-            extractor.PopulateSpritesFromGrid(entry, texture);
+            extractor.PopulateSpritesFromGrid(entry, texture, entry._sprites);
 
             Assert.That(entry._sprites.Count, Is.EqualTo(4), "Should have 4 sprites with 2x2 grid");
         }
@@ -580,7 +580,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Assert.IsTrue(texture != null, "Should load texture");
 
             entry._sprites.Clear();
-            extractor.PopulateSpritesFromPaddedGrid(entry, texture);
+            extractor.PopulateSpritesFromPaddedGrid(entry, texture, entry._sprites);
 
             Assert.That(entry._sprites.Count, Is.EqualTo(4), "Should have 4 sprites");
             if (0 < entry._sprites.Count)
@@ -744,7 +744,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
 
             Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(Shared4x4Path);
             entry._sprites.Clear();
-            extractor.PopulateSpritesFromGrid(entry, texture);
+            extractor.PopulateSpritesFromGrid(entry, texture, entry._sprites);
 
             Assert.That(entry._sprites.Count, Is.EqualTo(4));
             Assert.That(entry._sprites.Count, Is.Not.EqualTo(globalCount));
@@ -859,7 +859,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
 
             Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(Shared4x4Path);
             entry._sprites.Clear();
-            extractor.PopulateSpritesFromGrid(entry, texture);
+            extractor.PopulateSpritesFromGrid(entry, texture, entry._sprites);
 
             Assert.That(entry._sprites.Count, Is.Not.EqualTo(metadataCount));
             Assert.That(entry._sprites.Count, Is.EqualTo(4));

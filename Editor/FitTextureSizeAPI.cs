@@ -180,6 +180,8 @@ namespace WallstopStudios.UnityHelpers.Editor
             bool failed = false;
             string error = string.Empty;
             string currentPath = string.Empty;
+            int unsaved = 0;
+            string firstSaveError = null;
             try
             {
                 Regex nameRegex = null;
@@ -280,6 +282,16 @@ namespace WallstopStudios.UnityHelpers.Editor
                             continue;
                         }
 
+                        if (
+                            applyChanges
+                            && !TryApplyFit(importer, fit.TargetSize, options, out string saveError)
+                        )
+                        {
+                            ++unsaved;
+                            firstSaveError ??= saveError;
+                            continue;
+                        }
+
                         ++changed;
                         if (fit.Grew)
                         {
@@ -289,35 +301,6 @@ namespace WallstopStudios.UnityHelpers.Editor
                         {
                             ++shrunk;
                         }
-                        if (!applyChanges)
-                        {
-                            continue;
-                        }
-
-                        Undo.RecordObject(importer, "Fit Texture Size");
-                        importer.maxTextureSize = fit.TargetSize;
-                        ApplyPlatformOverride(
-                            importer,
-                            "Standalone",
-                            fit.TargetSize,
-                            options.ApplyToStandalone,
-                            options
-                        );
-                        ApplyPlatformOverride(
-                            importer,
-                            "Android",
-                            fit.TargetSize,
-                            options.ApplyToAndroid,
-                            options
-                        );
-                        ApplyPlatformOverride(
-                            importer,
-                            "iPhone",
-                            fit.TargetSize,
-                            options.ApplyToiOS,
-                            options
-                        );
-                        AssetDatabase.WriteImportSettingsIfDirty(path);
                     }
                 }
                 finally
@@ -338,6 +321,12 @@ namespace WallstopStudios.UnityHelpers.Editor
                 error = string.IsNullOrWhiteSpace(currentPath)
                     ? exception.Message
                     : $"{currentPath}: {exception.Message}";
+            }
+
+            if (!failed && 0 < unsaved)
+            {
+                failed = true;
+                error = ImportSettingsSave.DescribeFailures(firstSaveError, unsaved);
             }
 
             return new Result(
@@ -477,6 +466,37 @@ namespace WallstopStudios.UnityHelpers.Editor
                 }
             }
             return false;
+        }
+
+        private static bool TryApplyFit(
+            TextureImporter importer,
+            int targetSize,
+            Options options,
+            out string error
+        )
+        {
+            if (!ImportSettingsSave.CanSave(importer, out error))
+            {
+                return false;
+            }
+
+            Undo.RecordObject(importer, "Fit Texture Size");
+            importer.maxTextureSize = targetSize;
+            ApplyPlatformOverride(
+                importer,
+                "Standalone",
+                targetSize,
+                options.ApplyToStandalone,
+                options
+            );
+            ApplyPlatformOverride(importer, "Android", targetSize, options.ApplyToAndroid, options);
+            ApplyPlatformOverride(importer, "iPhone", targetSize, options.ApplyToiOS, options);
+            return ImportSettingsSave.TrySave(
+                importer,
+                reimport: false,
+                settingsChanged: true,
+                out error
+            );
         }
 
         private static void ApplyPlatformOverride(

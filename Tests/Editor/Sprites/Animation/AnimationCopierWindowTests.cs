@@ -784,23 +784,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.AreEqual(AnimationCopierAPI.Status.Unchanged, entries[0].Classification);
         }
 
-        [TestCase(true)]
-        [TestCase(false)]
+        [Test]
         public void ApiDeletesASourceWithAMissingSpriteOnlyWhenTheCopyMissesTheSameOne(
-            bool sameSprite
+            [Values] bool sameSprite,
+            [Values] bool inEvent
         )
         {
-            string folder = $"MissingSprite{sameSprite}";
+            string folder = $"MissingSprite{sameSprite}{inEvent}";
             string sourceFolder = Path.Combine(SrcRoot, folder).SanitizePath();
             string destinationFolder = Path.Combine(DstRoot, folder).SanitizePath();
             string firstPath = Path.Combine(sourceFolder, "First.png").SanitizePath();
             string secondPath = Path.Combine(sourceFolder, "Second.png").SanitizePath();
             Sprite first = CreateSprites(firstPath, "First")[0];
             Sprite second = CreateSprites(secondPath, "Second")[0];
+            Sprite kept = CreateSprites(
+                Path.Combine(sourceFolder, "Kept.png").SanitizePath(),
+                "Kept"
+            )[0];
             string source = Path.Combine(sourceFolder, "Clip.anim").SanitizePath();
             string destination = Path.Combine(destinationFolder, "Clip.anim").SanitizePath();
-            CreateClipWithSprites(source, first);
-            CreateClipWithSprites(destination, sameSprite ? first : second);
+            // The missing sprite comes first, so a later loaded one must not hide it.
+            if (inEvent)
+            {
+                CreateClipWithEvents(source, first, kept);
+                CreateClipWithEvents(destination, sameSprite ? first : second, kept);
+            }
+            else
+            {
+                CreateClipWithSprites(source, first, kept);
+                CreateClipWithSprites(destination, sameSprite ? first : second, kept);
+            }
             Assert.IsTrue(AssetDatabase.DeleteAsset(firstPath));
             Assert.IsTrue(AssetDatabase.DeleteAsset(secondPath));
             AssetDatabase.ImportAsset(source, ImportAssetOptions.ForceUpdate);
@@ -1029,6 +1042,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 EditorCurveBinding.PPtrCurve("", typeof(SpriteRenderer), "m_Sprite"),
                 keyframes
             );
+            AssetDatabase.CreateAsset(clip, relPath);
+            AssetDatabase.SaveAssets();
+            TrackAssetPath(relPath);
+        }
+
+        private void CreateClipWithEvents(string relPath, params Object[] references)
+        {
+            EnsureFolder(Path.GetDirectoryName(relPath).SanitizePath());
+            AnimationClip clip = new() { frameRate = 12f };
+            int count = references.Length;
+            AnimationEvent[] events = new AnimationEvent[count];
+            for (int i = 0; i < count; ++i)
+            {
+                events[i] = new AnimationEvent
+                {
+                    functionName = "Play",
+                    time = i / 12f,
+                    objectReferenceParameter = references[i],
+                };
+            }
+            AnimationUtility.SetAnimationEvents(clip, events);
             AssetDatabase.CreateAsset(clip, relPath);
             AssetDatabase.SaveAssets();
             TrackAssetPath(relPath);

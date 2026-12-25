@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.Utils;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>
     /// Analyzes and copies standalone animation clips without an editor window.
@@ -60,8 +61,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     "t:AnimationClip",
                     new[] { sourceRoot }
                 );
-                HashSet<string> expectedDestinations = new(StringComparer.OrdinalIgnoreCase);
-                HashSet<string> sourcePaths = new(StringComparer.OrdinalIgnoreCase);
+                using PooledResource<HashSet<string>> destinationLease = SetBuffers<string>
+                    .GetHashSetPool(StringComparer.OrdinalIgnoreCase)
+                    .Get(out HashSet<string> knownDestinations);
                 int sourceGuidsLength = sourceGuids.Length;
                 for (int index = 0; index < sourceGuidsLength; ++index)
                 {
@@ -75,11 +77,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         error = "Analysis cancelled.";
                         return false;
                     }
-                    if (
-                        !IsStandaloneClipPath(sourcePath)
-                        || !IsSameOrChild(sourcePath, sourceRoot)
-                        || !sourcePaths.Add(sourcePath)
-                    )
+                    if (!IsStandaloneClipPath(sourcePath) || !IsSameOrChild(sourcePath, sourceRoot))
                     {
                         continue;
                     }
@@ -97,7 +95,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                     string destinationPath =
                         destinationRoot + sourcePath.Substring(sourceRoot.Length);
-                    expectedDestinations.Add(destinationPath);
+                    if (!knownDestinations.Add(destinationPath))
+                    {
+                        continue;
+                    }
                     if (
                         !TryClassify(
                             sourceClip,
@@ -120,7 +121,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         "t:AnimationClip",
                         new[] { destinationRoot }
                     );
-                    HashSet<string> destinationPaths = new(StringComparer.OrdinalIgnoreCase);
                     int destinationGuidsLength = destinationGuids.Length;
                     for (int index = 0; index < destinationGuidsLength; ++index)
                     {
@@ -140,8 +140,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         if (
                             !IsStandaloneClipPath(destinationPath)
                             || !IsSameOrChild(destinationPath, destinationRoot)
-                            || !destinationPaths.Add(destinationPath)
-                            || expectedDestinations.Contains(destinationPath)
+                            || !knownDestinations.Add(destinationPath)
                         )
                         {
                             continue;
@@ -245,7 +244,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             bool cancelled = false;
             bool operationFailed = false;
             string error = string.Empty;
-            HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+            using PooledResource<HashSet<string>> seenLease = SetBuffers<string>
+                .GetHashSetPool(StringComparer.OrdinalIgnoreCase)
+                .Get(out HashSet<string> seen);
             AssetDatabaseBatchScope batch = default;
             try
             {

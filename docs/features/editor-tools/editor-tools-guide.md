@@ -22,6 +22,11 @@ progress scope second so progress clears before Undo cleanup. Both reuse disposa
 per-use managed allocations after warmup. Use them on the editor thread. Importer Undo still does
 not reverse filesystem or reimport side effects.
 
+Fit Texture Size, Sprite Pivot Adjuster, Sprite Settings Applier and Texture Settings Applier check that the
+`.meta` file of a texture can be written before they change its import settings. A file that is read-only,
+or that version control does not let you edit, is reported as an error and is not counted as changed. The
+other textures are still processed.
+
 Explicit component menu entries use `Wallstop Studios > Unity Helpers`, including Polygon Collider
 Optimizer and the relational integration installers. Spaces are display names. Resource keys remain
 filesystem paths and must match their resource folders.
@@ -732,6 +737,11 @@ The **Preview FPS** field works in Unity 2021.3 and later supported editors.
 match. That is usually what you want after changing the speed of a walk cycle, but it means you cannot save a
 reorder while leaving the original timing alone.
 
+The list shows only frames that have a sprite. A clip with an empty frame, or a frame whose sprite is
+missing, is not saved, because saving would delete those frames. Restore the sprites or remove the frames
+in Unity's Animation window. A clip whose frames were added, removed, replaced or moved after you loaded it is not
+saved either. To load it again, remove it from the list with **X** first, and then add it.
+
 Editor scripts can update an existing clip without opening the window:
 
 ```csharp
@@ -1007,7 +1017,20 @@ plus errors, and never opens a window or displays a prompt. Set `dryRun: true` t
 without changing files or importers.
 With the default `overwriteExisting: false`, an output that appears during extraction is skipped
 and left unchanged. With `overwriteExisting: true`, the encoded PNG is staged before replacing the
-existing file. New outputs are published from a complete staged image in the same directory.
+existing file. When two different sprites in one call use the same output path, even in different case,
+the first one keeps it and the second one is reported in `Errors`, also with `overwriteExisting: true`.
+A sheet of the call is never written, whatever its request, the spelling of its path or the overwrite
+option: an output that names it is reported in `Errors`.
+Overwriting replaces only a file that is known to come from the same sheet, from any part of it. Each
+extracted PNG carries a small text with the GUID and path of its sheet for this. A file from another
+sheet, or one without that text, is left alone and reported. That includes files from version 3.8.0 and
+earlier, and files that an image editor saved without the text. Until the editor closes, it also
+remembers what it extracted, and then overwriting replaces your own changes to such a file. Sprite Cropper
+and Texture Resizer keep the text when they change a file in place.
+When a replaced file held another part of its sheet before, `Warnings` names it, because assets that use
+the file now show another sprite.
+A rectangle outside the imported texture is reported in `Errors`; it is not moved or made smaller.
+New outputs are published from a complete staged image in the same directory.
 New output publication shares destination ownership with `DurableFile` writes. If another writer
 holds that destination, extraction reports an error without publishing the staged image.
 Extraction attempts to remove its temporary file if publishing fails; a failed publication does not
@@ -1036,6 +1059,11 @@ these references, which stays as it was:
 - in other data that Unity cannot load, when the file is saved as text
 
 Changes start after the whole scan, so canceling it changes nothing.
+
+`Run` trusts your map. Extraction skips a file that already exists, and that file can hold a sprite of
+another sheet. Call `SpriteSheetExtractionAPI.TryVerifyOutput(request, out error)` for each extracted file
+before you add it to the map. It refuses a file that holds another sprite, or that has no record of its
+sheet, and `error` says what to do.
 
 Only `.prefab`, `.asset`, `.mat`, `.anim` and `.overrideController` files are scanned. Other files
 that can refer to a sprite, such as `.controller`, `.playable` and `.spriteLib`, are not reported.
@@ -1081,12 +1109,42 @@ Transparency-based grid detection requires a threshold in `[0, 1)`.
   hash. Automatic lookup logs invalid-path normalization failures and leaves the loaded config,
   flags, and overrides unchanged. A missing sidecar also leaves that state unchanged; explicit
   **Load Config** still clears the loaded config and flags when its sidecar is missing.
+- Outputs are named after the sheet, or after the naming prefix if you set one, and a number. One such
+  series never holds sprites of two sheets. When two selected sheets have the same file name, or share
+  one prefix, the first one is extracted and the other one is skipped as a whole, with an error. The same
+  happens when the output folder already has files of that series from another sheet. Extract such sheets
+  one at a time, each to its own output folder.
+- A selected sheet is never replaced, also when it is skipped or none of its sprites are selected. When
+  earlier outputs are in the input folders, **Find Sprite Sheets** selects them too. Deselect them to
+  overwrite them.
+- A sheet is also skipped, with an error, when the files that are already there have no record of their
+  sheet, unless every one of its files exists and **Overwrite Existing Files** is off. To update files from
+  version 3.8.0 or earlier and keep the references to them, extract to an empty folder, and then copy the
+  new PNG files over the old ones outside Unity.
+- When the import compresses a PNG or JPEG sheet, shrinks it to its **Max Size**, or resizes it to a power
+  of two, the sprites are read from the file at its own size. Rectangles and borders still count pixels
+  of the imported texture, so an output can be larger or smaller than its rectangle. A file that cannot be
+  decoded, or that changed size after its import, is reported as an error.
+- Sheets in other formats, and sheets whose **Alpha Source** replaces the alpha in the file, are read as
+  Unity imported them. When that import is resized or compressed, extraction is refused, because the sprites
+  would lose quality. Set **Max Size** to the size of the image or more, **Non-Power of 2** to `None` and
+  **Format** to `RGBA 32 bit`, and find the sprites again.
+- When a sheet or its import settings change after **Find Sprite Sheets**, the found rectangles can be wrong.
+  The sheet is then skipped with an error until you find the sheets again. When the source preview shows
+  sprite outlines, a new image size finds the sprites again by itself, so check the selection.
 - **Preserve Import Settings** (on by default) copies the source's importer settings to each output.
+- Previews and detection leave the import settings of a sheet as they are. A sheet that is not a PNG or
+  JPEG, or that the import resized, gets **Read/Write** only while its pixels are read.
 - Preview and extracted output reuse dynamically sized pixel buffers instead of retaining one
   permanent pool bucket for every sprite size.
 - The **Danger Zone: Reference Replacement** section points existing assets at the extracted
   sprites. Like the one in Sprite Cropper, it requires ticking
-  "I understand the risks and want to proceed." and it is not undoable.
+  "I understand the risks and want to proceed." and it is not undoable. References to a sprite are left
+  alone, with an error, when its file holds a sprite from another sheet or from another place in the
+  sheet, for example after you changed the sort mode or sliced the sheet again. Click
+  **Find Sprite Sheets** again after you slice a sheet. When files have no record of their sheet, such as
+  files from version 3.8.0 or earlier, the window lists them and asks first. Without your confirmation, for
+  example in batch mode, the references to those sprites are left alone.
 
 ---
 
@@ -1218,6 +1276,9 @@ to create a config at an explicit path outside an active asset batch. The parent
 the API refuses an occupied
 path at preflight. External writers are not locked out between that check and Unity asset creation.
 The window chooses a unique path before calling this API.
+`TryCreateConfig`, and so the window, gives the new config an output name that no other config asset or
+file uses: `MyNewAtlas`, then `MyNewAtlas 1`, and so on. Configs from the **Create** menu and copies of
+a config asset keep the name they come with, so give each one its own output name.
 Creation writes an asset file, which Unity Undo cannot fully reverse. If finalization fails after
 creation, the returned config remains at that path for inspection.
 Call
@@ -1233,9 +1294,19 @@ returns the number changed, or `-1` if any config failed. `TryGenerateAll(out ch
 whether every config was valid.
 `PackAll(target)` packs for a chosen build target. A CI check can call
 `TryFindDrift(config, differences)` and fail if it returns `false` or adds any differences. It checks
-packables and generated settings without changing the atlas. To regenerate and pack in Unity batch
+packables and generated settings without changing the atlas.
+
+Two configuration assets cannot write one atlas. When they have the same output file, every generate
+button and method refuses all of them: `Generate` and `TryGenerateAll` return `false`, the Console names
+each asset, and neither the atlas nor the assets change. `TryGenerateAll` still generates the other
+configs, and `TryFindDrift` reports the shared path as a difference. Paths that differ only in letter
+case or separators count as the same file. A config that is not an asset, for example a copy that a
+build script makes to change one setting, is not compared and updates the atlas as before.
+An output path must be under `Assets`, and no folder or file name in it can start with a dot.
+
+To regenerate and pack in Unity batch
 mode, use `-executeMethod WallstopStudios.UnityHelpers.Editor.Sprites.ScriptableSpriteAtlasGenerator.GenerateAndPackAllForBatch`.
-That command skips packing and exits with code 1 if a config has an invalid or occupied output path.
+That command skips packing and exits with code 1 if a config has an invalid, occupied or shared output path.
 Generation and packing write assets and may trigger imports; Unity Undo cannot reverse all file and
 import effects.
 

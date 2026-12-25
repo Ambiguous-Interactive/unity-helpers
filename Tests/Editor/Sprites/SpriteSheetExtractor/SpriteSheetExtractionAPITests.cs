@@ -40,6 +40,69 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             };
         }
 
+        private static SpriteSheetExtractor.SpriteSheetEntry SheetEntry(string path, Rect rect)
+        {
+            return new SpriteSheetExtractor.SpriteSheetEntry
+            {
+                _assetPath = path,
+                _isSelected = true,
+                _sprites = new List<SpriteSheetExtractor.SpriteEntryData>
+                {
+                    new()
+                    {
+                        _originalName = Path.GetFileNameWithoutExtension(path),
+                        _rect = rect,
+                        _isSelected = true,
+                    },
+                },
+            };
+        }
+
+        /// <summary>Draws one opaque block, half as wide as a cell, in the middle of every cell.</summary>
+        private static Color32[] CreateBlocks(int size, int cell)
+        {
+            Color32[] pixels = new Color32[size * size];
+            for (int y = 0; y < size; ++y)
+            {
+                for (int x = 0; x < size; ++x)
+                {
+                    int cellX = x % cell;
+                    int cellY = y % cell;
+                    bool isSprite =
+                        cell / 4 <= cellX
+                        && cellX < cell * 3 / 4
+                        && cell / 4 <= cellY
+                        && cellY < cell * 3 / 4;
+                    pixels[y * size + x] = isSprite ? new Color32(255, 80, 0, 255) : default;
+                }
+            }
+            return pixels;
+        }
+
+        private static SpriteSheetExtractionResult ExtractOne(
+            string sheet,
+            string output,
+            Rect rect,
+            bool overwrite = false,
+            bool dryRun = false
+        )
+        {
+            return SpriteSheetExtractionAPI.Extract(
+                new[] { new SpriteSheetExtractionRequest(sheet, output, rect, default, default) },
+                overwriteExisting: overwrite,
+                dryRun: dryRun
+            );
+        }
+
+        private static Rect[] FoundRects(SpriteSheetExtractor window)
+        {
+            Assert.That(window._discoveredSheets, Has.Count.EqualTo(1));
+            return window
+                ._discoveredSheets[0]
+                ._sprites.ConvertAll(sprite => sprite._rect)
+                .ToArray();
+        }
+
         private static string ToFullPath(string assetPath)
         {
             string projectRoot = Directory.GetParent(Application.dataPath).FullName;
@@ -251,6 +314,1253 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             Color32 pixel = output.GetPixels32()[0];
             Assert.That(pixel.r, Is.EqualTo(0));
             Assert.That(pixel.g, Is.EqualTo(255));
+        }
+
+        [TestCase(64)]
+        [TestCase(32)]
+        public void ShrunkOrCompressedSheetIsExtractedFromItsFile(int maxTextureSize)
+        {
+            string folder = $"{Root}/LossyImport{maxTextureSize}";
+            string sheet = $"{folder}/Sheet.png";
+            string output = $"{folder}/Sprite.png";
+            Color32[] pixels = new Color32[64 * 64];
+            for (int y = 0; y < 64; ++y)
+            {
+                for (int x = 0; x < 64; ++x)
+                {
+                    pixels[y * 64 + x] = new Color32(
+                        (byte)(x * 4),
+                        (byte)(y * 4),
+                        (byte)((x + y) % 2 * 255),
+                        255
+                    );
+                }
+            }
+            TextureImporter importer = WriteSheet(sheet, 64, 64, pixels);
+            importer.textureCompression = TextureImporterCompression.CompressedLQ;
+            importer.maxTextureSize = maxTextureSize;
+            importer.alphaIsTransparency = true;
+            importer.SaveAndReimport();
+            int half = maxTextureSize / 2;
+            float scale = 64f / maxTextureSize;
+
+            SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                new[]
+                {
+                    new SpriteSheetExtractionRequest(
+                        sheet,
+                        output,
+                        new Rect(half, 0, half, half),
+                        new Vector2(0.5f, 0.5f),
+                        new Vector4(1, 2, 3, 4)
+                    ),
+                }
+            );
+
+            Assert.That(result.Errors, Is.Empty);
+            Texture2D extracted = Track(new Texture2D(1, 1, TextureFormat.RGBA32, false));
+            Assert.That(extracted.LoadImage(File.ReadAllBytes(ToFullPath(output))), Is.True);
+            Assert.That(extracted.width, Is.EqualTo(32));
+            Assert.That(extracted.height, Is.EqualTo(32));
+            Color32[] expected = new Color32[32 * 32];
+            for (int y = 0; y < 32; ++y)
+            {
+                Array.Copy(pixels, y * 64 + 32, expected, y * 32, 32);
+            }
+            CollectionAssert.AreEqual(expected, extracted.GetPixels32());
+
+            importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            Assert.That(importer.isReadable, Is.False);
+            Assert.That(importer.maxTextureSize, Is.EqualTo(maxTextureSize));
+            TextureImporter outputImporter = AssetImporter.GetAtPath(output) as TextureImporter;
+            Assert.IsTrue(outputImporter != null);
+            Assert.That(outputImporter.isReadable, Is.False);
+            Assert.That(outputImporter.alphaIsTransparency, Is.True);
+            Assert.That(outputImporter.spriteBorder, Is.EqualTo(new Vector4(1, 2, 3, 4) * scale));
+        }
+
+        [TestCase(SpriteSheetExtractor.ExtractionMode.AlphaDetection, 64)]
+        [TestCase(SpriteSheetExtractor.ExtractionMode.AlphaDetection, 32)]
+        [TestCase(SpriteSheetExtractor.ExtractionMode.GridBased, 64)]
+        [TestCase(SpriteSheetExtractor.ExtractionMode.GridBased, 32)]
+        [TestCase(SpriteSheetExtractor.ExtractionMode.PaddedGrid, 32)]
+        public void PreviewLeavesReadWriteOff(
+            SpriteSheetExtractor.ExtractionMode mode,
+            int maxTextureSize
+        )
+        {
+            string folder = $"{Root}/{nameof(PreviewLeavesReadWriteOff)}{mode}{maxTextureSize}";
+            string sheet = CreatePattern($"{folder}/Sheet.png", 64, 64, out _);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.isReadable = false;
+            importer.maxTextureSize = maxTextureSize;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            SpriteSheetExtractor.SpriteSheetEntry entry = SheetEntry(sheet, default);
+            entry._importer = importer;
+            entry._texture = AssetDatabase.LoadAssetAtPath<Texture2D>(sheet);
+            SpriteSheetExtractor window = CreateWindow(folder, entry);
+            window._extractionMode = mode;
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Auto;
+            entry._sprites.Clear();
+
+            window.RepopulateSpritesForEntryIntoList(entry, entry._sprites);
+            window.GenerateAllPreviewTexturesInBatch(window._discoveredSheets);
+
+            Assert.That(entry._sprites, Is.Not.Empty);
+            foreach (SpriteSheetExtractor.SpriteEntryData sprite in entry._sprites)
+            {
+                Assert.IsTrue(sprite._previewTexture != null);
+            }
+            importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            Assert.That(importer.isReadable, Is.False);
+            Assert.That(
+                File.ReadAllText(ToFullPath(sheet + ".meta")),
+                Does.Contain("isReadable: 0")
+            );
+            Assert.IsTrue(entry._texture != null);
+            Assert.That(entry._texture.isReadable, Is.False);
+        }
+
+        [TestCase(SpriteSheetExtractor.ExtractionMode.AlphaDetection, 64)]
+        [TestCase(SpriteSheetExtractor.ExtractionMode.AlphaDetection, 32)]
+        [TestCase(SpriteSheetExtractor.ExtractionMode.GridBased, 64)]
+        [TestCase(SpriteSheetExtractor.ExtractionMode.GridBased, 32)]
+        [TestCase(SpriteSheetExtractor.ExtractionMode.PaddedGrid, 32)]
+        public void SpritesAreFoundWithoutReadWrite(
+            SpriteSheetExtractor.ExtractionMode mode,
+            int maxTextureSize
+        )
+        {
+            string folder =
+                $"{Root}/{nameof(SpritesAreFoundWithoutReadWrite)}{mode}{maxTextureSize}";
+            string sheet = $"{folder}/Sheet.png";
+            TextureImporter importer = WriteSheet(sheet, 64, 64, CreateBlocks(64, 32));
+            importer.maxTextureSize = maxTextureSize;
+            importer.isReadable = true;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            SpriteSheetExtractor window = CreateWindow(folder);
+            window._inputDirectories = new List<UnityEngine.Object> { window._outputDirectory };
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Auto;
+            window._extractionMode = mode;
+            window.DiscoverSpriteSheets(generatePreviews: false);
+            Rect[] expected = FoundRects(window);
+            Assert.That(expected, Is.Not.Empty);
+
+            importer.isReadable = false;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            window.DiscoverSpriteSheets(generatePreviews: false);
+            Assert.That(FoundRects(window), Is.EqualTo(expected));
+
+            window._extractionMode = SpriteSheetExtractor.ExtractionMode.FromMetadata;
+            window.DiscoverSpriteSheets(generatePreviews: false);
+            Assert.That(FoundRects(window), Has.Length.EqualTo(1));
+            window._extractionMode = mode;
+            window.RegenerateAllPreviewTextures();
+            Assert.That(FoundRects(window), Is.EqualTo(expected));
+            Assert.That(
+                File.ReadAllText(ToFullPath(sheet + ".meta")),
+                Does.Contain("isReadable: 0")
+            );
+        }
+
+        [TestCase(".tga", TextureImporterAlphaSource.FromInput)]
+        [TestCase(".png", TextureImporterAlphaSource.FromGrayScale)]
+        public void SheetThatTheImportReducedIsRefused(
+            string extension,
+            TextureImporterAlphaSource alphaSource
+        )
+        {
+            string folder = $"{Root}/{nameof(SheetThatTheImportReducedIsRefused)}{alphaSource}";
+            string sheet = CreatePattern($"{folder}/Sheet{extension}", 64, 64, out _);
+            string output = $"{folder}/Sprite.png";
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.alphaSource = alphaSource;
+            foreach (bool compressed in new[] { false, true })
+            {
+                importer.maxTextureSize = compressed ? 64 : 32;
+                importer.textureCompression = compressed
+                    ? TextureImporterCompression.Compressed
+                    : TextureImporterCompression.Uncompressed;
+                EditorUtility.SetDirty(importer);
+                importer.SaveAndReimport();
+                foreach (bool dryRun in new[] { true, false })
+                {
+                    SpriteSheetExtractionResult refused = ExtractOne(
+                        sheet,
+                        output,
+                        new Rect(0, 0, 32, 32),
+                        dryRun: dryRun
+                    );
+                    Assert.That(refused.ExtractedCount, Is.Zero);
+                    Assert.That(refused.Errors, Has.Count.EqualTo(1));
+                    Assert.That(refused.Errors[0], Does.Contain("64x64").And.Contain("Max Size"));
+                    Assert.That(File.Exists(ToFullPath(output)), Is.False);
+                }
+            }
+
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            SpriteSheetExtractionResult extracted = ExtractOne(
+                sheet,
+                output,
+                new Rect(0, 0, 32, 32)
+            );
+
+            Assert.That(extracted.Errors, Is.Empty);
+            Assert.That(extracted.ExtractedCount, Is.EqualTo(1));
+            _ = ReadPixels(output, out int width, out int height);
+            Assert.That(new[] { width, height }, Is.EqualTo(new[] { 32, 32 }));
+        }
+
+        [TestCase(true, TestName = "ChangedSheet.OtherMaxSize.Refused")]
+        [TestCase(false, TestName = "ChangedSheet.OtherPicture.Refused")]
+        public void SheetThatChangedAfterItsSpritesWereFoundIsRefused(bool changeImport)
+        {
+            string folder =
+                $"{Root}/{nameof(SheetThatChangedAfterItsSpritesWereFoundIsRefused)}{changeImport}";
+            string sheet = CreatePattern($"{folder}/A/Sheet.png", 64, 64, out _);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.maxTextureSize = 32;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            SpriteSheetExtractor window = CreateWindow(folder);
+            window._inputDirectories = new List<UnityEngine.Object>
+            {
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Object>($"{folder}/A"),
+            };
+            window._extractionMode = SpriteSheetExtractor.ExtractionMode.GridBased;
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Manual;
+            window._gridColumns = 2;
+            window._gridRows = 2;
+            window.DiscoverSpriteSheets(generatePreviews: false);
+
+            if (changeImport)
+            {
+                importer.maxTextureSize = 64;
+                EditorUtility.SetDirty(importer);
+                importer.SaveAndReimport();
+            }
+            else
+            {
+                Texture2D other = Track(new Texture2D(64, 64, TextureFormat.RGBA32, false));
+                File.WriteAllBytes(ToFullPath(sheet), other.EncodeToPNG());
+                AssetDatabase.ImportAsset(sheet, ImportAssetOptions.ForceUpdate);
+            }
+            LogAssert.Expect(LogType.Error, new Regex("changed after its sprites were found"));
+            window.ExtractSelectedSprites();
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Is.Empty);
+
+            window.DiscoverSpriteSheets(generatePreviews: false);
+            window.ExtractSelectedSprites();
+            string[] files = Directory.GetFiles(ToFullPath(folder), "*.png");
+            Assert.That(files, Has.Length.EqualTo(4));
+            _ = ReadPixels($"{folder}/Sheet_000.png", out int width, out int height);
+            Assert.That(new[] { width, height }, Is.EqualTo(new[] { 32, 32 }));
+
+            // A second run must not take the tool's own work on the sheet for a change.
+            Assert.That(AssetDatabase.DeleteAsset($"{folder}/Sheet_003.png"), Is.True);
+            window._overwriteExisting = true;
+            window.ExtractSelectedSprites();
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(4));
+        }
+
+        [TestCase(2, 0, 1, 1, TestName = "Rectangle.RightOfTheSheet.Refused")]
+        [TestCase(1, 0, 2, 1, TestName = "Rectangle.OverTheRightEdge.Refused")]
+        [TestCase(0, 1, 1, 2, TestName = "Rectangle.OverTheTopEdge.Refused")]
+        [TestCase(-1, 0, 2, 1, TestName = "Rectangle.OverTheLeftEdge.Refused")]
+        [TestCase(0, -1, 1, 2, TestName = "Rectangle.OverTheBottomEdge.Refused")]
+        public void RectangleOutsideTheTextureIsRefused(int x, int y, int width, int height)
+        {
+            SpriteSheetExtractionResult result = ExtractOne(
+                Source,
+                Output,
+                new Rect(x, y, width, height)
+            );
+
+            Assert.That(result.ExtractedCount, Is.Zero);
+            Assert.That(result.Errors, Has.Count.EqualTo(1));
+            Assert.That(result.Errors[0], Does.Contain("outside the texture"));
+            Assert.That(File.Exists(ToFullPath(Output)), Is.False);
+        }
+
+        [Test]
+        public void FilesWithoutARecordAreNotUsedWithoutConfirmation()
+        {
+            string folder = $"{Root}/{nameof(FilesWithoutARecordAreNotUsedWithoutConfirmation)}";
+            string sheet = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string unknown = CreateSheet($"{folder}/Hero_000.png", Color.green);
+            SpriteSheetExtractor window = CreateWindow(
+                folder,
+                SheetEntry(sheet, new Rect(0, 0, 2, 2))
+            );
+            SpriteRenderer user = CreateUser(Prefab, sheet);
+            window.ExtractSelectedSprites();
+
+            LogAssert.Expect(LogType.Error, new Regex($"left alone[^$]*{Regex.Escape(unknown)}"));
+            window.ReplaceSpriteReferences();
+
+            Assert.That(AssetDatabase.GetAssetPath(user.sprite), Is.EqualTo(sheet));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void AnswerDecidesWhetherFilesWithoutARecordAreUsed(bool useFiles)
+        {
+            string folder =
+                $"{Root}/{nameof(AnswerDecidesWhetherFilesWithoutARecordAreUsed)}{useFiles}";
+            string known = CreateSheet($"{folder}/Known.png", Color.red);
+            string unknown = CreateSheet($"{folder}/Unknown.png", Color.green);
+            Sprite knownSprite = AssetDatabase.LoadAssetAtPath<Sprite>(known);
+            Sprite unknownSprite = AssetDatabase.LoadAssetAtPath<Sprite>(unknown);
+            Dictionary<Sprite, Sprite> mapping = new()
+            {
+                { knownSprite, unknownSprite },
+                { unknownSprite, knownSprite },
+            };
+            SpriteSheetExtractor window = CreateWindow(folder);
+
+            LogAssert.Expect(
+                useFiles ? LogType.Warning : LogType.Error,
+                new Regex(Regex.Escape(unknown))
+            );
+            window.ApplyUnknownFilesAnswer(
+                mapping,
+                new List<Sprite> { unknownSprite },
+                new List<string> { unknown },
+                useFiles
+            );
+
+            Assert.That(mapping.ContainsKey(knownSprite), Is.True);
+            Assert.That(mapping.ContainsKey(unknownSprite), Is.EqualTo(useFiles));
+        }
+
+        [Test]
+        public void QuestionAboutFilesWithoutARecordFitsOnTheScreen()
+        {
+            List<string> files = new();
+            for (int i = 0; i < 20; ++i)
+            {
+                files.Add($"Assets/Hero_{i:D3}.png");
+            }
+
+            string question = SpriteSheetExtractor.DescribeUnknownFiles(files);
+
+            Assert.That(question, Does.Contain(files[0]).And.Contain(files[14]));
+            Assert.That(question, Does.Not.Contain(files[15]).And.Contain("5 more"));
+        }
+
+        [TestCase(true, TestName = "AutoGrid.Repaint.OtherMaxSize.NewRectangles")]
+        [TestCase(false, TestName = "AutoGrid.NewPreview.OtherPicture.NewRectangles")]
+        public void AutomaticGridIsDetectedAgainWhenTheSheetChanged(bool changeImport)
+        {
+            string folder =
+                $"{Root}/{nameof(AutomaticGridIsDetectedAgainWhenTheSheetChanged)}{changeImport}";
+            string sheet = $"{folder}/A/Sheet.png";
+            TextureImporter importer = WriteSheet(sheet, 64, 64, CreateBlocks(64, 32));
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            SpriteSheetExtractor window = CreateWindow(folder);
+            window._inputDirectories = new List<UnityEngine.Object>
+            {
+                AssetDatabase.LoadAssetAtPath<UnityEngine.Object>($"{folder}/A"),
+            };
+            window._extractionMode = SpriteSheetExtractor.ExtractionMode.GridBased;
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Auto;
+            window.DiscoverSpriteSheets(generatePreviews: false);
+            Rect[] old = FoundRects(window);
+            Assert.That(old, Has.Length.EqualTo(4));
+            SpriteSheetExtractor.SpriteSheetEntry entry = window._discoveredSheets[0];
+
+            if (changeImport)
+            {
+                importer.maxTextureSize = 32;
+                EditorUtility.SetDirty(importer);
+                importer.SaveAndReimport();
+                window.CheckAndRegenerateIfNeeded(entry);
+            }
+            else
+            {
+                WriteSheet(sheet, 64, 64, CreateBlocks(64, 16));
+                window.CheckAndRegenerateIfNeeded(entry);
+                Assert.That(FoundRects(window), Is.EqualTo(old));
+                Assert.That(entry.IsUnchangedSinceDetection(), Is.False);
+                window.SchedulePreviewRegeneration(entry);
+            }
+
+            Rect[] regenerated = FoundRects(window);
+            Assert.That(entry.IsUnchangedSinceDetection(), Is.True);
+            window.DiscoverSpriteSheets(generatePreviews: false);
+            Assert.That(regenerated, Is.EqualTo(FoundRects(window)));
+            Assert.That(regenerated, Has.Length.EqualTo(changeImport ? 4 : 16));
+            window.ExtractSelectedSprites();
+            Assert.That(
+                Directory.GetFiles(ToFullPath(folder), "*.png"),
+                Has.Length.EqualTo(regenerated.Length)
+            );
+        }
+
+        [Test]
+        public void CorrectedAutomaticGridIsUsedAgain()
+        {
+            // The detected rows cut these blocks, so the size of the blocks replaces the detected cell.
+            Color32[] pixels = new Color32[64 * 64];
+            for (int y = 0; y < 64; ++y)
+            {
+                for (int x = 0; x < 64; ++x)
+                {
+                    bool isSprite = (x + 8) % 16 < 12 && (y + 8) % 16 < 12;
+                    pixels[y * 64 + x] = isSprite ? new Color32(255, 80, 0, 255) : default;
+                }
+            }
+            SpriteSheetExtractor window = Track(
+                ScriptableObject.CreateInstance<SpriteSheetExtractor>()
+            );
+            window._gridSizeMode = SpriteSheetExtractor.GridSizeMode.Auto;
+            SpriteSheetExtractor.SpriteSheetEntry entry = SheetEntry(Source, default);
+
+            int[][] grids = new int[2][];
+            for (int i = 0; i < grids.Length; ++i)
+            {
+                window.CalculateGridDimensions(
+                    64,
+                    64,
+                    entry,
+                    pixels,
+                    out int columns,
+                    out int rows,
+                    out int cellWidth,
+                    out int cellHeight
+                );
+                grids[i] = new[] { columns, rows, cellWidth, cellHeight };
+                Assert.That(entry._lastAlgorithmDisplayText, Does.Contain("adjusted"));
+            }
+
+            Assert.That(grids[1], Is.EqualTo(grids[0]));
+        }
+
+        [TestCase(true, TestName = "SelectedSheet.ChangedAfterFind.NotReplaced")]
+        [TestCase(false, TestName = "SelectedSheet.NoSelectedSprites.NotReplaced")]
+        public void SelectedSheetThatIsNotExtractedIsNotReplaced(bool changed)
+        {
+            string folder =
+                $"{Root}/{nameof(SelectedSheetThatIsNotExtractedIsNotReplaced)}{changed}";
+            string hero = CreateSheet($"{folder}/Hero.png", Color.red);
+            string earlier = $"{folder}/Hero_000.png";
+            Assert.That(ExtractOne(hero, earlier, new Rect(0, 0, 2, 2)).Errors, Is.Empty);
+            SpriteSheetExtractor window = CreateWindow(folder);
+            window._inputDirectories = new List<UnityEngine.Object> { window._outputDirectory };
+            window._extractionMode = SpriteSheetExtractor.ExtractionMode.FromMetadata;
+            window._overwriteExisting = true;
+            window.DiscoverSpriteSheets(generatePreviews: false);
+            Assert.That(window._discoveredSheets, Has.Count.EqualTo(2));
+            if (changed)
+            {
+                Texture2D edited = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
+                File.WriteAllBytes(
+                    ToFullPath(earlier),
+                    SpriteOutputSource.KeepStamp(edited.EncodeToPNG(), earlier)
+                );
+                AssetDatabase.ImportAsset(earlier, ImportAssetOptions.ForceUpdate);
+                LogAssert.Expect(
+                    LogType.Error,
+                    new Regex($"{Regex.Escape(earlier)}.*changed after its sprites were found")
+                );
+            }
+            else
+            {
+                foreach (SpriteSheetExtractor.SpriteSheetEntry entry in window._discoveredSheets)
+                {
+                    if (string.Equals(entry._assetPath, earlier, StringComparison.Ordinal))
+                    {
+                        entry._sprites.ForEach(sprite => sprite._isSelected = false);
+                    }
+                }
+            }
+            byte[] kept = File.ReadAllBytes(ToFullPath(earlier));
+
+            LogAssert.Expect(LogType.Error, new Regex($"{Regex.Escape(earlier)}.*is a sheet"));
+            window.ExtractSelectedSprites();
+
+            Assert.That(File.ReadAllBytes(ToFullPath(earlier)), Is.EqualTo(kept));
+        }
+
+        [Test]
+        public void SheetFileThatShrankWithoutAnImportIsRefused()
+        {
+            string folder = $"{Root}/{nameof(SheetFileThatShrankWithoutAnImportIsRefused)}";
+            string sheet = CreatePattern($"{folder}/Sheet.tga", 16, 16, out _);
+            string output = $"{folder}/Sprite.png";
+            TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(sheet);
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            Assert.That(importer.isReadable, Is.False);
+            Texture2D smaller = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
+            File.WriteAllBytes(ToFullPath(sheet), smaller.EncodeToTGA());
+
+            SpriteSheetExtractionResult result = ExtractOne(sheet, output, new Rect(8, 8, 8, 8));
+
+            Assert.That(result.ExtractedCount, Is.Zero);
+            Assert.That(result.Errors, Has.Count.EqualTo(1));
+            Assert.That(result.Errors[0], Does.Contain("changed after its import"));
+            Assert.That(File.Exists(ToFullPath(output)), Is.False);
+            Assert.That(importer.isReadable, Is.False);
+        }
+
+        [Test]
+        public void VerificationAcceptsOnlyTheSpriteOfTheRequest()
+        {
+            string folder = $"{Root}/{nameof(VerificationAcceptsOnlyTheSpriteOfTheRequest)}";
+            string sheet = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string otherSheet = CreateSheet($"{folder}/B/Hero.png", Color.blue);
+            string unknown = CreateSheet($"{folder}/Unknown.png", Color.green);
+            string output = $"{folder}/Hero_000.png";
+            Rect rect = new(0, 0, 1, 1);
+            Assert.That(ExtractOne(sheet, output, rect).Errors, Is.Empty);
+
+            (string source, string file, Rect rect, string expected)[] cases =
+            {
+                (sheet, output, rect, null),
+                (sheet, output, new Rect(1, 1, 1, 1), "holds another sprite"),
+                (otherSheet, output, rect, sheet),
+                (sheet, unknown, rect, "nothing shows"),
+                (sheet, $"{folder}/Missing.png", rect, "does not exist"),
+            };
+            foreach ((string source, string file, Rect part, string expected) in cases)
+            {
+                bool verified = SpriteSheetExtractionAPI.TryVerifyOutput(
+                    new SpriteSheetExtractionRequest(source, file, part, default, default),
+                    out string error
+                );
+
+                Assert.That(verified, Is.EqualTo(expected == null), error);
+                if (expected == null)
+                {
+                    Assert.IsTrue(error == null, error);
+                }
+                else
+                {
+                    Assert.That(error, Does.Contain(expected));
+                }
+            }
+        }
+
+        [Test]
+        public void OverwriteWarnsWhenAFileGetsAnotherPartOfItsSheet()
+        {
+            Rect first = new(0, 0, 1, 1);
+            Rect second = new(1, 1, 1, 1);
+            Assert.That(ExtractOne(Source, Output, first).Warnings, Is.Empty);
+            Assert.That(ExtractOne(Source, Output, first, overwrite: true).Warnings, Is.Empty);
+
+            SpriteSheetExtractionResult moved = ExtractOne(Source, Output, second, overwrite: true);
+
+            Assert.That(moved.Errors, Is.Empty);
+            Assert.That(moved.ExtractedCount, Is.EqualTo(1));
+            Assert.That(moved.Warnings, Has.Count.EqualTo(1));
+            Assert.That(moved.Warnings[0], Does.Contain(Output).And.Contain(Source));
+            Assert.That(ExtractOne(Source, Output, second, overwrite: true).Warnings, Is.Empty);
+        }
+
+        [Test]
+        public void OtherMaxSizeStillFindsTheSameSprite()
+        {
+            string folder = $"{Root}/{nameof(OtherMaxSizeStillFindsTheSameSprite)}";
+            string sheet = CreatePattern($"{folder}/A/Sheet.png", 64, 64, out _);
+            string output = $"{folder}/Sheet_000.png";
+            Assert.That(ExtractOne(sheet, output, new Rect(32, 0, 32, 64)).Errors, Is.Empty);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.maxTextureSize = 32;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+
+            Assert.That(
+                SpriteSheetExtractionAPI.TryVerifyOutput(
+                    new SpriteSheetExtractionRequest(
+                        sheet,
+                        output,
+                        new Rect(16, 0, 16, 32),
+                        default,
+                        default
+                    ),
+                    out string error
+                ),
+                Is.True,
+                error
+            );
+            SpriteSheetExtractionResult replaced = ExtractOne(
+                sheet,
+                output,
+                new Rect(16, 0, 16, 32),
+                overwrite: true
+            );
+            Assert.That(replaced.Errors, Is.Empty);
+            Assert.That(replaced.Warnings, Is.Empty);
+        }
+
+        [TestCase(false, TestName = "EditedInPlace.Resized.KeepsItsSheet")]
+        [TestCase(true, TestName = "EditedInPlace.Cropped.KeepsItsSheet")]
+        public void ExtractedSpriteThatIsEditedInPlaceKeepsItsSheet(bool crop)
+        {
+            string folder =
+                $"{Root}/{nameof(ExtractedSpriteThatIsEditedInPlaceKeepsItsSheet)}{crop}";
+            string sheet = $"{folder}/A/Sheet.png";
+            Color32[] pixels = new Color32[16 * 16];
+            pixels[8 * 16 + 8] = new Color32(255, 0, 0, 255);
+            TextureImporter importer = WriteSheet(sheet, 16, 16, pixels);
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            string output = $"{folder}/Sprite.png";
+            Rect rect = new(0, 0, 16, 16);
+            Assert.That(ExtractOne(sheet, output, rect).Errors, Is.Empty);
+            // The record of the editor session stays with the old path, so only the stamp is left.
+            string moved = $"{folder}/Moved.png";
+            Assert.That(AssetDatabase.MoveAsset(output, moved), Is.Empty);
+            byte[] extracted = File.ReadAllBytes(ToFullPath(moved));
+
+            if (crop)
+            {
+                SpriteCropperAPI.CropResult cropped = SpriteCropperAPI.Crop(
+                    moved,
+                    new SpriteCropperAPI.CropOptions { OverwriteOriginals = true }
+                );
+                Assert.That(
+                    cropped.Status,
+                    Is.EqualTo(SpriteCropperAPI.CropStatus.Success),
+                    cropped.Error
+                );
+            }
+            else
+            {
+                Assert.That(
+                    TextureResizerAPI.TryResizeTextures(
+                        new[] { AssetDatabase.LoadAssetAtPath<Texture2D>(moved) },
+                        null,
+                        1,
+                        TextureResizerWizard.ResizeAlgorithm.Point,
+                        1,
+                        1f,
+                        1f,
+                        null,
+                        false
+                    ),
+                    Is.True
+                );
+            }
+
+            Assert.That(File.ReadAllBytes(ToFullPath(moved)), Is.Not.EqualTo(extracted));
+            Assert.That(
+                SpriteSheetExtractionAPI.TryVerifyOutput(
+                    new SpriteSheetExtractionRequest(sheet, moved, rect, default, default),
+                    out string error
+                ),
+                Is.True,
+                error
+            );
+        }
+
+        [TestCase(TextureImporterType.Sprite, 100, 60, TestName = "ResizedSheet.Shrunk.WholeFile")]
+        [TestCase(TextureImporterType.Default, 56, 20, TestName = "ResizedSheet.Default.WholeFile")]
+        public void ResizedSheetWithOtherProportionsIsExtractedFromItsFile(
+            TextureImporterType textureType,
+            int width,
+            int height
+        )
+        {
+            string folder =
+                $"{Root}/{nameof(ResizedSheetWithOtherProportionsIsExtractedFromItsFile)}{textureType}";
+            string sheet = CreatePattern(
+                $"{folder}/Sheet.png",
+                width,
+                height,
+                out Color32[] pixels
+            );
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = textureType;
+            importer.maxTextureSize = 64;
+            importer.npotScale =
+                textureType == TextureImporterType.Default
+                    ? TextureImporterNPOTScale.ToNearest
+                    : TextureImporterNPOTScale.None;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(sheet);
+            Assert.IsTrue(imported != null);
+            int importedWidth = imported.width;
+            int importedHeight = imported.height;
+            Assert.That(importedWidth, Is.EqualTo(64));
+            Assert.That(importedHeight, Is.Not.EqualTo(height));
+            int split = importedWidth / 2;
+            string left = $"{folder}/Left.png";
+            string right = $"{folder}/Right.png";
+
+            SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                new[]
+                {
+                    new SpriteSheetExtractionRequest(
+                        sheet,
+                        left,
+                        new Rect(0, 0, split, importedHeight),
+                        default,
+                        default
+                    ),
+                    new SpriteSheetExtractionRequest(
+                        sheet,
+                        right,
+                        new Rect(split, 0, importedWidth - split, importedHeight),
+                        default,
+                        default
+                    ),
+                }
+            );
+
+            Assert.That(result.Errors, Is.Empty);
+            Color32[] leftPixels = ReadPixels(left, out int leftWidth, out int leftHeight);
+            Color32[] rightPixels = ReadPixels(right, out int rightWidth, out int rightHeight);
+            Assert.That(leftWidth + rightWidth, Is.EqualTo(width));
+            Assert.That(leftHeight, Is.EqualTo(height));
+            Assert.That(rightHeight, Is.EqualTo(height));
+            Color32[] joined = new Color32[width * height];
+            for (int y = 0; y < height; ++y)
+            {
+                Array.Copy(leftPixels, y * leftWidth, joined, y * width, leftWidth);
+                Array.Copy(rightPixels, y * rightWidth, joined, y * width + leftWidth, rightWidth);
+            }
+            CollectionAssert.AreEqual(pixels, joined);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ExtractedSpriteKeepsTheGammaOfItsSheet(bool ignorePngGamma)
+        {
+            const int HeaderEnd = 33;
+            byte[] gamma = Convert.FromBase64String("AAAABGdBTUEAAYagMeiWXw==");
+            string folder =
+                $"{Root}/{nameof(ExtractedSpriteKeepsTheGammaOfItsSheet)}{ignorePngGamma}";
+            string output = $"{folder}/Sprite.png";
+            string sheet = CreatePattern($"{folder}/Sheet.png", 64, 64, out Color32[] pixels);
+            List<byte> withGamma = new(File.ReadAllBytes(ToFullPath(sheet)));
+            withGamma.InsertRange(HeaderEnd, gamma);
+            File.WriteAllBytes(ToFullPath(sheet), withGamma.ToArray());
+            AssetDatabase.ImportAsset(sheet, ImportAssetOptions.ForceSynchronousImport);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.ignorePngGamma = ignorePngGamma;
+            importer.maxTextureSize = 32;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+
+            SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                new[]
+                {
+                    new SpriteSheetExtractionRequest(
+                        sheet,
+                        output,
+                        new Rect(0, 0, 32, 32),
+                        default,
+                        default
+                    ),
+                }
+            );
+
+            Assert.That(result.Errors, Is.Empty);
+            string written = BitConverter.ToString(File.ReadAllBytes(ToFullPath(output)));
+            Assert.That(written, Does.Contain(BitConverter.ToString(gamma)));
+            CollectionAssert.AreEqual(pixels, ReadPixels(output, out _, out _));
+            TextureImporter outputImporter = AssetImporter.GetAtPath(output) as TextureImporter;
+            Assert.IsTrue(outputImporter != null);
+            Assert.That(outputImporter.ignorePngGamma, Is.EqualTo(ignorePngGamma));
+        }
+
+        [TestCase(false, "could not be decoded")]
+        [TestCase(true, "changed size")]
+        public void SheetFileThatDoesNotMatchItsImportIsAnError(bool otherSize, string expected)
+        {
+            string folder =
+                $"{Root}/{nameof(SheetFileThatDoesNotMatchItsImportIsAnError)}{otherSize}";
+            string output = $"{folder}/Sprite.png";
+            string secondOutput = $"{folder}/Second.png";
+            string sheet = CreatePattern($"{folder}/Sheet.png", 64, 64, out _);
+            string other = CreatePattern($"{folder}/Other.png", 48, 48, out _);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.maxTextureSize = 32;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            byte[] original = File.ReadAllBytes(ToFullPath(sheet));
+            Rect rect = new(0, 0, 8, 8);
+            try
+            {
+                File.WriteAllBytes(
+                    ToFullPath(sheet),
+                    otherSize ? File.ReadAllBytes(ToFullPath(other)) : new byte[] { 1, 2, 3 }
+                );
+
+                SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                    new[]
+                    {
+                        new SpriteSheetExtractionRequest(sheet, output, rect, default, default),
+                        new SpriteSheetExtractionRequest(
+                            sheet,
+                            secondOutput,
+                            rect,
+                            default,
+                            default
+                        ),
+                    }
+                );
+
+                Assert.That(result.ExtractedCount, Is.Zero);
+                Assert.That(result.Errors, Has.Count.EqualTo(2));
+                foreach (string error in result.Errors)
+                {
+                    Assert.That(error, Does.Contain(sheet).And.Contain(expected));
+                }
+                Assert.That(File.Exists(ToFullPath(output)), Is.False);
+                Assert.That(File.Exists(ToFullPath(secondOutput)), Is.False);
+            }
+            finally
+            {
+                File.WriteAllBytes(ToFullPath(sheet), original);
+            }
+        }
+
+        [TestCase("/", "Hero_000.png", false, false, TestName = "SelectedSheet.SamePath.Kept")]
+        [TestCase("/", "Hero_000.png", true, false, TestName = "SelectedSheet.LaterSource.Kept")]
+        [TestCase("/", "Hero_000.png", false, true, TestName = "SelectedSheet.NoOverwrite.Kept")]
+        [TestCase("//", "Hero_000.png", false, false, TestName = "SelectedSheet.DoubleSlash.Kept")]
+        [TestCase("/A/../", "Hero_000.png", false, false, TestName = "SelectedSheet.Dots.Kept")]
+        [TestCase("\\", "Hero_000.png", false, false, TestName = "SelectedSheet.Backslash.Kept")]
+        [TestCase("/", "hero_000.PNG", false, false, TestName = "SelectedSheet.OtherCase.Kept")]
+        public void NoRequestWritesOverASelectedSheet(
+            string separator,
+            string firstName,
+            bool reversed,
+            bool skipExisting
+        )
+        {
+            string folder = $"{Root}/{nameof(NoRequestWritesOverASelectedSheet)}";
+            string first = CreateSheet($"{folder}/Hero_000.png", Color.red);
+            string second = CreateSheet($"{folder}/Hero_001.png", Color.blue);
+            byte[] firstBytes = File.ReadAllBytes(ToFullPath(first));
+            byte[] secondBytes = File.ReadAllBytes(ToFullPath(second));
+            Rect rect = new(0, 0, 1, 1);
+            // The first sheet's own requests are invalid, so only its path can protect the file.
+            List<SpriteSheetExtractionRequest> requests = new()
+            {
+                new(folder + separator + firstName, first, default, Vector2.zero, Vector4.zero),
+                null,
+                new(second, first, rect, Vector2.zero, Vector4.zero),
+                new(second, second, rect, Vector2.zero, Vector4.zero),
+                new(second, $"{folder}//Hero_001.png", rect, Vector2.zero, Vector4.zero),
+            };
+            if (reversed)
+            {
+                requests.Reverse();
+            }
+
+            SpriteSheetExtractionResult preview = SpriteSheetExtractionAPI.Extract(
+                requests,
+                overwriteExisting: !skipExisting,
+                dryRun: true
+            );
+            SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                requests,
+                overwriteExisting: !skipExisting
+            );
+
+            Assert.That(File.ReadAllBytes(ToFullPath(first)), Is.EqualTo(firstBytes));
+            Assert.That(File.ReadAllBytes(ToFullPath(second)), Is.EqualTo(secondBytes));
+            Assert.That(result.ExtractedCount, Is.Zero);
+            Assert.That(result.SkippedCount, Is.Zero);
+            Assert.That(result.Errors, Has.Count.EqualTo(requests.Count));
+            Assert.That(preview.ExtractedCount, Is.Zero);
+            Assert.That(preview.Errors, Is.EqualTo(result.Errors));
+        }
+
+        [Test]
+        public void SheetAddedByTheProgressCallbackIsNotExtracted()
+        {
+            string folder = $"{Root}/{nameof(SheetAddedByTheProgressCallbackIsNotExtracted)}";
+            string sheet = CreateSheet($"{folder}/Hero_000.png", Color.red);
+            byte[] sheetBytes = File.ReadAllBytes(ToFullPath(sheet));
+            List<SpriteSheetExtractionRequest> requests = Requests();
+
+            SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                requests,
+                overwriteExisting: true,
+                cancelRequested: (_, _) =>
+                {
+                    if (requests.Count == 1)
+                    {
+                        requests.Add(
+                            new(Source, sheet, new Rect(0, 0, 1, 1), Vector2.zero, Vector4.zero)
+                        );
+                    }
+                    return false;
+                }
+            );
+
+            Assert.That(result.Errors, Is.Empty);
+            Assert.That(result.ExtractedCount, Is.EqualTo(1));
+            Assert.That(File.ReadAllBytes(ToFullPath(sheet)), Is.EqualTo(sheetBytes));
+        }
+
+        [TestCase("Hero_000.png", false)]
+        [TestCase("Hero_000.png", true)]
+        [TestCase("hero_000.png", true)]
+        public void SheetsThatShareAnOutputKeepTheFirstSprite(string secondOutput, bool overwrite)
+        {
+            string folder = $"{Root}/SharedOutput{(int)secondOutput[0]}{overwrite}";
+            string first = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string second = CreateSheet($"{folder}/B/Hero.png", Color.blue);
+            string output = $"{folder}/Hero_000.png";
+            Rect rect = new(0, 0, 1, 1);
+            SpriteSheetExtractionRequest[] requests =
+            {
+                new(first, output, rect, Vector2.zero, Vector4.zero),
+                new(first, output, rect, Vector2.zero, Vector4.zero),
+                new(second, $"{folder}/{secondOutput}", rect, Vector2.zero, Vector4.zero),
+            };
+
+            SpriteSheetExtractionResult preview = SpriteSheetExtractionAPI.Extract(
+                requests,
+                overwrite,
+                dryRun: true
+            );
+            SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                requests,
+                overwrite
+            );
+
+            Assert.That(preview.Errors, Is.EqualTo(result.Errors));
+            Assert.That(result.Errors, Has.Count.EqualTo(1));
+            Assert.That(result.Errors[0], Does.Contain(first).And.Contain(second));
+            Assert.That(result.ExtractedCount, Is.EqualTo(overwrite ? 2 : 1));
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(1));
+            Assert.That(ReadFirstPixel(output), Is.EqualTo(new Color32(255, 0, 0, 255)));
+        }
+
+        [Test]
+        public void WindowKeepsReferencesToASheetWithTheSameFileName()
+        {
+            string folder = $"{Root}/{nameof(WindowKeepsReferencesToASheetWithTheSameFileName)}";
+            string first = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string second = CreateSheet($"{folder}/B/Hero.png", Color.blue);
+            Rect rect = new(0, 0, 2, 2);
+            SpriteSheetExtractor window = CreateWindow(
+                folder,
+                SheetEntry(first, rect),
+                SheetEntry(second, rect)
+            );
+            window._overwriteExisting = true;
+            SpriteRenderer firstUser = CreateUser(Prefab, first);
+            SpriteRenderer secondUser = CreateUser(SecondPrefab, second);
+
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex($"{Regex.Escape(second)}.*was not extracted.*{Regex.Escape(first)}")
+            );
+            window.ExtractSelectedSprites();
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex($"{Regex.Escape(second)}.*were left alone.*{Regex.Escape(first)}")
+            );
+            window.ReplaceSpriteReferences();
+
+            string output = $"{folder}/Hero_000.png";
+            Assert.That(ReadFirstPixel(output), Is.EqualTo(new Color32(255, 0, 0, 255)));
+            Assert.That(AssetDatabase.GetAssetPath(firstUser.sprite), Is.EqualTo(output));
+            Assert.That(AssetDatabase.GetAssetPath(secondUser.sprite), Is.EqualTo(second));
+        }
+
+        [Test]
+        public void WindowKeepsReferencesWhenAnOutputCanComeFromTwoSheets()
+        {
+            string folder =
+                $"{Root}/{nameof(WindowKeepsReferencesWhenAnOutputCanComeFromTwoSheets)}";
+            string first = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string second = CreateSheet($"{folder}/B/Hero.png", Color.blue);
+            _ = CreateSheet($"{folder}/Hero_000.png", Color.green);
+            Rect rect = new(0, 0, 2, 2);
+            SpriteSheetExtractor window = CreateWindow(
+                folder,
+                SheetEntry(first, rect),
+                SheetEntry(second, rect)
+            );
+            SpriteRenderer firstUser = CreateUser(Prefab, first);
+            SpriteRenderer secondUser = CreateUser(SecondPrefab, second);
+
+            LogAssert.Expect(LogType.Error, new Regex("can come from either"));
+            window.ReplaceSpriteReferences();
+
+            Assert.That(AssetDatabase.GetAssetPath(firstUser.sprite), Is.EqualTo(first));
+            Assert.That(AssetDatabase.GetAssetPath(secondUser.sprite), Is.EqualTo(second));
+        }
+
+        [Test]
+        public void WindowKeepsReferencesWhenTheOutputHoldsAnotherPartOfTheSheet()
+        {
+            string folder =
+                $"{Root}/{nameof(WindowKeepsReferencesWhenTheOutputHoldsAnotherPartOfTheSheet)}";
+            string sheet = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            CreateWindow(folder, SheetEntry(sheet, new Rect(0, 0, 1, 1))).ExtractSelectedSprites();
+            SpriteSheetExtractor window = CreateWindow(
+                folder,
+                SheetEntry(sheet, new Rect(0, 0, 2, 2))
+            );
+            SpriteRenderer user = CreateUser(Prefab, sheet);
+
+            LogAssert.Expect(LogType.Error, new Regex("holds another sprite from"));
+            window.ReplaceSpriteReferences();
+
+            Assert.That(AssetDatabase.GetAssetPath(user.sprite), Is.EqualTo(sheet));
+        }
+
+        [Test]
+        public void WindowKeepsReferencesToASheetThatWasSlicedAgain()
+        {
+            string folder = $"{Root}/{nameof(WindowKeepsReferencesToASheetThatWasSlicedAgain)}";
+            string sheet = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            // The sprite covers the whole sheet now, so the window still holds the old slice.
+            SpriteSheetExtractor window = CreateWindow(
+                folder,
+                SheetEntry(sheet, new Rect(0, 0, 1, 1))
+            );
+            window.ExtractSelectedSprites();
+            SpriteRenderer user = CreateUser(Prefab, sheet);
+
+            LogAssert.Expect(LogType.Error, new Regex("sliced again"));
+            window.ReplaceSpriteReferences();
+
+            Assert.That(AssetDatabase.GetAssetPath(user.sprite), Is.EqualTo(sheet));
+        }
+
+        [TestCase(false, false)]
+        [TestCase(false, true)]
+        [TestCase(true, false)]
+        [TestCase(true, true)]
+        public void WindowNeverMixesTwoSheetsInOneSeries(bool overwrite, bool separateRuns)
+        {
+            string folder =
+                $"{Root}/{nameof(WindowNeverMixesTwoSheetsInOneSeries)}{overwrite}{separateRuns}";
+            string shorter = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string longer = CreateSheet($"{folder}/B/Hero.png", Color.blue);
+            Rect rect = new(0, 0, 1, 1);
+            SpriteSheetExtractor.SpriteSheetEntry shorterEntry = SheetEntry(shorter, rect);
+            SpriteSheetExtractor.SpriteSheetEntry longerEntry = SheetEntry(longer, rect);
+            longerEntry._sprites.AddRange(SheetEntry(longer, new Rect(1, 0, 1, 1))._sprites);
+            longerEntry._sprites.AddRange(SheetEntry(longer, new Rect(1, 1, 1, 1))._sprites);
+
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex($"{Regex.Escape(longer)}.*was not extracted.*{Regex.Escape(shorter)}")
+            );
+            if (separateRuns)
+            {
+                CreateWindow(folder, shorterEntry).ExtractSelectedSprites();
+                SpriteSheetExtractor secondWindow = CreateWindow(folder, longerEntry);
+                secondWindow._overwriteExisting = overwrite;
+                secondWindow.ExtractSelectedSprites();
+            }
+            else
+            {
+                SpriteSheetExtractor window = CreateWindow(folder, shorterEntry, longerEntry);
+                window._overwriteExisting = overwrite;
+                window.ExtractSelectedSprites();
+            }
+
+            string output = $"{folder}/Hero_000.png";
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(1));
+            Assert.That(ReadFirstPixel(output), Is.EqualTo(new Color32(255, 0, 0, 255)));
+        }
+
+        [TestCase(false, 1, TestName = "UnknownFiles.Overwrite.SheetRefused")]
+        [TestCase(true, 1, TestName = "UnknownFiles.AddToThem.SheetRefused")]
+        [TestCase(true, 0, TestName = "UnknownFiles.NothingToAdd.Skipped")]
+        public void WindowKeepsFilesThatItCannotIdentify(bool skipExisting, int missingFiles)
+        {
+            string folder =
+                $"{Root}/{nameof(WindowKeepsFilesThatItCannotIdentify)}{skipExisting}{missingFiles}";
+            string sheet = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string unknown = CreateSheet($"{folder}/Hero_000.png", Color.green);
+            byte[] unknownBytes = File.ReadAllBytes(ToFullPath(unknown));
+            SpriteSheetExtractor.SpriteSheetEntry entry = SheetEntry(sheet, new Rect(0, 0, 1, 1));
+            for (int i = 0; i < missingFiles; ++i)
+            {
+                entry._sprites.AddRange(SheetEntry(sheet, new Rect(1, 1, 1, 1))._sprites);
+            }
+            SpriteSheetExtractor window = CreateWindow(folder, entry);
+            window._overwriteExisting = !skipExisting;
+
+            if (!skipExisting || 0 < missingFiles)
+            {
+                LogAssert.Expect(LogType.Error, new Regex("nothing shows that this file came"));
+            }
+            window.ExtractSelectedSprites();
+
+            Assert.That(File.ReadAllBytes(ToFullPath(unknown)), Is.EqualTo(unknownBytes));
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(1));
+        }
+
+        [Test]
+        public void OverwriteReplacesOnlySpritesOfTheSameSheet()
+        {
+            string folder = $"{Root}/{nameof(OverwriteReplacesOnlySpritesOfTheSameSheet)}";
+            string first = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string second = CreateSheet($"{folder}/B/Hero.png", Color.blue);
+            string output = $"{folder}/Hero_000.png";
+            string unknown = CreateSheet($"{folder}/Hero_001.png", Color.green);
+            Rect rect = new(0, 0, 1, 1);
+            SpriteSheetExtractionResult extracted = SpriteSheetExtractionAPI.Extract(
+                new[] { new SpriteSheetExtractionRequest(first, output, rect, default, default) }
+            );
+            Assert.That(extracted.Errors, Is.Empty);
+            // The editor's own record is gone after a restart, and then only the stamp in the file is left.
+            string restored = $"{folder}/Hero_002.png";
+            Assert.That(AssetDatabase.MoveAsset(output, restored), Is.Empty);
+            Dictionary<string, byte[]> before = new()
+            {
+                { restored, File.ReadAllBytes(ToFullPath(restored)) },
+                { unknown, File.ReadAllBytes(ToFullPath(unknown)) },
+            };
+
+            SpriteSheetExtractionResult refused = SpriteSheetExtractionAPI.Extract(
+                new[]
+                {
+                    new SpriteSheetExtractionRequest(second, restored, rect, default, default),
+                    new SpriteSheetExtractionRequest(first, unknown, rect, default, default),
+                },
+                overwriteExisting: true
+            );
+
+            Assert.That(refused.ExtractedCount, Is.Zero);
+            Assert.That(refused.Errors, Has.Count.EqualTo(2));
+            Assert.That(refused.Errors[0], Does.Contain(restored).And.Contain(first));
+            Assert.That(refused.Errors[1], Does.Contain(unknown).And.Contain("nothing shows"));
+            foreach (KeyValuePair<string, byte[]> file in before)
+            {
+                Assert.That(File.ReadAllBytes(ToFullPath(file.Key)), Is.EqualTo(file.Value));
+            }
+
+            CreateSheet(first, Color.white);
+            SpriteSheetExtractionResult replaced = SpriteSheetExtractionAPI.Extract(
+                new[] { new SpriteSheetExtractionRequest(first, restored, rect, default, default) },
+                overwriteExisting: true
+            );
+            Assert.That(replaced.Errors, Is.Empty);
+            Assert.That(replaced.ExtractedCount, Is.EqualTo(1));
+            Assert.That(ReadFirstPixel(restored), Is.EqualTo(new Color32(255, 255, 255, 255)));
+        }
+
+        [Test]
+        public void OverwriteKeepsAFileThatTookThePlaceOfAnExtractedSprite()
+        {
+            SpriteSheetExtractionResult extracted = SpriteSheetExtractionAPI.Extract(Requests());
+            Assert.That(extracted.Errors, Is.Empty);
+            Assert.That(AssetDatabase.DeleteAsset(Output), Is.True);
+            string folder =
+                $"{Root}/{nameof(OverwriteKeepsAFileThatTookThePlaceOfAnExtractedSprite)}";
+            string mine = CreateSheet($"{folder}/Mine.png", Color.green);
+            Assert.That(AssetDatabase.MoveAsset(mine, Output), Is.Empty);
+            byte[] ownArt = File.ReadAllBytes(ToFullPath(Output));
+
+            SpriteSheetExtractionResult refused = SpriteSheetExtractionAPI.Extract(
+                Requests(),
+                overwriteExisting: true
+            );
+
+            Assert.That(refused.ExtractedCount, Is.Zero);
+            Assert.That(refused.Errors, Has.Count.EqualTo(1));
+            Assert.That(File.ReadAllBytes(ToFullPath(Output)), Is.EqualTo(ownArt));
+        }
+
+        [Test]
+        public void OverwriteKeepsAPictureThatAnotherProgramSavedOverAnExtractedSprite()
+        {
+            Assert.That(SpriteSheetExtractionAPI.Extract(Requests()).Errors, Is.Empty);
+            // The editor still has its record of this path, but the picture lost its stamp.
+            CreateSheet(Output, Color.green);
+            byte[] ownArt = File.ReadAllBytes(ToFullPath(Output));
+
+            SpriteSheetExtractionResult refused = SpriteSheetExtractionAPI.Extract(
+                Requests(),
+                overwriteExisting: true
+            );
+
+            Assert.That(refused.ExtractedCount, Is.Zero);
+            Assert.That(refused.Errors, Has.Count.EqualTo(1));
+            Assert.That(refused.Errors[0], Does.Contain("nothing shows"));
+            Assert.That(File.ReadAllBytes(ToFullPath(Output)), Is.EqualTo(ownArt));
+        }
+
+        [Test]
+        public void WindowDoesNotAddToANumberedSeriesThatItCannotIdentify()
+        {
+            string folder =
+                $"{Root}/{nameof(WindowDoesNotAddToANumberedSeriesThatItCannotIdentify)}";
+            string sheet = CreateSheet($"{folder}/A/Hero.png", Color.red);
+            string unknown = CreateSheet($"{folder}/Hero_005.png", Color.green);
+            SpriteSheetExtractor window = CreateWindow(
+                folder,
+                SheetEntry(sheet, new Rect(0, 0, 1, 1))
+            );
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(unknown)));
+
+            window.ExtractSelectedSprites();
+
+            Assert.That(Directory.GetFiles(ToFullPath(folder), "*.png"), Has.Length.EqualTo(1));
+        }
+
+        [Test]
+        public void SheetThatIsResizedBetweenRequestsIsReadAgain()
+        {
+            string folder = $"{Root}/{nameof(SheetThatIsResizedBetweenRequestsIsReadAgain)}";
+            string sheet = CreatePattern($"{folder}/Sheet.png", 64, 64, out _);
+            TextureImporter importer = AssetImporter.GetAtPath(sheet) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.maxTextureSize = 32;
+            importer.SaveAndReimport();
+            string firstOutput = $"{folder}/First.png";
+            string secondOutput = $"{folder}/Second.png";
+            Rect rect = new(0, 0, 16, 16);
+
+            SpriteSheetExtractionResult result = SpriteSheetExtractionAPI.Extract(
+                new[]
+                {
+                    new SpriteSheetExtractionRequest(sheet, firstOutput, rect, default, default),
+                    new SpriteSheetExtractionRequest(sheet, secondOutput, rect, default, default),
+                },
+                cancelRequested: (index, _) =>
+                {
+                    if (index == 1)
+                    {
+                        importer.maxTextureSize = 64;
+                        importer.SaveAndReimport();
+                    }
+                    return false;
+                }
+            );
+
+            Assert.That(result.Errors, Is.Empty);
+            _ = ReadPixels(firstOutput, out int firstWidth, out _);
+            _ = ReadPixels(secondOutput, out int secondWidth, out _);
+            Assert.That(firstWidth, Is.EqualTo(32));
+            Assert.That(secondWidth, Is.EqualTo(16));
         }
 
         [Test]
@@ -868,6 +2178,104 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
 
             Assert.That(result.Errors, Is.Not.Empty);
             Assert.That(result.ModifiedAssets, Is.Zero);
+        }
+
+        private string CreateSheet(string path, Color32 color)
+        {
+            TextureImporter importer = WriteSheet(path, 2, 2, new[] { color, color, color, color });
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            return path;
+        }
+
+        private string CreatePattern(string path, int width, int height, out Color32[] pixels)
+        {
+            pixels = new Color32[width * height];
+            for (int y = 0; y < height; ++y)
+            {
+                for (int x = 0; x < width; ++x)
+                {
+                    pixels[y * width + x] = new Color32((byte)(x * 2), (byte)(y * 2), 90, 255);
+                }
+            }
+            _ = WriteSheet(path, width, height, pixels);
+            return path;
+        }
+
+        private Color32[] ReadPixels(string path, out int width, out int height)
+        {
+            Texture2D texture = Track(new Texture2D(1, 1, TextureFormat.RGBA32, false));
+            bool legacyGamma = ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior;
+            try
+            {
+                ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior = false;
+                Assert.That(texture.LoadImage(File.ReadAllBytes(ToFullPath(path))), Is.True);
+            }
+            finally
+            {
+                ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior = legacyGamma;
+            }
+            width = texture.width;
+            height = texture.height;
+            return texture.GetPixels32();
+        }
+
+        private TextureImporter WriteSheet(string path, int width, int height, Color32[] pixels)
+        {
+            EnsureFolderStatic(Path.GetDirectoryName(path));
+            Texture2D texture = Track(new Texture2D(width, height, TextureFormat.RGBA32, false));
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            File.WriteAllBytes(
+                ToFullPath(path),
+                path.EndsWith(".tga", StringComparison.Ordinal)
+                    ? texture.EncodeToTGA()
+                    : texture.EncodeToPNG()
+            );
+            AssetDatabase.ImportAsset(
+                path,
+                ImportAssetOptions.ForceSynchronousImport | ImportAssetOptions.ForceUpdate
+            );
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            return importer;
+        }
+
+        private SpriteSheetExtractor CreateWindow(
+            string outputFolder,
+            params SpriteSheetExtractor.SpriteSheetEntry[] sheets
+        )
+        {
+            SpriteSheetExtractor window = Track(
+                ScriptableObject.CreateInstance<SpriteSheetExtractor>()
+            );
+            window._outputDirectory = AssetDatabase.LoadAssetAtPath<UnityEngine.Object>(
+                outputFolder
+            );
+            Assert.IsTrue(window._outputDirectory != null);
+            window._discoveredSheets = new List<SpriteSheetExtractor.SpriteSheetEntry>(sheets);
+            return window;
+        }
+
+        private SpriteRenderer CreateUser(string prefabPath, string spritePath)
+        {
+            Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(spritePath);
+            Assert.IsTrue(sprite != null);
+            GameObject holder = Track(new GameObject("SpriteUser"));
+            holder.AddComponent<SpriteRenderer>().sprite = sprite;
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(holder, prefabPath);
+            Assert.IsTrue(prefab != null);
+            return prefab.GetComponent<SpriteRenderer>();
+        }
+
+        private Color32 ReadFirstPixel(string path)
+        {
+            Texture2D texture = Track(new Texture2D(1, 1, TextureFormat.RGBA32, false));
+            Assert.That(texture.LoadImage(File.ReadAllBytes(ToFullPath(path))), Is.True);
+            return texture.GetPixels32()[0];
         }
 
         private void AssertAutoLoadPreservesState(string texturePath, bool loaded, bool expectError)

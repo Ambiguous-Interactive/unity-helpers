@@ -48,6 +48,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             AnimationUtility.SetObjectReferenceCurve(clip, binding, keyframes);
         }
 
+        private static AnimationCurve SteppedCurve(float value)
+        {
+            return new AnimationCurve(
+                new Keyframe(0f, 0f, 0f, float.PositiveInfinity),
+                new Keyframe(1f, value, float.PositiveInfinity, 0f)
+            );
+        }
+
         private static bool Equal(AnimationClip a, AnimationClip b)
         {
             return AnimationCopierWindow.AreAnimationClipsContentEqual(a, b);
@@ -99,6 +107,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 "m_LocalPosition.x",
                 AnimationCurve.Linear(0, 0, 1, 1)
             );
+            Assert.IsTrue(Equal(a, b));
+        }
+
+        [TestCase(typeof(Transform), "localEulerAnglesRaw.x", "localEulerAnglesRaw.y")]
+        [TestCase(typeof(Transform), "m_LocalRotation.z", "m_LocalRotation.w")]
+        [TestCase(typeof(GameObject), "m_IsActive")]
+        [TestCase(typeof(SpriteRenderer), "m_Color.a", "m_Enabled")]
+        public void IdenticalCurvesOfEveryKindAreEqual(System.Type type, params string[] properties)
+        {
+            AnimationClip a = NewClip();
+            AnimationClip b = NewClip();
+            foreach (string property in properties)
+            {
+                SetFloatCurve(a, "Child", type, property, AnimationCurve.Linear(0, 0, 1, 1));
+                SetFloatCurve(b, "Child", type, property, AnimationCurve.Linear(0, 0, 1, 1));
+            }
+            Assert.IsNotEmpty(AnimationUtility.GetCurveBindings(a));
             Assert.IsTrue(Equal(a, b));
         }
 
@@ -644,6 +669,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             SetFloatCurve(a, "", typeof(Transform), "m_LocalPosition.x", ca);
             SetFloatCurve(b, "", typeof(Transform), "m_LocalPosition.x", cb);
             Assert.IsFalse(Equal(a, b));
+        }
+
+        [TestCase(1f, true)]
+        [TestCase(2f, false)]
+        public void SteppedCurvesAreEqualOnlyWhenTheirKeysAre(float otherValue, bool expected)
+        {
+            AnimationClip a = NewClip();
+            AnimationClip b = NewClip();
+            SetFloatCurve(a, "", typeof(Transform), "m_LocalPosition.x", SteppedCurve(1f));
+            SetFloatCurve(b, "", typeof(Transform), "m_LocalPosition.x", SteppedCurve(otherValue));
+            Assert.AreEqual(expected, Equal(a, b));
         }
 
         [Test]

@@ -259,7 +259,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             config.outputSpriteAtlasDirectory = "Packages";
             string invalidOutput = config.FullOutputPath;
             string invalidMessage =
-                $"'{config.name}': Output atlas path '{invalidOutput}' must be under Assets/ and cannot be empty or contain relative segments.";
+                $"'{config.name}': Output atlas path '{invalidOutput}' must be under Assets/, and no folder or file name in it can start with a dot.";
             LogAssert.Expect(LogType.Error, invalidMessage);
             Assert.IsFalse(ScriptableSpriteAtlasGenerator.Generate(config));
             config.outputSpriteAtlasDirectory = Root;

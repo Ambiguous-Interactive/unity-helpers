@@ -21,8 +21,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     public static class SpriteCropperAPI
     {
         private const string CroppedPrefix = "Cropped_";
-        private const string OutputSourceKeyPrefix = "WallstopStudios.UnityHelpers.SpriteCropper:";
-        private const char OutputSourceSeparator = '\n';
 
         private static readonly string[] ImageFileExtensions =
         {
@@ -88,7 +86,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return false;
             }
 
-            HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+            using PooledResource<HashSet<string>> seenLease = SetBuffers<string>
+                .GetHashSetPool(StringComparer.OrdinalIgnoreCase)
+                .Get(out HashSet<string> seen);
             int validFolderCount = 0;
             try
             {
@@ -287,7 +287,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             string outputFolder = null
         )
         {
-            List<string> conflicts = new();
+            using PooledResource<List<string>> conflictsLease = Buffers<string>.List.Get(
+                out List<string> conflicts
+            );
             bool succeeded = TryBuildReplacementMap(
                 inputFolders,
                 replacements,
@@ -324,8 +326,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             try
             {
-                Dictionary<Sprite, Sprite> replacements = new();
-                List<string> conflicts = new();
+                using PooledResource<Dictionary<Sprite, Sprite>> replacementsLease =
+                    DictionaryBuffer<Sprite, Sprite>.Dictionary.Get(
+                        out Dictionary<Sprite, Sprite> replacements
+                    );
+                using PooledResource<List<string>> conflictsLease = Buffers<string>.List.Get(
+                    out List<string> conflicts
+                );
                 if (
                     !TryBuildReplacementMap(
                         inputFolders,
@@ -563,7 +570,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 string outputPath = $"{outputDirectory}/{outputName}";
                 if (
                     !options.OverwriteOriginals
-                    && TryGetOtherOutputSource(outputPath, assetPath, out string otherSource)
+                    && SpriteOutputSource.TryGetOther(outputPath, assetPath, out string otherSource)
                 )
                 {
                     return new CropResult(
@@ -600,10 +607,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     );
                     cropped.SetPixels32(0, 0, crop.CropWidth, crop.CropHeight, croppedPixels, 0);
                     cropped.Apply();
+                    byte[] croppedBytes = SourceImageFile.WithSourceGamma(
+                        cropped.EncodeToPNG(),
+                        sourceBytes
+                    );
+                    if (options.OverwriteOriginals)
+                    {
+                        croppedBytes = SpriteOutputSource.KeepStamp(croppedBytes, outputPath);
+                    }
                     if (
                         !TryWriteCroppedPng(
                             ToFullPath(outputPath),
-                            SourceImageFile.WithSourceGamma(cropped.EncodeToPNG(), sourceBytes),
+                            croppedBytes,
                             out Exception writeError
                         )
                     )
@@ -617,14 +632,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                     if (!options.OverwriteOriginals)
                     {
-                        SessionState.SetString(
-                            OutputSourceKey(outputPath),
-                            AssetDatabase.AssetPathToGUID(assetPath)
-                                + OutputSourceSeparator
-                                + assetPath
-                                + OutputSourceSeparator
-                                + outputPath
-                        );
+                        SpriteOutputSource.Record(outputPath, assetPath);
                     }
                 }
                 finally
@@ -747,61 +755,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 && SourceImageFile.ImportsSourceAlpha(importer);
         }
 
-        /* Two sprites with one file name share an output path in an output folder. Paths that differ only in
-           case count as the same path, because they are one file on Windows and macOS. A source that was deleted
-           and added again has a new GUID, so its path identifies it unless the recorded sprite moved away. */
-        private static bool TryGetOtherOutputSource(
-            string outputPath,
-            string sourcePath,
-            out string otherSource
-        )
-        {
-            string[] record = SessionState
-                .GetString(OutputSourceKey(outputPath), string.Empty)
-                .Split(OutputSourceSeparator);
-            if (
-                record.Length != 3
-                || string.Equals(
-                    record[0],
-                    AssetDatabase.AssetPathToGUID(sourcePath),
-                    StringComparison.Ordinal
-                )
-                || !File.Exists(ToFullPath(record[2]))
-            )
-            {
-                otherSource = null;
-                return false;
-            }
-
-            string currentPath = AssetDatabase.GUIDToAssetPath(record[0]);
-            bool stillExists =
-                !string.IsNullOrWhiteSpace(currentPath)
-                && string.Equals(
-                    record[0],
-                    AssetDatabase.AssetPathToGUID(
-                        currentPath,
-                        AssetPathToGUIDOptions.OnlyExistingAssets
-                    ),
-                    StringComparison.Ordinal
-                );
-            if (
-                !stillExists
-                && string.Equals(record[1], sourcePath, StringComparison.OrdinalIgnoreCase)
-            )
-            {
-                otherSource = null;
-                return false;
-            }
-
-            otherSource = stillExists ? currentPath : "a deleted sprite";
-            return true;
-        }
-
-        private static string OutputSourceKey(string outputPath)
-        {
-            return OutputSourceKeyPrefix + outputPath.ToLowerInvariant();
-        }
-
         private static void AddErrors(SpriteReferenceReplacementResult result, List<string> errors)
         {
             foreach (string error in errors)
@@ -843,8 +796,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 error = $"Invalid output folder: '{outputFolder}'.";
                 return false;
             }
-            List<string> sourcePaths = new();
-            List<string> multiSpritePaths = new();
+            using PooledResource<List<string>> sourcePathsLease = Buffers<string>.List.Get(
+                out List<string> sourcePaths
+            );
+            using PooledResource<List<string>> multiSpritePathsLease = Buffers<string>.List.Get(
+                out List<string> multiSpritePaths
+            );
             if (!TryFind(inputFolders, null, sourcePaths, multiSpritePaths, out error))
             {
                 return false;
@@ -852,7 +809,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             try
             {
-                Dictionary<Sprite, Sprite> originalsByCrop = new();
+                using PooledResource<Dictionary<Sprite, Sprite>> originalsByCropLease =
+                    DictionaryBuffer<Sprite, Sprite>.Dictionary.Get(
+                        out Dictionary<Sprite, Sprite> originalsByCrop
+                    );
                 foreach (string sourcePath in sourcePaths)
                 {
                     string directory = Path.GetDirectoryName(sourcePath)?.SanitizePath();
@@ -877,7 +837,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         continue;
                     }
 
-                    if (TryGetOtherOutputSource(croppedPath, sourcePath, out string otherSource))
+                    if (
+                        SpriteOutputSource.TryGetOther(
+                            croppedPath,
+                            sourcePath,
+                            out string otherSource
+                        )
+                    )
                     {
                         conflicts.Add(
                             $"References to '{sourcePath}' were left alone: '{croppedPath}' is the crop of '{otherSource}'."

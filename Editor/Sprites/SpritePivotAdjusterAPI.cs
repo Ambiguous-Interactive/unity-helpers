@@ -159,7 +159,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             result.TotalCandidates = assetPaths.Count;
             HashSet<string> processedPaths = new(StringComparer.OrdinalIgnoreCase);
-            List<TextureImporter> changedImporters = new();
+            List<(TextureImporter importer, bool settingsChanged)> changedImporters = new();
             AssetDatabaseBatchScope? batchScope = null;
             try
             {
@@ -260,18 +260,29 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                         if (applyChanges)
                         {
+                            if (!ImportSettingsSave.CanSave(importer, out string saveError))
+                            {
+                                result.AddError(saveError);
+                                continue;
+                            }
+
                             Undo.RecordObject(importer, "Adjust Sprite Pivot");
                             TextureImporterSettings settings = new();
                             importer.ReadTextureSettings(settings);
+                            bool settingsChanged =
+                                settings.spritePivot != newPivot
+                                || settings.spriteAlignment != (int)SpriteAlignment.Custom;
                             settings.spritePivot = newPivot;
                             settings.spriteAlignment = (int)SpriteAlignment.Custom;
                             importer.SetTextureSettings(settings);
                             importer.spritePivot = newPivot;
                             Undo.FlushUndoRecordObjects();
-                            changedImporters.Add(importer);
+                            changedImporters.Add((importer, settingsChanged));
                         }
-
-                        ++result.Changed;
+                        else
+                        {
+                            ++result.Changed;
+                        }
                     }
                     catch (Exception exception)
                     {
@@ -296,17 +307,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 if (applyChanges && changedImporters.Count != 0)
                 {
-                    foreach (TextureImporter importer in changedImporters)
+                    foreach ((TextureImporter importer, bool settingsChanged) in changedImporters)
                     {
-                        try
+                        if (
+                            ImportSettingsSave.TrySave(
+                                importer,
+                                reimport: true,
+                                settingsChanged,
+                                out string error
+                            )
+                        )
                         {
-                            importer.SaveAndReimport();
+                            ++result.Changed;
                         }
-                        catch (Exception exception)
+                        else
                         {
-                            result.AddError(
-                                $"Failed to reimport '{importer.assetPath}': {exception.Message}"
-                            );
+                            result.AddError(error);
                         }
                     }
 

@@ -49,6 +49,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int localChangedCount = 0;
             bool localCanceled = false;
             string localError = null;
+            int unsaved = 0;
+            string firstSaveError = null;
             using PooledResource<List<TextureImporter>> changedLease =
                 Buffers<TextureImporter>.List.Get(out List<TextureImporter> changed);
             try
@@ -68,6 +70,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         }
 
                         if (
+                            WillTextureSettingsChange(path, in config, buffer)
+                            && !ImportSettingsSave.CanSave(
+                                AssetImporter.GetAtPath(path),
+                                out string saveError
+                            )
+                        )
+                        {
+                            ++unsaved;
+                            firstSaveError ??= saveError;
+                            continue;
+                        }
+
+                        if (
                             TryUpdateTextureSettings(
                                 path,
                                 in config,
@@ -78,7 +93,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         )
                         {
                             changed.Add(importer);
-                            ++localChangedCount;
                         }
                     }
                 }
@@ -99,17 +113,30 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             foreach (TextureImporter importer in changed)
             {
-                try
+                if (
+                    ImportSettingsSave.TrySave(
+                        importer,
+                        reimport: true,
+                        settingsChanged: true,
+                        out string saveError
+                    )
+                )
                 {
-                    importer.SaveAndReimport();
+                    ++localChangedCount;
                 }
-                catch (Exception exception)
+                else
                 {
-                    localError ??= $"Texture reimport failed: {exception.Message}";
+                    ++unsaved;
+                    firstSaveError ??= saveError;
                 }
             }
 
-            if (0 < localChangedCount)
+            if (0 < unsaved)
+            {
+                localError ??= ImportSettingsSave.DescribeFailures(firstSaveError, unsaved);
+            }
+
+            if (0 < changed.Count)
             {
                 try
                 {
