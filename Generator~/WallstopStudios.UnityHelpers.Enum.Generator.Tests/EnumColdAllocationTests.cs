@@ -74,24 +74,16 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             Assert.That(allocated, Is.InRange(65536, 65536 + 64));
         }
 
-        [TestCase("", 3, "", TestName = "FirstNameBuildsOneSizedTable.Unique")]
-        [TestCase(
-            "",
-            3,
-            "L4 = 12, M4 = 12, L9 = 27",
-            TestName = "FirstNameBuildsOneSizedTable.Aliases"
-        )]
-        public void FirstNameBuildsOneSizedTable(string attribute, int step, string aliases)
+        [TestCase("", TestName = "FirstNameBuildsOneSizedTable.Unique")]
+        [TestCase("L4 = 12, M4 = 12, L9 = 27", TestName = "FirstNameBuildsOneSizedTable.Aliases")]
+        public void FirstNameBuildsOneSizedTable(string aliases)
         {
             // Compiling the same generic path once keeps its one-time runtime work out of the result.
-            Invoke(nameof(MeasureFirstName), LargeEnum(attribute, step, aliases));
-            long allocated = (long)Invoke(
-                nameof(MeasureFirstName),
-                LargeEnum(attribute, step, aliases)
-            );
+            Invoke(nameof(MeasureFirstName), LargeEnum("", 3, aliases));
+            long allocated = (long)Invoke(nameof(MeasureFirstName), LargeEnum("", 3, aliases));
 
             // One entry of a sized table takes 28 bytes and the declared names take 8 more.
-            Assert.That(allocated, Is.LessThan(LargeCount * 64));
+            Assert.That(allocated, Is.LessThan(LargeCount * 48));
         }
 
         [TestCase(false)]
