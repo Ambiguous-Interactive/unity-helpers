@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add a `DurableFile.TryReadAllBytes` overload that accepts your own `ArrayPool<byte>` so you can reuse large save buffers and limit how much memory the pool retains ([#1620](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1620)).
 - Add cached names in value or declaration order and optional parsing of numbers, padded names and flag lists for enum types known at runtime ([#1600](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1600), [#1601](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1601)).
 - Add the `Philox4x32` random number generator and a [Rust crate](./docs/features/utilities/random-generators.md#replay-the-same-words-in-rust) that replays its raw draws ([#1598](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1598), [#1609](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1609)).
+- Add `AuthoredAssetYaml.TryEnumerateAuthoredAssets`, which names an unreadable folder instead of returning a partial list. The project-wide authored asset reports now stop with that path ([#1612](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1612)).
+- Add `MonoScriptIndex.TryGetScriptGuids` to find the script GUIDs of many types at once without loading every script in the project ([#1627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1627)).
 
 ### Fixed
 
@@ -25,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix random generators and snapshots losing their position in XML saves with `DataContractSerializer`. Reading an old empty element now throws `SerializationException` ([#1605](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1605)).
 - Fix `ToCachedName` returning a different name than `ToString("G")` when enum members share a value or a flags enum has two names for zero ([#1653](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1653)).
 - Fix `ToDisplayName` on `[WEnumHelpers]` flags without labels returning a number, other members or another order than the generic call ([#1646](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1646)).
+- Fix `AuthoredAssetYaml` field reads missing Unity keys that contain spaces, such as `near clip plane`, and reading text inside list block scalars and wrapped quoted values as fields ([#1614](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1614)).
+- Fix `AuthoredAssetYaml.EnumerateAuthoredAssets` repeating files, or running without end, when a linked folder leads back to one of its parents ([#1612](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1612)).
+- Fix `MonoScriptIndex` lookups throwing when they run off Unity's main thread. They now return `false` ([#1627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1627)).
 
 ### Changed
 

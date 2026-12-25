@@ -45,6 +45,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
         private const string FileIdKey = "fileID";
         private const string GuidKey = "guid";
+        private const string ScalarStarts = "|>'\"";
+        private const string ValueSeparator = ": ";
 
         /// <summary>The extensions Unity writes authored objects into.</summary>
         public static readonly IReadOnlyList<string> AuthoredExtensions = new[]
@@ -66,6 +68,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// glob per extension. Windows matches a search pattern against a file's 8.3 short name as
         /// well as its long one, so <c>*.unity</c> hands back a <c>.unityproj</c> and a check then
         /// reports findings about a file it cannot parse. There is no pattern to be wrong about.
+        /// Linked folders are read, and a folder that several paths reach is listed once.
         /// </remarks>
         public static IReadOnlyList<string> EnumerateAuthoredAssets(
             string rootDirectory,
@@ -84,53 +87,85 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             IReadOnlyList<string> extensions
         )
         {
-            List<string> matches = new();
             if (string.IsNullOrWhiteSpace(rootDirectory))
             {
-                return matches;
+                return Array.Empty<string>();
             }
 
             IReadOnlyList<string> accepted =
                 extensions == null || extensions.Count == 0 ? AuthoredExtensions : extensions;
 
-            try
+            return AuthoredAssetWalk.Run(
+                rootDirectory,
+                accepted,
+                stopAtFirstError: false,
+                out string _
+            );
+        }
+
+        /// <summary>Lists every authored asset under a directory, or fails without a partial list.</summary>
+        /// <param name="rootDirectory">The directory to walk, recursively.</param>
+        /// <param name="assets">Receives the matching paths, or an empty list on failure.</param>
+        /// <param name="error">Receives the path that failed and the reason, or null on success.</param>
+        /// <returns>Whether the scan read every directory under the root.</returns>
+        public static bool TryEnumerateAuthoredAssets(
+            string rootDirectory,
+            out IReadOnlyList<string> assets,
+            out string error
+        )
+        {
+            return TryEnumerateAuthoredAssets(
+                rootDirectory,
+                AuthoredExtensions,
+                out assets,
+                out error
+            );
+        }
+
+        /// <summary>Lists every file with an accepted extension, or fails without a partial list.</summary>
+        /// <param name="rootDirectory">The directory to walk, recursively.</param>
+        /// <param name="extensions">The extensions to accept, leading dot included. A null or empty list uses <see cref="AuthoredExtensions"/>.</param>
+        /// <param name="assets">Receives matching paths in ordinal order with forward slashes, or an empty list on failure.</param>
+        /// <param name="error">Receives the path that failed and the reason, or null on success.</param>
+        /// <returns>Whether the scan read every directory under the root.</returns>
+        /// <remarks>
+        /// A missing root, a directory that denies access and an error during the walk are failures.
+        /// An empty tree is a success. <see cref="EnumerateAuthoredAssets(string, IReadOnlyList{string})"/>
+        /// returns what it found in each of those cases. Linked folders are read. A folder that several
+        /// paths reach is listed once, by its own path when it is under the root, so a loop of links ends.
+        /// </remarks>
+        public static bool TryEnumerateAuthoredAssets(
+            string rootDirectory,
+            IReadOnlyList<string> extensions,
+            out IReadOnlyList<string> assets,
+            out string error
+        )
+        {
+            if (string.IsNullOrWhiteSpace(rootDirectory))
             {
-                if (!Directory.Exists(rootDirectory))
-                {
-                    return matches;
-                }
-
-                foreach (
-                    string path in Directory.EnumerateFiles(
-                        rootDirectory,
-                        "*",
-                        SearchOption.AllDirectories
-                    )
-                )
-                {
-                    for (int index = 0; index < accepted.Count; ++index)
-                    {
-                        string extension = accepted[index];
-                        if (
-                            string.IsNullOrWhiteSpace(extension)
-                            || !path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
-                        )
-                        {
-                            continue;
-                        }
-
-                        matches.Add(path.SanitizePath());
-                        break;
-                    }
-                }
+                assets = Array.Empty<string>();
+                error = "The directory to scan is blank.";
+                return false;
             }
-            catch (Exception)
+
+            IReadOnlyList<string> accepted =
+                extensions == null || extensions.Count == 0 ? AuthoredExtensions : extensions;
+            List<string> matches = AuthoredAssetWalk.Run(
+                rootDirectory,
+                accepted,
+                stopAtFirstError: true,
+                out string failure
+            );
+            if (failure != null)
             {
-                return matches;
+                assets = Array.Empty<string>();
+                error = failure;
+                return false;
             }
 
-            matches.Sort(StringComparer.Ordinal);
-            return matches;
+            assets = matches;
+            error = null;
+            return true;
         }
 
         /// <summary>
@@ -450,21 +485,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     }
                     contentColumn = Math.Min(indent + ColumnStep, lineSpan.Length);
                 }
-                if (lineSpan.IndexOf('|') < 0 && lineSpan.IndexOf('>') < 0)
-                {
-                    continue;
-                }
-                ReadOnlySpan<char> content = lineSpan.Slice(contentColumn).Trim();
-                if (marker && IsBlockScalarIndicator(content))
-                {
-                    scalarIndent = indent;
-                }
-                else if (
-                    TrySplitEntry(content, out _, out ReadOnlySpan<char> value)
-                    && IsBlockScalarIndicator(value)
+                if (
+                    TryFindMultilineScalar(
+                        lineSpan.Slice(contentColumn).Trim(),
+                        contentColumn,
+                        marker,
+                        out int parentIndent
+                    )
                 )
                 {
-                    scalarIndent = contentColumn;
+                    scalarIndent = parentIndent;
                 }
             }
             return count;
@@ -844,18 +874,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="type">The type to resolve.</param>
         /// <param name="guid">Receives the GUID, or null when no script defines the type.</param>
         /// <returns>Whether a script asset binds the type.</returns>
-        /// <remarks>Forwards to <see cref="MonoScriptIndex.TryGetScriptGuid"/>. A lookup that cannot run on the calling thread reports no match instead of throwing. A caller that requires the GUID should fail its own assertion; this API never throws.</remarks>
+        /// <remarks>Forwards to <see cref="MonoScriptIndex.TryGetScriptGuid"/>. A caller that requires the GUID should fail its own assertion; this API never throws.</remarks>
         public static bool TryGetScriptGuid(Type type, out string guid)
         {
-            try
-            {
-                return MonoScriptIndex.TryGetScriptGuid(type, out guid);
-            }
-            catch (Exception)
-            {
-                guid = null;
-                return false;
-            }
+            return MonoScriptIndex.TryGetScriptGuid(type, out guid);
         }
 
         /// <summary>Finds the script GUID Unity writes for a type, or an empty string when none exists.</summary>
@@ -1064,6 +1086,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return true;
             }
 
+            if (content[0] == ' ' || StartsSequenceItem(content))
+            {
+                key = ReadOnlySpan<char>.Empty;
+                inlineValue = ReadOnlySpan<char>.Empty;
+                return false;
+            }
+
             int separator = -1;
             for (int index = 0; index < contentLength; ++index)
             {
@@ -1079,7 +1108,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     break;
                 }
 
-                if (!IsKeyCharacter(character))
+                if (character != ' ' && !IsKeyCharacter(character))
                 {
                     key = ReadOnlySpan<char>.Empty;
                     inlineValue = ReadOnlySpan<char>.Empty;
@@ -1087,7 +1116,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 }
             }
 
-            if (separator <= 0)
+            if (separator <= 0 || content[separator - 1] == ' ')
             {
                 key = ReadOnlySpan<char>.Empty;
                 inlineValue = ReadOnlySpan<char>.Empty;
@@ -1140,6 +1169,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             }
 
             return index;
+        }
+
+        internal static bool HasAcceptedExtension(string path, IReadOnlyList<string> accepted)
+        {
+            for (int index = 0; index < accepted.Count; ++index)
+            {
+                string extension = accepted[index];
+                if (
+                    !string.IsNullOrWhiteSpace(extension)
+                    && path.EndsWith(extension, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool CanReadBlock(IReadOnlyList<string> lines, AuthoredAssetEntry entry)
@@ -1409,7 +1455,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 
             string rootKey = null;
             List<AuthoredAssetEntry> entries = new();
-            int blockScalarIndent = -1;
+            int scalarIndent = -1;
             using PooledResource<List<int>> sequenceLease = Buffers<int>.List.Get(
                 out List<int> sequenceIndents
             );
@@ -1423,14 +1469,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 }
 
                 int indent = LeadingSpaces(line);
-                if (0 <= blockScalarIndent)
+                if (0 <= scalarIndent)
                 {
-                    if (blockScalarIndent < indent)
+                    if (scalarIndent < indent)
                     {
                         continue;
                     }
 
-                    blockScalarIndent = -1;
+                    scalarIndent = -1;
                 }
 
                 ReadOnlySpan<char> content = line.AsSpan(indent);
@@ -1438,9 +1484,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 {
                     continue;
                 }
-                bool sequenceItem =
-                    (2 <= content.Length && content[0] == '-' && content[1] == ' ')
-                    || (content.Length == 1 && content[0] == '-');
+                bool compactItem = StartsSequenceItem(content);
+                bool sequenceItem = compactItem || (content.Length == 1 && content[0] == '-');
                 while (0 < sequenceIndents.Count)
                 {
                     int sequenceIndex = sequenceIndents.Count - 1;
@@ -1460,14 +1505,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     sequenceIndents.Add(indent);
                     ++sequenceDepth;
                 }
-                if (2 <= content.Length && content[0] == '-' && content[1] == ' ')
+                if (compactItem)
                 {
-                    indent += 2;
-                    content = content.Slice(2);
+                    indent += ColumnStep;
+                    content = content.Slice(ColumnStep);
                 }
-                else if (content.Length == 1 && content[0] == '-')
+                else if (sequenceItem)
                 {
                     continue;
+                }
+
+                if (TryFindMultilineScalar(content, indent, compactItem, out int parentIndent))
+                {
+                    scalarIndent = parentIndent;
                 }
 
                 if (
@@ -1497,11 +1547,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                         sequenceDepth
                     )
                 );
-
-                if (IsBlockScalarIndicator(inlineValue))
-                {
-                    blockScalarIndent = indent;
-                }
             }
 
             return new AuthoredAssetDocument(
@@ -1555,15 +1600,105 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             return index;
         }
 
-        private static bool IsBlockScalarIndicator(ReadOnlySpan<char> inlineValue)
+        private static bool StartsSequenceItem(ReadOnlySpan<char> content)
         {
-            if (inlineValue.IsEmpty)
+            return ColumnStep <= content.Length && content[0] == '-' && content[1] == ' ';
+        }
+
+        /// <summary>Finds a scalar whose text continues on the lines below it.</summary>
+        /// <param name="content">The line without its indentation or its first sequence marker.</param>
+        /// <param name="column">The zero-based column where the content starts.</param>
+        /// <param name="sequenceItem">Whether a sequence marker precedes the content.</param>
+        /// <param name="parentIndent">Receives the indentation that every line of the text exceeds.</param>
+        /// <returns>Whether deeper lines are scalar text rather than keys.</returns>
+        /// <remarks>
+        /// Reads past a key that <see cref="TrySplitEntry(ReadOnlySpan{char}, out ReadOnlySpan{char}, out ReadOnlySpan{char})"/>
+        /// refuses, because the text below that key is still not a key.
+        /// </remarks>
+        private static bool TryFindMultilineScalar(
+            ReadOnlySpan<char> content,
+            int column,
+            bool sequenceItem,
+            out int parentIndent
+        )
+        {
+            if (content.IndexOfAny(ScalarStarts.AsSpan()) < 0)
+            {
+                parentIndent = column;
+                return false;
+            }
+
+            while (StartsSequenceItem(content))
+            {
+                content = content.Slice(ColumnStep);
+                column += ColumnStep;
+                sequenceItem = true;
+            }
+
+            if (sequenceItem && ContinuesOnNextLine(content))
+            {
+                parentIndent = column - ColumnStep;
+                return true;
+            }
+
+            int separator = FindValueSeparator(content);
+            parentIndent = column;
+            return 0 <= separator && ContinuesOnNextLine(content.Slice(separator + 1).Trim());
+        }
+
+        private static int FindValueSeparator(ReadOnlySpan<char> content)
+        {
+            if (content.IsEmpty || !IsQuote(content[0]))
+            {
+                return content.IndexOf(ValueSeparator.AsSpan());
+            }
+
+            int separator = FindClosingQuote(content) + 1;
+            return 0 < separator && separator < content.Length && content[separator] == ':'
+                ? separator
+                : -1;
+        }
+
+        private static bool ContinuesOnNextLine(ReadOnlySpan<char> value)
+        {
+            if (value.IsEmpty)
             {
                 return false;
             }
 
-            char first = inlineValue[0];
-            return first == '|' || first == '>';
+            char first = value[0];
+            return first == '|' || first == '>' || (IsQuote(first) && FindClosingQuote(value) < 0);
+        }
+
+        private static int FindClosingQuote(ReadOnlySpan<char> value)
+        {
+            char quote = value[0];
+            int length = value.Length;
+            for (int index = 1; index < length; ++index)
+            {
+                char character = value[index];
+                if (quote == '"' && character == '\\')
+                {
+                    ++index;
+                    continue;
+                }
+                if (character != quote)
+                {
+                    continue;
+                }
+                if (quote == '"' || length <= index + 1 || value[index + 1] != quote)
+                {
+                    return index;
+                }
+                ++index;
+            }
+
+            return -1;
+        }
+
+        private static bool IsQuote(char character)
+        {
+            return character == '\'' || character == '"';
         }
 
         private static bool IsKeyCharacter(char character)

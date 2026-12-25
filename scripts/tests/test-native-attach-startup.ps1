@@ -98,20 +98,32 @@ try {
                 Assert-Startup ($mutant -cne $shipping.ToString()) 'Boundary guard removal binds actual shipping code.'
                 ${function:Invoke-NativeAttachCapture} = [scriptblock]::Create($mutant)
             }
-            $casePath = Join-Path $root $scenario; $private = Join-Path $casePath 'private'; $null = [IO.Directory]::CreateDirectory($private)
-            $script:boundarySignal = Join-Path $casePath 'release'
-            $script:boundaryCalls = 0
-            $record = [ordered]@{ Cases = @(@{ Process = @{}; TargetExitEvent = $null }); WorkingDirectory = $repo; DebuggerHeap = @{} }
             $shutdown = $scenario.StartsWith('shutdown-', [StringComparison]::Ordinal)
             $emit = if ($scenario -eq 'missing-startup') { 'no' } elseif ($scenario -eq 'shutdown-complete') { 'shutdown' } else { 'yes' }
-            $errorText = $null
-            try { $null = Invoke-NativeAttachCapture -CaptureScript $source -EditorPath (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-File', $program, $script:boundarySignal, $emit) -DebuggerPath 'protocol output stand-in' -PrivateDirectory $private -ArtifactsPath $casePath -Seconds $(if ($scenario -in @('missing-startup', 'shutdown-domain-only')) { 8 } else { 30 }) -Record $record -AfterStartup:(-not $shutdown) -AfterShutdown:$shutdown }
-            catch { $errorText = $_.Exception.Message }
+            # These two always run out their time. A slow host can spend all of it starting the worker, so the scenario never began.
+            $budgets = if ($scenario -in @('missing-startup', 'shutdown-domain-only')) { @(8, 24) } else { @(30) }
+            foreach ($seconds in $budgets) {
+                $casePath = Join-Path $root "$scenario-$seconds"; $private = Join-Path $casePath 'private'; $null = [IO.Directory]::CreateDirectory($private)
+                $script:boundarySignal = Join-Path $casePath 'release'
+                $script:boundaryCalls = 0
+                $record = [ordered]@{ Cases = @(@{ Process = @{}; TargetExitEvent = $null }); WorkingDirectory = $repo; DebuggerHeap = @{} }
+                $errorText = $null
+                try { $null = Invoke-NativeAttachCapture -CaptureScript $source -EditorPath (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-File', $program, $script:boundarySignal, $emit) -DebuggerPath 'protocol output stand-in' -PrivateDirectory $private -ArtifactsPath $casePath -Seconds $seconds -Record $record -AfterStartup:(-not $shutdown) -AfterShutdown:$shutdown }
+                catch { $errorText = $_.Exception.Message }
+                # Retry only a worker that was still starting and then stopped cleanly when asked. A worker that failed, before or during cleanup, is a result.
+                # So is a target that was launched and never confirmed to have exited.
+                $attach = $record.Cases[0].Attach
+                $target = $record.Cases[0].TargetProcess
+                if ($errorText -cne 'Direct worker exited or timed out before its identity receipt.' -or -not $attach.CleanupRequested -or
+                    $attach.WorkerState -cne 'Completed' -or @($attach.WorkerErrors).Count -ne 0 -or
+                    ($null -ne $target['Pid'] -and -not $target['Reaped'])) { break }
+                Write-Host "Worker for $scenario was not ready within $seconds seconds."
+            }
             $case = $record.Cases[0]
             if ($scenario -in @('complete', 'removed-end-guard', 'shutdown-complete')) {
                 Assert-Startup ($null -eq $errorText -and $case.Attach.State -ceq 'completed' -and $null -ne $case.Attach.Startup -and $case.TargetProcess.RawExitCode -eq 0) "Complete actual worker protocol outcome: $scenario."
             } elseif ($scenario -in @('missing-startup', 'shutdown-domain-only')) {
-                Assert-Startup ($errorText -ceq $(if ($shutdown) { 'Direct target exited or timed out before the required final memory-leak telemetry.' } else { 'Direct target exited or timed out before the required domain-reload observation.' }) -and $script:boundaryCalls -eq 0 -and $case.TargetProcess.Reaped -and $null -ne $case.TargetProcess.KillReason) 'Stderr or missing startup cannot launch a debugger; timeout reaps the owned target.'
+                Assert-Startup ($errorText -ceq $(if ($shutdown) { 'Direct target exited or timed out before the required final memory-leak telemetry.' } else { 'Direct target exited or timed out before the required domain-reload observation.' }) -and $script:boundaryCalls -eq 0 -and $case.TargetProcess.Reaped -and $null -ne $case.TargetProcess.KillReason) "Stderr or missing startup cannot launch a debugger; timeout reaps the owned target: $scenario. Error: $errorText. Debugger calls: $($script:boundaryCalls). Target: $($case.TargetProcess | ConvertTo-Json -Compress)."
             } else {
                 Assert-Startup ($errorText -ceq 'Debugger did not observe the exact owned target at the attachment boundary.' -and $case.Attach.State -cne 'completed') "Command echoes and ambiguous marker lines cannot complete capture: $scenario. Error: $errorText. State: $($case.Attach.State)."
             }

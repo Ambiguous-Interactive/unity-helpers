@@ -20,6 +20,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             return documents[0];
         }
 
+        private static void AssertOnlyTheDirectFields(AuthoredAssetDocument document)
+        {
+            foreach (
+                (string field, string expected) in new[]
+                {
+                    ("near clip plane", "0.3"),
+                    ("nearClip", "7"),
+                }
+            )
+            {
+                Assert.That(
+                    AuthoredAssetYaml.TryGetField(document, field, out string value),
+                    Is.True
+                );
+                Assert.That(value, Is.EqualTo(expected));
+                Assert.That(
+                    AuthoredAssetYaml.TryGetOnlyField(document, field, out value),
+                    Is.True,
+                    $"Scalar text was read as {field}."
+                );
+                Assert.That(value, Is.EqualTo(expected));
+            }
+        }
+
         [TestCase("value", TestName = "DirectField.ExactName.ReadsValue")]
         [TestCase("value:", TestName = "DirectField.TrailingColon.ReadsValue")]
         public void DirectFieldDoesNotReadNestedNames(string field)
@@ -32,6 +56,275 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             Assert.That(AuthoredAssetYaml.TryGetField(document, field, out string value), Is.True);
             Assert.That(value, Is.EqualTo("root"));
             Assert.That(AuthoredAssetYaml.Field(document, field), Is.EqualTo("root"));
+        }
+
+        [TestCase("near clip plane", "0.3")]
+        [TestCase("near clip plane:", "0.3")]
+        [TestCase("near_clip_plane", "5")]
+        [TestCase("near_clip_plane:", "5")]
+        [TestCase("far clip plane", "1000")]
+        [TestCase("far clip plane:", "1000")]
+        [TestCase("m_Depth:", "-1")]
+        public void KeysThatContainSpacesAreReadExactly(string field, string expected)
+        {
+            AuthoredAssetDocument document = AuthoredAssetYaml.ReadDocuments(
+                new[]
+                {
+                    "--- !u!20 &24",
+                    "Camera:",
+                    "  near clip plane: 0.3",
+                    "  near_clip_plane: 5",
+                    "  far clip plane: 1000",
+                    "  m_Depth: -1",
+                }
+            )[0];
+
+            Assert.That(document.Entries, Has.Count.EqualTo(4));
+            Assert.That(AuthoredAssetYaml.TryGetField(document, field, out string value), Is.True);
+            Assert.That(value, Is.EqualTo(expected));
+            Assert.That(AuthoredAssetYaml.TryGetOnlyField(document, field, out value), Is.True);
+            Assert.That(value, Is.EqualTo(expected));
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyDirectEntry(
+                    document,
+                    field,
+                    out AuthoredAssetEntry entry
+                ),
+                Is.True
+            );
+            Assert.That(entry.InlineValue, Is.EqualTo(expected));
+        }
+
+        [TestCase("near_clip_plane")]
+        [TestCase("nearclipplane")]
+        [TestCase("near  clip plane")]
+        [TestCase(" near clip plane")]
+        [TestCase("near clip plane ")]
+        [TestCase("Near clip plane")]
+        [TestCase("near clip")]
+        [TestCase("clip plane")]
+        public void ASpacedKeyMatchesNoOtherSpelling(string field)
+        {
+            AuthoredAssetDocument document = Document("  near clip plane: 0.3");
+
+            Assert.That(document.Entries, Has.Count.EqualTo(1));
+            Assert.That(AuthoredAssetYaml.TryGetField(document, field, out string value), Is.False);
+            Assert.That(value, Is.Empty);
+            Assert.That(AuthoredAssetYaml.TryGetOnlyField(document, field, out value), Is.False);
+            Assert.That(value, Is.Empty);
+        }
+
+        [Test]
+        public void ARepeatedSpacedKeyFollowsTheDirectAndUniqueRules()
+        {
+            AuthoredAssetDocument repeated = Document(
+                "  overrides:",
+                "  - near clip plane: 1",
+                "    far clip plane: 2",
+                "  nested:",
+                "    near clip plane: 3",
+                "  near clip plane: 0.3"
+            );
+            Assert.That(
+                AuthoredAssetYaml.TryGetField(repeated, "near clip plane", out string value),
+                Is.True
+            );
+            Assert.That(value, Is.EqualTo("0.3"));
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyDirectEntry(
+                    repeated,
+                    "near clip plane",
+                    out AuthoredAssetEntry entry
+                ),
+                Is.True
+            );
+            Assert.That(entry.LineNumber, Is.EqualTo(8));
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyField(repeated, "near clip plane", out value),
+                Is.False
+            );
+            Assert.That(value, Is.Empty);
+            Assert.That(
+                AuthoredAssetYaml.TryGetField(repeated, "far clip plane", out value),
+                Is.False
+            );
+            Assert.That(value, Is.Empty);
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyField(repeated, "far clip plane", out value),
+                Is.True
+            );
+            Assert.That(value, Is.EqualTo("2"));
+
+            AuthoredAssetDocument direct = Document(
+                "  near clip plane: first",
+                "  near clip plane: second"
+            );
+            Assert.That(AuthoredAssetYaml.Field(direct, "near clip plane:"), Is.EqualTo("first"));
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyField(direct, "near clip plane", out value),
+                Is.False
+            );
+        }
+
+        [Test]
+        public void TextInsideABlockScalarIsNeverAField(
+            [Values(
+                "  caption: ",
+                "  caption text: ",
+                "  'caption': ",
+                "  'caption text': ",
+                "  'caption: text': ",
+                "  \"caption text\": ",
+                "  caption (text): ",
+                "  captions:\n  - ",
+                "  captions:\n  - caption text: ",
+                "  captions:\n  - 'caption text': ",
+                "  captions:\n  - - ",
+                "  captions:\n  - - caption text: "
+            )]
+                string opening,
+            [Values("|", "|-", "|+", "|2", "|2-", "|-2", ">", ">-", ">+", ">2", "| # note")]
+                string indicator
+        )
+        {
+            List<string> lines = new List<string>((opening + indicator).Split('\n'))
+            {
+                "        near clip plane: 9",
+                "",
+                "         nearClip: 9",
+                "        - near clip plane: 9",
+                "  near clip plane: 0.3",
+                "  nearClip: 7",
+            };
+
+            AssertOnlyTheDirectFields(Document(lines.ToArray()));
+        }
+
+        [Test]
+        public void ANestedItemAfterABlockScalarItemIsStillRead()
+        {
+            AuthoredAssetDocument document = Document(
+                "  captions:",
+                "  - - |",
+                "      near clip plane: 9",
+                "    - near clip plane: 0.3"
+            );
+
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyField(document, "near clip plane", out string value),
+                Is.True
+            );
+            Assert.That(value, Is.EqualTo("0.3"));
+        }
+
+        [Test]
+        public void TextThatContinuesAQuotedScalarIsNeverAField(
+            [Values(
+                "  caption: ",
+                "  caption text: ",
+                "  'caption text': ",
+                "  captions:\n  - ",
+                "  captions:\n  - caption text: "
+            )]
+                string opening,
+            [Values("\"The \\\"camera\\\"|with", "\"The path \\\\ and\\", "'It''s with", "'", "\"")]
+                string firstLine
+        )
+        {
+            string quote = firstLine.Substring(0, 1);
+            List<string> lines = new List<string>((opening + firstLine).Split('\n'))
+            {
+                "        near clip plane: 9",
+                "",
+                "        nearClip: 9" + quote,
+                "  near clip plane: 0.3",
+                "  nearClip: 7",
+            };
+
+            AssertOnlyTheDirectFields(Document(lines.ToArray()));
+        }
+
+        [TestCase("  caption text: \"closed\"")]
+        [TestCase("  caption text: 'It''s closed'")]
+        [TestCase("  caption text: \"a \\\"quote\\\"\"")]
+        [TestCase("  caption text: ''")]
+        [TestCase("  caption text: not | a block")]
+        [TestCase("  caption text: don't")]
+        public void AFinishedScalarDoesNotHideTheKeysBelowIt(string caption)
+        {
+            AuthoredAssetDocument document = Document(caption, "    deeper key: 9");
+
+            Assert.That(document.Entries, Has.Count.EqualTo(2));
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyField(document, "deeper key", out string value),
+                Is.True
+            );
+            Assert.That(value, Is.EqualTo("9"));
+        }
+
+        [Test]
+        public void AQuotedKeyThatContainsASpaceIsNotRead()
+        {
+            AuthoredAssetDocument document = Document(
+                "  'near clip plane': 1",
+                "  \"far clip plane\": 2",
+                "  'depth': 3"
+            );
+
+            Assert.That(document.Entries, Has.Count.EqualTo(1));
+            Assert.That(AuthoredAssetYaml.Field(document, "depth"), Is.EqualTo("3"));
+            foreach (string field in new[] { "near clip plane", "'near clip plane'" })
+            {
+                Assert.That(
+                    AuthoredAssetYaml.TryGetField(document, field, out string value),
+                    Is.False
+                );
+                Assert.That(value, Is.Empty);
+            }
+        }
+
+        [Test]
+        public void SpacedKeysWorkWithDescentAndBlockReads()
+        {
+            string[] lines =
+            {
+                "--- !u!114 &7",
+                "MonoBehaviour:",
+                "  view rect:",
+                "    min size: 1",
+                "    max size: 2",
+                "  layer names:",
+                "  - first",
+                "  - note text: |",
+                "      - hidden",
+                "  - 'note text': >-",
+                "      - hidden",
+            };
+            AuthoredAssetDocument document = AuthoredAssetYaml.ReadDocuments(lines)[0];
+
+            Assert.That(document.TryGetEntry("view rect", out AuthoredAssetEntry parent), Is.True);
+            Assert.That(
+                AuthoredAssetYaml.TryDescend(
+                    document,
+                    parent,
+                    "max size:",
+                    out AuthoredAssetEntry child
+                ),
+                Is.True
+            );
+            Assert.That(child.InlineValue, Is.EqualTo("2"));
+            Assert.That(
+                AuthoredAssetYaml.ValueWithDirectChildren(document, "view rect"),
+                Is.EqualTo("1 2")
+            );
+            Assert.That(
+                AuthoredAssetYaml.ReadBlockItems(lines, document, "layer names"),
+                Has.Count.EqualTo(3)
+            );
+            Assert.That(
+                AuthoredAssetYaml.CountBlockItems(lines, document, "layer names"),
+                Is.EqualTo(3)
+            );
         }
 
         [TestCase(null, TestName = "Field.NullName.FailsSoft")]

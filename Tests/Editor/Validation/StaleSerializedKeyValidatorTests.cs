@@ -242,6 +242,58 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void CameraKeysThatContainSpacesAreNotStale()
+        {
+            string folder = AssetDatabase.GenerateUniqueAssetPath("Assets/StaleKeyCamera");
+            Assert.IsFalse(
+                string.IsNullOrWhiteSpace(
+                    AssetDatabase.CreateFolder("Assets", Path.GetFileName(folder))
+                )
+            );
+            GameObject host = Track(new GameObject(nameof(CameraKeysThatContainSpacesAreNotStale)));
+            Track(host.AddComponent<Camera>());
+            SerializationMode previous = EditorSettings.serializationMode;
+            try
+            {
+                EditorSettings.serializationMode = SerializationMode.ForceText;
+                string path = folder + "/Camera.prefab";
+                Assert.IsTrue(PrefabUtility.SaveAsPrefabAsset(host, path) != null);
+                string file = AuthoredAssetPaths.ToFileSystemPath(path);
+                string original = File.ReadAllText(file);
+                const string Marker = "  near clip plane:";
+                StringAssert.Contains(Marker, original);
+                File.WriteAllText(
+                    file,
+                    original.Replace(Marker, "  retired clip plane: 1\n" + Marker)
+                );
+
+                List<StaleSerializedKeyFinding> findings = new();
+                List<string> unreadable = new();
+                Assert.IsTrue(
+                    StaleSerializedKeyValidator.TryScan(
+                        new[] { path },
+                        findings,
+                        unreadable,
+                        out int unresolved
+                    )
+                );
+
+                Assert.AreEqual(0, unresolved);
+                CollectionAssert.IsEmpty(unreadable);
+                CollectionAssert.AreEqual(
+                    new[] { "retired clip plane" },
+                    findings.Select(finding => finding.Key).ToArray()
+                );
+                Assert.AreEqual(typeof(Camera), findings[0].OwnerType);
+            }
+            finally
+            {
+                EditorSettings.serializationMode = previous;
+                Assert.IsTrue(AssetDatabase.DeleteAsset(folder));
+            }
+        }
+
+        [Test]
         public void UnimportedAssetsRetainPrivateManagedReferenceKeys()
         {
             string path = WriteAsset(

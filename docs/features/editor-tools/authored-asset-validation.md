@@ -45,6 +45,47 @@ The `TryScan` overloads that accept an unreadable-path list return those paths s
 and without duplicates. Check the boolean result, findings, unreadable inputs and the number of
 expected subjects when deciding whether a scan meets your project's policy.
 
+### List every asset before a scan
+
+An unreadable-path list can only name files the scan received. A folder that denies access hides its
+files before a validator sees them. Use `TryEnumerateAuthoredAssets` to build the list for a check
+that must cover the whole project:
+
+<!-- doc-sample: compiles-editor -->
+
+```csharp
+using System.Collections.Generic;
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Editor.Validation;
+
+public static class CompleteAssetList
+{
+    public static bool TryRead(out IReadOnlyList<string> assets)
+    {
+        if (AuthoredAssetYaml.TryEnumerateAuthoredAssets(
+            Application.dataPath, AuthoredAssetYaml.SceneExtensions, out assets, out string error))
+        {
+            return true;
+        }
+        Debug.LogError(error);
+        return false;
+    }
+}
+```
+
+It returns `false` for a missing root, a folder that denies access and an error during the walk. The
+list is then empty, and `error` names the path that failed. An empty folder is a success with an empty
+list. Extensions, order and slashes match `EnumerateAuthoredAssets`, which still returns what it could
+read.
+
+Both methods read linked folders, because Unity imports them. A folder that several paths reach is listed
+once: by its own path when it is under the root, otherwise through the first link in name order. So a link
+back to a parent folder does not repeat files. A link that cannot be followed counts as a folder that
+cannot be read. One case differs: on macOS and Linux, a link whose target does not exist is skipped.
+
+The required field, dictionary and stale key project reports use the complete list. If a folder cannot be
+read, they log its path as a warning and judge no assets.
+
 <a id="why-the-set-prints-without-turning-the-log-yellow"></a>
 
 ### Binary assets and log severity
@@ -327,6 +368,35 @@ the document's identity. Duplicate direct script fields are ambiguous and cannot
 `MonoScriptIndex`, returning an empty string or `false` when no script defines the type. A check that
 must fail on a missing script owns that assertion; these reads never throw.
 
+`MonoScriptIndex.TryGetScriptGuids` resolves a known set of types with one search of the folders you
+name. It loads a script only when its file name matches a requested type, and it checks the class of
+each. A type it does not find there is resolved as `TryGetScriptGuid` does, so a script outside the
+folders or in a file with another name still resolves.
+
+<!-- doc-sample: compiles-editor -->
+
+```csharp
+using System;
+using System.Collections.Generic;
+using WallstopStudios.UnityHelpers.Editor.Validation;
+
+public static class ScriptGuidBatch
+{
+    public static bool TryRead(Type[] types, Dictionary<Type, string> guids)
+    {
+        return MonoScriptIndex.TryGetScriptGuids(types, new[] { "Assets/Scripts" }, guids);
+    }
+}
+```
+
+It returns `false` when any type is null or has no script; the other types are still in `guids`. The
+results share the cache of the single lookups, including `ScriptGuidOf`. A second call with the same types
+does not query the asset database. Call `MonoScriptIndex.ClearCaches()` after script changes.
+
+Look types up on Unity's main thread. Unity refuses asset database calls on other threads. There,
+`TryGetScriptGuid`, `TryGetScriptGuids` and `TryGetScriptType` answer what the cache already holds, and
+return `false` without caching a guess for the rest. `TryGetScriptPath` needs the main thread every time.
+
 ### Field reads
 
 `AuthoredAssetYaml` exposes field helpers for project-specific checks over an
@@ -368,6 +438,13 @@ matching. Null documents and missing names return empty or default outputs. Thes
 Unity's parsed serialized form; they are not general YAML object deserialization. Component-tree
 queries and script-type discovery remain separate from this field API.
 
+Unity writes some keys with spaces, such as a camera's `near clip plane`. Pass the exact name, with or
+without the trailing colon. A space and an underscore are different characters, so `near_clip_plane` is
+another key. A quoted key is read without its quotes. A quoted key that contains a space is not read.
+
+Text is never a field. The reader skips the lines of a block scalar (`|` or `>`, with any indentation or
+chomping indicator) and the lines of a quoted value that continues below its key.
+
 Direct mapping children exclude keys inside sequence elements, including bare sequence markers.
 Descent within a mapping contained in an element still reads that mapping’s own children.
 Comment-only lines do not end a field or sequence block.
@@ -399,7 +476,7 @@ mapping values and quotes. These helpers match the consumer's entry-text convent
 does not parse out just the mapping name. Null lines return zero columns and empty text.
 
 These are Unity text helpers, not a general YAML parser. Inline collections are not expanded.
-Comments and literal block-scalar contents never contribute to block-item counts.
+Comments, block-scalar contents and the lines of a quoted value never contribute to block-item counts.
 
 ### Nested mapping and item regions
 
@@ -448,7 +525,7 @@ multiple mappings, and trailing text other than a comment. A missing file ID is 
 Call it on Unity's main thread; the parsing helpers require no editor API calls.
 An unknown GUID remains the label; a blank input returns an empty string. `AssetsRoot`,
 `SceneExtensions`, `AssetExtensions`, and `AllExtensions` expose the authored file groups.
-Pass a group directly to `EnumerateAuthoredAssets` to select those files.
+Pass a group directly to `EnumerateAuthoredAssets` or `TryEnumerateAuthoredAssets` to select those files.
 `MonoBehaviourType`, `TransformType`, and `RectTransformType` name their serialized document roots.
 For a type's script GUID, continue to use `MonoScriptIndex.TryGetScriptGuid`; callers that require
 the script to exist should check the result rather than expect these reads to throw.

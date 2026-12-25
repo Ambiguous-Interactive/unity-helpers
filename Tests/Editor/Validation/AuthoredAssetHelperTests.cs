@@ -150,6 +150,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void ProjectAssetsAreListedAsPathsAReaderCanClick()
+        {
+            Assert.That(
+                AuthoredAssetPaths.TryGetAuthoredAssets(
+                    AuthoredAssetPaths.AssetsFolder,
+                    out IReadOnlyList<string> assetPaths,
+                    out string error
+                ),
+                Is.True,
+                error
+            );
+            Assert.That(error, Is.Null);
+            Assert.That(
+                assetPaths,
+                Has.Count.EqualTo(
+                    AuthoredAssetYaml
+                        .EnumerateAuthoredAssets(
+                            AuthoredAssetPaths.ToFileSystemPath(AuthoredAssetPaths.AssetsFolder)
+                        )
+                        .Count
+                )
+            );
+            foreach (string assetPath in assetPaths)
+            {
+                Assert.That(assetPath, Does.StartWith("Assets/"));
+            }
+        }
+
+        [Test]
+        public void AnIncompleteProjectScanListsNothingAndNamesTheFolder()
+        {
+            string absent = $"Assets/absent-{Guid.NewGuid():N}";
+
+            Assert.That(
+                AuthoredAssetPaths.TryGetAuthoredAssets(
+                    absent,
+                    out IReadOnlyList<string> assetPaths,
+                    out string error
+                ),
+                Is.False
+            );
+            Assert.That(assetPaths, Is.Empty);
+            Assert.That(error, Does.Contain(absent));
+        }
+
+        [Test]
         public void AGenericTypesArityIsStrippedFromTheNameAFileWouldCarry()
         {
             Assert.AreEqual("List", MonoScriptBindingValidator.SimpleNameOf(typeof(List<string>)));

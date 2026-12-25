@@ -67,21 +67,37 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 : normalized;
         }
 
-        /// <summary>Every authored asset under the project's <c>Assets</c> folder.</summary>
-        /// <returns>The asset paths, project-relative so a reader can click them.</returns>
-        internal static IReadOnlyList<string> AuthoredAssetsUnderProjectRoot()
+        /// <summary>Lists every authored asset under a project folder, or fails without a partial list.</summary>
+        /// <param name="assetFolder">The project-relative folder to walk.</param>
+        /// <param name="assetPaths">Receives project-relative paths a reader can click, or an empty list on failure.</param>
+        /// <param name="error">Receives the path that failed and the reason, or null on success.</param>
+        /// <returns>Whether the scan read every directory under the folder.</returns>
+        internal static bool TryGetAuthoredAssets(
+            string assetFolder,
+            out IReadOnlyList<string> assetPaths,
+            out string error
+        )
         {
-            IReadOnlyList<string> found = AuthoredAssetYaml.EnumerateAuthoredAssets(
-                ToFileSystemPath(AssetsFolder)
-            );
-
-            List<string> assetPaths = new(found.Count);
-            foreach (string filePath in found.AsValueEnumerableRequired())
+            if (
+                !AuthoredAssetYaml.TryEnumerateAuthoredAssets(
+                    ToFileSystemPath(assetFolder),
+                    out IReadOnlyList<string> found,
+                    out error
+                )
+            )
             {
-                assetPaths.Add(ToAssetPath(filePath));
+                assetPaths = Array.Empty<string>();
+                return false;
             }
 
-            return assetPaths;
+            List<string> converted = new(found.Count);
+            foreach (string filePath in found.AsValueEnumerableRequired())
+            {
+                converted.Add(ToAssetPath(filePath));
+            }
+
+            assetPaths = converted;
+            return true;
         }
 
         /// <summary>The directory holding the project's <c>Assets</c> folder.</summary>
