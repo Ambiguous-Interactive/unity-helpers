@@ -719,6 +719,8 @@
       "scripts/tests/test-unity-compatibility.js",
       "scripts/unity/generate-compatibility-workflow.js",
       "scripts/unity/generate_compatibility_workflow.py",
+      "scripts/unity/wait_for_pull_requests.py",
+      "scripts/tests/test_wait_for_pull_requests.py",
       "scripts/tests/test_compatibility_renderer.py",
       "scripts/tests/test_compatibility_concurrency.py",
       "scripts/github_expression.py",
