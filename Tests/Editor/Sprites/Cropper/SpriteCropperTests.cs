@@ -81,6 +81,39 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             return importer;
         }
 
+        private static SpriteCropperAPI.CropResult CropInto(string path, string outputFolder)
+        {
+            return SpriteCropperAPI.Crop(
+                path,
+                new SpriteCropperAPI.CropOptions { OutputFolder = outputFolder }
+            );
+        }
+
+        private static List<string> ReadMappedPaths(
+            string[] inputFolders,
+            string outputFolder,
+            string expectedWarning
+        )
+        {
+            LogAssert.Expect(LogType.Warning, new Regex(Regex.Escape(expectedWarning)));
+            Dictionary<Sprite, Sprite> replacements = new();
+            Assert.IsTrue(
+                SpriteCropperAPI.TryBuildReplacementMap(
+                    inputFolders,
+                    replacements,
+                    out string error,
+                    outputFolder
+                ),
+                error
+            );
+            List<string> paths = new();
+            foreach (Sprite original in replacements.Keys)
+            {
+                paths.Add(AssetDatabase.GetAssetPath(original));
+            }
+            return paths;
+        }
+
         [SetUp]
         public override void BaseSetUp()
         {
@@ -594,32 +627,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.That(overwriteReplacement.Errors, Has.Count.EqualTo(1));
         }
 
-        private void WriteRefusedFile(string path)
-        {
-            const int Size = 16;
-            EnsureFolder(Root);
-            TextureImporterCompression compression = TextureImporterCompression.Uncompressed;
-            switch (Path.GetExtension(path))
-            {
-                case ".tga":
-                    _ = WritePattern(path, Size, 4, true);
-                    compression = TextureImporterCompression.Compressed;
-                    break;
-                case ".psd":
-                    File.WriteAllBytes(RelToFull(path), CreatePsd(Size));
-                    break;
-                default:
-                    File.WriteAllBytes(
-                        RelToFull(path),
-                        System.Convert.FromBase64String(SixteenBitPng)
-                    );
-                    break;
-            }
-            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
-            TrackAssetPath(path);
-            _ = ImportAsSprite(path, compression);
-        }
-
         [TestCase("Hero.png")]
         [TestCase("hero.png")]
         public void SecondSourceWithTheSameNameKeepsTheFirstCrop(string secondName)
@@ -743,37 +750,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.That(output.width, Is.EqualTo(12));
         }
 
-        private static SpriteCropperAPI.CropResult CropInto(string path, string outputFolder)
+        private void WriteRefusedFile(string path)
         {
-            return SpriteCropperAPI.Crop(
-                path,
-                new SpriteCropperAPI.CropOptions { OutputFolder = outputFolder }
-            );
-        }
-
-        private static List<string> ReadMappedPaths(
-            string[] inputFolders,
-            string outputFolder,
-            string expectedWarning
-        )
-        {
-            LogAssert.Expect(LogType.Warning, new Regex(Regex.Escape(expectedWarning)));
-            Dictionary<Sprite, Sprite> replacements = new();
-            Assert.IsTrue(
-                SpriteCropperAPI.TryBuildReplacementMap(
-                    inputFolders,
-                    replacements,
-                    out string error,
-                    outputFolder
-                ),
-                error
-            );
-            List<string> paths = new();
-            foreach (Sprite original in replacements.Keys)
+            const int Size = 16;
+            EnsureFolder(Root);
+            TextureImporterCompression compression = TextureImporterCompression.Uncompressed;
+            switch (Path.GetExtension(path))
             {
-                paths.Add(AssetDatabase.GetAssetPath(original));
+                case ".tga":
+                    _ = WritePattern(path, Size, 4, true);
+                    compression = TextureImporterCompression.Compressed;
+                    break;
+                case ".psd":
+                    File.WriteAllBytes(RelToFull(path), CreatePsd(Size));
+                    break;
+                default:
+                    File.WriteAllBytes(
+                        RelToFull(path),
+                        System.Convert.FromBase64String(SixteenBitPng)
+                    );
+                    break;
             }
-            return paths;
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            TrackAssetPath(path);
+            _ = ImportAsSprite(path, compression);
         }
 
         private void WriteSprite(string path, int margin)
