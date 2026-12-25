@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     using System.IO;
     using System.Text.RegularExpressions;
     using UnityEditor;
+    using UnityEditor.SceneManagement;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Editor.Utils;
     using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
@@ -79,6 +80,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// Prefabs with missing scripts or missing managed types, and clips with missing references,
         /// are reported and left unchanged, because a save could delete that data. A scanned text file
         /// that still refers to a replaced sprite, in data that Unity cannot load, is reported too.
+        /// Changes start after the whole scan, so canceling it changes nothing.
         /// </remarks>
         public static SpriteReferenceReplacementResult Run(
             IReadOnlyDictionary<Sprite, Sprite> replacements,
@@ -134,6 +136,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 replacements
             );
             List<string> pending = new();
+            bool stopped = false;
             for (int i = 0; i < assetPaths.Count; ++i)
             {
                 if (cancelRequested != null)
@@ -143,12 +146,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         if (cancelRequested(i, assetPaths.Count))
                         {
                             result.Canceled = true;
+                            stopped = true;
                             break;
                         }
                     }
                     catch (Exception error)
                     {
                         result.AddError($"Progress callback failed: {error.Message}");
+                        stopped = true;
                         break;
                     }
                 }
@@ -186,7 +191,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            ApplyChanges(pending, replacements, replacedSprites, result);
+            if (!stopped)
+            {
+                ApplyChanges(pending, replacements, replacedSprites, result);
+            }
+
             return result;
         }
 
@@ -214,6 +223,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 try
                 {
                     Object[] objects = AssetDatabase.LoadAllAssetsAtPath(path);
+                    if (objects.Length == 0)
+                    {
+                        result.AddError($"'{path}' was moved or deleted before its change.");
+                        continue;
+                    }
+
                     Object changed = ProcessObjects(path, objects, replacements, true, result);
                     if (previousMatches == result.MatchedReferences)
                     {
@@ -471,6 +486,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             if (prefab == null)
             {
                 return "Unity could not load the prefab.";
+            }
+
+            // Prefab Mode can miss the change, and its next save would bring the old sprite back.
+            PrefabStage stage = PrefabStageUtility.GetCurrentPrefabStage();
+            if (stage != null && string.Equals(stage.assetPath, path, StringComparison.Ordinal))
+            {
+                return "the prefab is open in Prefab Mode.";
             }
 
             if (ValidationManagedReferences.HasMissingTypes(prefab))

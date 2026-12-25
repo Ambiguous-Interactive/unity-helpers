@@ -1003,8 +1003,11 @@ these references, which stays as it was:
 - in a read-only file, or in an object marked as not editable
 - inherited by a variant or nested prefab from a prefab outside the run or the Assets folder
 - in a prefab with a missing script or a missing `[SerializeReference]` type
+- in a prefab that is open in Prefab Mode
 - in an animation clip with a missing keyframe or event reference
 - in other data that Unity cannot load, when the file is saved as text
+
+Changes start after the whole scan, so canceling it changes nothing.
 
 Only `.prefab`, `.asset`, `.mat`, `.anim` and `.overrideController` files are scanned. Other files
 that can refer to a sprite, such as `.controller`, `.playable` and `.spriteLib`, are not reported.

@@ -539,6 +539,58 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
 
         [TestCase(false)]
         [TestCase(true)]
+        public void StoppingTheScanChangesNothing(bool callbackThrows)
+        {
+            string scannedPath = Root + "/Scanned.asset";
+            string otherPath = Root + "/Other.asset";
+            SpriteReferenceTestAsset scanned = CreateDirectAsset(scannedPath);
+            CreateDirectAsset(otherPath);
+            byte[] original = File.ReadAllBytes(scannedPath);
+
+            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                new Dictionary<Sprite, Sprite> { { _first, _second } },
+                new[] { scannedPath, otherPath },
+                applyChanges: true,
+                cancelRequested: (index, _) =>
+                {
+                    if (index == 1 && callbackThrows)
+                    {
+                        throw new System.InvalidOperationException("stop");
+                    }
+                    return index == 1;
+                }
+            );
+
+            Assert.AreEqual(!callbackThrows, result.Canceled);
+            Assert.AreEqual(callbackThrows ? 1 : 0, result.Errors.Count);
+            Assert.AreEqual(0, result.ModifiedAssets);
+            Assert.IsTrue(scanned.direct == _first);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(scannedPath));
+        }
+
+        [Test]
+        public void AssetDeletedAfterItsScanIsReported()
+        {
+            string deletedPath = Root + "/Deleted.asset";
+            string savedPath = Root + "/Saved.asset";
+            CreateDirectAsset(deletedPath);
+            CreateDirectAsset(savedPath);
+
+            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                new Dictionary<Sprite, Sprite> { { _first, _second } },
+                new[] { deletedPath, savedPath },
+                applyChanges: true,
+                cancelRequested: (index, _) => index == 1 && !AssetDatabase.DeleteAsset(deletedPath)
+            );
+
+            Assert.AreEqual(1, result.Errors.Count, string.Join("\n", result.Errors));
+            StringAssert.Contains(deletedPath, result.Errors[0]);
+            Assert.AreEqual(1, result.ModifiedAssets);
+            AssertOnlySecondIsSaved(savedPath);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
         public void ClipWithMissingReferenceIsReportedAndNotChanged(bool missingInEvent)
         {
             string deletedPath = Root + "/Deleted.png";
