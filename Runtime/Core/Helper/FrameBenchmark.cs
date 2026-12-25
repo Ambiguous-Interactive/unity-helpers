@@ -10,7 +10,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// <summary>Samples wall-clock and profiler frame times over a start and stop window.</summary>
     /// <remarks>
     /// Call <see cref="Sample"/> once per frame between <see cref="Start"/> and
-    /// <see cref="TryStop"/> to collect the series. The render-thread and GPU series stay empty
+    /// <see cref="TryStop"/> to collect the series, or <see cref="TrySample"/> to also read each
+    /// frame as it happens. The render-thread and GPU series stay empty
     /// when Unity provides no samples for them, such as in batch mode without graphics. Sampling
     /// allocates no managed memory per frame; the recorders exist only while running, so an idle
     /// sampler pays nothing.
@@ -23,7 +24,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>The maximum number of frames retained per series.</summary>
         public const int MaximumCapacity = 1048576;
 
-        private const int CounterDelayFrames = 4;
+        internal const int CounterDelayFrames = 4;
+
+        /*
+         * Every new counter value moves the recorder's write position, which is how an old value is
+         * told from a new one. A ring of one slot has a position that never moves, and a ring no
+         * longer than the delay cannot tell when the values from before the window have passed.
+         */
+        private const int MinimumRecorderCapacity = 16;
 
         /// <summary>Gets a value indicating whether sampling is active.</summary>
         public bool Running { get; private set; }
@@ -37,7 +45,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private int _mainThreadCount;
         private int _renderThreadCount;
         private int _gpuCount;
-        private int _frames;
+        private int _mainThreadPosition;
+        private int _renderThreadPosition;
+        private int _gpuPosition;
+        private long _nextIndex;
         private long _lastTimestamp;
         private ProfilerRecorder _mainThreadRecorder;
         private ProfilerRecorder _renderThreadRecorder;
@@ -89,25 +100,29 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _mainThreadCount = 0;
             _renderThreadCount = 0;
             _gpuCount = 0;
-            _frames = 0;
+            _mainThreadPosition = -1;
+            _renderThreadPosition = -1;
+            _gpuPosition = -1;
+            _nextIndex = 0;
+            int recorderCapacity = Math.Max(_capacity, MinimumRecorderCapacity);
             try
             {
                 _mainThreadRecorder = ProfilerRecorder.StartNew(
                     ProfilerCategory.Internal,
                     "CPU Main Thread Frame Time",
-                    _capacity,
+                    recorderCapacity,
                     ProfilerRecorderOptions.WrapAroundWhenCapacityReached
                 );
                 _renderThreadRecorder = ProfilerRecorder.StartNew(
                     ProfilerCategory.Internal,
                     "CPU Render Thread Frame Time",
-                    _capacity,
+                    recorderCapacity,
                     ProfilerRecorderOptions.WrapAroundWhenCapacityReached
                 );
                 _gpuRecorder = ProfilerRecorder.StartNew(
                     ProfilerCategory.Internal,
                     "GPU Frame Time",
-                    _capacity,
+                    recorderCapacity,
                     ProfilerRecorderOptions.WrapAroundWhenCapacityReached
                 );
             }
@@ -124,36 +139,62 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <remarks>
         /// This is a no-op while sampling is not running. The first call after
         /// <see cref="Start"/> only sets the wall-clock baseline, so every wall sample is the time
-        /// between two successive calls. Profiler counters lag four frames, so the first four
-        /// samples read no counter series and the first counter values would belong to frames
-        /// before the window.
+        /// between two successive calls. Unity documents a delay of four frames for these counters,
+        /// so the first four samples read no counter series and the first counter values would
+        /// belong to frames before the window.
         /// </remarks>
         public void Sample()
         {
+            TrySample(out _);
+        }
+
+        /// <summary>Records the current frame as <see cref="Sample"/> does, and returns its interval and the counters that arrived in it.</summary>
+        /// <param name="sample">The interval since the previous call, or <see langword="default"/> when sampling is not running.</param>
+        /// <returns><see langword="true"/> while sampling is running, also after the report's storage is full.</returns>
+        /// <remarks>
+        /// Call this once per frame, as early in the frame as possible, in place of
+        /// <see cref="Sample"/>. The first interval of a window
+        /// starts at <see cref="Start"/>; the report leaves it out, as it does for
+        /// <see cref="Sample"/>. Both calls end the current interval, so a window can mix them.
+        /// </remarks>
+        public bool TrySample(out FrameBenchmarkSample sample)
+        {
             if (!Running)
             {
-                return;
+                sample = default;
+                return false;
             }
+            long start = _lastTimestamp;
             long now = Stopwatch.GetTimestamp();
-            if (0 < _frames && _wallCount < _capacity)
+            _lastTimestamp = now;
+            long index = _nextIndex;
+            ++_nextIndex;
+            if (0 < index && _wallCount < _capacity)
             {
-                double wallSeconds = StopwatchTimestamp.ToSeconds(now - _lastTimestamp);
-                _wallSamples[_wallCount] = wallSeconds;
+                _wallSamples[_wallCount] = StopwatchTimestamp.ToSeconds(now - start);
                 ++_wallCount;
             }
-            _lastTimestamp = now;
-            ++_frames;
-            if (_frames <= CounterDelayFrames)
+            double? mainThread = null;
+            double? renderThread = null;
+            double? gpu = null;
+            if (CounterDelayFrames <= index)
             {
-                return;
+                mainThread = ReadCounter(
+                    _mainThreadRecorder,
+                    _mainThreadSamples,
+                    ref _mainThreadCount,
+                    ref _mainThreadPosition
+                );
+                renderThread = ReadCounter(
+                    _renderThreadRecorder,
+                    _renderThreadSamples,
+                    ref _renderThreadCount,
+                    ref _renderThreadPosition
+                );
+                gpu = ReadCounter(_gpuRecorder, _gpuSamples, ref _gpuCount, ref _gpuPosition);
             }
-            AppendCounterSample(_mainThreadRecorder, _mainThreadSamples, ref _mainThreadCount);
-            AppendCounterSample(
-                _renderThreadRecorder,
-                _renderThreadSamples,
-                ref _renderThreadCount
-            );
-            AppendCounterSample(_gpuRecorder, _gpuSamples, ref _gpuCount);
+            sample = new FrameBenchmarkSample(index, start, now, mainThread, renderThread, gpu);
+            return true;
         }
 
         /// <summary>Stops sampling and builds the frame-time report for the window.</summary>
@@ -191,17 +232,23 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             Running = false;
         }
 
-        private void AppendCounterSample(ProfilerRecorder recorder, double[] samples, ref int count)
+        private double? ReadCounter(
+            ProfilerRecorder recorder,
+            double[] samples,
+            ref int count,
+            ref int position
+        )
         {
-            if (!recorder.Valid || _capacity <= count)
+            if (!recorder.Valid)
             {
-                return;
+                return null;
             }
-            int recorderCount = recorder.Count;
+            int previousPosition = position;
+            position = recorder.Count;
             int sampleIndex;
-            if (0 < recorderCount)
+            if (0 < position)
             {
-                sampleIndex = recorderCount - 1;
+                sampleIndex = position - 1;
             }
             else if (recorder.WrappedAround)
             {
@@ -209,17 +256,23 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             else
             {
-                return;
+                return null;
             }
             ProfilerRecorderSample sample = recorder.GetSample(sampleIndex);
             // These frame-time counters report nanoseconds, and the sample exposes no unit to convert by, so divide by 1e9.
             double seconds = sample.Value / 1000000000d;
             if (seconds <= 0d)
             {
-                return;
+                return null;
             }
-            samples[count] = seconds;
-            ++count;
+            if (count < _capacity)
+            {
+                samples[count] = seconds;
+                ++count;
+            }
+            // A recorder collects one value per frame, so its first four describe frames before the window.
+            bool insideWindow = CounterDelayFrames < position || recorder.WrappedAround;
+            return insideWindow && position != previousPosition ? seconds : (double?)null;
         }
 
         private void StopRecorders()

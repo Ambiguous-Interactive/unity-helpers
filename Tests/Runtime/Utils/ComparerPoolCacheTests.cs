@@ -170,6 +170,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
+        public void CachesCreatedAfterTheBoundChangesUseTheNewBound()
+        {
+            Assert.IsTrue(SetBuffers<LateProbe>.SortedSet != null);
+            Assert.IsTrue(DictionaryBuffer<LateProbe, int>.Dictionary != null);
+
+            Buffers.ComparerPoolMaxDistinctEntries = 3;
+
+            Assert.AreEqual(3, SetBuffers<LateProbe>.HashSetCache.MaximumSize);
+            Assert.AreEqual(3, SetBuffers<LateProbe>.SortedSetCache.MaximumSize);
+            Assert.AreEqual(3, DictionaryBuffer<LateProbe, int>.DictionaryCache.MaximumSize);
+            Assert.AreEqual(3, DictionaryBuffer<LateProbe, int>.SortedDictionaryCache.MaximumSize);
+        }
+
+        [Test]
         public void RepeatedRequestsForOneComparerReturnTheSamePool()
         {
             Buffers.ComparerPoolMaxDistinctEntries = 4;
@@ -274,5 +288,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         private sealed class UnboundedProbe { }
 
         private sealed class StableProbe { }
+
+        private sealed class LateProbe { }
     }
 }

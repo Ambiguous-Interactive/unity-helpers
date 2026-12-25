@@ -26,8 +26,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// Resizes selected PNG textures and textures found under the supplied asset folders.
         /// </summary>
         /// <remarks>
-        /// A dry run leaves textures, importers, and files unchanged. A real run writes PNG files,
-        /// which Unity Undo cannot fully reverse. A failed or canceled run may leave earlier textures resized.
+        /// Sizes and pixels come from the PNG files, so import size limits and compression do not reduce the
+        /// result. A 16-bit PNG is not overwritten, because the result has 8 bits per channel. A dry run leaves
+        /// textures, importers, and files unchanged. A real run writes PNG files, which Unity Undo cannot fully
+        /// reverse. A failed or canceled run may leave earlier textures resized.
         /// </remarks>
         /// <param name="selectedTextures">Textures to resize directly.</param>
         /// <param name="sourceFolderAssetPaths">Asset folders to scan; null or empty entries are skipped.</param>
@@ -247,10 +249,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     return false;
                 }
 
+                if (AssetImporter.GetAtPath(assetPath) is not TextureImporter sourceImporter)
+                {
+                    continue;
+                }
+
+                sourceImporter.GetSourceTextureWidthAndHeight(
+                    out int sourceWidth,
+                    out int sourceHeight
+                );
                 if (
                     !TryComputeFinalSize(
-                        texture.width,
-                        texture.height,
+                        sourceWidth,
+                        sourceHeight,
                         numResizes,
                         pixelsPerUnit,
                         widthMultiplier,
@@ -334,12 +345,33 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             continue;
                         }
 
-                        bool originalReadable = tImporter.isReadable;
-                        Texture2D working = texture;
+                        Texture2D scratch = null;
                         try
                         {
-                            int origW = texture.width;
-                            int origH = texture.height;
+                            tImporter.GetSourceTextureWidthAndHeight(out int origW, out int origH);
+                            byte[] sourceBytes = null;
+                            if (!dryRun)
+                            {
+                                if (
+                                    !SourceImageFile.TryDecode(
+                                        assetPath,
+                                        out scratch,
+                                        out sourceBytes,
+                                        out string decodeError
+                                    )
+                                )
+                                {
+                                    ++errors;
+                                    Debug.LogError(
+                                        $"Failed to resize {texture.name}. {decodeError}"
+                                    );
+                                    continue;
+                                }
+
+                                origW = scratch.width;
+                                origH = scratch.height;
+                            }
+
                             if (
                                 !TryComputeFinalSize(
                                     origW,
@@ -369,6 +401,40 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 continue;
                             }
 
+                            string finalAssetPath = assetPath;
+                            if (outputDirAssetPath != null)
+                            {
+                                string fileName = Path.GetFileName(assetPath);
+                                finalAssetPath = Path.Combine(outputDirAssetPath, fileName)
+                                    .SanitizePath();
+                            }
+
+                            if (
+                                SourceImageFile.HasSixteenBitChannels(
+                                    sourceBytes ?? SourceImageFile.ReadHeader(assetPath)
+                                )
+                            )
+                            {
+                                if (
+                                    string.Equals(
+                                        finalAssetPath,
+                                        assetPath,
+                                        StringComparison.OrdinalIgnoreCase
+                                    )
+                                )
+                                {
+                                    ++errors;
+                                    Debug.LogError(
+                                        $"'{assetPath}' was not overwritten: {SourceImageFile.SixteenBitLoss}. Use an output folder instead."
+                                    );
+                                    continue;
+                                }
+
+                                Debug.LogWarning(
+                                    $"'{assetPath}' is resized with less color depth: {SourceImageFile.SixteenBitLoss}."
+                                );
+                            }
+
                             if (dryRun)
                             {
                                 Debug.Log(
@@ -378,98 +444,49 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 continue;
                             }
 
-                            if (!originalReadable)
+                            switch (scalingResizeAlgorithm)
                             {
-                                // Pause asset editing so SaveAndReimport completes before the texture is read.
-                                using (AssetDatabaseBatchHelper.PauseBatch())
-                                {
-                                    Undo.RecordObject(tImporter, "Resize texture importer");
-                                    tImporter.isReadable = true;
-                                    tImporter.SaveAndReimport();
-
-                                    working = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
-                                }
-                            }
-
-                            // If writing to separate folder, avoid mutating the original asset in memory.
-                            Texture2D resizeSource = working;
-                            Texture2D scratch = null;
-                            bool useScratch = outputDirAssetPath != null;
-                            if (useScratch)
-                            {
-                                scratch = new Texture2D(
-                                    working.width,
-                                    working.height,
-                                    TextureFormat.RGBA32,
-                                    false
-                                );
-                                scratch.SetPixels(working.GetPixels());
-                                scratch.Apply(false);
-                                resizeSource = scratch;
-                            }
-
-                            try
-                            {
-                                switch (scalingResizeAlgorithm)
-                                {
-                                    case ResizeAlgorithm.Bilinear:
-                                        TextureScale.Bilinear(resizeSource, targetW, targetH);
-                                        break;
-                                    case ResizeAlgorithm.Point:
-                                        TextureScale.Point(resizeSource, targetW, targetH);
-                                        break;
-                                    default:
-                                        ++errors;
-                                        continue;
-                                }
-
-                                byte[] bytes = resizeSource.EncodeToPNG();
-                                if (bytes == null || bytes.Length == 0)
-                                {
+                                case ResizeAlgorithm.Bilinear:
+                                    TextureScale.Bilinear(scratch, targetW, targetH);
+                                    break;
+                                case ResizeAlgorithm.Point:
+                                    TextureScale.Point(scratch, targetW, targetH);
+                                    break;
+                                default:
                                     ++errors;
-                                    Debug.LogError(
-                                        $"Failed to encode resized texture {texture.name}."
-                                    );
                                     continue;
-                                }
+                            }
 
-                                string finalAssetPath = assetPath;
-                                if (outputDirAssetPath != null)
-                                {
-                                    string fileName = Path.GetFileName(assetPath);
-                                    finalAssetPath = Path.Combine(outputDirAssetPath, fileName)
-                                        .SanitizePath();
-                                }
+                            byte[] bytes = SourceImageFile.WithSourceGamma(
+                                scratch.EncodeToPNG(),
+                                sourceBytes
+                            );
+                            if (bytes == null || bytes.Length == 0)
+                            {
+                                ++errors;
+                                Debug.LogError($"Failed to encode resized texture {texture.name}.");
+                                continue;
+                            }
 
-                                string fullDest = ToFullPath(finalAssetPath);
-                                if (
-                                    !DurableFile.TryWriteAllBytes(
-                                        fullDest,
-                                        bytes,
-                                        out Exception writeError
-                                    )
+                            string fullDest = ToFullPath(finalAssetPath);
+                            if (
+                                !DurableFile.TryWriteAllBytes(
+                                    fullDest,
+                                    bytes,
+                                    out Exception writeError
                                 )
-                                {
-                                    ++errors;
-                                    Debug.LogError(
-                                        $"Failed to resize {texture.name}. {writeError}"
-                                    );
-                                    continue;
-                                }
-
-                                anyChanges = true;
-                                ++resized;
-                                Debug.Log(
-                                    $"Resized {texture.name} from [{origW}x{origH}] to [{targetW}x{targetH}]"
-                                );
-                            }
-                            finally
+                            )
                             {
-                                if (scratch != null)
-                                {
-                                    UnityEngine.Object.DestroyImmediate(scratch);
-                                }
+                                ++errors;
+                                Debug.LogError($"Failed to resize {texture.name}. {writeError}");
+                                continue;
                             }
+
+                            anyChanges = true;
+                            ++resized;
+                            Debug.Log(
+                                $"Resized {texture.name} from [{origW}x{origH}] to [{targetW}x{targetH}]"
+                            );
                         }
                         catch (Exception e)
                         {
@@ -478,24 +495,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         }
                         finally
                         {
-                            if (tImporter.isReadable != originalReadable)
+                            if (scratch != null)
                             {
-                                // Pause asset editing so restoring importer settings takes effect immediately.
-                                try
-                                {
-                                    using (AssetDatabaseBatchHelper.PauseBatch())
-                                    {
-                                        tImporter.isReadable = originalReadable;
-                                        tImporter.SaveAndReimport();
-                                    }
-                                }
-                                catch (Exception restoreError)
-                                {
-                                    ++errors;
-                                    Debug.LogError(
-                                        $"Failed to restore importer settings for {texture.name}. {restoreError}"
-                                    );
-                                }
+                                UnityEngine.Object.DestroyImmediate(scratch);
                             }
                         }
                     }

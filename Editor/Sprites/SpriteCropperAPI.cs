@@ -21,6 +21,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     public static class SpriteCropperAPI
     {
         private const string CroppedPrefix = "Cropped_";
+        private const string OutputSourceKeyPrefix = "WallstopStudios.UnityHelpers.SpriteCropper:";
+        private const char OutputSourceSeparator = '\n';
 
         private static readonly string[] ImageFileExtensions =
         {
@@ -169,6 +171,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <summary>
         /// Crops one project sprite and restores its source readability after writing a separate output.
         /// </summary>
+        /// <remarks>
+        /// PNG and JPEG sources are cropped from the file, so import size limits and compression do not reduce
+        /// the result. Other formats are read through their importer. A source is not overwritten when its import
+        /// loses data, or when it can hold more than one 8-bit image: 16-bit PNG, PSD, GIF, TIFF and similar files.
+        /// An existing output is replaced, but a separate output that already holds another sprite's crop from
+        /// this editor session is kept and reported as <see cref="CropStatus.FatalError"/>.
+        /// </remarks>
         public static CropResult Crop(string assetPath, CropOptions options)
         {
             if (options == null)
@@ -209,7 +218,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
 
                 sourceWasReadable = sourceImporter.isReadable;
-                if (!sourceWasReadable)
+                if (!sourceWasReadable && !CanCropSourceFile(assetPath, sourceImporter))
                 {
                     sourceImporter.isReadable = true;
                     sourceImporter.SaveAndReimport();
@@ -267,6 +276,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <summary>
         /// Maps original sprites to their cropped counterparts under the supplied project folders.
         /// </summary>
+        /// <remarks>
+        /// Two originals never share one cropped sprite. An original whose crop cannot be told apart from
+        /// another's is left out, with a warning in the console.
+        /// </remarks>
         public static bool TryBuildReplacementMap(
             IReadOnlyList<string> inputFolders,
             Dictionary<Sprite, Sprite> replacements,
@@ -274,74 +287,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             string outputFolder = null
         )
         {
-            if (replacements == null)
+            List<string> conflicts = new();
+            bool succeeded = TryBuildReplacementMap(
+                inputFolders,
+                replacements,
+                conflicts,
+                out error,
+                outputFolder
+            );
+            foreach (string conflict in conflicts)
             {
-                error = "A sprite replacement map is required.";
-                return false;
+                Debug.LogWarning(conflict);
             }
-
-            replacements.Clear();
-            if (!string.IsNullOrWhiteSpace(outputFolder))
-            {
-                string normalizedOutputFolder = NormalizeAssetPath(outputFolder);
-                if (string.IsNullOrWhiteSpace(normalizedOutputFolder))
-                {
-                    error = $"Invalid output folder: '{outputFolder}'.";
-                    return false;
-                }
-                outputFolder = normalizedOutputFolder;
-            }
-            if (
-                !string.IsNullOrWhiteSpace(outputFolder)
-                && (!IsAssetsFolder(outputFolder) || !AssetDatabase.IsValidFolder(outputFolder))
-            )
-            {
-                error = $"Invalid output folder: '{outputFolder}'.";
-                return false;
-            }
-            List<string> sourcePaths = new();
-            List<string> multiSpritePaths = new();
-            if (!TryFind(inputFolders, null, sourcePaths, multiSpritePaths, out error))
-            {
-                return false;
-            }
-
-            try
-            {
-                foreach (string sourcePath in sourcePaths)
-                {
-                    string directory = Path.GetDirectoryName(sourcePath)?.SanitizePath();
-                    if (string.IsNullOrWhiteSpace(directory))
-                    {
-                        continue;
-                    }
-                    string croppedDirectory = string.IsNullOrWhiteSpace(outputFolder)
-                        ? directory
-                        : outputFolder.TrimEnd('/');
-                    string croppedPath =
-                        $"{croppedDirectory}/{CroppedPrefix}{Path.GetFileName(sourcePath)}";
-                    if (!File.Exists(ToFullPath(croppedPath)))
-                    {
-                        continue;
-                    }
-
-                    Sprite original = AssetDatabase.LoadAssetAtPath<Sprite>(sourcePath);
-                    Sprite cropped = AssetDatabase.LoadAssetAtPath<Sprite>(croppedPath);
-                    if (original != null && cropped != null)
-                    {
-                        replacements[original] = cropped;
-                    }
-                }
-            }
-            catch (Exception exception)
-            {
-                replacements.Clear();
-                error = exception.Message;
-                return false;
-            }
-
-            error = null;
-            return true;
+            return succeeded;
         }
 
         /// <summary>
@@ -367,10 +325,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             try
             {
                 Dictionary<Sprite, Sprite> replacements = new();
+                List<string> conflicts = new();
                 if (
                     !TryBuildReplacementMap(
                         inputFolders,
                         replacements,
+                        conflicts,
                         out string error,
                         outputFolder
                     )
@@ -382,15 +342,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 if (replacements.Count == 0)
                 {
                     emptyResult.AddError("No original and cropped sprite pairs were found.");
+                    AddErrors(emptyResult, conflicts);
                     return emptyResult;
                 }
 
-                return SpriteSheetReferenceReplacementAPI.Run(
+                SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
                     replacements,
                     AssetDatabase.GetAllAssetPaths(),
                     applyChanges,
                     cancelRequested
                 );
+                AddErrors(result, conflicts);
+                return result;
             }
             catch (Exception exception)
             {
@@ -470,19 +433,55 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             try
             {
-                Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
-                if (texture == null)
+                string warning = null;
+                byte[] sourceBytes = null;
+                bool importLosesPixels = false;
+                Color32[] pixels;
+                int width;
+                int height;
+                if (CanCropSourceFile(assetPath, importer))
                 {
-                    return new CropResult(
-                        CropStatus.RetryableError,
-                        null,
-                        $"The texture at '{assetPath}' could not be loaded."
-                    );
+                    if (
+                        !SourceImageFile.TryDecode(
+                            assetPath,
+                            out Texture2D decoded,
+                            out sourceBytes,
+                            out string decodeError
+                        )
+                    )
+                    {
+                        return new CropResult(CropStatus.RetryableError, null, decodeError);
+                    }
+
+                    try
+                    {
+                        pixels = decoded.GetPixels32();
+                        width = decoded.width;
+                        height = decoded.height;
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(decoded);
+                    }
+                }
+                else
+                {
+                    Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+                    if (texture == null)
+                    {
+                        return new CropResult(
+                            CropStatus.RetryableError,
+                            null,
+                            $"The texture at '{assetPath}' could not be loaded."
+                        );
+                    }
+
+                    importLosesPixels = !SourceImageFile.IsImportedWithoutLoss(importer, texture);
+                    pixels = texture.GetPixels32();
+                    width = texture.width;
+                    height = texture.height;
                 }
 
-                Color32[] pixels = texture.GetPixels32();
-                int width = texture.width;
-                int height = texture.height;
                 SpriteCropper.CropComputation crop = SpriteCropper.ComputeCrop(
                     pixels,
                     width,
@@ -499,6 +498,38 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return new CropResult(CropStatus.SkippedNoChange, null, null);
                 }
+                if (options.OverwriteOriginals)
+                {
+                    string fileLoss = SourceImageFile.DescribeOverwriteLoss(assetPath, sourceBytes);
+                    if (fileLoss != null)
+                    {
+                        return new CropResult(
+                            CropStatus.FatalError,
+                            null,
+                            $"'{assetPath}' was not overwritten: {fileLoss}. Write a separate file instead."
+                        );
+                    }
+                }
+                else if (SourceImageFile.HasSixteenBitChannels(sourceBytes))
+                {
+                    warning =
+                        $"'{assetPath}' was cropped with less color depth: {SourceImageFile.SixteenBitLoss}.";
+                }
+                if (importLosesPixels)
+                {
+                    const string LossyImport =
+                        "its imported pixels differ from the file, because the import limits its size, compresses it or replaces its alpha";
+                    if (options.OverwriteOriginals)
+                    {
+                        return new CropResult(
+                            CropStatus.FatalError,
+                            null,
+                            $"'{assetPath}' was not overwritten: {LossyImport}. Import it uncompressed at full size with alpha from the input, or write a separate file."
+                        );
+                    }
+
+                    warning = $"'{assetPath}' was cropped at import quality: {LossyImport}.";
+                }
 
                 TextureImporterSettings sourceSettings = new();
                 importer.ReadTextureSettings(sourceSettings);
@@ -508,8 +539,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 TextureWrapMode sourceWrap = importer.wrapMode;
                 bool sourceMipmaps = importer.mipmapEnabled;
                 float sourcePixelsPerUnit = importer.spritePixelsPerUnit;
+                int sourceMaxTextureSize = importer.maxTextureSize;
+                bool sourceFitsImport = Mathf.Max(width, height) <= sourceMaxTextureSize;
                 TextureImporterPlatformSettings defaultPlatform = null;
-                string warning = null;
                 if (options.CopyDefaultPlatformSettings)
                 {
                     try
@@ -518,7 +550,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                     catch (Exception exception)
                     {
-                        warning = $"Default platform settings were not copied: {exception.Message}";
+                        warning = AppendWarning(
+                            warning,
+                            $"Default platform settings were not copied: {exception.Message}"
+                        );
                     }
                 }
 
@@ -526,6 +561,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     ? Path.GetFileName(assetPath)
                     : CroppedPrefix + Path.GetFileName(assetPath);
                 string outputPath = $"{outputDirectory}/{outputName}";
+                if (
+                    !options.OverwriteOriginals
+                    && TryGetOtherOutputSource(outputPath, assetPath, out string otherSource)
+                )
+                {
+                    return new CropResult(
+                        CropStatus.FatalError,
+                        null,
+                        $"'{assetPath}' was not cropped: '{outputPath}' already holds the crop of '{otherSource}'. Choose another output folder, rename one of the sprites, or delete that file first."
+                    );
+                }
+
                 Texture2D cropped = new(
                     crop.CropWidth,
                     crop.CropHeight,
@@ -556,7 +603,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     if (
                         !TryWriteCroppedPng(
                             ToFullPath(outputPath),
-                            cropped.EncodeToPNG(),
+                            SourceImageFile.WithSourceGamma(cropped.EncodeToPNG(), sourceBytes),
                             out Exception writeError
                         )
                     )
@@ -565,6 +612,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             CropStatus.RetryableError,
                             null,
                             $"Failed to write cropped texture at '{outputPath}': {writeError.Message}"
+                        );
+                    }
+
+                    if (!options.OverwriteOriginals)
+                    {
+                        SessionState.SetString(
+                            OutputSourceKey(outputPath),
+                            AssetDatabase.AssetPathToGUID(assetPath)
+                                + OutputSourceSeparator
+                                + assetPath
+                                + OutputSourceSeparator
+                                + outputPath
                         );
                     }
                 }
@@ -605,9 +664,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 sourceSettings.spriteAlignment = (int)SpriteAlignment.Custom;
                 sourceSettings.spriteBorder = border;
                 outputImporter.SetTextureSettings(sourceSettings);
-                int outputMaxTextureSize = Mathf.NextPowerOfTwo(
-                    Mathf.Max(crop.CropWidth, crop.CropHeight)
-                );
+                // A source larger than its import limit was limited on purpose, so only a source that fits grows it.
+                int outputMaxTextureSize = sourceFitsImport
+                    ? Mathf.NextPowerOfTwo(Mathf.Max(crop.CropWidth, crop.CropHeight))
+                    : sourceMaxTextureSize;
                 outputImporter.maxTextureSize = Mathf.Max(
                     outputImporter.maxTextureSize,
                     outputMaxTextureSize
@@ -632,7 +692,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                     catch (Exception exception)
                     {
-                        warning = $"Default platform settings were not copied: {exception.Message}";
+                        warning = AppendWarning(
+                            warning,
+                            $"Default platform settings were not copied: {exception.Message}"
+                        );
                     }
                 }
                 switch (options.OutputReadability)
@@ -675,6 +738,180 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             return DurableFile.TryWriteAllBytes(path, bytes, out error);
+        }
+
+        /// <summary>Whether a sprite is cropped from its file, so its importer does not have to be readable.</summary>
+        internal static bool CanCropSourceFile(string assetPath, TextureImporter importer)
+        {
+            return SourceImageFile.CanDecode(assetPath)
+                && SourceImageFile.ImportsSourceAlpha(importer);
+        }
+
+        /* Two sprites with one file name share an output path in an output folder. Paths that differ only in
+           case count as the same path, because they are one file on Windows and macOS. A source that was deleted
+           and added again has a new GUID, so its path identifies it unless the recorded sprite moved away. */
+        private static bool TryGetOtherOutputSource(
+            string outputPath,
+            string sourcePath,
+            out string otherSource
+        )
+        {
+            string[] record = SessionState
+                .GetString(OutputSourceKey(outputPath), string.Empty)
+                .Split(OutputSourceSeparator);
+            if (
+                record.Length != 3
+                || string.Equals(
+                    record[0],
+                    AssetDatabase.AssetPathToGUID(sourcePath),
+                    StringComparison.Ordinal
+                )
+                || !File.Exists(ToFullPath(record[2]))
+            )
+            {
+                otherSource = null;
+                return false;
+            }
+
+            string currentPath = AssetDatabase.GUIDToAssetPath(record[0]);
+            bool stillExists =
+                !string.IsNullOrWhiteSpace(currentPath)
+                && string.Equals(
+                    record[0],
+                    AssetDatabase.AssetPathToGUID(
+                        currentPath,
+                        AssetPathToGUIDOptions.OnlyExistingAssets
+                    ),
+                    StringComparison.Ordinal
+                );
+            if (
+                !stillExists
+                && string.Equals(record[1], sourcePath, StringComparison.OrdinalIgnoreCase)
+            )
+            {
+                otherSource = null;
+                return false;
+            }
+
+            otherSource = stillExists ? currentPath : "a deleted sprite";
+            return true;
+        }
+
+        private static string OutputSourceKey(string outputPath)
+        {
+            return OutputSourceKeyPrefix + outputPath.ToLowerInvariant();
+        }
+
+        private static void AddErrors(SpriteReferenceReplacementResult result, List<string> errors)
+        {
+            foreach (string error in errors)
+            {
+                result.AddError(error);
+            }
+        }
+
+        private static bool TryBuildReplacementMap(
+            IReadOnlyList<string> inputFolders,
+            Dictionary<Sprite, Sprite> replacements,
+            List<string> conflicts,
+            out string error,
+            string outputFolder
+        )
+        {
+            if (replacements == null)
+            {
+                error = "A sprite replacement map is required.";
+                return false;
+            }
+
+            replacements.Clear();
+            if (!string.IsNullOrWhiteSpace(outputFolder))
+            {
+                string normalizedOutputFolder = NormalizeAssetPath(outputFolder);
+                if (string.IsNullOrWhiteSpace(normalizedOutputFolder))
+                {
+                    error = $"Invalid output folder: '{outputFolder}'.";
+                    return false;
+                }
+                outputFolder = normalizedOutputFolder;
+            }
+            if (
+                !string.IsNullOrWhiteSpace(outputFolder)
+                && (!IsAssetsFolder(outputFolder) || !AssetDatabase.IsValidFolder(outputFolder))
+            )
+            {
+                error = $"Invalid output folder: '{outputFolder}'.";
+                return false;
+            }
+            List<string> sourcePaths = new();
+            List<string> multiSpritePaths = new();
+            if (!TryFind(inputFolders, null, sourcePaths, multiSpritePaths, out error))
+            {
+                return false;
+            }
+
+            try
+            {
+                Dictionary<Sprite, Sprite> originalsByCrop = new();
+                foreach (string sourcePath in sourcePaths)
+                {
+                    string directory = Path.GetDirectoryName(sourcePath)?.SanitizePath();
+                    if (string.IsNullOrWhiteSpace(directory))
+                    {
+                        continue;
+                    }
+                    string croppedDirectory = string.IsNullOrWhiteSpace(outputFolder)
+                        ? directory
+                        : outputFolder.TrimEnd('/');
+                    string croppedPath =
+                        $"{croppedDirectory}/{CroppedPrefix}{Path.GetFileName(sourcePath)}";
+                    if (!File.Exists(ToFullPath(croppedPath)))
+                    {
+                        continue;
+                    }
+
+                    Sprite original = AssetDatabase.LoadAssetAtPath<Sprite>(sourcePath);
+                    Sprite cropped = AssetDatabase.LoadAssetAtPath<Sprite>(croppedPath);
+                    if (original == null || cropped == null)
+                    {
+                        continue;
+                    }
+
+                    if (TryGetOtherOutputSource(croppedPath, sourcePath, out string otherSource))
+                    {
+                        conflicts.Add(
+                            $"References to '{sourcePath}' were left alone: '{croppedPath}' is the crop of '{otherSource}'."
+                        );
+                        continue;
+                    }
+
+                    if (originalsByCrop.TryGetValue(cropped, out Sprite firstOriginal))
+                    {
+                        replacements.Remove(firstOriginal);
+                        conflicts.Add(
+                            $"References to '{AssetDatabase.GetAssetPath(firstOriginal)}' and '{sourcePath}' were left alone: '{croppedPath}' can be the crop of either. Rename one of them and crop it again."
+                        );
+                        continue;
+                    }
+
+                    originalsByCrop.Add(cropped, original);
+                    replacements[original] = cropped;
+                }
+            }
+            catch (Exception exception)
+            {
+                replacements.Clear();
+                error = exception.Message;
+                return false;
+            }
+
+            error = null;
+            return true;
+        }
+
+        private static string AppendWarning(string existing, string additional)
+        {
+            return string.IsNullOrWhiteSpace(existing) ? additional : $"{existing} {additional}";
         }
 
         private static bool IsAssetsFolder(string folder)

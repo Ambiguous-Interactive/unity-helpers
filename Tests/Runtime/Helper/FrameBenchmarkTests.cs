@@ -5,9 +5,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
     using System.Collections;
+    using System.Diagnostics;
+    using System.Threading;
     using NUnit.Framework;
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     // UNH-SUPPRESS UNH008: FrameBenchmark is the sampler under test, not a performance benchmark fixture.
     [TestFixture]
@@ -201,6 +204,130 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.IsTrue(stopped);
             Assert.IsFalse(benchmark.Running);
             Assert.That(report.Wall.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TrySampleReturnsDefaultWhenNotRunning()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark();
+            Assert.IsFalse(benchmark.TrySample(out FrameBenchmarkSample beforeStart));
+            Assert.IsTrue(beforeStart == default(FrameBenchmarkSample));
+            benchmark.Start();
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample _));
+            benchmark.Dispose();
+            Assert.IsFalse(benchmark.TrySample(out FrameBenchmarkSample disposed));
+            Assert.IsTrue(disposed == default(FrameBenchmarkSample));
+        }
+
+        [Test]
+        public void TrySampleReturnsContiguousIntervalsPastCapacity()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark(2);
+            long beforeStart = Stopwatch.GetTimestamp();
+            benchmark.Start();
+            long previousEnd = Stopwatch.GetTimestamp();
+            for (int index = 0; index < 9; ++index)
+            {
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                Assert.That(sample.Index, Is.EqualTo(index));
+                if (index == 0)
+                {
+                    Assert.That(sample.StartTimestamp, Is.InRange(beforeStart, previousEnd));
+                }
+                else
+                {
+                    Assert.That(sample.StartTimestamp, Is.EqualTo(previousEnd));
+                }
+                previousEnd = sample.EndTimestamp;
+                Assert.That(previousEnd, Is.GreaterThanOrEqualTo(sample.StartTimestamp));
+                Assert.That(
+                    sample.Seconds,
+                    Is.EqualTo(StopwatchTimestamp.ToSeconds(previousEnd - sample.StartTimestamp))
+                );
+                Assert.That(sample.CounterIndex.HasValue, Is.EqualTo(4 <= index));
+            }
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(2));
+        }
+
+        [UnityTest]
+        public IEnumerator TrySampleDoesNotAllocate()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark(4);
+            int mainThreadValues = 0;
+            benchmark.Start();
+            for (int index = 0; index < 12; ++index)
+            {
+                yield return null;
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                if (sample.MainThreadSeconds.HasValue)
+                {
+                    ++mainThreadValues;
+                }
+            }
+            TestContext.WriteLine($"Main thread values read before measuring: {mainThreadValues}.");
+            GCAssert.DoesNotAllocate(() => benchmark.TrySample(out FrameBenchmarkSample _));
+        }
+
+        [UnityTest]
+        public IEnumerator DelayedMainThreadTimeJoinsTheSlowFrame()
+        {
+            const int intervals = 20;
+            const int slowIndex = 8;
+            const double sleepSeconds = 0.5d;
+            const double slowSeconds = 0.4d;
+            const double shortSeconds = 0.1d;
+            double[] wall = new double[intervals];
+            double?[] mainThread = new double?[intervals];
+            using FrameBenchmark benchmark = new FrameBenchmark(1);
+            benchmark.Start();
+            for (int index = 0; index < intervals; ++index)
+            {
+                yield return null;
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                wall[index] = sample.Seconds;
+                if (sample.CounterIndex.HasValue)
+                {
+                    mainThread[sample.CounterIndex.Value] = sample.MainThreadSeconds;
+                }
+                if (index + 1 == slowIndex)
+                {
+                    // Sleeping after the call keeps the time in this Unity frame and in the interval that starts here.
+                    Thread.Sleep(TimeSpan.FromSeconds(sleepSeconds));
+                }
+            }
+            for (int index = 0; index < intervals; ++index)
+            {
+                string joined = mainThread[index]?.ToString("F4") ?? "none";
+                TestContext.WriteLine(
+                    $"Interval {index}: wall {wall[index]:F4}, main thread {joined}"
+                );
+            }
+            if (slowSeconds <= wall[slowIndex] && slowSeconds <= mainThread[slowIndex])
+            {
+                yield break;
+            }
+            // Setup before Start counts only in the main thread time of interval 0, so that one proves nothing.
+            for (int index = 1; index < intervals; ++index)
+            {
+                // A frame also holds the work before its call, which is in the previous interval.
+                double longestFrame = wall[index - 1] + wall[index];
+                if (index - 1 == slowIndex)
+                {
+                    longestFrame -= sleepSeconds;
+                }
+                bool wrongInterval =
+                    slowSeconds <= mainThread[index]
+                    && wall[index] < shortSeconds
+                    && longestFrame < mainThread[index];
+                Assert.IsFalse(
+                    wrongInterval,
+                    $"Interval {index} took {wall[index]}s but has a main thread time of {mainThread[index]}s, which belongs to interval {slowIndex}."
+                );
+            }
+            Assert.Ignore(
+                $"Unity gave no usable main thread time for interval {slowIndex}: wall {wall[slowIndex]}s, main thread {mainThread[slowIndex]?.ToString("F4") ?? "none"}. No other interval proves a wrong offset."
+            );
         }
 
         [UnityTest]

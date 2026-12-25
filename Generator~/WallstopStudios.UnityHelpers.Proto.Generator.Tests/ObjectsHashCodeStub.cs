@@ -35,6 +35,23 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return hash.ToHashCode();
         }
 
+        internal static int HashCode<T1, T2, T3, T4, T5>(
+            T1 value1,
+            T2 value2,
+            T3 value3,
+            T4 value4,
+            T5 value5
+        )
+        {
+            System.HashCode hash = new();
+            hash.Add(value1);
+            hash.Add(value2);
+            hash.Add(value3);
+            hash.Add(value4);
+            hash.Add(value5);
+            return hash.ToHashCode();
+        }
+
         internal static int HashCode<T1, T2, T3, T4, T5, T6>(
             T1 value1,
             T2 value2,

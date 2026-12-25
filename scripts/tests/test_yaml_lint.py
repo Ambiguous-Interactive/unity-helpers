@@ -294,3 +294,23 @@ def test_staged_link_is_not_treated_as_yaml_content(repository: Path) -> None:
         pytest.skip(f"This host cannot create symbolic links: {error}")
     git(repository, "add", "--", path.name)
     assert main(["--repo-root", str(repository), "--staged-only"]) == 1
+
+
+def test_every_checkout_can_retry_a_stalled_fetch() -> None:
+    """Git waits forever for a silent server, and the checkout action retries only a failed fetch."""
+    found = 0
+    for source in sorted((ROOT / ".github").rglob("*.yml")):
+        steps = re.split(
+            r"^ *- (?=[a-z-]+:)", source.read_text(encoding="utf-8"), flags=re.MULTILINE
+        )
+        for step in steps:
+            if "uses: actions/checkout@" not in step:
+                continue
+            found += 1
+            assert re.search(
+                r'^ +env:\n(?: +\S.*\n)*? +GIT_HTTP_LOW_SPEED_LIMIT: "1000"\n'
+                r' +GIT_HTTP_LOW_SPEED_TIME: "30"\n',
+                step + "\n",
+                re.MULTILINE,
+            ), f"{source.name}: {step[:120]}"
+    assert found

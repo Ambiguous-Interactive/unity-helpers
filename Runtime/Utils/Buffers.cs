@@ -743,6 +743,12 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         internal static int SortedSetPoolCount => SortedSetCache.Count;
 
+        internal static Cache<IComparer<T>, WallstopGenericPool<SortedSet<T>>> SortedSetCache =>
+            SortedSetComparerPools.Cache;
+
+        internal static Cache<IEqualityComparer<T>, WallstopGenericPool<HashSet<T>>> HashSetCache =>
+            HashSetComparerPools.Cache;
+
         /// <summary>
         /// Generic pool for SortedSet&lt;T&gt; instances using the default comparer.
         /// Sets are automatically cleared when returned to the pool.
@@ -751,18 +757,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             () => new SortedSet<T>(),
             onRelease: set => set.Clear()
         );
-
-        internal static readonly Cache<
-            IComparer<T>,
-            WallstopGenericPool<SortedSet<T>>
-        > SortedSetCache = Buffers.CreateCache<IComparer<T>, WallstopGenericPool<SortedSet<T>>>();
-        internal static readonly Cache<
-            IEqualityComparer<T>,
-            WallstopGenericPool<HashSet<T>>
-        > HashSetCache = Buffers.CreateCache<
-            IEqualityComparer<T>,
-            WallstopGenericPool<HashSet<T>>
-        >();
 
         /// <summary>
         /// Gets or creates a pool for SortedSet&lt;T&gt; instances that use the specified comparer.
@@ -869,6 +863,21 @@ namespace WallstopStudios.UnityHelpers.Utils
             pool.Dispose();
             return true;
         }
+
+        // Separate holders, so that reading one pool does not create caches for the others.
+        private static class SortedSetComparerPools
+        {
+            internal static readonly Cache<IComparer<T>, WallstopGenericPool<SortedSet<T>>> Cache =
+                Buffers.CreateCache<IComparer<T>, WallstopGenericPool<SortedSet<T>>>();
+        }
+
+        private static class HashSetComparerPools
+        {
+            internal static readonly Cache<
+                IEqualityComparer<T>,
+                WallstopGenericPool<HashSet<T>>
+            > Cache = Buffers.CreateCache<IEqualityComparer<T>, WallstopGenericPool<HashSet<T>>>();
+        }
     }
 
     /// <summary>
@@ -898,6 +907,16 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         internal static int SortedDictionaryPoolCount => SortedDictionaryCache.Count;
 
+        internal static Cache<
+            IEqualityComparer<TKey>,
+            WallstopGenericPool<Dictionary<TKey, TValue>>
+        > DictionaryCache => DictionaryComparerPools.Cache;
+
+        internal static Cache<
+            IComparer<TKey>,
+            WallstopGenericPool<SortedDictionary<TKey, TValue>>
+        > SortedDictionaryCache => SortedDictionaryComparerPools.Cache;
+
         /// <summary>
         /// Generic pool for Dictionary&lt;TKey, TValue&gt; instances using the default equality comparer.
         /// Dictionaries are automatically cleared when returned to the pool.
@@ -917,21 +936,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             () => new SortedDictionary<TKey, TValue>(),
             onRelease: sortedDictionary => sortedDictionary.Clear()
         );
-
-        internal static readonly Cache<
-            IEqualityComparer<TKey>,
-            WallstopGenericPool<Dictionary<TKey, TValue>>
-        > DictionaryCache = Buffers.CreateCache<
-            IEqualityComparer<TKey>,
-            WallstopGenericPool<Dictionary<TKey, TValue>>
-        >();
-        internal static readonly Cache<
-            IComparer<TKey>,
-            WallstopGenericPool<SortedDictionary<TKey, TValue>>
-        > SortedDictionaryCache = Buffers.CreateCache<
-            IComparer<TKey>,
-            WallstopGenericPool<SortedDictionary<TKey, TValue>>
-        >();
 
         /// <summary>
         /// Gets or creates a pool for Dictionary&lt;TKey, TValue&gt; instances that use the specified equality comparer.
@@ -1058,6 +1062,29 @@ namespace WallstopStudios.UnityHelpers.Utils
 
             pool.Dispose();
             return true;
+        }
+
+        // Separate holders, so that reading one pool does not create caches for the others.
+        private static class DictionaryComparerPools
+        {
+            internal static readonly Cache<
+                IEqualityComparer<TKey>,
+                WallstopGenericPool<Dictionary<TKey, TValue>>
+            > Cache = Buffers.CreateCache<
+                IEqualityComparer<TKey>,
+                WallstopGenericPool<Dictionary<TKey, TValue>>
+            >();
+        }
+
+        private static class SortedDictionaryComparerPools
+        {
+            internal static readonly Cache<
+                IComparer<TKey>,
+                WallstopGenericPool<SortedDictionary<TKey, TValue>>
+            > Cache = Buffers.CreateCache<
+                IComparer<TKey>,
+                WallstopGenericPool<SortedDictionary<TKey, TValue>>
+            >();
         }
     }
 
@@ -1215,8 +1242,6 @@ namespace WallstopStudios.UnityHelpers.Utils
         private readonly Action<T> _onRelease;
         private readonly Action<T> _onDispose;
         private readonly Func<float> _timeProvider;
-        private readonly Action<T> _returnAction;
-        private readonly Action<T> _untrackedReturnAction;
         private readonly PoolUsageTracker _usageTracker;
 
         private readonly List<PooledEntry> _pool = new();
@@ -1237,6 +1262,10 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         // Single-threaded platforms need no volatile publication for disposal state.
         private bool _disposed;
+
+        // Created by the first rent that needs each, so that a pool nobody rents from stays small.
+        private Action<T> _returnAction;
+        private Action<T> _untrackedReturnAction;
 
         /// <summary>
         /// Creates a new generic pool with the specified producer function and optional callbacks.
@@ -1268,9 +1297,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             _onGet = onGet;
             _onRelease = onRelease;
             _onDispose = onDisposal;
-            _timeProvider = options?.TimeProvider ?? DefaultTimeProvider;
-            _returnAction = ReturnToPool;
-            _untrackedReturnAction = InvokeOnDispose;
+            _timeProvider = options?.TimeProvider;
 
             MaxPoolSize = options?.MaxPoolSize ?? PoolOptions<T>.DefaultMaxPoolSize;
             MinRetainCount = options?.MinRetainCount ?? PoolOptions<T>.DefaultMinRetainCount;
@@ -1308,9 +1335,9 @@ namespace WallstopStudios.UnityHelpers.Utils
                 IdleTimeoutSeconds = effectiveOptions.IdleTimeoutSeconds;
             }
 
-            _lastPeriodicPurge = _timeProvider();
+            _lastPeriodicPurge = ReadClock();
 
-            float warmTime = _timeProvider();
+            float warmTime = ReadClock();
             try
             {
                 for (int i = 0; i < preWarmCount; ++i)
@@ -1342,6 +1369,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             if (_peakSize < warmCount)
             {
                 _peakSize = warmCount;
+            }
+            if (0 < warmCount)
+            {
+                // Callers prewarm a pool so that its first rent allocates nothing.
+                _usageTracker.PrepareHistory();
+                _returnAction = ReturnToPool;
             }
 
             GlobalPoolRegistry.Register(this);
@@ -1400,10 +1433,10 @@ namespace WallstopStudios.UnityHelpers.Utils
                     throw;
                 }
                 value = produced;
-                return new PooledResource<T>(produced, _untrackedReturnAction);
+                return new PooledResource<T>(produced, GetUntrackedReturnAction());
             }
 
-            float currentTime = _timeProvider();
+            float currentTime = ReadClock();
 
             if ((Triggers & PurgeTrigger.OnRent) != 0)
             {
@@ -1454,7 +1487,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <returns>The number of items purged.</returns>
         public int Purge()
         {
-            return PurgeInternal(true, _timeProvider());
+            return PurgeInternal(true, ReadClock());
         }
 
         /// <summary>
@@ -1478,7 +1511,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            float currentTime = _timeProvider();
+            float currentTime = ReadClock();
 
             // Idle-timeout cleanup must proceed even during hysteresis.
             bool shouldBypassHysteresis = ignoreHysteresis || reason == PurgeReason.IdleTimeout;
@@ -1545,7 +1578,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </remarks>
         public int ForceFullPurge()
         {
-            return PurgeInternalCore(true, _timeProvider(), forceFullPurge: true);
+            return PurgeInternalCore(true, ReadClock(), forceFullPurge: true);
         }
 
         /// <summary>
@@ -1564,7 +1597,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            float currentTime = _timeProvider();
+            float currentTime = ReadClock();
 
             if (
                 !ignoreHysteresis
@@ -1647,7 +1680,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <returns>A snapshot of pool statistics.</returns>
         public PoolStatistics GetStatistics()
         {
-            float currentTime = _timeProvider();
+            float currentTime = ReadClock();
             PoolFrequencyStatistics freqStats = _usageTracker.GetFrequencyStatistics(currentTime);
 
             return new PoolStatistics(
@@ -1742,7 +1775,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             try
             {
                 _onRelease?.Invoke(value);
-                currentTime = _timeProvider();
+                currentTime = ReadClock();
             }
             catch
             {
@@ -2072,7 +2105,19 @@ namespace WallstopStudios.UnityHelpers.Utils
                 _pool.RemoveAt(index);
                 return value;
             }
+            // An item is only pooled after a rent or by prewarming, so the first rent comes here.
+            _returnAction ??= ReturnToPool;
             return _producer();
+        }
+
+        private float ReadClock()
+        {
+            return _timeProvider == null ? DefaultTimeProvider() : _timeProvider();
+        }
+
+        private Action<T> GetUntrackedReturnAction()
+        {
+            return _untrackedReturnAction ??= InvokeOnDispose;
         }
 
         private void InvokeOnDispose(T value)
@@ -2097,7 +2142,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             if ((Triggers & PurgeTrigger.Periodic) != 0)
             {
-                TryPeriodicPurge(_timeProvider());
+                TryPeriodicPurge(ReadClock());
             }
         }
 
@@ -2312,11 +2357,17 @@ namespace WallstopStudios.UnityHelpers.Utils
         private readonly Action<T> _onRelease;
         private readonly Action<T> _onDispose;
         private readonly Func<float> _timeProvider;
-        private readonly Action<T> _returnAction;
-        private readonly Action<T> _untrackedReturnAction;
         private readonly object _lock = new();
         private readonly PoolUsageTracker _usageTracker;
         private Action<T, PurgeReason> _onPurge;
+
+        /*
+         * Created by the first rent that needs each, so that a pool nobody rents from stays small.
+         * Both are written under _lock, or before the constructor publishes the pool, and every rent
+         * takes _lock before it reads one.
+         */
+        private Action<T> _returnAction;
+        private Action<T> _untrackedReturnAction;
 
         private readonly List<PooledEntry> _pool = new();
 
@@ -2373,9 +2424,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             _onGet = onGet;
             _onRelease = onRelease;
             _onDispose = onDisposal;
-            _timeProvider = options?.TimeProvider ?? DefaultTimeProvider;
-            _returnAction = ReturnToPool;
-            _untrackedReturnAction = InvokeOnDispose;
+            _timeProvider = options?.TimeProvider;
 
             _maxPoolSize = options?.MaxPoolSize ?? PoolOptions<T>.DefaultMaxPoolSize;
             _minRetainCount = options?.MinRetainCount ?? PoolOptions<T>.DefaultMinRetainCount;
@@ -2416,9 +2465,9 @@ namespace WallstopStudios.UnityHelpers.Utils
                 _idleTimeoutSeconds = effectiveOptions.IdleTimeoutSeconds;
             }
 
-            _lastPeriodicPurge = _timeProvider();
+            _lastPeriodicPurge = ReadClock();
 
-            float warmTime = _timeProvider();
+            float warmTime = ReadClock();
             try
             {
                 for (int i = 0; i < preWarmCount; ++i)
@@ -2450,6 +2499,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             if (_peakSize < warmCount)
             {
                 _peakSize = warmCount;
+            }
+            if (0 < warmCount)
+            {
+                // Callers prewarm a pool so that its first rent allocates nothing.
+                _usageTracker.PrepareHistory();
+                _returnAction = ReturnToPool;
             }
 
             GlobalPoolRegistry.Register(this);
@@ -2510,10 +2565,10 @@ namespace WallstopStudios.UnityHelpers.Utils
                     throw;
                 }
                 value = produced;
-                return new PooledResource<T>(produced, _untrackedReturnAction);
+                return new PooledResource<T>(produced, GetUntrackedReturnAction());
             }
 
-            float currentTime = _timeProvider();
+            float currentTime = ReadClock();
             PurgeTrigger currentTriggers = Triggers;
 
             if ((currentTriggers & PurgeTrigger.OnRent) != 0)
@@ -2560,7 +2615,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <returns>The number of items purged.</returns>
         public int Purge()
         {
-            return PurgeInternal(true, _timeProvider());
+            return PurgeInternal(true, ReadClock());
         }
 
         /// <summary>
@@ -2585,7 +2640,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            float currentTime = _timeProvider();
+            float currentTime = ReadClock();
 
             // Idle-timeout cleanup must proceed even during hysteresis.
             bool shouldBypassHysteresis = ignoreHysteresis || reason == PurgeReason.IdleTimeout;
@@ -2654,7 +2709,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </remarks>
         public int ForceFullPurge()
         {
-            return PurgeInternalCore(true, _timeProvider(), forceFullPurge: true);
+            return PurgeInternalCore(true, ReadClock(), forceFullPurge: true);
         }
 
         /// <summary>
@@ -2673,7 +2728,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            float currentTime = _timeProvider();
+            float currentTime = ReadClock();
 
             if (
                 !ignoreHysteresis
@@ -2766,7 +2821,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <returns>A snapshot of pool statistics.</returns>
         public PoolStatistics GetStatistics()
         {
-            float currentTime = _timeProvider();
+            float currentTime = ReadClock();
             int currentSize;
             lock (_lock)
             {
@@ -2874,7 +2929,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             try
             {
                 _onRelease?.Invoke(value);
-                currentTime = _timeProvider();
+                currentTime = ReadClock();
             }
             catch
             {
@@ -3250,6 +3305,8 @@ namespace WallstopStudios.UnityHelpers.Utils
                     UpdatePeakSize(totalInCirculation);
                     return value;
                 }
+                // An item is only pooled after a rent or by prewarming, so the first rent comes here.
+                _returnAction ??= ReturnToPool;
             }
             T produced = _producer();
             int producedTotalInCirculation = CurrentPooledCount + _usageTracker.CurrentlyRented;
@@ -3268,6 +3325,19 @@ namespace WallstopStudios.UnityHelpers.Utils
                     break;
                 }
                 peak = original;
+            }
+        }
+
+        private float ReadClock()
+        {
+            return _timeProvider == null ? DefaultTimeProvider() : _timeProvider();
+        }
+
+        private Action<T> GetUntrackedReturnAction()
+        {
+            lock (_lock)
+            {
+                return _untrackedReturnAction ??= InvokeOnDispose;
             }
         }
 
@@ -3293,7 +3363,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             if ((Triggers & PurgeTrigger.Periodic) != 0)
             {
-                TryPeriodicPurge(_timeProvider());
+                TryPeriodicPurge(ReadClock());
             }
         }
 

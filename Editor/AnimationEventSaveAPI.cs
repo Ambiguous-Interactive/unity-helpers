@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Editor
     using System;
     using UnityEditor;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Editor.Utils;
 
     /// <summary>
     /// Saves animation events and an optional frame rate from editor code.
@@ -16,6 +17,10 @@ namespace WallstopStudios.UnityHelpers.Editor
         /// <summary>
         /// Tries to save events and an optional frame rate to a clip.
         /// </summary>
+        /// <remarks>
+        /// When the clip's file cannot be written, the clip keeps the new events in memory and stays unsaved,
+        /// so a later save can still write them. A clip that is not an asset is only changed in memory.
+        /// </remarks>
         public static bool TrySave(
             AnimationClip clip,
             AnimationEvent[] events,
@@ -67,6 +72,12 @@ namespace WallstopStudios.UnityHelpers.Editor
                 }
 
                 EditorUtility.SetDirty(clip);
+                if (!string.IsNullOrWhiteSpace(AssetDatabase.GetAssetPath(clip)))
+                {
+                    // Unity reports a failed write only through the log and the dirty flag.
+                    return ScopedAssetSave.TrySave(clip, out error);
+                }
+
                 AssetDatabase.SaveAssetIfDirty(clip);
                 error = null;
                 return true;

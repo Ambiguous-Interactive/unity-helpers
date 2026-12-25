@@ -64,6 +64,9 @@ jobs:
       - name: Checkout PR branch (same-repo)
         if: ${{ steps.meta.outputs.ready == 'true' && steps.meta.outputs.same_repo == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
           ref: ${{ steps.meta.outputs.head_ref }}
           fetch-depth: 0
@@ -71,6 +74,9 @@ jobs:
       - name: Checkout PR fork head
         if: ${{ steps.meta.outputs.ready == 'true' && steps.meta.outputs.same_repo != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
           repository: ${{ steps.meta.outputs.head_repo }}
           ref: ${{ steps.meta.outputs.head_ref }}
@@ -226,6 +232,9 @@ jobs:
       - name: Checkout PR branch (same-repo)
         if: ${{ steps.meta.outputs.ready == 'true' && steps.meta.outputs.same_repo == 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
           ref: ${{ steps.meta.outputs.head_ref }}
           fetch-depth: 0
@@ -233,6 +242,9 @@ jobs:
       - name: Checkout PR fork head
         if: ${{ steps.meta.outputs.ready == 'true' && steps.meta.outputs.same_repo != 'true' }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
           repository: ${{ steps.meta.outputs.head_repo }}
           ref: ${{ steps.meta.outputs.head_ref }}

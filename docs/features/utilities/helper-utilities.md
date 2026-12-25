@@ -81,25 +81,28 @@ public sealed class RegisteredLevelStatus : MonoBehaviour
 }
 ```
 
-| Operation                    | Behavior                                                                          |
-| ---------------------------- | --------------------------------------------------------------------------------- |
-| `Count`                      | Reconcile scenes and count all active matches.                                    |
-| `TryGetFirst(out found)`     | Return the first active cached match; reconcile on a miss.                        |
-| `TryGetIn(scene, out found)` | Return the first active match in the object's current scene; reconcile on a miss. |
-| `CopyTo(destination)`        | Reconcile and replace a reusable list with all active matches. Null is ignored.   |
+| Operation                       | Behavior                                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `Count`                         | Reconcile scenes and count all active matches.                                           |
+| `TryGetFirst(out found)`        | Return the first active cached match; reconcile on a miss.                               |
+| `TryGetIn(scene, out found)`    | Return the first active match in the object's current scene; reconcile on a miss.        |
+| `CopyTo(destination)`           | Reconcile and replace a reusable list with all active matches. Null is ignored.          |
+| `CopyToAllocating(destination)` | Do the same, but find built-in types with Unity's search, which allocates on every call. |
 
 Results retain first-discovery order. Initial discovery order is unspecified. Inactive GameObjects,
 disabled `Behaviour` components and destroyed objects are excluded. Enabling, adding, instantiating,
 and moving components take effect in subsequent queries, even within the same frame.
 A cached first match remains first when later components are discovered. No negative result is
-cached across calls. Counts and complete copies always reconcile to include new instances.
+cached across calls. Counts and complete copies always reconcile to include new instances, except that
+`CopyToAllocating` uses Unity's object search for a built-in type.
 
 Only queried types retain entries. Per-type lists and identity sets are reused. A valid cached first
 match avoids scene traversal. Reconciliation visits loaded scene roots and collects only components
 assignable to `T`; its cost grows with the loaded hierarchy. This is a completeness tradeoff, not a
 constant-time replacement for every scene search. Initial discovery and queries during scene loading
 also use Unity's object search and can allocate. Stable warmed queries allocate no managed memory
-when internal buffers and the caller's list have enough capacity.
+when internal buffers and the caller's list have enough capacity, except `CopyToAllocating` on a
+built-in type.
 
 The registry includes the `DontDestroyOnLoad` scene. It creates one hidden, scriptless persistent
 GameObject to access that scene through supported Unity APIs; this internal object is excluded from
@@ -107,9 +110,29 @@ results. Subsystem registration clears type caches. The next query discovers sur
 including when domain or scene reload is disabled. Existing component callbacks are untouched.
 
 All operations require Unity's initialized main thread. Worker calls return empty results or false;
-`CopyTo` leaves its destination untouched on a worker. In Edit Mode, queries visit loaded scenes.
+both copy calls leave their destination untouched on a worker. In Edit Mode, queries visit loaded scenes.
 During Play Mode, results exclude objects belonging only to an editor or prefab world. A class that
 is neither a component class nor an interface produces empty results.
+
+### Occasional queries for built-in types
+
+Use `CopyToAllocating` for a rare query of a built-in class such as `Canvas` in a large scene. Keep
+`CopyTo` for frequent queries. For scripts and interfaces both calls do the same work.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+public static void FindCanvasesAfterLoad(List<Canvas> canvases)
+{
+    LiveComponents<Canvas>.CopyToAllocating(canvases);
+}
+```
+
+[Measurements by the issue author](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1642)
+on Unity 6000.6 in the editor show the cost of `CopyTo` growing with the scene while a search for the
+same two canvases stays flat. Other versions were not measured. The search skips objects marked
+`HideFlags.DontSave`, such as TextMeshPro sub-meshes; this call returns one only after another query
+for the same type has found it.
 
 ## Coroutine Wait Pools
 
@@ -1639,6 +1662,94 @@ both errors without stopping other paths. Failed writes are not automatically re
 The underlying [DurableFile guarantees and limits](#durable-writes-for-player-data) still apply.
 Each path is published independently.
 
+Use a [`FileOperationQueue`](#keep-every-file-operation-in-order) when no request may be skipped.
+
+### Keep Every File Operation in Order
+
+`FileOperationQueue` runs every operation you queue for a path, one at a time and in request order.
+Each request returns its own result. The order holds for all callers and all spellings of the path.
+Work for other paths does not wait.
+
+| You need                                                        | Use                  |
+| --------------------------------------------------------------- | -------------------- |
+| Only the newest contents, such as a repeated full save          | `LatestWriteFile`    |
+| Every step, such as appends, a read before a write, or a repair | `FileOperationQueue` |
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+string ledgerPath = Path.Combine(Path.GetTempPath(), "ledger.txt");
+
+Task<FileOperationResult> append = FileOperationQueue.Enqueue(
+    ledgerPath,
+    path => File.AppendAllText(path, "entry\n")
+);
+Task<FileOperationResult<string>> read = FileOperationQueue.Enqueue(
+    ledgerPath,
+    path => File.ReadAllText(path)
+);
+
+if (!FileOperationQueue.TryWait(ledgerPath, TimeSpan.FromSeconds(5)))
+{
+    Console.Error.WriteLine("The ledger is still busy.");
+}
+else if (!append.Result.Succeeded)
+{
+    Console.Error.WriteLine(append.Result.Error);
+}
+else if (read.Result.Succeeded)
+{
+    Console.WriteLine(read.Result.Value);
+}
+```
+
+You can also `await` the task. It never faults or cancels. An exception from the operation, an invalid
+path or a missing operation gives a result with `Succeeded` set to `false` and the reason in `Error`.
+Nothing is logged, so check the result. Later operations still run after a failure.
+
+#### Inside an operation
+
+- The operation receives the normalized full path. Links are not followed, so a link has its own queue.
+- The work must be synchronous. An operation that returns a `Task` or `ValueTask`, such as an async lambda,
+  is refused. Other awaitable types, such as `Awaitable` or `UniTask`, and `async void` methods are not
+  detected, so do not use them.
+- Return finished data, not an open stream or a lazy sequence such as `File.ReadLines`.
+- If you change thread state, such as the current culture, restore it. A later operation can use the same
+  thread.
+- You can queue more work for the same path. It runs after everything already waiting. Do not block on
+  its task, because it cannot start until the current operation ends.
+- `TryWait` for the same path returns `false` at once. To wait for another path, use a finite limit, because
+  two operations that wait for each other's path would never end.
+
+**Waiting:** `TryWait` returns `true` when every operation accepted before the call has finished. After
+the limit it returns `false` and the work continues. `TimeSpan.Zero` only asks.
+
+**When the player quits:** queued operations are lost and a running one can stop partway. Call `TryWait` for
+each path you care about in `Application.quitting` or `OnApplicationQuit`. Do not queue operations that
+need the main thread if the main thread waits for them. Leaving play mode in the editor does not stop
+queued work, but a domain reload does.
+
+**Durability:** the queue adds order and results only. It does not lock out other processes, other code
+that opens the file, or a `LatestWriteFile` for the same path. To survive a crash, call
+[`DurableFile`](#durable-writes-for-player-data) inside the operation, and throw its error if it returns
+`false` so that the result reports the failure.
+
+**Threads:** operations run in the background, never on the calling thread. Each busy path has its own
+thread, which ends when the path has no more work, so blocked paths or a busy thread pool cannot hold up
+others. Starting a thread has a cost, so to process hundreds of files, group them into fewer operations.
+
+**Web players and `SINGLE_THREADED` builds:** each operation runs before `Enqueue` returns, and the task is
+already complete. An operation queued inside another one runs right away, before the outer one
+continues, so close the file first.
+
+**Memory:** a request allocates about 150 to 220 bytes on .NET 9, plus your delegate, the full path and
+the returned value. The size does not depend on the queue length. An idle path keeps nothing.
+
 ---
 
 <a id="scene-helpers"></a>
@@ -2135,6 +2246,10 @@ provide. It uses fixed stack storage and leaves a short destination untouched. S
 destination can overlap. A larger destination keeps all bytes past the first 32.
 `Objects.Sha256Hex(ReadOnlySpan<byte>)` uses the same digest and allocates only the result
 string. `Objects.BytesEqual` compares two slices for exact byte equality.
+
+On Unity 2021.3's Mono, these span methods hash both short and large payloads in less time than the
+platform `SHA256` provider. On .NET 9 the platform provider is faster for large data. See the
+[measured times and runtimes](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/sha256-digest.md).
 
 <!-- doc-sample: compiles -->
 

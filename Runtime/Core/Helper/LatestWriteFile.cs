@@ -87,7 +87,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 #endif
         }
 
-        private static string NormalizePath(string path)
+        internal static string NormalizePath(string path)
         {
             if (string.IsNullOrWhiteSpace(path))
             {

@@ -180,7 +180,12 @@ Art tools export the whole canvas, so a 40-pixel-tall character often ships insi
 that is mostly transparency. Sprite Cropper trims each texture to its alpha bounds, moves the pivot
 so the sprite does not shift in the scene, and shrinks the 9-slice border by the same amount.
 Padding a sprite that has no 9-slice border keeps that border at zero. When padding grows the
-output beyond the source import size limit, the output limit grows to fit the new image.
+output beyond the source import size limit, the output limit grows to fit the new image. A source file
+that is already larger than its limit keeps that limit.
+
+PNG and JPEG sources are cropped from the file itself, and padding counts file pixels. A sprite that
+imports at a smaller **Max Size** or compressed therefore keeps its full resolution. The result has 8
+bits per channel, and a color profile in the file is not copied to it.
 Large sprites scan alpha in parallel to keep batch cropping responsive.
 
 1. Drop `Assets/Sprites/Characters` into **Input directories**.
@@ -199,6 +204,10 @@ Assets/Sprites/Characters/
 ```
 
 **Overwrite Originals** writes in place instead.
+Cropping a sprite again replaces its `Cropped_*` file, and any other file that already has that name.
+Two sprites with the same file name, even in different case, cannot share one **Output Directory**: the
+second one is reported as failed and the first crop is kept. The editor forgets which sprite a file came
+from when it closes, and then replaces that file, so give such sprites separate output folders.
 Sprite Cropper stages each PNG before replacing its destination. A failed encoding or staging write
 reports an error and keeps the previous image bytes. The final swap has the
 [platform limits of `DurableFile`](../utilities/helper-utilities.md#durable-writes-for-player-data).
@@ -213,7 +222,8 @@ status, and any error. The window uses the same crop operation for each selected
 `SpriteCropperAPI.TryBuildReplacementMap(folders, mapping, out error)` finds existing
 `Cropped_*` pairs, and `SpriteCropperAPI.ReplaceReferences(folders, applyChanges)` previews or
 applies reference changes across project assets. Both accept an optional output folder when
-cropped files were written away from their sources. Replacement is only for separate `Cropped_*`
+cropped files were written away from their sources. When one `Cropped_*` file could belong to two
+sources, both are left out and reported. Replacement is only for separate `Cropped_*`
 outputs; the Danger Zone button is disabled when **Overwrite Originals** is on. Script callers can
 pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combination.
 
@@ -221,6 +231,15 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
 
 - Output is always PNG bytes. In overwrite mode a `.jpg` source keeps its `.jpg` name and holds PNG
   data.
+- BMP, TGA, PSD and GIF files, and images whose **Alpha Source** setting replaces the alpha in the file,
+  are read through their importer. **Overwrite Originals** leaves such a file alone and reports an error
+  when the import shrinks it, compresses it or replaces its alpha. A separate `Cropped_*` file is still
+  written, with a warning.
+- **Overwrite Originals** never replaces a PSD, GIF or TIFF file, because a PNG cannot keep its layers
+  or frames, or a 16-bit PNG, because the result has 8 bits per channel. Turn the setting off to write a
+  separate file.
+- A sprite that is refused or cannot be read is logged as an error and counted as failed, not skipped.
+  Its file and import settings stay as they were.
 - Only `Sprite Import Mode: Single` textures are cropped. Multi-sprite sheets are reported and
   skipped — run [Sprite Sheet Extractor](#sprite-sheet-extractor) first if you need them split.
 - There is no undo, so commit before you run it.
@@ -548,7 +567,7 @@ you ship at and you want the bigger pixels baked into the file rather than paid 
 Editor scripts can call `TextureResizerAPI.TryResizeTextures` with selected textures, source
 asset-folder paths, sizing settings, an optional output asset-folder path, and a dry-run flag. The
 call does not open a window or ask for input. It returns `false` for invalid settings, a destination
-collision, a failed resize, a failed importer restore, or cancellation. Pass `null` for the output
+collision, a failed resize, or cancellation. Pass `null` for the output
 folder to overwrite the source PNGs; an empty string is invalid. For example, this Editor script
 previews one asset folder:
 
@@ -586,6 +605,12 @@ textures resized.
 **Before you run it:**
 
 - Only `.png` files are processed; anything else is counted as skipped.
+- Sizes and pixels come from the PNG file, not from the imported texture. A smaller **Max Size**,
+  compression, or a **Texture Type** that converts pixels does not reduce the result. Import settings
+  stay as they are, so raise **Max Size** yourself if the larger file should also import larger.
+- The result has 8 bits per channel, and a color profile in the file is not copied to it. A 16-bit PNG is
+  therefore not overwritten and reported as an error; with an **Output Folder** it is resized with a
+  warning.
 - With **Output Folder** empty this **overwrites the originals in place** and there is no undo. Set
   **Output Folder** to write copies instead.
 - Invalid sizing settings and output-name collisions are rejected before any source, importer, or
@@ -880,8 +905,11 @@ that the last analysis classified as unchanged. **Copy All** then replaces those
 too and preserves their GUIDs.
 
 "Changed" is decided by comparing clip contents field by field — frame rate, length, wrap mode, every
-curve key, every event and its parameters — not by an asset hash, so a re-import that produces an
-identical clip does not show up as a change.
+curve key, every event and its parameters, every clip setting — not by an asset hash, so a re-import that
+produces an identical clip does not show up as a change. Sprites and other references must be the same
+object: another sprite of the same sheet, or a file with the same name in another folder, is a change.
+Two missing references match only when they point at the same missing asset. A copy that refers to its
+source clip counts as changed, because deleting the source would break it.
 
 **Cleanup** is where the destructive buttons live: **Delete N Unchanged Source Duplicates** removes
 the redundant copies left behind in the source folder, and
@@ -1070,8 +1098,9 @@ Editor scripts can save events without opening the window. Call
 `AnimationEventSaveAPI.TrySave(clip, events, frameRate, out error)` with an explicit clip and event
 array. Pass `null` for `frameRate` to keep the clip's current rate. The call records Unity Undo,
 marks the clip dirty, and saves the asset. It returns `false` with an error for invalid input or a
-failed save. Unity Undo covers clip changes; external asset save side effects may not be fully
-reversible.
+failed save, such as a read-only or locked file. The clip then keeps the new events in the editor and
+stays unsaved, so you can fix the cause and save again. Unity Undo covers clip changes; external asset
+save side effects may not be fully reversible.
 
 Putting a footstep sound on frame 4 of a run cycle in Unity's Animation window means finding the
 right time value and typing a method name from memory. This shows the sprite at each event, lists the

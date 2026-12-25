@@ -53,10 +53,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
             Assert.AreEqual(
                 0,
-                handler._deferredBehaviorLeases.Count
-                    + handler._deferredPeriodicLeases.Count
-                    + handler._deferredHandleLeases.Count
-                    + handler._deferredCosmeticLeases.Count,
+                (handler._deferredBehaviorLeases?.Count ?? 0)
+                    + (handler._deferredPeriodicLeases?.Count ?? 0)
+                    + (handler._deferredHandleLeases?.Count ?? 0)
+                    + (handler._deferredCosmeticLeases?.Count ?? 0),
                 "Every deferred pooled lease must be released once the outermost traversal exits."
             );
         }

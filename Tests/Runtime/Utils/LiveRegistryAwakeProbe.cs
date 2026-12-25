@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     {
         internal bool foundSelf;
         internal int observedCount;
+        internal int searchedPeers;
 
         private void Awake()
         {
@@ -18,6 +19,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             LiveComponents<LiveRegistryAwakeProbe>.CopyTo(matches);
             foundSelf = matches.Contains(this);
             observedCount = matches.Count;
+            List<Transform> transforms = new();
+            LiveComponents<Transform>.CopyToAllocating(transforms);
+            foreach (Transform candidate in transforms)
+            {
+                if (candidate.gameObject.scene == gameObject.scene)
+                {
+                    ++searchedPeers;
+                }
+            }
         }
     }
 }

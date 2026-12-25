@@ -13,8 +13,8 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Samples are aggregated into a fixed ring of time buckets allocated once at construction, so
-    /// recording is O(1) and never allocates however many samples arrive. Peak and average are
+    /// Samples are aggregated into a fixed ring of time buckets that the first sample allocates, so
+    /// recording is O(1) and never allocates again however many samples arrive. Peak and average are
     /// exact over the samples the ring still holds; only <em>expiry</em> is bucket-granular, and a
     /// sample leaves the window up to two bucket durations late rather than early.
     /// </para>
@@ -104,8 +104,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
-        private readonly Bucket[] _buckets = new Bucket[RingLength];
         private readonly object _lock;
+        private Bucket[] _buckets;
         private float _windowSeconds;
         private float _bucketSeconds;
         private long _newestEpoch;
@@ -204,6 +204,15 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
+        /// <summary>Allocates the ring now, so that the first sample does not.</summary>
+        internal void PrepareHistory()
+        {
+            lock (_lock)
+            {
+                _buckets ??= new Bucket[RingLength];
+            }
+        }
+
         /// <summary>Records a sample while the owner holds the shared synchronization lock.</summary>
         internal float RecordAndGetAverageCore(float currentTime, int value)
         {
@@ -214,6 +223,13 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <summary>Records a sample while the owner holds the shared synchronization lock.</summary>
         internal void RecordCore(float currentTime, int value)
         {
+            Bucket[] buckets = _buckets;
+            if (buckets == null)
+            {
+                buckets = new Bucket[RingLength];
+                _buckets = buckets;
+            }
+
             long epoch = EpochFor(currentTime);
             AdvanceTo(epoch);
 
@@ -225,7 +241,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 _newestEpoch = epoch;
             }
 
-            ref Bucket bucket = ref _buckets[(int)epoch.PositiveMod(RingLength)];
+            ref Bucket bucket = ref buckets[(int)epoch.PositiveMod(RingLength)];
             if (bucket.Occupied && bucket.Epoch == epoch)
             {
                 if (bucket.Peak < value)
@@ -273,6 +289,11 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
             _newestEpoch = epoch;
+            if (_buckets == null)
+            {
+                return;
+            }
+
             long oldestLiveEpoch = OldestLiveEpoch(epoch);
             bool expiredAny = false;
             for (int index = 0; index < RingLength; ++index)
@@ -331,7 +352,10 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void ClearCore()
         {
-            Array.Clear(_buckets, 0, RingLength);
+            if (_buckets != null)
+            {
+                Array.Clear(_buckets, 0, RingLength);
+            }
             _runningSum = 0;
             _sampleCount = 0;
             _cachedPeak = 0;
@@ -1160,6 +1184,12 @@ namespace WallstopStudios.UnityHelpers.Utils
                 _previousRentalTime = 0f;
                 _rollingHighWaterMark.Clear();
             }
+        }
+
+        /// <summary>Allocates the usage history now, so that the first rent does not.</summary>
+        internal void PrepareHistory()
+        {
+            _rollingHighWaterMark.PrepareHistory();
         }
 
         /// <summary>Records usage while the owner holds the shared synchronization lock.</summary>

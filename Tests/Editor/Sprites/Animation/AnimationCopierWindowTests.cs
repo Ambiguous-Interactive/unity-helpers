@@ -697,6 +697,128 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsFalse(File.Exists(ToFull(destination)));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ApiKeepsAndCopiesASourceClipThatUsesOtherSprites(bool sameSheet)
+        {
+            string folder =
+                nameof(ApiKeepsAndCopiesASourceClipThatUsesOtherSprites)
+                + (sameSheet ? "Sheet" : "Folders");
+            string sourceFolder = Path.Combine(SrcRoot, folder).SanitizePath();
+            string destinationFolder = Path.Combine(DstRoot, folder).SanitizePath();
+            Sprite first;
+            Sprite second;
+            if (sameSheet)
+            {
+                string sheet = Path.Combine(sourceFolder, "Hero.png").SanitizePath();
+                Sprite[] sprites = CreateSprites(sheet, "Hero_0", "Hero_1");
+                Assert.That(sprites, Has.Length.EqualTo(2));
+                first = sprites[0];
+                second = sprites[1];
+            }
+            else
+            {
+                first = CreateSprites(
+                    Path.Combine(sourceFolder, "Walk", "0.png").SanitizePath(),
+                    "0"
+                )[0];
+                second = CreateSprites(
+                    Path.Combine(sourceFolder, "Run", "0.png").SanitizePath(),
+                    "0"
+                )[0];
+            }
+            Assert.IsTrue(first != second);
+
+            string source = Path.Combine(sourceFolder, "Clip.anim").SanitizePath();
+            string destination = Path.Combine(destinationFolder, "Clip.anim").SanitizePath();
+            CreateClipWithSprites(source, second, first);
+            CreateClipWithSprites(destination, first, second);
+
+            List<AnimationCopierAPI.Entry> entries = new();
+            List<AnimationCopierAPI.Entry> orphans = new();
+            Assert.IsTrue(
+                AnimationCopierAPI.TryAnalyze(
+                    sourceFolder,
+                    destinationFolder,
+                    entries,
+                    orphans,
+                    out string error
+                ),
+                error
+            );
+            Assert.That(entries, Has.Count.EqualTo(1));
+            Assert.AreEqual(AnimationCopierAPI.Status.Changed, entries[0].Classification);
+
+            AnimationCopierAPI.Result deleted = AnimationCopierAPI.Run(
+                sourceFolder,
+                destinationFolder,
+                new[] { source },
+                AnimationCopierAPI.Operation.DeleteUnchangedSource,
+                true
+            );
+            Assert.IsTrue(deleted.Succeeded, deleted.Error);
+            Assert.AreEqual(1, deleted.SkippedCount);
+            Assert.IsTrue(File.Exists(ToFull(source)), "The only copy of the edit must survive.");
+
+            AnimationCopierAPI.Result copied = AnimationCopierAPI.Run(
+                sourceFolder,
+                destinationFolder,
+                new[] { source },
+                AnimationCopierAPI.Operation.CopyChanged,
+                true
+            );
+            Assert.IsTrue(copied.Succeeded, copied.Error);
+            Assert.AreEqual(1, copied.ProcessedCount);
+
+            entries.Clear();
+            Assert.IsTrue(
+                AnimationCopierAPI.TryAnalyze(
+                    sourceFolder,
+                    destinationFolder,
+                    entries,
+                    orphans,
+                    out error
+                ),
+                error
+            );
+            Assert.AreEqual(AnimationCopierAPI.Status.Unchanged, entries[0].Classification);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ApiDeletesASourceWithAMissingSpriteOnlyWhenTheCopyMissesTheSameOne(
+            bool sameSprite
+        )
+        {
+            string folder = $"MissingSprite{sameSprite}";
+            string sourceFolder = Path.Combine(SrcRoot, folder).SanitizePath();
+            string destinationFolder = Path.Combine(DstRoot, folder).SanitizePath();
+            string firstPath = Path.Combine(sourceFolder, "First.png").SanitizePath();
+            string secondPath = Path.Combine(sourceFolder, "Second.png").SanitizePath();
+            Sprite first = CreateSprites(firstPath, "First")[0];
+            Sprite second = CreateSprites(secondPath, "Second")[0];
+            string source = Path.Combine(sourceFolder, "Clip.anim").SanitizePath();
+            string destination = Path.Combine(destinationFolder, "Clip.anim").SanitizePath();
+            CreateClipWithSprites(source, first);
+            CreateClipWithSprites(destination, sameSprite ? first : second);
+            Assert.IsTrue(AssetDatabase.DeleteAsset(firstPath));
+            Assert.IsTrue(AssetDatabase.DeleteAsset(secondPath));
+            AssetDatabase.ImportAsset(source, ImportAssetOptions.ForceUpdate);
+            AssetDatabase.ImportAsset(destination, ImportAssetOptions.ForceUpdate);
+
+            AnimationCopierAPI.Result deleted = AnimationCopierAPI.Run(
+                sourceFolder,
+                destinationFolder,
+                new[] { source },
+                AnimationCopierAPI.Operation.DeleteUnchangedSource,
+                true
+            );
+
+            Assert.IsTrue(deleted.Succeeded, deleted.Error);
+            Assert.AreEqual(sameSprite ? 1 : 0, deleted.ProcessedCount);
+            Assert.AreEqual(!sameSprite, File.Exists(ToFull(source)));
+        }
+
         [TestCase("")]
         [TestCase(" ")]
         [TestCase("\t\r\n")]
@@ -839,6 +961,76 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             EnsureFolder(dir);
             AnimationClip clip = new();
             AssetDatabase.CreateAsset(clip, relPath);
+            TrackAssetPath(relPath);
+        }
+
+        private Sprite[] CreateSprites(string relPath, params string[] names)
+        {
+            const int Size = 16;
+            EnsureFolder(Path.GetDirectoryName(relPath).SanitizePath());
+            int count = names.Length;
+            Texture2D texture = Track(
+                new Texture2D(Size * count, Size, TextureFormat.RGBA32, false)
+            );
+            File.WriteAllBytes(ToFull(relPath), texture.EncodeToPNG());
+            AssetDatabase.ImportAsset(relPath, ImportAssetOptions.ForceSynchronousImport);
+            TrackAssetPath(relPath);
+
+            TextureImporter importer = AssetImporter.GetAtPath(relPath) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Multiple;
+            importer.isReadable = true;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            SpriteMetaData[] sheet = new SpriteMetaData[count];
+            for (int i = 0; i < count; ++i)
+            {
+                sheet[i] = new SpriteMetaData
+                {
+                    name = names[i],
+                    rect = new Rect(Size * i, 0, Size, Size),
+                };
+            }
+#pragma warning disable CS0618
+            importer.spritesheet = sheet;
+#pragma warning restore CS0618
+            // In a 2D project the first import can choose the same settings, and Unity then keeps its own sprite.
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+
+            Sprite[] sprites = new Sprite[count];
+            foreach (Object asset in AssetDatabase.LoadAllAssetsAtPath(relPath))
+            {
+                if (asset is Sprite sprite)
+                {
+                    Assert.That(names, Does.Contain(sprite.name));
+                    sprites[System.Array.IndexOf(names, sprite.name)] = sprite;
+                }
+            }
+            foreach (Sprite sprite in sprites)
+            {
+                Assert.IsTrue(sprite != null, $"Every sprite of '{relPath}' must be imported.");
+            }
+            return sprites;
+        }
+
+        private void CreateClipWithSprites(string relPath, params Sprite[] sprites)
+        {
+            EnsureFolder(Path.GetDirectoryName(relPath).SanitizePath());
+            AnimationClip clip = new() { frameRate = 12f };
+            int count = sprites.Length;
+            ObjectReferenceKeyframe[] keyframes = new ObjectReferenceKeyframe[count];
+            for (int i = 0; i < count; ++i)
+            {
+                keyframes[i] = new ObjectReferenceKeyframe { time = i / 12f, value = sprites[i] };
+            }
+            AnimationUtility.SetObjectReferenceCurve(
+                clip,
+                EditorCurveBinding.PPtrCurve("", typeof(SpriteRenderer), "m_Sprite"),
+                keyframes
+            );
+            AssetDatabase.CreateAsset(clip, relPath);
+            AssetDatabase.SaveAssets();
             TrackAssetPath(relPath);
         }
 

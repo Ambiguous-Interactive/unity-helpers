@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// <remarks>
     /// No object setup or lifecycle changes are required. Valid first matches use the cache;
     /// misses, counts and copies reconcile loaded scenes, including DontDestroyOnLoad.
+    /// CopyToAllocating on a built-in type uses Unity's object search instead.
     /// Results retain first-discovery order and exclude inactive objects and disabled Behaviours.
     /// Main-thread operations observe same-frame changes. Workers return empty results and leave buffers unchanged.
     /// </remarks>
@@ -45,6 +46,10 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private static readonly bool Supported =
             typeof(T).IsInterface || typeof(Component).IsAssignableFrom(typeof(T));
+        private static readonly bool BuiltIn =
+            typeof(Component).IsAssignableFrom(typeof(T))
+            && !typeof(MonoBehaviour).IsAssignableFrom(typeof(T))
+            && !typeof(T).IsAssignableFrom(typeof(MonoBehaviour));
         private static readonly List<Component> Entries = new();
         private static readonly List<T> Scratch = new();
         private static readonly List<GameObject> Roots = new();
@@ -95,6 +100,23 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <remarks>Null is ignored. Initial discovery, scene loading and buffer growth can allocate.</remarks>
         public static void CopyTo(List<T> destination)
         {
+            Copy(destination, false);
+        }
+
+        /// <summary>Copies like CopyTo, but finds built-in component types with Unity's search, which allocates on every call.</summary>
+        /// <remarks>
+        /// Meant for rare queries of a class such as Canvas in a large scene. On Unity 6000.6 a prototype took the same
+        /// time with 100 and with 10,000 objects in the scene (issue #1642); other versions were not measured.
+        /// Unity's search skips objects marked HideFlags.DontSave; one is returned only after another query has found it.
+        /// Scripts, interfaces, Component, Behaviour and MonoBehaviour take the same path as CopyTo.
+        /// </remarks>
+        public static void CopyToAllocating(List<T> destination)
+        {
+            Copy(destination, BuiltIn);
+        }
+
+        private static void Copy(List<T> destination, bool search)
+        {
             if (!LiveComponentRegistry.CanAccess || destination == null)
             {
                 return;
@@ -104,7 +126,14 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return;
             }
-            Reconcile();
+            if (search)
+            {
+                Search();
+            }
+            else
+            {
+                Reconcile();
+            }
             foreach (Component component in Entries)
             {
                 if (LiveComponentRegistry.IsActive(component))
@@ -208,6 +237,45 @@ namespace WallstopStudios.UnityHelpers.Utils
             Scratch.Clear();
             Roots.Clear();
             Seen.Clear();
+        }
+
+        private static void Search()
+        {
+            // Unity's search omits DontSave objects, so absence from its result does not end an entry.
+            int write = 0;
+            int count = Entries.Count;
+            for (int read = 0; read < count; ++read)
+            {
+                Component component = Entries[read];
+                if (LiveComponentRegistry.IsDiscoverable(component))
+                {
+                    Entries[write++] = component;
+                }
+                else
+                {
+                    Known.Remove(component);
+                }
+            }
+            Entries.RemoveRange(write, count - write);
+            foreach (
+                UnityEngine.Object item in UnityObjectExtensions.FindObjectsOfTypeShim(
+                    typeof(T),
+                    true
+                )
+            )
+            {
+                if (
+                    item is T
+                    && item is Component component
+                    && !Known.Contains(component)
+                    && LiveComponentRegistry.IsDiscoverable(component)
+                    && !LiveComponentRegistry.IsAnchor(component.gameObject)
+                )
+                {
+                    Known.Add(component);
+                    Entries.Add(component);
+                }
+            }
         }
 
         private static void Visit(Scene scene)

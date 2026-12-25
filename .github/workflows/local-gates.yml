@@ -44,6 +44,9 @@ jobs:
       - name: Checkout
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
           path: unity-helpers
           fetch-depth: 0
@@ -87,6 +90,9 @@ jobs:
       - name: Checkout immutable central cleanup policy
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
           repository: Ambiguous-Interactive/ambiguous-organization-build-lock
           ref: ${{ steps.policy_pin.outputs.sha }}
@@ -312,6 +318,9 @@ jobs:
       - name: Checkout
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
 
       - name: Setup .NET
         timeout-minutes: 3
@@ -354,7 +363,7 @@ jobs:
         uses: ./.github/actions/setup-python-tools
 
       # Separate checkouts keep control-injected build outputs away from ordinary builds.
-      # Every command that `npm run typecheck:unity` used to chain, plus the three
+      # Every command that `npm run typecheck:unity` used to chain, plus the
       # standalone test commands that followed it, still runs exactly once. The typed
       # registry in scripts/typecheck_shards.py decides which shard owns each command,
       # so the workflow carries no shell command strings to drift or inject.
@@ -406,6 +415,9 @@ jobs:
       - name: Checkout
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
 
       - name: Setup Node
         timeout-minutes: 3

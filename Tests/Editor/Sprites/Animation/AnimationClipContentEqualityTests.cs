@@ -53,43 +53,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             return AnimationCopierWindow.AreAnimationClipsContentEqual(a, b);
         }
 
-        private static void MutateSettingsField(ref AnimationClipSettings s, SettingsField field)
-        {
-            switch (field)
-            {
-                case SettingsField.LoopTime:
-                    s.loopTime = !s.loopTime;
-                    break;
-                case SettingsField.LoopBlend:
-                    s.loopBlend = !s.loopBlend;
-                    break;
-                case SettingsField.CycleOffset:
-                    s.cycleOffset += 0.5f;
-                    break;
-                case SettingsField.KeepOriginalOrientation:
-                    s.keepOriginalOrientation = !s.keepOriginalOrientation;
-                    break;
-                case SettingsField.KeepOriginalPositionXZ:
-                    s.keepOriginalPositionXZ = !s.keepOriginalPositionXZ;
-                    break;
-                case SettingsField.KeepOriginalPositionY:
-                    s.keepOriginalPositionY = !s.keepOriginalPositionY;
-                    break;
-                case SettingsField.HeightFromFeet:
-                    s.heightFromFeet = !s.heightFromFeet;
-                    break;
-                case SettingsField.Mirror:
-                    s.mirror = !s.mirror;
-                    break;
-                case SettingsField.StartTime:
-                    s.startTime += 0.5f;
-                    break;
-                case SettingsField.StopTime:
-                    s.stopTime += 0.5f;
-                    break;
-            }
-        }
-
         [TearDown]
         public void TearDown()
         {
@@ -170,6 +133,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             };
             SetSpriteCurve(a, keyframes);
             SetSpriteCurve(b, keyframes);
+            Assert.IsTrue(Equal(a, b));
+        }
+
+        [Test]
+        public void IdenticalSpriteCurvesOfTwoComponentsOnOneObjectAreEqual()
+        {
+            Sprite sprite = NewSprite();
+            AnimationClip a = NewClip(12f);
+            AnimationClip b = NewClip(12f);
+            ObjectReferenceKeyframe[] keyframes =
+            {
+                new() { time = 0f, value = sprite },
+            };
+            EditorCurveBinding mask = EditorCurveBinding.PPtrCurve(
+                string.Empty,
+                typeof(SpriteMask),
+                "m_Sprite"
+            );
+            SetSpriteCurve(a, keyframes);
+            SetSpriteCurve(b, keyframes);
+            AnimationUtility.SetObjectReferenceCurve(a, mask, keyframes);
+            AnimationUtility.SetObjectReferenceCurve(b, mask, keyframes);
             Assert.IsTrue(Equal(a, b));
         }
 
@@ -775,6 +760,89 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void DifferingEventMessageOptionsAreDetected()
+        {
+            AnimationClip a = NewClip();
+            AnimationClip b = NewClip();
+            AnimationUtility.SetAnimationEvents(
+                a,
+                new AnimationEvent[]
+                {
+                    new()
+                    {
+                        time = 0.1f,
+                        functionName = "A",
+                        messageOptions = SendMessageOptions.RequireReceiver,
+                    },
+                }
+            );
+            AnimationUtility.SetAnimationEvents(
+                b,
+                new AnimationEvent[]
+                {
+                    new()
+                    {
+                        time = 0.1f,
+                        functionName = "A",
+                        messageOptions = SendMessageOptions.DontRequireReceiver,
+                    },
+                }
+            );
+            Assert.IsFalse(Equal(a, b));
+        }
+
+        [Test]
+        public void ReferencesToTheClipItselfAreEqual()
+        {
+            AnimationClip a = NewClip();
+            AnimationClip b = NewClip();
+            AnimationUtility.SetAnimationEvents(
+                a,
+                new AnimationEvent[]
+                {
+                    new()
+                    {
+                        time = 0.1f,
+                        functionName = "A",
+                        objectReferenceParameter = a,
+                    },
+                }
+            );
+            AnimationUtility.SetAnimationEvents(
+                b,
+                new AnimationEvent[]
+                {
+                    new()
+                    {
+                        time = 0.1f,
+                        functionName = "A",
+                        objectReferenceParameter = b,
+                    },
+                }
+            );
+            Assert.IsTrue(Equal(a, b));
+        }
+
+        [Test]
+        public void DestinationEventThatRefersToTheSourceClipIsDetected()
+        {
+            AnimationClip source = NewClip();
+            AnimationClip destination = NewClip();
+            AnimationEvent[] events =
+            {
+                new()
+                {
+                    time = 0.1f,
+                    functionName = "A",
+                    objectReferenceParameter = source,
+                },
+            };
+            AnimationUtility.SetAnimationEvents(source, events);
+            AnimationUtility.SetAnimationEvents(destination, events);
+            Assert.IsFalse(Equal(source, destination));
+        }
+
+        [Test]
         public void DifferingEventObjectReferenceParameterIsDetected()
         {
             AnimationClip a = NewClip();
@@ -806,6 +874,67 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsFalse(Equal(a, b));
         }
 
+        private void MutateSettingsField(ref AnimationClipSettings s, SettingsField field)
+        {
+            switch (field)
+            {
+                case SettingsField.LoopTime:
+                    s.loopTime = !s.loopTime;
+                    break;
+                case SettingsField.LoopBlend:
+                    s.loopBlend = !s.loopBlend;
+                    break;
+                case SettingsField.CycleOffset:
+                    s.cycleOffset += 0.5f;
+                    break;
+                case SettingsField.KeepOriginalOrientation:
+                    s.keepOriginalOrientation = !s.keepOriginalOrientation;
+                    break;
+                case SettingsField.KeepOriginalPositionXZ:
+                    s.keepOriginalPositionXZ = !s.keepOriginalPositionXZ;
+                    break;
+                case SettingsField.KeepOriginalPositionY:
+                    s.keepOriginalPositionY = !s.keepOriginalPositionY;
+                    break;
+                case SettingsField.HeightFromFeet:
+                    s.heightFromFeet = !s.heightFromFeet;
+                    break;
+                case SettingsField.Mirror:
+                    s.mirror = !s.mirror;
+                    break;
+                case SettingsField.StartTime:
+                    s.startTime += 0.5f;
+                    break;
+                case SettingsField.StopTime:
+                    s.stopTime += 0.5f;
+                    break;
+                case SettingsField.Level:
+                    s.level += 0.5f;
+                    break;
+                case SettingsField.OrientationOffsetY:
+                    s.orientationOffsetY += 15f;
+                    break;
+                case SettingsField.LoopBlendOrientation:
+                    s.loopBlendOrientation = !s.loopBlendOrientation;
+                    break;
+                case SettingsField.LoopBlendPositionXZ:
+                    s.loopBlendPositionXZ = !s.loopBlendPositionXZ;
+                    break;
+                case SettingsField.LoopBlendPositionY:
+                    s.loopBlendPositionY = !s.loopBlendPositionY;
+                    break;
+                case SettingsField.HasAdditiveReferencePose:
+                    s.hasAdditiveReferencePose = !s.hasAdditiveReferencePose;
+                    break;
+                case SettingsField.AdditiveReferencePoseTime:
+                    s.additiveReferencePoseTime += 0.5f;
+                    break;
+                case SettingsField.AdditiveReferencePoseClip:
+                    s.additiveReferencePoseClip = NewClip();
+                    break;
+            }
+        }
+
         private AnimationClip NewClip(float frameRate = 60f)
         {
             AnimationClip clip = new() { frameRate = frameRate };
@@ -833,16 +962,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
 
         public enum SettingsField
         {
-            LoopTime,
-            LoopBlend,
-            CycleOffset,
-            KeepOriginalOrientation,
-            KeepOriginalPositionXZ,
-            KeepOriginalPositionY,
-            HeightFromFeet,
-            Mirror,
-            StartTime,
-            StopTime,
+            LoopTime = 0,
+            LoopBlend = 1,
+            CycleOffset = 2,
+            KeepOriginalOrientation = 3,
+            KeepOriginalPositionXZ = 4,
+            KeepOriginalPositionY = 5,
+            HeightFromFeet = 6,
+            Mirror = 7,
+            StartTime = 8,
+            StopTime = 9,
+            Level = 10,
+            OrientationOffsetY = 11,
+            LoopBlendOrientation = 12,
+            LoopBlendPositionXZ = 13,
+            LoopBlendPositionY = 14,
+            HasAdditiveReferencePose = 15,
+            AdditiveReferencePoseTime = 16,
+            AdditiveReferencePoseClip = 17,
         }
     }
 #endif

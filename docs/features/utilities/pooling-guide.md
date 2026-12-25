@@ -72,6 +72,11 @@ Lease returns also check the global 50,000-item budget at most once every 30 sec
 cleanup respects each pool's absolute retention floor, so configured floors can exceed the budget.
 Callbacks run outside the registry and storage locks.
 
+A maintenance pass does not allocate because more pools were registered since the last one. Purging
+idle items can allocate a small buffer, which later purges on the same thread reuse. A pool
+registered during a pass waits for the next one; a pool that is unregistered and registered again
+counts as new.
+
 Call `PoolPurgeSettings.DisableGlobally()` before creating pools to opt out of intelligent
 purging, or set `UseIntelligentPurging = false` for a pool. Set `IdleTimeoutSeconds = 0` to
 explicitly disable idle cleanup, or omit `PurgeTrigger.Periodic` to opt out of runtime periodic
@@ -132,6 +137,56 @@ A directly constructed `PooledResource<T>` with a null return callback is an ine
 keeps the supplied resource accessible and reserves no disposal slot, even if it is never disposed.
 Disposing or copying it has no effect on the resource. Wrappers with a return callback retain their
 copy-safe, at-most-once release guarantee.
+
+### Choose When Maintenance Runs
+
+Turn the automatic pass off and empty the pools where a pause does not matter, such as a load
+screen:
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using WallstopStudios.UnityHelpers.Utils;
+
+public static class LoadScreenMaintenance
+{
+    public static void Configure()
+    {
+        GlobalPoolRegistry.AutomaticMaintenanceEnabled = false;
+    }
+
+    public static void OnLoadScreenShown()
+    {
+        PoolPurgeSettings.PurgeAllPools();
+    }
+}
+```
+
+`PoolPurgeSettings.PurgeAllPools()` empties every registered pool down to its `MinRetainCount` in one
+call. It also removes items that are not idle yet, and items in pools that opted out of automatic
+purging. It skips a pool that is still in the quiet period after a usage spike; pass
+`respectHysteresis: false` with a reason to include those.
+
+`GlobalPoolRegistry.RunMaintenance()` runs the smaller, gradual pass that the automatic runner would
+have run:
+
+- A pool takes part only when its `PurgeIntervalSeconds` (60 by default) has elapsed.
+- It then purges at most `MaxPurgesPerOperation` expired items (10 by default). A pool with 100
+  expired items keeps 90, and a second call at once removes nothing more. Critical memory pressure
+  lifts this limit.
+- To let one pass remove every expired item and keep the fresh ones, set `MaxPurgesPerOperation = 0`
+  on the pool, or `PoolPurgeSettings.DefaultGlobalMaxPurgesPerOperation = 0` before you create pools.
+- It checks the global budget only when the interval has elapsed. Call
+  `GlobalPoolRegistry.EnforceBudget()` to apply the budget at once.
+
+While the automatic pass is off, pools with the `Periodic` trigger still purge when code rents from
+or returns to them, and lease returns still check the budget. The low-memory, app-background and
+scene-unload purges still run. A pool that no code uses keeps its idle items and stops reacting to
+`MemoryPressureMonitor` until you run a pass or purge it.
+
+Both calls work on any thread unless the build defines `SINGLE_THREADED`, and purge and disposal
+callbacks run on the calling thread. `GlobalPoolRegistry.ResetBudgetSettings()` turns the automatic
+pass back on; `PoolPurgeSettings.ResetToDefaults()` does not.
 
 ### Disable Globally (One-Liner Opt-Out)
 
@@ -337,11 +392,14 @@ PoolPurgeSettings.PurgeOnSceneUnload = true;     // SceneManager.sceneUnloaded
 
 Every rental records the pool's concurrent-rental count so purging can size the pool from how it is
 actually used. Those samples go into a fixed ring of 66 time buckets, 64 of which cover `RollingWindowSeconds`
-and two of which are the margin that makes expiry late rather than early, allocated once when the
-pool is constructed: recording is O(1), never allocates, and costs the same
-2 KB whether a pool is rented twice or ten million times. Peak and average are exact over the
-samples still inside the window; a sample leaves the window up to two bucket durations late, never
-early, so a shorter `RollingWindowSeconds` also buys finer expiry.
+and two of which are the margin that makes expiry late rather than early. The first rent allocates
+the ring, so a pool nobody rents from does not pay for it. After that, recording is O(1), never
+allocates, and costs the same 2 KB whether a pool is rented twice or ten million times. To pay at a
+load screen instead, construct the pool with a `preWarmCount` above zero, or rent from it once and
+return the item.
+
+Peak and average are exact over the samples still inside the window; a sample leaves the window up to
+two bucket durations late, never early, so a shorter `RollingWindowSeconds` also buys finer expiry.
 
 ### Retention Model
 
@@ -561,11 +619,13 @@ force a purge when retained items already fit the budget.
 
 Track and manage all pools system-wide:
 
+<!-- doc-sample: compiles -->
+
 ```csharp
 using WallstopStudios.UnityHelpers.Utils;
 
 // Configure global budget
-PoolPurgeSettings.GlobalMaxPooledItems = 50000;
+GlobalPoolRegistry.GlobalMaxPooledItems = 50000;
 
 // Get global statistics
 GlobalPoolStatistics globalStats = GlobalPoolRegistry.GetStatistics();
@@ -874,23 +934,42 @@ For examples of safe copies, returned results and interface boxing, see
 
 ### Debugging
 
+Log purge events:
+
+<!-- doc-sample: compiles -->
+
 ```csharp
-// Log purge events
-var options = new PoolOptions<MyObject>
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Utils;
+
+public sealed class LoggedItem { }
+
+PoolOptions<LoggedItem> options = new PoolOptions<LoggedItem>
 {
     OnPurge = (item, reason) =>
     {
-        Debug.Log($"[Pool] Purged {typeof(MyObject).Name}: {reason}");
-    }
+        Debug.Log($"[Pool] Purged {nameof(LoggedItem)}: {reason}");
+    },
 };
+```
 
-// Check global stats periodically
-void OnGUI()
+Show the global totals on screen:
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Utils;
+
+public sealed class PoolStatisticsOverlay : MonoBehaviour
 {
-    var stats = GlobalPoolRegistry.Statistics;
-    GUILayout.Label($"Pools: {stats.RegisteredPoolCount}");
-    GUILayout.Label($"Items: {stats.TotalPooledItems}/{PoolPurgeSettings.GlobalMaxPooledItems}");
-    GUILayout.Label($"Budget: {stats.BudgetUtilization:P0}");
+    private void OnGUI()
+    {
+        GlobalPoolStatistics stats = GlobalPoolRegistry.GetStatistics();
+        GUILayout.Label($"Pools: {stats.LivePoolCount}");
+        GUILayout.Label($"Items: {stats.TotalPooledItems}/{stats.GlobalMaxPooledItems}");
+        GUILayout.Label($"Budget: {stats.BudgetUtilization:P0}");
+    }
 }
 ```
 

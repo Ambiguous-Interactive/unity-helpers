@@ -27,6 +27,10 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private void Update()
         {
+            if (!GlobalPoolRegistry.AutomaticMaintenanceEnabled)
+            {
+                return;
+            }
             float now = Time.realtimeSinceStartup;
             if (
                 _lastMaintenanceTime is float previous
