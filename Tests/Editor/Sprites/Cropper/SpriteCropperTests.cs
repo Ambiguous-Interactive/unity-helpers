@@ -620,6 +620,168 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             _ = ImportAsSprite(path, compression);
         }
 
+        [TestCase("Hero.png")]
+        [TestCase("hero.png")]
+        public void SecondSourceWithTheSameNameKeepsTheFirstCrop(string secondName)
+        {
+            string root = $"{Root}/SameName{(int)secondName[0]}";
+            string outputFolder = $"{root}/Out";
+            string first = $"{root}/A/Hero.png";
+            string second = $"{root}/B/{secondName}";
+            EnsureFolder(outputFolder);
+            WriteSprite(first, 2);
+            WriteSprite(second, 5);
+
+            SpriteCropperAPI.CropResult firstResult = CropInto(first, outputFolder);
+            Assert.That(
+                firstResult.Status,
+                Is.EqualTo(SpriteCropperAPI.CropStatus.Success),
+                firstResult.Error
+            );
+            TrackAssetPath(firstResult.OutputPath);
+            byte[] firstCrop = File.ReadAllBytes(RelToFull(firstResult.OutputPath));
+
+            SpriteCropperAPI.CropResult secondResult = CropInto(second, outputFolder);
+
+            Assert.That(secondResult.Status, Is.EqualTo(SpriteCropperAPI.CropStatus.FatalError));
+            Assert.That(secondResult.Error, Does.Contain(first).And.Contain(second));
+            Assert.That(
+                Directory.GetFiles(RelToFull(outputFolder), "*.png"),
+                Has.Length.EqualTo(1)
+            );
+            CollectionAssert.AreEqual(
+                firstCrop,
+                File.ReadAllBytes(RelToFull(firstResult.OutputPath))
+            );
+
+            SpriteCropperAPI.CropResult repeated = CropInto(first, outputFolder);
+            Assert.That(
+                repeated.Status,
+                Is.EqualTo(SpriteCropperAPI.CropStatus.Success),
+                repeated.Error
+            );
+
+            Assert.IsTrue(AssetDatabase.DeleteAsset(firstResult.OutputPath));
+            secondResult = CropInto(second, outputFolder);
+            Assert.That(
+                secondResult.Status,
+                Is.EqualTo(SpriteCropperAPI.CropStatus.Success),
+                secondResult.Error
+            );
+            TrackAssetPath(secondResult.OutputPath);
+        }
+
+        [Test]
+        public void ReplacementMapLeavesOutSourcesThatCouldShareACrop()
+        {
+            string root = $"{Root}/{nameof(ReplacementMapLeavesOutSourcesThatCouldShareACrop)}";
+            string outputFolder = $"{root}/Out";
+            string first = $"{root}/A/Hero.png";
+            string second = $"{root}/B/Hero.png";
+            string other = $"{root}/B/Tree.png";
+            EnsureFolder(outputFolder);
+            WriteSprite(first, 2);
+            WriteSprite(second, 5);
+            WriteSprite(other, 3);
+            WriteSprite($"{outputFolder}/Cropped_Hero.png", 0);
+            WriteSprite($"{outputFolder}/Cropped_Tree.png", 0);
+            string[] inputFolders = { $"{root}/A", $"{root}/B" };
+
+            CollectionAssert.AreEquivalent(
+                new[] { other },
+                ReadMappedPaths(inputFolders, outputFolder, "can be the crop of either")
+            );
+
+            SpriteCropperAPI.CropResult result = CropInto(first, outputFolder);
+            Assert.That(
+                result.Status,
+                Is.EqualTo(SpriteCropperAPI.CropStatus.Success),
+                result.Error
+            );
+            CollectionAssert.AreEquivalent(
+                new[] { first, other },
+                ReadMappedPaths(inputFolders, outputFolder, "is the crop of")
+            );
+        }
+
+        [Test]
+        public void WindowReportsTheSecondSourceWithTheSameName()
+        {
+            string root = $"{Root}/{nameof(WindowReportsTheSecondSourceWithTheSameName)}";
+            string outputFolder = $"{root}/Out";
+            string first = $"{root}/A/Hero.png";
+            string second = $"{root}/B/Hero.png";
+            EnsureFolder(outputFolder);
+            WriteSprite(first, 2);
+            WriteSprite(second, 5);
+            SpriteCropper window = Track(ScriptableObject.CreateInstance<SpriteCropper>());
+            window._overwriteOriginals = false;
+            window._outputDirectory = AssetDatabase.LoadAssetAtPath<Object>(outputFolder);
+            window._inputDirectories = new List<Object>
+            {
+                AssetDatabase.LoadAssetAtPath<Object>($"{root}/A"),
+                AssetDatabase.LoadAssetAtPath<Object>($"{root}/B"),
+            };
+            window.FindFilesToProcess();
+            CollectionAssert.AreEqual(new[] { first, second }, window._filesToProcess);
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex($"{Regex.Escape(second)}.*was not cropped.*{Regex.Escape(first)}")
+            );
+            LogAssert.Expect(
+                LogType.Log,
+                new Regex(@"\b1 sprites processed successfully\. Skipped: 0\. Failed: 1\b")
+            );
+
+            window.ProcessFoundSprites();
+            AssetDatabaseBatchHelper.RefreshIfNotBatching();
+
+            string outputPath = $"{outputFolder}/Cropped_Hero.png";
+            TrackAssetPath(outputPath);
+            Texture2D output = AssetDatabase.LoadAssetAtPath<Texture2D>(outputPath);
+            Assert.IsTrue(output != null);
+            Assert.That(output.width, Is.EqualTo(12));
+        }
+
+        private static SpriteCropperAPI.CropResult CropInto(string path, string outputFolder)
+        {
+            return SpriteCropperAPI.Crop(
+                path,
+                new SpriteCropperAPI.CropOptions { OutputFolder = outputFolder }
+            );
+        }
+
+        private static List<string> ReadMappedPaths(
+            string[] inputFolders,
+            string outputFolder,
+            string expectedWarning
+        )
+        {
+            LogAssert.Expect(LogType.Warning, new Regex(Regex.Escape(expectedWarning)));
+            Dictionary<Sprite, Sprite> replacements = new();
+            Assert.IsTrue(
+                SpriteCropperAPI.TryBuildReplacementMap(
+                    inputFolders,
+                    replacements,
+                    out string error,
+                    outputFolder
+                ),
+                error
+            );
+            List<string> paths = new();
+            foreach (Sprite original in replacements.Keys)
+            {
+                paths.Add(AssetDatabase.GetAssetPath(original));
+            }
+            return paths;
+        }
+
+        private void WriteSprite(string path, int margin)
+        {
+            _ = WritePattern(path, 16, margin, false);
+            _ = ImportAsSprite(path, TextureImporterCompression.Uncompressed);
+        }
+
         private Color32[] WritePattern(string relPath, int size, int margin, bool targa)
         {
             EnsureFolder(Path.GetDirectoryName(relPath)?.SanitizePath());

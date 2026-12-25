@@ -204,6 +204,10 @@ Assets/Sprites/Characters/
 ```
 
 **Overwrite Originals** writes in place instead.
+Cropping a sprite again replaces its `Cropped_*` file, and any other file that already has that name.
+Two sprites with the same file name, even in different case, cannot share one **Output Directory**: the
+second one is reported as failed and the first crop is kept. The editor forgets which sprite a file came
+from when it closes, and then replaces that file, so give such sprites separate output folders.
 Sprite Cropper stages each PNG before replacing its destination. A failed encoding or staging write
 reports an error and keeps the previous image bytes. The final swap has the
 [platform limits of `DurableFile`](../utilities/helper-utilities.md#durable-writes-for-player-data).
@@ -218,7 +222,8 @@ status, and any error. The window uses the same crop operation for each selected
 `SpriteCropperAPI.TryBuildReplacementMap(folders, mapping, out error)` finds existing
 `Cropped_*` pairs, and `SpriteCropperAPI.ReplaceReferences(folders, applyChanges)` previews or
 applies reference changes across project assets. Both accept an optional output folder when
-cropped files were written away from their sources. Replacement is only for separate `Cropped_*`
+cropped files were written away from their sources. When one `Cropped_*` file could belong to two
+sources, both are left out and reported. Replacement is only for separate `Cropped_*`
 outputs; the Danger Zone button is disabled when **Overwrite Originals** is on. Script callers can
 pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combination.
 
