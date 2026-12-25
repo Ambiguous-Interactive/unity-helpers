@@ -23,5 +23,5 @@ On .NET 9.0.22, 2,510,848 bytes took 7487.395 before, 5518.129 after and 693.248
 provider. There, the hash allocated no managed memory at 0, 65, 65,536 and 2,510,848 bytes.
 
 These numbers do not cover IL2CPP, WebGL, other processors or other Unity versions.
-`Sha256TimingTests` logs the package and platform times in a player and, on Mono, fails if the package
-is slower.
+`Sha256TimingTests` logs the package and platform times and, on Mono, fails if the package takes more
+than 1.25 times as long. An editor with Debug code optimization needs about the same time for both.
