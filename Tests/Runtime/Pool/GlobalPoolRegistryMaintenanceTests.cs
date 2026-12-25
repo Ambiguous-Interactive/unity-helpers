@@ -79,6 +79,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             }
         }
 
+        private static WallstopGenericPool<object> CreateIdlePool(Func<float> clock)
+        {
+            return new WallstopGenericPool<object>(
+                () => new object(),
+                preWarmCount: 100,
+                options: new PoolOptions<object> { TimeProvider = clock }
+            );
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static WeakReference RegisterOrphan(Action<ProbePool> callback)
         {
@@ -326,6 +335,69 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
         }
 
         [Test]
+        public void PoolRegisteredAgainDuringAPassCountsAsNew(
+            [Values(
+                PoolRegistryPass.Maintenance,
+                PoolRegistryPass.PurgeAll,
+                PoolRegistryPass.ForceFullPurgeAll
+            )]
+                PoolRegistryPass pass,
+            [Values(0, 2, 4)] int moved
+        )
+        {
+            RegisterProbes(5);
+            _pools[2].OnVisit = pool =>
+            {
+                pool.OnVisit = null;
+                GlobalPoolRegistry.Unregister(_pools[moved]);
+                GlobalPoolRegistry.Register(_pools[moved]);
+            };
+
+            RunPass(pass);
+
+            for (int index = 0; index < _pools.Count; ++index)
+            {
+                bool movedBeforeItsTurn = index == moved && moved < 2;
+                Assert.AreEqual(
+                    movedBeforeItsTurn ? 0 : 1,
+                    CountVisits(_pools[index]),
+                    $"Pool {index}"
+                );
+            }
+
+            _visits.Clear();
+            RunPass(pass);
+
+            Assert.AreEqual(5, _visits.Count);
+            Assert.AreSame(_pools[moved], _visits[0]);
+        }
+
+        [Test]
+        public void EveryRegistrationLinksOnlyToTheLiveOneBeforeIt()
+        {
+            RegisterProbes(8);
+            PoolRegistration first = GlobalPoolRegistry.RegisteredPools[0];
+            PoolRegistration middle = GlobalPoolRegistry.RegisteredPools[4];
+            foreach (int index in new[] { 0, 4, 3, 7 })
+            {
+                GlobalPoolRegistry.Unregister(_pools[index]);
+            }
+            RegisterProbes(2);
+
+            List<PoolRegistration> registrations = GlobalPoolRegistry.RegisteredPools;
+            Assert.AreEqual(6, registrations.Count);
+            PoolRegistration older = null;
+            foreach (PoolRegistration registration in registrations)
+            {
+                Assert.AreSame(older, registration.Older);
+                Assert.IsFalse(registration.IsRemoved);
+                older = registration;
+            }
+            Assert.IsTrue(first.IsRemoved);
+            Assert.IsTrue(middle.IsRemoved);
+        }
+
+        [Test]
         public void ThrowingPoolDoesNotStopTheOthers(
             [Values(
                 PoolRegistryPass.Maintenance,
@@ -529,6 +601,152 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             GlobalPoolRegistry.RunMaintenance();
 
             Assert.AreEqual(0, pool.Count);
+        }
+
+        [Test]
+        public void PassPurgesAtMostThePoolLimitAndThenWaitsForThePoolInterval()
+        {
+            float clock = 1f;
+            using WallstopGenericPool<object> pool = CreateIdlePool(() => clock);
+            clock += PoolPurgeSettings.DefaultIdleTimeoutSeconds + 1f;
+
+            GlobalPoolRegistry.RunMaintenance();
+            Assert.AreEqual(90, pool.Count);
+
+            GlobalPoolRegistry.RunMaintenance();
+            GlobalPoolRegistry.RunMaintenance();
+            Assert.AreEqual(90, pool.Count, "A second call before the interval changes nothing.");
+
+            clock += PoolOptions<object>.DefaultPurgeIntervalSeconds;
+            GlobalPoolRegistry.RunMaintenance();
+            Assert.AreEqual(80, pool.Count);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PassWithoutAPoolLimitPurgesEveryExpiredItem(bool setBeforeCreation)
+        {
+            if (setBeforeCreation)
+            {
+                PoolPurgeSettings.DefaultGlobalMaxPurgesPerOperation = 0;
+            }
+            float clock = 1f;
+            using WallstopGenericPool<object> pool = CreateIdlePool(() => clock);
+            if (!setBeforeCreation)
+            {
+                pool.MaxPurgesPerOperation = 0;
+            }
+            GlobalPoolRegistry.RunMaintenance();
+            Assert.AreEqual(100, pool.Count);
+
+            clock += PoolPurgeSettings.DefaultIdleTimeoutSeconds + 1f;
+            GlobalPoolRegistry.RunMaintenance();
+
+            Assert.AreEqual(0, pool.Count);
+        }
+
+        [Test]
+        public void PurgeAllPoolsEmptiesEveryPoolToItsMinimumInOneCall()
+        {
+            float clock = 1f;
+            using WallstopGenericPool<object> expired = CreateIdlePool(() => clock);
+            clock += PoolPurgeSettings.DefaultIdleTimeoutSeconds + 1f;
+            using WallstopGenericPool<object> fresh = CreateIdlePool(() => clock);
+            fresh.MinRetainCount = 5;
+            using WallstopGenericPool<object> optedOut = CreateIdlePool(() => clock);
+            optedOut.Triggers = PurgeTrigger.Explicit;
+
+            int purged = PoolPurgeSettings.PurgeAllPools();
+
+            Assert.AreEqual(295, purged);
+            Assert.AreEqual(0, expired.Count);
+            Assert.AreEqual(5, fresh.Count);
+            Assert.AreEqual(0, optedOut.Count);
+        }
+
+        [Test]
+        public void PurgeAllPoolsSkipsAPoolAfterAUsageSpikeUnlessTold()
+        {
+            float clock = 1f;
+            using WallstopGenericPool<object> pool = CreateIdlePool(() => clock);
+            for (int rental = 0; rental < 20; ++rental)
+            {
+                clock += 1f;
+                using (pool.Get()) { }
+            }
+            List<PooledResource<object>> leases = new List<PooledResource<object>>();
+            for (int rental = 0; rental < 50; ++rental)
+            {
+                leases.Add(pool.Get());
+            }
+            foreach (PooledResource<object> lease in leases)
+            {
+                lease.Dispose();
+            }
+
+            Assert.AreEqual(0, PoolPurgeSettings.PurgeAllPools());
+            Assert.AreEqual(100, pool.Count);
+
+            Assert.AreEqual(100, PoolPurgeSettings.PurgeAllPools(false, PurgeReason.Explicit));
+            Assert.AreEqual(0, pool.Count);
+        }
+
+        [Test]
+        public void PoolStillPurgesOnItsOwnRentalsWhileAutomaticMaintenanceIsOff()
+        {
+            GlobalPoolRegistry.AutomaticMaintenanceEnabled = false;
+            float clock = 1f;
+            using WallstopGenericPool<object> pool = CreateIdlePool(() => clock);
+            clock += PoolPurgeSettings.DefaultIdleTimeoutSeconds + 1f;
+
+            using (pool.Get()) { }
+
+            Assert.AreEqual(90, pool.Count);
+        }
+
+        [Test]
+        public void LifecyclePurgesStillRunWhileAutomaticMaintenanceIsOff(
+            [Values(
+                PurgeReason.MemoryPressure,
+                PurgeReason.AppBackgrounded,
+                PurgeReason.SceneUnloaded
+            )]
+                PurgeReason reason
+        )
+        {
+            GlobalPoolRegistry.AutomaticMaintenanceEnabled = false;
+            using WallstopGenericPool<object> pool = CreateIdlePool(() => 1f);
+
+            switch (reason)
+            {
+                case PurgeReason.MemoryPressure:
+                {
+                    PoolPurgeSettings.OnLowMemory();
+                    break;
+                }
+                case PurgeReason.AppBackgrounded:
+                {
+                    PoolPurgeSettings.OnFocusChanged(false);
+                    break;
+                }
+                default:
+                {
+                    PoolPurgeSettings.OnSceneUnloaded(default);
+                    break;
+                }
+            }
+
+            Assert.AreEqual(0, pool.Count);
+        }
+
+        [Test]
+        public void ResettingPurgeSettingsLeavesAutomaticMaintenanceOff()
+        {
+            GlobalPoolRegistry.AutomaticMaintenanceEnabled = false;
+
+            PoolPurgeSettings.ResetToDefaults();
+
+            Assert.IsFalse(GlobalPoolRegistry.AutomaticMaintenanceEnabled);
         }
 
         [Test]

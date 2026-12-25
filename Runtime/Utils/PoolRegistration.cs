@@ -4,18 +4,33 @@
 namespace WallstopStudios.UnityHelpers.Utils
 {
     using System;
+    using System.Threading;
 
-    /// <summary>Pairs a weakly held pool with the order it was registered in.</summary>
-    internal readonly struct PoolRegistration
+    /// <summary>Holds a registered pool weakly and links to the registration made before it.</summary>
+    /// <remarks>Writes happen under the registry lock; reads need no lock.</remarks>
+    internal sealed class PoolRegistration
     {
         internal WeakReference<GlobalPoolRegistry.IPurgeable> Pool { get; }
 
-        internal long Id { get; }
-
-        internal PoolRegistration(WeakReference<GlobalPoolRegistry.IPurgeable> pool, long id)
+        internal PoolRegistration Older
         {
-            Pool = pool;
-            Id = id;
+            get => Volatile.Read(ref _older);
+            set => Volatile.Write(ref _older, value);
+        }
+
+        internal bool IsRemoved
+        {
+            get => Volatile.Read(ref _isRemoved);
+            set => Volatile.Write(ref _isRemoved, value);
+        }
+
+        private PoolRegistration _older;
+        private bool _isRemoved;
+
+        internal PoolRegistration(GlobalPoolRegistry.IPurgeable pool, PoolRegistration older)
+        {
+            Pool = new WeakReference<GlobalPoolRegistry.IPurgeable>(pool);
+            _older = older;
         }
     }
 }

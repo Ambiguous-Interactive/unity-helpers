@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `BendableLine.ReleaseResources()` to free the mesh and material of edit-mode previews and lines that were never active ([#1630](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1630)).
 - Add `TryGetDeclaredDisplayName` to read the label of a declared enum value and return `false` for undeclared numbers and flag combinations ([#1648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1648)).
 - Add `GetDistinctFlags` to visit each declared flag value in a mask once when several enum members share a value ([#1649](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1649)).
-- Add `GlobalPoolRegistry.AutomaticMaintenanceEnabled` to turn off the automatic pool maintenance pass, and make `RunMaintenance` public so you can run one at a load screen ([guide](./docs/features/utilities/pooling-guide.md#choose-when-maintenance-runs), [#1607](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1607)).
+- Add `GlobalPoolRegistry.AutomaticMaintenanceEnabled` to turn off the automatic pool maintenance pass, and make `RunMaintenance` public so you can choose when a pass runs ([guide](./docs/features/utilities/pooling-guide.md#choose-when-maintenance-runs), [#1607](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1607)).
 
 ### Fixed
 
