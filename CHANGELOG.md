@@ -45,6 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix `AuthoredAssetYaml.EnumerateAuthoredAssets` repeating files, or running without end, when a linked folder leads back to one of its parents ([#1612](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1612)).
 - Fix `MonoScriptIndex` lookups throwing when they run off Unity's main thread. They now return `false` ([#1627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1627)).
 - Fix a `LayeredImage` texture leak: its new `Dispose()` frees the composed textures, and the Sprite Animation Editor now calls it for its previews. `EnhancedImage.ReleaseResources()` frees the material of an image that was never active ([guide](./docs/features/inspector/visual-components.md#releasing-an-image), [#1667](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1667)).
+- Fix the Animation Copier treating a clip as unchanged when it uses other sprites of the same sheet or same-named files, or differs in root motion, additive pose or event options. Cleanup could delete the edited clip ([guide](./docs/features/editor-tools/editor-tools-guide.md#animation-copier), [#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 
 ### Changed
 

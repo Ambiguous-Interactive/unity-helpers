@@ -880,8 +880,9 @@ that the last analysis classified as unchanged. **Copy All** then replaces those
 too and preserves their GUIDs.
 
 "Changed" is decided by comparing clip contents field by field — frame rate, length, wrap mode, every
-curve key, every event and its parameters — not by an asset hash, so a re-import that produces an
-identical clip does not show up as a change.
+curve key, every event and its parameters, every clip setting — not by an asset hash, so a re-import that
+produces an identical clip does not show up as a change. Sprites and other references must be the same
+object: another sprite of the same sheet, or a file with the same name in another folder, is a change.
 
 **Cleanup** is where the destructive buttons live: **Delete N Unchanged Source Duplicates** removes
 the redundant copies left behind in the source folder, and

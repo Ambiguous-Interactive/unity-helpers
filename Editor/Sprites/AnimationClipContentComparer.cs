@@ -5,7 +5,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 {
 #if UNITY_EDITOR
     using System;
-    using System.IO;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
@@ -60,14 +59,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             AnimationClipSettings destSettings = AnimationUtility.GetAnimationClipSettings(
                 destClip
             );
-            if (!AreAnimationClipSettingsEqual(sourceSettings, destSettings))
+            if (!AreAnimationClipSettingsEqual(sourceClip, destClip, sourceSettings, destSettings))
             {
                 return false;
             }
 
             AnimationEvent[] sourceEvents = AnimationUtility.GetAnimationEvents(sourceClip);
             AnimationEvent[] destEvents = AnimationUtility.GetAnimationEvents(destClip);
-            if (!AreAnimationEventsEqual(sourceEvents, destEvents))
+            if (!AreAnimationEventsEqual(sourceClip, destClip, sourceEvents, destEvents))
             {
                 return false;
             }
@@ -104,6 +103,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         private static bool AreAnimationClipSettingsEqual(
+            AnimationClip sourceClip,
+            AnimationClip destClip,
             AnimationClipSettings a,
             AnimationClipSettings b
         )
@@ -148,10 +149,53 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 return false;
             }
-            return true;
+            if (a.loopBlendOrientation != b.loopBlendOrientation)
+            {
+                return false;
+            }
+            if (a.loopBlendPositionXZ != b.loopBlendPositionXZ)
+            {
+                return false;
+            }
+            if (a.loopBlendPositionY != b.loopBlendPositionY)
+            {
+                return false;
+            }
+            if (!a.level.Approximately(b.level, ContentEqualityTolerance))
+            {
+                return false;
+            }
+            if (!a.orientationOffsetY.Approximately(b.orientationOffsetY, ContentEqualityTolerance))
+            {
+                return false;
+            }
+            if (a.hasAdditiveReferencePose != b.hasAdditiveReferencePose)
+            {
+                return false;
+            }
+            if (
+                !a.additiveReferencePoseTime.Approximately(
+                    b.additiveReferencePoseTime,
+                    ContentEqualityTolerance
+                )
+            )
+            {
+                return false;
+            }
+            return AreObjectReferencesEqual(
+                sourceClip,
+                destClip,
+                a.additiveReferencePoseClip,
+                b.additiveReferencePoseClip
+            );
         }
 
-        private static bool AreAnimationEventsEqual(AnimationEvent[] a, AnimationEvent[] b)
+        private static bool AreAnimationEventsEqual(
+            AnimationClip sourceClip,
+            AnimationClip destClip,
+            AnimationEvent[] a,
+            AnimationEvent[] b
+        )
         {
             if (a == null && b == null)
             {
@@ -191,6 +235,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return false;
                 }
+                if (evtA.messageOptions != evtB.messageOptions)
+                {
+                    return false;
+                }
                 if (
                     !string.Equals(
                         evtA.stringParameter,
@@ -203,6 +251,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
                 if (
                     !AreObjectReferencesEqual(
+                        sourceClip,
+                        destClip,
                         evtA.objectReferenceParameter,
                         evtB.objectReferenceParameter
                     )
@@ -214,25 +264,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return true;
         }
 
-        private static bool AreObjectReferencesEqual(UnityEngine.Object a, UnityEngine.Object b)
+        /*
+            Sprites of one sheet share an asset path, and files in different folders share a name, so
+            only object identity proves that two clips use the same reference. A copy of a clip that
+            refers to itself refers to the copy.
+        */
+        private static bool AreObjectReferencesEqual(
+            AnimationClip sourceClip,
+            AnimationClip destClip,
+            UnityEngine.Object a,
+            UnityEngine.Object b
+        )
         {
-            if (a == null && b == null)
-            {
-                return true;
-            }
-            if (a == null || b == null)
-            {
-                return false;
-            }
-            string pathA = AssetDatabase.GetAssetPath(a);
-            string pathB = AssetDatabase.GetAssetPath(b);
-            if (!string.IsNullOrWhiteSpace(pathA) && !string.IsNullOrWhiteSpace(pathB))
-            {
-                string nameA = Path.GetFileName(pathA);
-                string nameB = Path.GetFileName(pathB);
-                return string.Equals(nameA, nameB, StringComparison.Ordinal);
-            }
-            return ReferenceEquals(a, b);
+            return a == b || (a == sourceClip && b == destClip);
         }
 
         private static bool AreCurveBindingsEqual(
@@ -323,7 +367,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     dstBinding
                 );
 
-                if (!AreObjectReferenceKeyframesEqual(srcKeyframes, dstKeyframes))
+                if (
+                    !AreObjectReferenceKeyframesEqual(
+                        sourceClip,
+                        destClip,
+                        srcKeyframes,
+                        dstKeyframes
+                    )
+                )
                 {
                     return false;
                 }
@@ -439,6 +490,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         private static bool AreObjectReferenceKeyframesEqual(
+            AnimationClip sourceClip,
+            AnimationClip destClip,
             ObjectReferenceKeyframe[] a,
             ObjectReferenceKeyframe[] b
         )
@@ -465,7 +518,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return false;
                 }
-                if (!AreObjectReferencesEqual(kA.value, kB.value))
+                if (!AreObjectReferencesEqual(sourceClip, destClip, kA.value, kB.value))
                 {
                     return false;
                 }
