@@ -35,6 +35,197 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             ).SetName("{m}.SymmetricExceptWith");
         }
 
+        private static void RunSequences<TSet, TStorage, T>(
+            Func<TSet> create,
+            Func<TStorage> createReference,
+            Func<string, int, T> createEntry,
+            Func<T, string> nameOf,
+            StringComparison comparison
+        )
+            where TSet : SerializableSetBase<T, TStorage>
+            where TStorage : ISet<T>, new()
+        {
+            bool keepsComparerAcrossLoads = comparison == StringComparison.Ordinal;
+            for (int seed = 0; seed < SequenceCount; ++seed)
+            {
+                PcgRandom random = new(seed);
+                SavedCollectionModel model = new(comparison);
+                TSet set = create();
+                TStorage reference = createReference();
+                int revision = 0;
+                model.Note($"seed {seed}:");
+                for (int step = 0; step < StepCount; ++step)
+                {
+                    string name = Names[random.Next(Names.Length)];
+                    switch (random.Next(12))
+                    {
+                        case 0:
+                        case 1:
+                        case 2:
+                        case 3:
+                            T added = NextEntry(name);
+                            model.Note($"+{added}");
+                            AddToReference(added);
+                            set.Add(added);
+                            break;
+                        case 4:
+                        case 5:
+                            T removed = NextEntry(name);
+                            model.Note($"-{name}");
+                            model.Removed(name);
+                            Assert.AreEqual(reference.Remove(removed), set.Remove(removed));
+                            break;
+                        case 6:
+                            List<T> united = NextEntries("union");
+                            foreach (T entry in united)
+                            {
+                                AddToReference(entry);
+                            }
+                            set.UnionWith(united);
+                            break;
+                        case 7:
+                            List<T> excluded = NextEntries("except");
+                            reference.ExceptWith(excluded);
+                            set.ExceptWith(excluded);
+                            model.ForgetAdditionOrder();
+                            break;
+                        case 8:
+                            List<T> kept = NextEntries("intersect");
+                            reference.IntersectWith(kept);
+                            set.IntersectWith(kept);
+                            model.ForgetAdditionOrder();
+                            break;
+                        case 9:
+                            List<T> toggled = NextEntries("toggle");
+                            reference.SymmetricExceptWith(toggled);
+                            set.SymmetricExceptWith(toggled);
+                            model.ForgetAdditionOrder();
+                            break;
+                        case 10:
+                            model.Note($"where({name})");
+                            model.Removed(name);
+                            Assert.AreEqual(
+                                reference.Remove(NextEntry(name)) ? 1 : 0,
+                                set.RemoveWhere(entry =>
+                                    string.Equals(nameOf(entry), name, comparison)
+                                )
+                            );
+                            break;
+                        default:
+                            int path = random.Next(7);
+                            if (path == 6)
+                            {
+                                model.Note("clear");
+                                model.ForgetAdditionOrder();
+                                reference.Clear();
+                                set.Clear();
+                            }
+                            else
+                            {
+                                set = Save(path);
+                            }
+
+                            break;
+                    }
+                }
+
+                set = Save(0);
+                Save(1);
+
+                T NextEntry(string entryName)
+                {
+                    ++revision;
+                    return createEntry(entryName, revision);
+                }
+
+                List<T> NextEntries(string operation)
+                {
+                    List<T> entries = new();
+                    foreach (string candidate in Names)
+                    {
+                        if (random.Next(3) == 0)
+                        {
+                            entries.Add(NextEntry(candidate));
+                        }
+                    }
+
+                    model.Note($"{operation}({string.Join(",", entries)})");
+                    return entries;
+                }
+
+                void AddToReference(T entry)
+                {
+                    if (reference.Add(entry))
+                    {
+                        model.Added(nameOf(entry));
+                    }
+                }
+
+                TSet Save(int path)
+                {
+                    TSet saved = set;
+                    switch (path % 3)
+                    {
+                        case 0:
+                            model.Note("json");
+                            saved = SaveThroughJson<TSet, TStorage, T>(set);
+                            break;
+                        case 1:
+                            model.Note("proto");
+                            saved = SaveThroughProtobuf<TSet, TStorage, T>(set);
+                            break;
+                        default:
+                            model.Note("unity");
+                            set.OnBeforeSerialize();
+                            set.OnAfterDeserialize();
+                            break;
+                    }
+
+                    T[] savedEntries = saved.ToPersistedOrderArray();
+                    model.VerifyEntries("Saved", Describe(reference), Describe(savedEntries));
+                    model.VerifyEntries("Live", Describe(reference), Describe(set.ToArray()));
+                    model.VerifyOrder(NamesOf(reference), NamesOf(savedEntries));
+                    return keepsComparerAcrossLoads ? saved : set;
+                }
+
+                List<string> NamesOf(IEnumerable<T> entries)
+                {
+                    List<string> names = new();
+                    foreach (T entry in entries)
+                    {
+                        names.Add(nameOf(entry));
+                    }
+
+                    return names;
+                }
+            }
+        }
+
+        private static List<string> Describe<T>(IEnumerable<T> entries)
+        {
+            List<string> described = new();
+            foreach (T entry in entries)
+            {
+                described.Add(entry.ToString());
+            }
+
+            return described;
+        }
+
+        private static TSet SaveThroughJson<TSet, TStorage, T>(TSet set)
+            where TSet : SerializableSetBase<T, TStorage>
+            where TStorage : ISet<T>, new()
+        {
+            return Serializer.JsonDeserialize<TSet>(Serializer.JsonStringify(set));
+        }
+
+        private static TSet SaveThroughProtobuf<TSet, TStorage, T>(TSet set)
+            where TSet : SerializableSetBase<T, TStorage>
+            where TStorage : ISet<T>, new()
+        {
+            return Serializer.ProtoDeserialize<TSet>(Serializer.ProtoSerialize(set));
+        }
+
         [TestCaseSource(nameof(BulkRemovals))]
         public void HashSetKeepsMembersAddedBeforeABulkRemoval(Action<ISet<string>> removeMap)
         {
@@ -246,197 +437,6 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             save();
             save();
             Assert.AreEqual(0, ThreadAllocationCounter.MinimumAllocatedBytes(save));
-        }
-
-        private static void RunSequences<TSet, TStorage, T>(
-            Func<TSet> create,
-            Func<TStorage> createReference,
-            Func<string, int, T> createEntry,
-            Func<T, string> nameOf,
-            StringComparison comparison
-        )
-            where TSet : SerializableSetBase<T, TStorage>
-            where TStorage : ISet<T>, new()
-        {
-            bool keepsComparerAcrossLoads = comparison == StringComparison.Ordinal;
-            for (int seed = 0; seed < SequenceCount; ++seed)
-            {
-                PcgRandom random = new(seed);
-                SavedCollectionModel model = new(comparison);
-                TSet set = create();
-                TStorage reference = createReference();
-                int revision = 0;
-                model.Note($"seed {seed}:");
-                for (int step = 0; step < StepCount; ++step)
-                {
-                    string name = Names[random.Next(Names.Length)];
-                    switch (random.Next(12))
-                    {
-                        case 0:
-                        case 1:
-                        case 2:
-                        case 3:
-                            T added = NextEntry(name);
-                            model.Note($"+{added}");
-                            AddToReference(added);
-                            set.Add(added);
-                            break;
-                        case 4:
-                        case 5:
-                            T removed = NextEntry(name);
-                            model.Note($"-{name}");
-                            model.Removed(name);
-                            Assert.AreEqual(reference.Remove(removed), set.Remove(removed));
-                            break;
-                        case 6:
-                            List<T> united = NextEntries("union");
-                            foreach (T entry in united)
-                            {
-                                AddToReference(entry);
-                            }
-                            set.UnionWith(united);
-                            break;
-                        case 7:
-                            List<T> excluded = NextEntries("except");
-                            reference.ExceptWith(excluded);
-                            set.ExceptWith(excluded);
-                            model.ForgetAdditionOrder();
-                            break;
-                        case 8:
-                            List<T> kept = NextEntries("intersect");
-                            reference.IntersectWith(kept);
-                            set.IntersectWith(kept);
-                            model.ForgetAdditionOrder();
-                            break;
-                        case 9:
-                            List<T> toggled = NextEntries("toggle");
-                            reference.SymmetricExceptWith(toggled);
-                            set.SymmetricExceptWith(toggled);
-                            model.ForgetAdditionOrder();
-                            break;
-                        case 10:
-                            model.Note($"where({name})");
-                            model.Removed(name);
-                            Assert.AreEqual(
-                                reference.Remove(NextEntry(name)) ? 1 : 0,
-                                set.RemoveWhere(entry =>
-                                    string.Equals(nameOf(entry), name, comparison)
-                                )
-                            );
-                            break;
-                        default:
-                            int path = random.Next(7);
-                            if (path == 6)
-                            {
-                                model.Note("clear");
-                                model.ForgetAdditionOrder();
-                                reference.Clear();
-                                set.Clear();
-                            }
-                            else
-                            {
-                                set = Save(path);
-                            }
-
-                            break;
-                    }
-                }
-
-                set = Save(0);
-                Save(1);
-
-                T NextEntry(string entryName)
-                {
-                    ++revision;
-                    return createEntry(entryName, revision);
-                }
-
-                List<T> NextEntries(string operation)
-                {
-                    List<T> entries = new();
-                    foreach (string candidate in Names)
-                    {
-                        if (random.Next(3) == 0)
-                        {
-                            entries.Add(NextEntry(candidate));
-                        }
-                    }
-
-                    model.Note($"{operation}({string.Join(",", entries)})");
-                    return entries;
-                }
-
-                void AddToReference(T entry)
-                {
-                    if (reference.Add(entry))
-                    {
-                        model.Added(nameOf(entry));
-                    }
-                }
-
-                TSet Save(int path)
-                {
-                    TSet saved = set;
-                    switch (path % 3)
-                    {
-                        case 0:
-                            model.Note("json");
-                            saved = SaveThroughJson<TSet, TStorage, T>(set);
-                            break;
-                        case 1:
-                            model.Note("proto");
-                            saved = SaveThroughProtobuf<TSet, TStorage, T>(set);
-                            break;
-                        default:
-                            model.Note("unity");
-                            set.OnBeforeSerialize();
-                            set.OnAfterDeserialize();
-                            break;
-                    }
-
-                    T[] savedEntries = saved.ToPersistedOrderArray();
-                    model.VerifyEntries("Saved", Describe(reference), Describe(savedEntries));
-                    model.VerifyEntries("Live", Describe(reference), Describe(set.ToArray()));
-                    model.VerifyOrder(NamesOf(reference), NamesOf(savedEntries));
-                    return keepsComparerAcrossLoads ? saved : set;
-                }
-
-                List<string> NamesOf(IEnumerable<T> entries)
-                {
-                    List<string> names = new();
-                    foreach (T entry in entries)
-                    {
-                        names.Add(nameOf(entry));
-                    }
-
-                    return names;
-                }
-            }
-        }
-
-        private static List<string> Describe<T>(IEnumerable<T> entries)
-        {
-            List<string> described = new();
-            foreach (T entry in entries)
-            {
-                described.Add(entry.ToString());
-            }
-
-            return described;
-        }
-
-        private static TSet SaveThroughJson<TSet, TStorage, T>(TSet set)
-            where TSet : SerializableSetBase<T, TStorage>
-            where TStorage : ISet<T>, new()
-        {
-            return Serializer.JsonDeserialize<TSet>(Serializer.JsonStringify(set));
-        }
-
-        private static TSet SaveThroughProtobuf<TSet, TStorage, T>(TSet set)
-            where TSet : SerializableSetBase<T, TStorage>
-            where TStorage : ISet<T>, new()
-        {
-            return Serializer.ProtoDeserialize<TSet>(Serializer.ProtoSerialize(set));
         }
     }
 }

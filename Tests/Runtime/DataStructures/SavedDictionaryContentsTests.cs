@@ -24,6 +24,166 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
 
         private static readonly string[] Names = { "a", "b", "c", "d", "e", "f", "g", "h" };
 
+        private static void RunSequences<TDictionary, TKey>(
+            Func<TDictionary> create,
+            Func<IDictionary<TKey, int>> createReference,
+            Func<TDictionary, TKey[]> keysOf,
+            Func<TDictionary, int[]> valuesOf,
+            Func<string, int, TKey> createKey,
+            Func<TKey, string> nameOf,
+            StringComparison comparison,
+            bool tracksAdditions
+        )
+            where TDictionary : class,
+                IDictionary<TKey, int>,
+                IDictionary,
+                ISerializationCallbackReceiver
+        {
+            bool keepsComparerAcrossLoads = comparison == StringComparison.Ordinal;
+            for (int seed = 0; seed < SequenceCount; ++seed)
+            {
+                PcgRandom random = new(seed);
+                SavedCollectionModel model = new(comparison);
+                TDictionary dictionary = create();
+                IDictionary<TKey, int> reference = createReference();
+                int revision = 0;
+                model.Note($"seed {seed}:");
+                for (int step = 0; step < StepCount; ++step)
+                {
+                    string name = Names[random.Next(Names.Length)];
+                    ++revision;
+                    TKey key = createKey(name, revision);
+                    switch (random.Next(12))
+                    {
+                        case 0:
+                        case 1:
+                        case 2:
+                        case 3:
+                            model.Note($"[{key}]={revision}");
+                            NoteAddition(name, key);
+                            reference[key] = revision;
+                            dictionary[key] = revision;
+                            break;
+                        case 4:
+                            model.Note($"boxed[{key}]={revision}");
+                            NoteAddition(name, key);
+                            reference[key] = revision;
+                            ((IDictionary)dictionary)[key] = revision;
+                            break;
+                        case 5:
+                            if (!reference.ContainsKey(key))
+                            {
+                                model.Note($"+{key}={revision}");
+                                NoteAddition(name, key);
+                                reference.Add(key, revision);
+                                dictionary.Add(key, revision);
+                            }
+
+                            break;
+                        case 6:
+                        case 7:
+                            model.Note($"-{name}");
+                            model.Removed(name);
+                            Assert.AreEqual(reference.Remove(key), dictionary.Remove(key));
+                            break;
+                        case 8:
+                            model.Note($"boxed-{name}");
+                            model.Removed(name);
+                            reference.Remove(key);
+                            ((IDictionary)dictionary).Remove(key);
+                            break;
+                        default:
+                            int path = random.Next(7);
+                            if (path == 6)
+                            {
+                                model.Note("clear");
+                                model.ForgetSavedOrder();
+                                reference.Clear();
+                                ((ICollection<KeyValuePair<TKey, int>>)dictionary).Clear();
+                            }
+                            else
+                            {
+                                dictionary = Save(path);
+                            }
+
+                            break;
+                    }
+                }
+
+                dictionary = Save(0);
+                Save(1);
+
+                void NoteAddition(string addedName, TKey addedKey)
+                {
+                    if (tracksAdditions && !reference.ContainsKey(addedKey))
+                    {
+                        model.Added(addedName);
+                    }
+                }
+
+                TDictionary Save(int path)
+                {
+                    TDictionary saved = dictionary;
+                    switch (path % 3)
+                    {
+                        case 0:
+                            model.Note("json");
+                            saved = Serializer.JsonDeserialize<TDictionary>(
+                                Serializer.JsonStringify(dictionary)
+                            );
+                            break;
+                        case 1:
+                            model.Note("proto");
+                            saved = Serializer.ProtoDeserialize<TDictionary>(
+                                Serializer.ProtoSerialize(dictionary)
+                            );
+                            break;
+                        default:
+                            model.Note("unity");
+                            dictionary.OnBeforeSerialize();
+                            dictionary.OnAfterDeserialize();
+                            break;
+                    }
+
+                    TKey[] savedKeys = keysOf(saved) ?? Array.Empty<TKey>();
+                    int[] savedValues = valuesOf(saved) ?? Array.Empty<int>();
+                    Assert.AreEqual(savedKeys.Length, savedValues.Length);
+                    List<string> savedEntries = new();
+                    for (int index = 0; index < savedKeys.Length; ++index)
+                    {
+                        savedEntries.Add($"{savedKeys[index]}={savedValues[index]}");
+                    }
+
+                    model.VerifyEntries("Saved", Describe(reference), savedEntries);
+                    model.VerifyEntries("Live", Describe(reference), Describe(dictionary));
+                    model.VerifyOrder(NamesOf(reference.Keys), NamesOf(savedKeys));
+                    return keepsComparerAcrossLoads ? saved : dictionary;
+                }
+
+                List<string> NamesOf(IEnumerable<TKey> keys)
+                {
+                    List<string> names = new();
+                    foreach (TKey candidate in keys)
+                    {
+                        names.Add(nameOf(candidate));
+                    }
+
+                    return names;
+                }
+            }
+        }
+
+        private static List<string> Describe<TKey>(IDictionary<TKey, int> entries)
+        {
+            List<string> described = new();
+            foreach (KeyValuePair<TKey, int> entry in entries)
+            {
+                described.Add($"{entry.Key}={entry.Value}");
+            }
+
+            return described;
+        }
+
         [Test]
         public void DictionarySavesAnEqualReplacementKey()
         {
@@ -231,166 +391,6 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 StringComparison.OrdinalIgnoreCase,
                 tracksAdditions: false
             );
-        }
-
-        private static void RunSequences<TDictionary, TKey>(
-            Func<TDictionary> create,
-            Func<IDictionary<TKey, int>> createReference,
-            Func<TDictionary, TKey[]> keysOf,
-            Func<TDictionary, int[]> valuesOf,
-            Func<string, int, TKey> createKey,
-            Func<TKey, string> nameOf,
-            StringComparison comparison,
-            bool tracksAdditions
-        )
-            where TDictionary : class,
-                IDictionary<TKey, int>,
-                IDictionary,
-                ISerializationCallbackReceiver
-        {
-            bool keepsComparerAcrossLoads = comparison == StringComparison.Ordinal;
-            for (int seed = 0; seed < SequenceCount; ++seed)
-            {
-                PcgRandom random = new(seed);
-                SavedCollectionModel model = new(comparison);
-                TDictionary dictionary = create();
-                IDictionary<TKey, int> reference = createReference();
-                int revision = 0;
-                model.Note($"seed {seed}:");
-                for (int step = 0; step < StepCount; ++step)
-                {
-                    string name = Names[random.Next(Names.Length)];
-                    ++revision;
-                    TKey key = createKey(name, revision);
-                    switch (random.Next(12))
-                    {
-                        case 0:
-                        case 1:
-                        case 2:
-                        case 3:
-                            model.Note($"[{key}]={revision}");
-                            NoteAddition(name, key);
-                            reference[key] = revision;
-                            dictionary[key] = revision;
-                            break;
-                        case 4:
-                            model.Note($"boxed[{key}]={revision}");
-                            NoteAddition(name, key);
-                            reference[key] = revision;
-                            ((IDictionary)dictionary)[key] = revision;
-                            break;
-                        case 5:
-                            if (!reference.ContainsKey(key))
-                            {
-                                model.Note($"+{key}={revision}");
-                                NoteAddition(name, key);
-                                reference.Add(key, revision);
-                                dictionary.Add(key, revision);
-                            }
-
-                            break;
-                        case 6:
-                        case 7:
-                            model.Note($"-{name}");
-                            model.Removed(name);
-                            Assert.AreEqual(reference.Remove(key), dictionary.Remove(key));
-                            break;
-                        case 8:
-                            model.Note($"boxed-{name}");
-                            model.Removed(name);
-                            reference.Remove(key);
-                            ((IDictionary)dictionary).Remove(key);
-                            break;
-                        default:
-                            int path = random.Next(7);
-                            if (path == 6)
-                            {
-                                model.Note("clear");
-                                model.ForgetSavedOrder();
-                                reference.Clear();
-                                ((ICollection<KeyValuePair<TKey, int>>)dictionary).Clear();
-                            }
-                            else
-                            {
-                                dictionary = Save(path);
-                            }
-
-                            break;
-                    }
-                }
-
-                dictionary = Save(0);
-                Save(1);
-
-                void NoteAddition(string addedName, TKey addedKey)
-                {
-                    if (tracksAdditions && !reference.ContainsKey(addedKey))
-                    {
-                        model.Added(addedName);
-                    }
-                }
-
-                TDictionary Save(int path)
-                {
-                    TDictionary saved = dictionary;
-                    switch (path % 3)
-                    {
-                        case 0:
-                            model.Note("json");
-                            saved = Serializer.JsonDeserialize<TDictionary>(
-                                Serializer.JsonStringify(dictionary)
-                            );
-                            break;
-                        case 1:
-                            model.Note("proto");
-                            saved = Serializer.ProtoDeserialize<TDictionary>(
-                                Serializer.ProtoSerialize(dictionary)
-                            );
-                            break;
-                        default:
-                            model.Note("unity");
-                            dictionary.OnBeforeSerialize();
-                            dictionary.OnAfterDeserialize();
-                            break;
-                    }
-
-                    TKey[] savedKeys = keysOf(saved) ?? Array.Empty<TKey>();
-                    int[] savedValues = valuesOf(saved) ?? Array.Empty<int>();
-                    Assert.AreEqual(savedKeys.Length, savedValues.Length);
-                    List<string> savedEntries = new();
-                    for (int index = 0; index < savedKeys.Length; ++index)
-                    {
-                        savedEntries.Add($"{savedKeys[index]}={savedValues[index]}");
-                    }
-
-                    model.VerifyEntries("Saved", Describe(reference), savedEntries);
-                    model.VerifyEntries("Live", Describe(reference), Describe(dictionary));
-                    model.VerifyOrder(NamesOf(reference.Keys), NamesOf(savedKeys));
-                    return keepsComparerAcrossLoads ? saved : dictionary;
-                }
-
-                List<string> NamesOf(IEnumerable<TKey> keys)
-                {
-                    List<string> names = new();
-                    foreach (TKey candidate in keys)
-                    {
-                        names.Add(nameOf(candidate));
-                    }
-
-                    return names;
-                }
-            }
-        }
-
-        private static List<string> Describe<TKey>(IDictionary<TKey, int> entries)
-        {
-            List<string> described = new();
-            foreach (KeyValuePair<TKey, int> entry in entries)
-            {
-                described.Add($"{entry.Key}={entry.Value}");
-            }
-
-            return described;
         }
     }
 }
