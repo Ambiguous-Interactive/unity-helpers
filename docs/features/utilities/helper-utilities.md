@@ -2246,6 +2246,10 @@ destination can overlap. A larger destination keeps all bytes past the first 32.
 `Objects.Sha256Hex(ReadOnlySpan<byte>)` uses the same digest and allocates only the result
 string. `Objects.BytesEqual` compares two slices for exact byte equality.
 
+On Unity 2021.3's Mono, these span methods hash both short and large payloads in less time than the
+platform `SHA256` provider. On .NET 9 the platform provider is faster for large data. See the
+[measured times and runtimes](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/sha256-digest.md).
+
 <!-- doc-sample: compiles -->
 
 ```csharp

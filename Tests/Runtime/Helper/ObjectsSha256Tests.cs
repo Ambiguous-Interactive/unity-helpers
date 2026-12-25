@@ -10,6 +10,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using System.Text;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Helper;
+#if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
+    using System.Threading.Tasks;
+#endif
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -26,6 +29,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
         private const string AccentedDigest =
             "cdfab900629099e3849d71299159850f4efde07c77e95c41c1185dcb728a8bd9";
+
+        private const string TwoBlockDigest =
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
+
+        private const string ThreeBlockDigest =
+            "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1";
+
+        private const string MillionLettersDigest =
+            "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0";
 
         private static IEnumerable<TestCaseData> KnownTextDigestCases()
         {
@@ -49,6 +61,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             ).SetName($"Sha256Hex.{inputKind}.Fox");
             yield return new TestCaseData("áéíóú", AccentedDigest).SetName(
                 $"Sha256Hex.{inputKind}.NonAsciiUtf8"
+            );
+            yield return new TestCaseData(
+                "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+                TwoBlockDigest
+            ).SetName($"Sha256Hex.{inputKind}.TwoBlocks");
+            yield return new TestCaseData(
+                "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmn"
+                    + "hijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu",
+                ThreeBlockDigest
+            ).SetName($"Sha256Hex.{inputKind}.ThreeBlocks");
+            yield return new TestCaseData(new string('a', 1_000_000), MillionLettersDigest).SetName(
+                $"Sha256Hex.{inputKind}.MillionLetters"
             );
         }
 
@@ -112,6 +136,91 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             expected.CopyTo(expectedOutput, destinationOffset);
             CollectionAssert.AreEqual(expectedOutput, output);
         }
+
+        [Test]
+        public void TrySha256MatchesPlatformDigestForShortSlicesAtEveryAlignment()
+        {
+            const int maximumLength = 300;
+            const int alignments = sizeof(ulong);
+            byte[] buffer = new byte[maximumLength + alignments];
+            new Random(1619).NextBytes(buffer);
+            byte[] output = new byte[32];
+            using SHA256 oracle = SHA256.Create();
+            for (int length = 0; length <= maximumLength; ++length)
+            {
+                for (int sourceOffset = 0; sourceOffset < alignments; ++sourceOffset)
+                {
+                    byte[] expected = oracle.ComputeHash(buffer, sourceOffset, length);
+                    if (
+                        !Objects.TrySha256(buffer.AsSpan(sourceOffset, length), output)
+                        || !output.AsSpan().SequenceEqual(expected)
+                    )
+                    {
+                        Assert.Fail($"Wrong digest for {length} bytes at offset {sourceOffset}.");
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void TrySha256MatchesPlatformDigestForLargeUnalignedPayload()
+        {
+            const int sourceOffset = 3;
+            byte[] buffer = new byte[2_510_848 + sourceOffset];
+            new Random(1619).NextBytes(buffer);
+            byte[] original = (byte[])buffer.Clone();
+            using SHA256 oracle = SHA256.Create();
+            byte[] expected = oracle.ComputeHash(
+                buffer,
+                sourceOffset,
+                buffer.Length - sourceOffset
+            );
+            byte[] output = new byte[32];
+
+            Assert.IsTrue(Objects.TrySha256(buffer.AsSpan(sourceOffset), output));
+            CollectionAssert.AreEqual(expected, output);
+            Assert.IsTrue(buffer.AsSpan().SequenceEqual(original));
+        }
+
+#if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
+        [Test]
+        public void TrySha256IsIndependentAcrossThreads()
+        {
+            const int workers = 8;
+            const int repetitions = 32;
+            Task<int>[] tasks = new Task<int>[workers];
+            for (int worker = 0; worker < workers; ++worker)
+            {
+                byte[] payload = new byte[8_192 + worker];
+                new Random(worker).NextBytes(payload);
+                using SHA256 oracle = SHA256.Create();
+                byte[] expected = oracle.ComputeHash(payload);
+                tasks[worker] = Task.Run(() =>
+                {
+                    int matches = 0;
+                    byte[] output = new byte[32];
+                    for (int repetition = 0; repetition < repetitions; ++repetition)
+                    {
+                        Array.Clear(output, 0, output.Length);
+                        if (
+                            Objects.TrySha256(payload, output)
+                            && output.AsSpan().SequenceEqual(expected)
+                        )
+                        {
+                            ++matches;
+                        }
+                    }
+                    return matches;
+                });
+            }
+
+            foreach (Task<int> task in tasks)
+            {
+                Assert.IsTrue(task.Wait(TimeSpan.FromSeconds(30)));
+                Assert.AreEqual(repetitions, task.Result);
+            }
+        }
+#endif
 
         [TestCase(0)]
         [TestCase(1)]
@@ -179,8 +288,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
 #if UNITY_5_3_OR_NEWER
-        [Test]
-        public void SpanHashesAndEqualityHaveOnlyExpectedProfilerAllocations()
+        [TestCase(65)]
+        [TestCase(65_536)]
+        public void SpanHashesAndEqualityHaveOnlyExpectedProfilerAllocations(int payloadLength)
         {
             const int iterations = 128;
             const int capacity = iterations * 8;
@@ -202,7 +312,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Core.ProfilerAllocationCounter.Measure(reuseString, iterations, capacity)
             );
 
-            byte[] payload = new byte[65];
+            byte[] payload = new byte[payloadLength];
             byte[] other = new byte[payload.Length];
             byte[] digest = new byte[32];
             bool wrote = false;
