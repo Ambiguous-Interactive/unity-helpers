@@ -225,7 +225,7 @@ into two deterministic groups. Each group uses its own project and source worktr
 within their assembly, and compiler and migration phases retain the complete original profile.
 Use `--max-workers` to limit simultaneous workers. The coordinator defaults to four.
 Use `--isolate-player-builds` to give each Standalone worker exclusive use of the runner
-within this job, as in the default workflow.
+within this job, as the jobs of the default workflow do.
 One EditMode shard remains the default for other callers. `--artifacts-root` can select a short
 local capture directory when the checkout path approaches Windows file API limits.
 

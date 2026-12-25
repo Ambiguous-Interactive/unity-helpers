@@ -2060,10 +2060,8 @@ jobs:
           ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || (inputs.acceptance == 'none' && !inputs.fresh-conversion && !inputs.native-diagnostics &&
           !inputs.native-loader-snaps-comparison)) && steps.unity_lock.outputs.acquired == 'true' }}
         continue-on-error: true
-        # Serialized single-threaded modes: one editor at a time avoids CPU
-        # starvation on single-core hosts (5 concurrent editors caused 60 s test
-        # timeouts and a 300 s no-output stall) and the longer deadline covers
-        # the sequential 5-mode total.
+        # Player builds run alone, as in the selected modes job. A build next to four
+        # editors once starved them into 60 s test timeouts and a 300 s stall.
         timeout-minutes: 70
         shell: pwsh
         env:
@@ -2083,7 +2081,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           ./scripts/unity/assert-no-active-unity-editor.ps1
           uv run --project scripts/python~ --locked --no-dev python scripts/unity/run_ci_modes.py --version '${{ matrix.unity-version }}' `
-            --editmode-shards 2 --max-workers 1 --timeout-seconds 3600 --single-threaded
+            --editmode-shards 2 --max-workers 4 --isolate-player-builds --timeout-seconds 3600 --single-threaded
           if ($LASTEXITCODE -ne 0) { throw 'One or more concurrent Unity modes failed.' }
           ./scripts/unity/assert-no-active-unity-editor.ps1
 
