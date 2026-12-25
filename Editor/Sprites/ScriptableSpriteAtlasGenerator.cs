@@ -22,7 +22,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     public static class ScriptableSpriteAtlasGenerator
     {
         /// <summary>Creates a sprite atlas configuration at an explicit project asset path.</summary>
-        /// <remarks>The parent folder must exist, and the call must be outside an asset batch. Asset-file creation cannot be fully reversed by Unity Undo. If finalization fails after creation, the created asset remains at the requested path for inspection.</remarks>
+        /// <remarks>The parent folder must exist, and the call must be outside an asset batch. The new configuration gets an output name that no other configuration or file uses. Asset-file creation cannot be fully reversed by Unity Undo. If finalization fails after creation, the created asset remains at the requested path for inspection.</remarks>
         public static bool TryCreateConfig(
             string assetPath,
             out ScriptableSpriteAtlas config,
@@ -174,11 +174,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <remarks>
         /// Only the configuration and its output atlas are written. If a write fails, the call logs an
         /// error naming the file and returns <c>false</c>. The asset stays dirty, so make the file writable
-        /// and call again.
+        /// and call again. If another configuration in the project has the same output path, the call logs
+        /// an error naming each of them, writes nothing and returns <c>false</c>.
         /// </remarks>
         public static bool Generate(ScriptableSpriteAtlas config)
         {
-            if (!IsValidForGeneration(config) || IsBlockedByOtherAsset(config))
+            if (!CanGenerate(config))
             {
                 return false;
             }
@@ -205,47 +206,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <summary>Generates configured atlases and reports whether every configuration succeeded.</summary>
         /// <remarks>
         /// Only the configurations and their output atlases are written. A failed write is logged, leaves
-        /// that asset dirty and makes the call return <c>false</c>. Other configurations are still processed.
+        /// that asset dirty and makes the call return <c>false</c>. Configurations that share one output
+        /// path are logged, not written, and also make the call return <c>false</c>. Other configurations
+        /// are still processed.
         /// </remarks>
         public static bool TryGenerateAll(out int changed)
         {
-            string[] guids = AssetDatabase.FindAssets("t:ScriptableSpriteAtlas");
-            int generated = 0;
-            bool normalized = false;
-            bool succeeded = true;
-            using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: false))
-            {
-                foreach (string guid in guids)
-                {
-                    string path = AssetDatabase.GUIDToAssetPath(guid);
-                    if (string.IsNullOrWhiteSpace(path))
-                    {
-                        continue;
-                    }
-                    ScriptableSpriteAtlas config =
-                        AssetDatabase.LoadAssetAtPath<ScriptableSpriteAtlas>(path);
-                    if (!IsValidForGeneration(config) || IsBlockedByOtherAsset(config))
-                    {
-                        succeeded = false;
-                        continue;
-                    }
-                    bool nullSpritesRemoved = RemoveNullSprites(config);
-                    normalized = normalized || nullSpritesRemoved;
-                    (bool coreChanged, bool coreSucceeded) = GenerateCore(config);
-                    if (!coreSucceeded)
-                    {
-                        succeeded = false;
-                    }
-                    if (coreChanged)
-                    {
-                        ++generated;
-                    }
-                }
-            }
-            if (0 < generated || normalized)
-            {
-                AssetDatabase.Refresh();
-            }
+            using PooledResource<List<ScriptableSpriteAtlas>> configLease =
+                Buffers<ScriptableSpriteAtlas>.List.Get(out List<ScriptableSpriteAtlas> configs);
+            FindProjectConfigs(configs);
+            (bool succeeded, int generated) = GenerateEach(configs, configs, null);
             changed = generated;
             return succeeded;
         }
@@ -273,6 +243,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /// <summary>Checks an atlas against its configuration without changing either asset.</summary>
+        /// <remarks>An output path that another configuration also uses is a difference, because one atlas cannot match both.</remarks>
         public static bool TryFindDrift(ScriptableSpriteAtlas config, List<string> differences)
         {
             if (differences == null)
@@ -285,6 +256,242 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 differences.Add("Configuration or output path is missing.");
                 return false;
             }
+            using PooledResource<List<ScriptableSpriteAtlas>> configLease =
+                Buffers<ScriptableSpriteAtlas>.List.Get(out List<ScriptableSpriteAtlas> configs);
+            using PooledResource<List<string>> outputLease = Buffers<string>.List.Get(
+                out List<string> outputs
+            );
+            FindProjectConfigs(configs);
+            FindOutputs(configs, outputs);
+            if (IsOutputShared(config, configs, outputs))
+            {
+                differences.Add(DescribeSharedOutput(config, configs, outputs));
+            }
+            AddAtlasDifferences(config, differences);
+            return true;
+        }
+
+        internal static bool TryGenerateAll(
+            IReadOnlyList<ScriptableSpriteAtlas> configs,
+            Action<string, int, int> progress,
+            out int changed
+        )
+        {
+            using PooledResource<List<ScriptableSpriteAtlas>> configLease =
+                Buffers<ScriptableSpriteAtlas>.List.Get(
+                    out List<ScriptableSpriteAtlas> projectConfigs
+                );
+            FindProjectConfigs(projectConfigs);
+            (bool succeeded, int generated) = GenerateEach(configs, projectConfigs, progress);
+            changed = generated;
+            return succeeded;
+        }
+
+        internal static bool GenerateWithoutRefresh(ScriptableSpriteAtlas config)
+        {
+            if (!CanGenerate(config))
+            {
+                return false;
+            }
+            bool normalized = RemoveNullSprites(config);
+            (bool changed, bool succeeded) = GenerateCore(config);
+            return succeeded && (changed || normalized);
+        }
+
+        private static ValueTuple<bool, int> GenerateEach(
+            IReadOnlyList<ScriptableSpriteAtlas> configs,
+            List<ScriptableSpriteAtlas> projectConfigs,
+            Action<string, int, int> progress
+        )
+        {
+            using PooledResource<List<string>> outputLease = Buffers<string>.List.Get(
+                out List<string> projectOutputs
+            );
+            FindOutputs(projectConfigs, projectOutputs);
+            int generated = 0;
+            bool normalized = false;
+            bool succeeded = true;
+            using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: false))
+            {
+                int configCount = configs.Count;
+                for (int index = 0; index < configCount; ++index)
+                {
+                    ScriptableSpriteAtlas config = configs[index];
+                    if (config != null)
+                    {
+                        progress?.Invoke(config.name, index + 1, configCount);
+                    }
+                    if (!CanGenerate(config, projectConfigs, projectOutputs))
+                    {
+                        succeeded = false;
+                        continue;
+                    }
+                    bool nullSpritesRemoved = RemoveNullSprites(config);
+                    normalized = normalized || nullSpritesRemoved;
+                    (bool coreChanged, bool coreSucceeded) = GenerateCore(config);
+                    if (!coreSucceeded)
+                    {
+                        succeeded = false;
+                    }
+                    if (coreChanged)
+                    {
+                        ++generated;
+                    }
+                }
+            }
+            if (0 < generated || normalized)
+            {
+                AssetDatabase.Refresh();
+            }
+            return (succeeded, generated);
+        }
+
+        private static void FindProjectConfigs(List<ScriptableSpriteAtlas> configs)
+        {
+            foreach (string guid in AssetDatabase.FindAssets("t:ScriptableSpriteAtlas"))
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    configs.Add(AssetDatabase.LoadAssetAtPath<ScriptableSpriteAtlas>(path));
+                }
+            }
+        }
+
+        private static void FindOutputs(List<ScriptableSpriteAtlas> configs, List<string> outputs)
+        {
+            foreach (ScriptableSpriteAtlas config in configs)
+            {
+                outputs.Add(GetOutputFile(config));
+            }
+        }
+
+        private static string GetOutputFile(ScriptableSpriteAtlas config)
+        {
+            return
+                config != null
+                && DirectoryHelper.TryResolveAssetsPath(
+                    config.FullOutputPath,
+                    out string outputFile,
+                    out _
+                )
+                ? outputFile
+                : null;
+        }
+
+        private static bool IsSameOutput(string left, string right)
+        {
+            // Two spellings that differ only by case are one file on Windows and macOS.
+            return left != null && string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool IsOutputShared(
+            ScriptableSpriteAtlas config,
+            List<ScriptableSpriteAtlas> projectConfigs,
+            List<string> projectOutputs
+        )
+        {
+            string output = GetOutputFile(config);
+            int projectCount = projectConfigs.Count;
+            for (int index = 0; index < projectCount; ++index)
+            {
+                if (IsSameOutput(projectOutputs[index], output) && projectConfigs[index] != config)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static string DescribeSharedOutput(
+            ScriptableSpriteAtlas config,
+            List<ScriptableSpriteAtlas> projectConfigs,
+            List<string> projectOutputs
+        )
+        {
+            using PooledResource<List<string>> nameLease = Buffers<string>.List.Get(
+                out List<string> names
+            );
+            names.Add(DescribeConfig(config));
+            string output = GetOutputFile(config);
+            int projectCount = projectConfigs.Count;
+            for (int index = 0; index < projectCount; ++index)
+            {
+                if (IsSameOutput(projectOutputs[index], output))
+                {
+                    string name = DescribeConfig(projectConfigs[index]);
+                    if (!names.Contains(name))
+                    {
+                        names.Add(name);
+                    }
+                }
+            }
+            names.Sort(StringComparer.Ordinal);
+            return $"Output path '{config.FullOutputPath}' is shared by {string.Join(", ", names)}. Give each configuration its own output path.";
+        }
+
+        private static string DescribeConfig(ScriptableSpriteAtlas config)
+        {
+            string path = AssetDatabase.GetAssetPath(config);
+            return string.IsNullOrWhiteSpace(path)
+                ? $"'{config.name}' (not an asset)"
+                : $"'{config.name}' ({path})";
+        }
+
+        private static bool CanGenerate(ScriptableSpriteAtlas config)
+        {
+            using PooledResource<List<ScriptableSpriteAtlas>> configLease =
+                Buffers<ScriptableSpriteAtlas>.List.Get(out List<ScriptableSpriteAtlas> configs);
+            using PooledResource<List<string>> outputLease = Buffers<string>.List.Get(
+                out List<string> outputs
+            );
+            FindProjectConfigs(configs);
+            FindOutputs(configs, outputs);
+            return CanGenerate(config, configs, outputs);
+        }
+
+        private static bool CanGenerate(
+            ScriptableSpriteAtlas config,
+            List<ScriptableSpriteAtlas> projectConfigs,
+            List<string> projectOutputs
+        )
+        {
+            if (IsOutputShared(config, projectConfigs, projectOutputs))
+            {
+                Debug.LogError(
+                    $"'{config.name}': {DescribeSharedOutput(config, projectConfigs, projectOutputs)}",
+                    config
+                );
+                return false;
+            }
+            return IsValidForGeneration(config) && !IsBlockedByOtherAsset(config);
+        }
+
+        private static void UseUnclaimedOutputName(ScriptableSpriteAtlas config)
+        {
+            using PooledResource<List<ScriptableSpriteAtlas>> configLease =
+                Buffers<ScriptableSpriteAtlas>.List.Get(out List<ScriptableSpriteAtlas> configs);
+            using PooledResource<List<string>> outputLease = Buffers<string>.List.Get(
+                out List<string> outputs
+            );
+            FindProjectConfigs(configs);
+            FindOutputs(configs, outputs);
+            string defaultName = config.outputSpriteAtlasName;
+            for (
+                int suffix = 1;
+                IsOutputShared(config, configs, outputs) || IsOutputOccupied(config.FullOutputPath);
+                ++suffix
+            )
+            {
+                config.outputSpriteAtlasName = $"{defaultName} {suffix}";
+            }
+        }
+
+        private static void AddAtlasDifferences(
+            ScriptableSpriteAtlas config,
+            List<string> differences
+        )
+        {
             SpriteAtlas atlas = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(config.FullOutputPath);
             if (atlas == null)
             {
@@ -293,7 +500,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         ? "Output path is occupied by another asset."
                         : "Atlas is missing."
                 );
-                return true;
+                return;
             }
             Object[] packables = atlas.GetPackables();
             int expectedCount = 0;
@@ -373,18 +580,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 config.androidCrunchCompressionLevel,
                 differences
             );
-            return true;
-        }
-
-        internal static bool GenerateWithoutRefresh(ScriptableSpriteAtlas config)
-        {
-            if (!IsValidForGeneration(config) || IsBlockedByOtherAsset(config))
-            {
-                return false;
-            }
-            bool normalized = RemoveNullSprites(config);
-            (bool changed, bool succeeded) = GenerateCore(config);
-            return succeeded && (changed || normalized);
         }
 
         private static ValueTuple<bool, ScriptableSpriteAtlas, string> CreateConfig(
@@ -455,6 +650,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
 
                 created = ScriptableObject.CreateInstance<ScriptableSpriteAtlas>();
+                UseUnclaimedOutputName(created);
                 AssetDatabase.CreateAsset(created, path);
                 if (!EditorUtility.IsPersistent(created))
                 {
@@ -1420,7 +1616,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             string outputPath = config.FullOutputPath;
             SpriteAtlas atlas = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(outputPath);
             List<string> differences = new List<string>();
-            if (TryFindDrift(config, differences) && differences.Count == 0)
+            AddAtlasDifferences(config, differences);
+            if (differences.Count == 0)
             {
                 // A matching atlas is dirty only when an earlier write failed or its edits were never saved.
                 bool unsaved = EditorUtility.IsDirty(atlas);

@@ -1218,6 +1218,9 @@ to create a config at an explicit path outside an active asset batch. The parent
 the API refuses an occupied
 path at preflight. External writers are not locked out between that check and Unity asset creation.
 The window chooses a unique path before calling this API.
+The new config starts with an output name that no other config or file uses: `MyNewAtlas`, then
+`MyNewAtlas 1`, and so on. Configs from the **Create** menu and copies of a config keep the name they
+come with, so give each one its own output name.
 Creation writes an asset file, which Unity Undo cannot fully reverse. If finalization fails after
 creation, the returned config remains at that path for inspection.
 Call
@@ -1233,9 +1236,17 @@ returns the number changed, or `-1` if any config failed. `TryGenerateAll(out ch
 whether every config was valid.
 `PackAll(target)` packs for a chosen build target. A CI check can call
 `TryFindDrift(config, differences)` and fail if it returns `false` or adds any differences. It checks
-packables and generated settings without changing the atlas. To regenerate and pack in Unity batch
+packables and generated settings without changing the atlas.
+
+Two configs cannot write one atlas. When configs have the same output file, every generate button and
+method refuses all of them: `Generate` and `TryGenerateAll` return `false`, the Console names each
+config, and neither the atlas nor the configs change. `TryGenerateAll` still generates the other
+configs, and `TryFindDrift` reports the shared path as a difference. Paths that differ only in letter
+case, separators or relative segments count as the same file.
+
+To regenerate and pack in Unity batch
 mode, use `-executeMethod WallstopStudios.UnityHelpers.Editor.Sprites.ScriptableSpriteAtlasGenerator.GenerateAndPackAllForBatch`.
-That command skips packing and exits with code 1 if a config has an invalid or occupied output path.
+That command skips packing and exits with code 1 if a config has an invalid, occupied or shared output path.
 Generation and packing write assets and may trigger imports; Unity Undo cannot reverse all file and
 import effects.
 

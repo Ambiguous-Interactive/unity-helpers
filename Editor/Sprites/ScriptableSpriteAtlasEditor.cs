@@ -293,42 +293,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
-            int totalConfigs = _atlasConfigs.Count;
-            int currentConfig = 0;
-            bool changed = false;
-
             try
             {
-                using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: false))
-                {
-                    foreach (ScriptableSpriteAtlas config in _atlasConfigs)
-                    {
-                        if (config == null)
-                        {
-                            continue;
-                        }
-
-                        ++currentConfig;
-                        float progress = (float)currentConfig / totalConfigs;
+                ScriptableSpriteAtlasGenerator.TryGenerateAll(
+                    _atlasConfigs,
+                    static (configName, index, total) =>
                         Utils.EditorUi.ShowProgress(
                             "Generating Sprite Atlases",
-                            $"Processing: {config.name}",
-                            progress
-                        );
-                        bool atlasChanged = ScriptableSpriteAtlasGenerator.GenerateWithoutRefresh(
-                            config
-                        );
-                        changed = changed || atlasChanged;
-                    }
-                }
+                            $"Processing: {configName}",
+                            (float)index / total
+                        ),
+                    out _
+                );
             }
             finally
             {
                 Utils.EditorUi.ClearProgress();
-            }
-            if (changed)
-            {
-                AssetDatabase.Refresh();
             }
         }
 
