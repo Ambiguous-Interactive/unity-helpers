@@ -72,6 +72,9 @@ Lease returns also check the global 50,000-item budget at most once every 30 sec
 cleanup respects each pool's absolute retention floor, so configured floors can exceed the budget.
 Callbacks run outside the registry and storage locks.
 
+A maintenance pass does not allocate because more pools were registered since the last one. Purging
+idle items can allocate a small buffer, which later purges on the same thread reuse.
+
 Call `PoolPurgeSettings.DisableGlobally()` before creating pools to opt out of intelligent
 purging, or set `UseIntelligentPurging = false` for a pool. Set `IdleTimeoutSeconds = 0` to
 explicitly disable idle cleanup, or omit `PurgeTrigger.Periodic` to opt out of runtime periodic
@@ -132,6 +135,36 @@ A directly constructed `PooledResource<T>` with a null return callback is an ine
 keeps the supplied resource accessible and reserves no disposal slot, even if it is never disposed.
 Disposing or copying it has no effect on the resource. Wrappers with a return callback retain their
 copy-safe, at-most-once release guarantee.
+
+### Choose When Maintenance Runs
+
+Turn the automatic pass off and run one yourself where a pause does not matter, such as a load
+screen:
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using WallstopStudios.UnityHelpers.Utils;
+
+public static class LoadScreenMaintenance
+{
+    public static void Configure()
+    {
+        GlobalPoolRegistry.AutomaticMaintenanceEnabled = false;
+    }
+
+    public static void OnLoadScreenShown()
+    {
+        GlobalPoolRegistry.RunMaintenance();
+    }
+}
+```
+
+Lease returns still check the global budget while the automatic pass is off. An explicit pass purges
+only items that are already due, and it checks the budget only when the interval has elapsed; call
+`GlobalPoolRegistry.EnforceBudget()` to apply the budget at once. `RunMaintenance` can run on any
+thread unless the build defines `SINGLE_THREADED`, and purge and disposal callbacks run on the thread
+that calls it. `GlobalPoolRegistry.ResetBudgetSettings()` turns the automatic pass back on.
 
 ### Disable Globally (One-Liner Opt-Out)
 

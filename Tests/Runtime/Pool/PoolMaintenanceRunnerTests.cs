@@ -100,5 +100,55 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                 PoolMaintenanceRunner.Initialize();
             }
         }
+
+        [UnityTest]
+        public IEnumerator TurningAutomaticMaintenanceOffStopsOnlyTheRunner()
+        {
+            bool previousMemoryMonitoring = MemoryPressureMonitor.Enabled;
+            PoolPurgeSettings.ResetToDefaults();
+            GlobalPoolRegistry.ResetBudgetSettings();
+            MemoryPressureMonitor.Enabled = false;
+            float clock = 1f;
+            try
+            {
+                PoolMaintenanceRunner.Initialize();
+                GlobalPoolRegistry.BudgetEnforcementIntervalSeconds = float.Epsilon;
+                GlobalPoolRegistry.AutomaticMaintenanceEnabled = false;
+                using WallstopGenericPool<object> pool = new WallstopGenericPool<object>(
+                    () => new object(),
+                    preWarmCount: 3,
+                    options: new PoolOptions<object> { TimeProvider = () => clock }
+                );
+                clock += PoolPurgeSettings.DefaultIdleTimeoutSeconds + 1f;
+                for (int frame = 0; frame < 5; ++frame)
+                {
+                    yield return null;
+                }
+                Assert.AreEqual(3, pool.Count, "The runner must stay idle while it is off.");
+
+                GlobalPoolRegistry.RunMaintenance();
+                Assert.AreEqual(0, pool.Count, "An explicit pass must work while it is off.");
+
+                using WallstopGenericPool<object> second = new WallstopGenericPool<object>(
+                    () => new object(),
+                    preWarmCount: 3,
+                    options: new PoolOptions<object> { TimeProvider = () => clock }
+                );
+                clock += PoolPurgeSettings.DefaultIdleTimeoutSeconds + 1f;
+                GlobalPoolRegistry.AutomaticMaintenanceEnabled = true;
+                Stopwatch deadline = Stopwatch.StartNew();
+                while (0 < second.Count && deadline.Elapsed.TotalSeconds < 5)
+                {
+                    yield return null;
+                }
+                Assert.AreEqual(0, second.Count, "The runner must resume when it is turned on.");
+            }
+            finally
+            {
+                GlobalPoolRegistry.ResetBudgetSettings();
+                PoolPurgeSettings.ResetToDefaults();
+                MemoryPressureMonitor.Enabled = previousMemoryMonitoring;
+            }
+        }
     }
 }

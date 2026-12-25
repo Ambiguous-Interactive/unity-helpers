@@ -1600,6 +1600,21 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
+        /// Gets or sets whether the hidden runtime component runs a maintenance pass every
+        /// <see cref="BudgetEnforcementIntervalSeconds"/>. Default is <c>true</c>.
+        /// </summary>
+        /// <remarks>
+        /// Any thread may read or set this; a change applies from the next frame. Turning it off keeps
+        /// the budget checks that run when a lease returns to a pool. Call <see cref="RunMaintenance"/>
+        /// to clean idle pools at a moment you choose, such as a load screen.
+        /// </remarks>
+        public static bool AutomaticMaintenanceEnabled
+        {
+            get => Volatile.Read(ref _automaticMaintenanceEnabled) != 0;
+            set => Volatile.Write(ref _automaticMaintenanceEnabled, value ? 1 : 0);
+        }
+
+        /// <summary>
         /// Gets the current total number of pooled items across all registered pools.
         /// </summary>
         /// <remarks>
@@ -1616,7 +1631,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 {
                     for (int i = RegisteredPools.Count - 1; 0 <= i; i--)
                     {
-                        if (!RegisteredPools[i].TryGetTarget(out IPurgeable pool))
+                        if (!RegisteredPools[i].Pool.TryGetTarget(out IPurgeable pool))
                         {
                             RegisteredPools.RemoveAt(i);
                             continue;
@@ -1648,17 +1663,19 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         internal static readonly object RegistryLock = new object();
-        internal static readonly List<WeakReference<IPurgeable>> RegisteredPools =
-            new List<WeakReference<IPurgeable>>();
+        internal static readonly List<PoolRegistration> RegisteredPools =
+            new List<PoolRegistration>();
         internal static float _lastBudgetEnforcementTime = BudgetNotYetEnforcedTime;
         private static readonly List<IPoolStatistics> BudgetEnforcementPools =
             new List<IPoolStatistics>();
 
         private static long _globalMaxPooledItems = DefaultGlobalMaxPooledItems;
         private static int _budgetEnforcementEnabled = 1;
+        private static int _automaticMaintenanceEnabled = 1;
         private static int _budgetEnforcementInProgress;
         private static float _budgetEnforcementIntervalSeconds =
             DefaultBudgetEnforcementIntervalSeconds;
+        private static long _lastRegistrationId;
 
         private static readonly System.Diagnostics.Stopwatch RegistryStopwatch =
             System.Diagnostics.Stopwatch.StartNew();
@@ -1676,7 +1693,9 @@ namespace WallstopStudios.UnityHelpers.Utils
 
             lock (RegistryLock)
             {
-                RegisteredPools.Add(new WeakReference<IPurgeable>(pool));
+                RegisteredPools.Add(
+                    new PoolRegistration(new WeakReference<IPurgeable>(pool), ++_lastRegistrationId)
+                );
             }
         }
 
@@ -1696,7 +1715,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 for (int i = RegisteredPools.Count - 1; 0 <= i; i--)
                 {
                     if (
-                        !RegisteredPools[i].TryGetTarget(out IPurgeable target)
+                        !RegisteredPools[i].Pool.TryGetTarget(out IPurgeable target)
                         || ReferenceEquals(target, pool)
                     )
                     {
@@ -1719,31 +1738,14 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             int totalPurged = 0;
             bool ignoreHysteresis = !respectHysteresis;
+            int position = int.MaxValue;
+            long visitedId = long.MaxValue;
 
-            // Snapshot under lock so slow pool cleanup runs without blocking registration.
-            using PurgeBufferLease<IPurgeable> poolsToPurgeLease = PurgeBuffer<IPurgeable>.Get(
-                out List<IPurgeable> poolsToPurge
-            );
-            lock (RegistryLock)
-            {
-                for (int i = RegisteredPools.Count - 1; 0 <= i; i--)
-                {
-                    if (RegisteredPools[i].TryGetTarget(out IPurgeable pool))
-                    {
-                        poolsToPurge.Add(pool);
-                    }
-                    else
-                    {
-                        RegisteredPools.RemoveAt(i);
-                    }
-                }
-            }
-
-            foreach (IPurgeable poolToPurge in poolsToPurge)
+            while (TryTakeOlderPool(ref position, ref visitedId, out IPurgeable pool))
             {
                 try
                 {
-                    totalPurged += poolToPurge.Purge(reason, ignoreHysteresis);
+                    totalPurged += pool.Purge(reason, ignoreHysteresis);
                 }
                 catch (Exception e)
                 {
@@ -1775,31 +1777,14 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             int totalPurged = 0;
             bool ignoreHysteresis = !respectHysteresis;
+            int position = int.MaxValue;
+            long visitedId = long.MaxValue;
 
-            // Snapshot under lock so slow pool cleanup runs without blocking registration.
-            using PurgeBufferLease<IPurgeable> poolsToPurgeLease = PurgeBuffer<IPurgeable>.Get(
-                out List<IPurgeable> poolsToPurge
-            );
-            lock (RegistryLock)
-            {
-                for (int i = RegisteredPools.Count - 1; 0 <= i; i--)
-                {
-                    if (RegisteredPools[i].TryGetTarget(out IPurgeable pool))
-                    {
-                        poolsToPurge.Add(pool);
-                    }
-                    else
-                    {
-                        RegisteredPools.RemoveAt(i);
-                    }
-                }
-            }
-
-            foreach (IPurgeable poolToPurge in poolsToPurge)
+            while (TryTakeOlderPool(ref position, ref visitedId, out IPurgeable pool))
             {
                 try
                 {
-                    totalPurged += poolToPurge.ForceFullPurge(reason, ignoreHysteresis);
+                    totalPurged += pool.ForceFullPurge(reason, ignoreHysteresis);
                 }
                 catch (Exception e)
                 {
@@ -1915,7 +1900,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 for (int i = RegisteredPools.Count - 1; 0 <= i; i--)
                 {
-                    if (!RegisteredPools[i].TryGetTarget(out IPurgeable pool))
+                    if (!RegisteredPools[i].Pool.TryGetTarget(out IPurgeable pool))
                     {
                         RegisteredPools.RemoveAt(i);
                         continue;
@@ -1963,35 +1948,42 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             GlobalMaxPooledItems = DefaultGlobalMaxPooledItems;
             BudgetEnforcementEnabled = true;
+            AutomaticMaintenanceEnabled = true;
             BudgetEnforcementIntervalSeconds = DefaultBudgetEnforcementIntervalSeconds;
             Volatile.Write(ref _lastBudgetEnforcementTime, BudgetNotYetEnforcedTime);
         }
 
-        internal static void RunMaintenance()
+        /// <summary>
+        /// Runs one maintenance pass now, purging the items that are due in every registered pool.
+        /// </summary>
+        /// <remarks>
+        /// <para>
+        /// Each pool keeps its own purge interval, idle timeout and retention floor. The pass ends with
+        /// the same global budget check that pool operations run, so it waits for
+        /// <see cref="BudgetEnforcementIntervalSeconds"/>; call <see cref="EnforceBudget"/> to apply the
+        /// budget at once.
+        /// </para>
+        /// <para>
+        /// Any thread may call this, except in builds that define <c>SINGLE_THREADED</c>. Purge and
+        /// disposal callbacks run on the calling thread without the registry lock, so call it from the
+        /// main thread when pools hold Unity objects. A pool that fails does not stop the others.
+        /// </para>
+        /// </remarks>
+        public static void RunMaintenance()
         {
-            using PurgeBufferLease<IAutomaticPoolMaintenance> lease =
-                PurgeBuffer<IAutomaticPoolMaintenance>.Get(
-                    out List<IAutomaticPoolMaintenance> pools
-                );
-            lock (RegistryLock)
+            int position = int.MaxValue;
+            long visitedId = long.MaxValue;
+
+            while (TryTakeOlderPool(ref position, ref visitedId, out IPurgeable pool))
             {
-                for (int index = RegisteredPools.Count - 1; 0 <= index; index--)
+                if (!(pool is IAutomaticPoolMaintenance automatic))
                 {
-                    if (!RegisteredPools[index].TryGetTarget(out IPurgeable pool))
-                    {
-                        RegisteredPools.RemoveAt(index);
-                    }
-                    else if (pool is IAutomaticPoolMaintenance automatic)
-                    {
-                        pools.Add(automatic);
-                    }
+                    continue;
                 }
-            }
-            foreach (IAutomaticPoolMaintenance pool in pools)
-            {
+
                 try
                 {
-                    pool.Maintain();
+                    automatic.Maintain();
                 }
                 catch (Exception exception)
                 {
@@ -2001,7 +1993,46 @@ namespace WallstopStudios.UnityHelpers.Utils
                     _ = exception;
                 }
             }
+
             TryEnforceBudgetIfNeeded();
+        }
+
+        /*
+         * Visits each registration once without copying the registry, so callers run callbacks
+         * between steps without holding the lock. Registrations are appended with rising ids and
+         * removal keeps their order: a pool not yet visited can only move down, and a visited or
+         * newly added one always has an id at or above the last visited id.
+         */
+        private static bool TryTakeOlderPool(
+            ref int position,
+            ref long visitedId,
+            out IPurgeable pool
+        )
+        {
+            lock (RegistryLock)
+            {
+                position = System.Math.Min(position, RegisteredPools.Count);
+                while (0 < position)
+                {
+                    --position;
+                    PoolRegistration registration = RegisteredPools[position];
+                    if (visitedId <= registration.Id)
+                    {
+                        continue;
+                    }
+
+                    if (registration.Pool.TryGetTarget(out pool))
+                    {
+                        visitedId = registration.Id;
+                        return true;
+                    }
+
+                    RegisteredPools.RemoveAt(position);
+                }
+            }
+
+            pool = null;
+            return false;
         }
 
         private static int EnforceBudgetSingleFlight(long maxItems)
@@ -2011,11 +2042,10 @@ namespace WallstopStudios.UnityHelpers.Utils
 
             lock (RegistryLock)
             {
-                BudgetEnforcementPools.Clear();
-
+                int statisticsPoolCount = 0;
                 for (int i = RegisteredPools.Count - 1; 0 <= i; i--)
                 {
-                    if (!RegisteredPools[i].TryGetTarget(out IPurgeable pool))
+                    if (!RegisteredPools[i].Pool.TryGetTarget(out IPurgeable pool))
                     {
                         RegisteredPools.RemoveAt(i);
                         continue;
@@ -2023,7 +2053,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
                     if (pool is IPoolStatistics stats)
                     {
-                        BudgetEnforcementPools.Add(stats);
+                        ++statisticsPoolCount;
                         currentTotal += stats.CurrentPooledCount;
                     }
                 }
@@ -2031,6 +2061,25 @@ namespace WallstopStudios.UnityHelpers.Utils
                 if (currentTotal <= maxItems)
                 {
                     return 0;
+                }
+
+                if (BudgetEnforcementPools.Capacity < statisticsPoolCount)
+                {
+                    BudgetEnforcementPools.Capacity = statisticsPoolCount;
+                }
+
+                // Recount: other threads can return, rent or drop pools between the two walks.
+                currentTotal = 0;
+                for (int i = RegisteredPools.Count - 1; 0 <= i; i--)
+                {
+                    if (
+                        RegisteredPools[i].Pool.TryGetTarget(out IPurgeable pool)
+                        && pool is IPoolStatistics stats
+                    )
+                    {
+                        BudgetEnforcementPools.Add(stats);
+                        currentTotal += stats.CurrentPooledCount;
+                    }
                 }
 
                 SortPoolsByLastAccessTime(BudgetEnforcementPools);

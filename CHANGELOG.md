@@ -25,10 +25,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `BendableLine.ReleaseResources()` to free the mesh and material of edit-mode previews and lines that were never active ([#1630](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1630)).
 - Add `TryGetDeclaredDisplayName` to read the label of a declared enum value and return `false` for undeclared numbers and flag combinations ([#1648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1648)).
 - Add `GetDistinctFlags` to visit each declared flag value in a mask once when several enum members share a value ([#1649](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1649)).
+- Add `GlobalPoolRegistry.AutomaticMaintenanceEnabled` to turn off the automatic pool maintenance pass, and make `RunMaintenance` public so you can run one at a load screen ([guide](./docs/features/utilities/pooling-guide.md#choose-when-maintenance-runs), [#1607](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1607)).
 
 ### Fixed
 
 - Fix sprite reference replacement, also used by the sprite sheet extractor and cropper, skipping sprites in lists, nested types, animation clips and events. Scenes are not rewritten. Prefabs with missing scripts and read-only objects are skipped and reported ([#1669](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1669)).
+- Fix pool maintenance, budget checks and purge-all calls allocating on the main thread after new pools were registered ([#1607](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1607)).
 - Fix sprite atlas generation, automatic settings and cache updates, and sprite and animation tools saving unrelated unsaved assets. Failed atlas saves are now reported, and the animation copier now includes unsaved edits to the source clip ([#1658](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1658)).
 - Fix folder usage counts growing on every editor load when an old `PersistentDirectorySettings` file could not be deleted. An old file that stays is now added once, and later loads add only its new uses ([#1670](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1670)).
 - Fix sets and dictionaries losing random generator keys with different cached draws, PCG streams or generator types ([#1616](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1616)).
