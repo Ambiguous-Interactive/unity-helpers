@@ -86,9 +86,10 @@ string json = myObject.ToJson();
 ```csharp
 // Calculate edit distance between strings
 int distance = "kitten".LevenshteinDistance("sitting");  // Returns 3
+int sameWord = "Kitten".LevenshteinDistance("KITTEN", ignoreCase: true);  // Returns 0
 ```
 
-**Performance**: O(n\*m), **Allocations**: Uses pooled arrays
+Spans work too. **Performance**: O(n\*m), **Allocations**: none for short text, pooled arrays for long text
 
 ### Center - Pad String
 

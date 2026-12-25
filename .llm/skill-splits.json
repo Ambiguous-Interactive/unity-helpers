@@ -494,7 +494,7 @@
     },
     {
       "name": "use-extension-methods",
-      "sha256": "66269e83fd58a413700d8344698f896a084fc851939c8b9f79f3f59bca34f945",
+      "sha256": "782902208c073a66086d89ea464f7fa3359932a629df78338680809108d7e9cc",
       "parts": [
         "use-extension-methods-part-1.md",
         "use-extension-methods-part-2.md",

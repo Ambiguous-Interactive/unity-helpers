@@ -61,6 +61,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         private const char CombiningDotAbove = '\u0307';
         private const char CapitalIWithDot = '\u0130';
         private const int MaxInitialTokenCapacity = 64;
+        private const int MaxStackEditDistanceLength = 128;
 
         private const char SlugSeparator = '-';
 
@@ -181,52 +182,118 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return Serializer.JsonStringify(value);
         }
 
+        /// <summary>
+        /// Counts the single-character insertions, deletions and substitutions that turn one string into the other.
+        /// </summary>
+        /// <param name="source1">The first string. Null counts as empty.</param>
+        /// <param name="source2">The second string. Null counts as empty.</param>
+        /// <returns>The number of edits, from zero for equal strings to the length of the longer one.</returns>
+        /// <remarks>Compares UTF-16 code units exactly. Does not allocate once the array pool is warm.</remarks>
         public static int LevenshteinDistance(this string source1, string source2)
         {
-            source1 ??= string.Empty;
-            source2 ??= string.Empty;
+            return LevenshteinDistance(source1.AsSpan(), source2.AsSpan(), ignoreCase: false);
+        }
 
-            int len1 = source1.Length;
-            int len2 = source2.Length;
+        /// <summary>
+        /// Counts the single-character edits between two strings, optionally ignoring case.
+        /// </summary>
+        /// <param name="source1">The first string. Null counts as empty.</param>
+        /// <param name="source2">The second string. Null counts as empty.</param>
+        /// <param name="ignoreCase">True to treat letters that differ only in case as equal.</param>
+        /// <returns>The number of edits, from zero to the length of the longer string.</returns>
+        /// <remarks>
+        /// See <see cref="LevenshteinDistance(ReadOnlySpan{char},ReadOnlySpan{char},bool)"/> for the case rule.
+        /// </remarks>
+        public static int LevenshteinDistance(this string source1, string source2, bool ignoreCase)
+        {
+            return LevenshteinDistance(source1.AsSpan(), source2.AsSpan(), ignoreCase);
+        }
 
-            if (len1 == 0)
+        /// <summary>
+        /// Counts the single-character edits between two pieces of text, such as slices of longer strings.
+        /// </summary>
+        /// <param name="source1">The first text. It may overlap <paramref name="source2"/>.</param>
+        /// <param name="source2">The second text.</param>
+        /// <param name="ignoreCase">
+        /// True to treat letters that differ only in case as equal. Each UTF-16 code unit is compared by its
+        /// <see cref="char.ToUpperInvariant"/> form, so the result does not depend on the current culture, and
+        /// letters outside the Basic Multilingual Plane keep their case.
+        /// </param>
+        /// <returns>The number of edits, from zero to the length of the longer text.</returns>
+        /// <remarks>
+        /// Takes time proportional to the product of both lengths, after skipping the text that both share at the
+        /// start and the end. Working memory grows with the shorter text only: the stack for up to 128 characters,
+        /// otherwise the shared array pool. Does not allocate once that pool is warm.
+        /// </remarks>
+        public static int LevenshteinDistance(
+            this ReadOnlySpan<char> source1,
+            ReadOnlySpan<char> source2,
+            bool ignoreCase = false
+        )
+        {
+            ReadOnlySpan<char> longer = source1;
+            ReadOnlySpan<char> shorter = source2;
+            int longerLength = longer.Length;
+            int length = shorter.Length;
+            if (longerLength < length)
             {
-                return len2;
+                longer = source2;
+                shorter = source1;
+                (longerLength, length) = (length, longerLength);
             }
 
-            if (len2 == 0)
+            int start = 0;
+            while (start < length && AreEqual(shorter[start], longer[start], ignoreCase))
             {
-                return len1;
+                ++start;
             }
 
-            using PooledArray<int> prevLease = SystemArrayPool<int>.Get(len2 + 1, out int[] prev);
-            using PooledArray<int> currLease = SystemArrayPool<int>.Get(len2 + 1, out int[] curr);
-
-            for (int j = 0; j <= len2; ++j)
+            while (
+                start < length
+                && AreEqual(shorter[length - 1], longer[longerLength - 1], ignoreCase)
+            )
             {
-                prev[j] = j;
+                --length;
+                --longerLength;
             }
 
-            for (int i = 1; i <= len1; ++i)
+            length -= start;
+            longerLength -= start;
+            if (length == 0)
             {
-                curr[0] = i;
-                char c1 = source1[i - 1];
-                for (int j = 1; j <= len2; ++j)
+                return longerLength;
+            }
+
+            longer = longer.Slice(start, longerLength);
+            shorter = shorter.Slice(start, length);
+            Span<int> stackRow =
+                length <= MaxStackEditDistanceLength ? stackalloc int[length] : default;
+            if (!stackRow.IsEmpty)
+            {
+                if (!ignoreCase)
                 {
-                    int cost = source2[j - 1] == c1 ? 0 : 1;
-                    int deletion = prev[j] + 1;
-                    int insertion = curr[j - 1] + 1;
-                    int substitution = prev[j - 1] + cost;
-                    int min = deletion < insertion ? deletion : insertion;
-                    curr[j] = min < substitution ? min : substitution;
+                    return EditDistance(longer, shorter, stackRow, ignoreCase: false);
                 }
 
-                int[] tmp = prev;
-                prev = curr;
-                curr = tmp;
+                Span<char> stackFolded =
+                    length <= MaxStackEditDistanceLength ? stackalloc char[length] : default;
+                FoldCase(shorter, stackFolded);
+                return EditDistance(longer, stackFolded, stackRow, ignoreCase: true);
             }
 
-            return prev[len2];
+            using PooledArray<int> rowLease = SystemArrayPool<int>.Get(length, out int[] row);
+            if (!ignoreCase)
+            {
+                return EditDistance(longer, shorter, row.AsSpan(0, length), ignoreCase: false);
+            }
+
+            using PooledArray<char> foldedLease = SystemArrayPool<char>.Get(
+                length,
+                out char[] folded
+            );
+            Span<char> foldedText = folded.AsSpan(0, length);
+            FoldCase(shorter, foldedText);
+            return EditDistance(longer, foldedText, row.AsSpan(0, length), ignoreCase: true);
         }
 
         public static string ToPascalCase(this string value, string separator = "")
@@ -1886,6 +1953,76 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             return builder.ToString();
+        }
+
+        /// <summary>Fills one row per character of <paramref name="longer"/>, reusing the same row.</summary>
+        /// <param name="longer">The text to walk. Folded here when <paramref name="ignoreCase"/> is set.</param>
+        /// <param name="shorter">The text of one row, already folded when <paramref name="ignoreCase"/> is set.</param>
+        /// <param name="row">Scratch space with one entry per character of <paramref name="shorter"/>.</param>
+        /// <param name="ignoreCase">Whether to fold each character of <paramref name="longer"/>.</param>
+        private static int EditDistance(
+            ReadOnlySpan<char> longer,
+            ReadOnlySpan<char> shorter,
+            Span<int> row,
+            bool ignoreCase
+        )
+        {
+            int rowLength = row.Length;
+            for (int index = 0; index < rowLength; ++index)
+            {
+                row[index] = index + 1;
+            }
+
+            int distance = 0;
+            int longerLength = longer.Length;
+            for (int longerIndex = 0; longerIndex < longerLength; ++longerIndex)
+            {
+                char current = longer[longerIndex];
+                if (ignoreCase)
+                {
+                    current = FoldCase(current);
+                }
+
+                int diagonal = longerIndex;
+                distance = longerIndex + 1;
+                for (int index = 0; index < rowLength; ++index)
+                {
+                    ref int cell = ref row[index];
+                    int above = cell;
+                    int substitution = shorter[index] == current ? diagonal : diagonal + 1;
+                    int cheapest = (above < distance ? above : distance) + 1;
+                    distance = cheapest < substitution ? cheapest : substitution;
+
+                    diagonal = above;
+                    cell = distance;
+                }
+            }
+
+            return distance;
+        }
+
+        private static bool AreEqual(char left, char right, bool ignoreCase)
+        {
+            return left == right || (ignoreCase && FoldCase(left) == FoldCase(right));
+        }
+
+        private static void FoldCase(ReadOnlySpan<char> text, Span<char> folded)
+        {
+            int length = text.Length;
+            for (int index = 0; index < length; ++index)
+            {
+                folded[index] = FoldCase(text[index]);
+            }
+        }
+
+        private static char FoldCase(char value)
+        {
+            if (value < 128)
+            {
+                return 'a' <= value && value <= 'z' ? (char)(value - 32) : value;
+            }
+
+            return char.ToUpperInvariant(value);
         }
 
         private enum CharacterCategory

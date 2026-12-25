@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `LevenshteinDistance` overloads that ignore case and accept `ReadOnlySpan<char>`, so a search can compare words without creating strings ([#1603](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1603)).
+- Add `WallMath.TrySelectByte` to read the byte at a chosen rank from a 256-entry histogram, such as the lower or upper middle value ([#1638](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1638)).
 - Add `DurableFile.TryMoveGroupForRecovery` to set a save and its journals aside, even when the save is missing ([guide](./docs/features/utilities/helper-utilities.md#durable-writes-for-player-data), [#1623](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1623)).
 - Add `StartUnscaledPeriodicJob` for menus and other periodic work that must keep its interval while the game is paused or in slow motion ([#1655](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1655)).
 - Add a measured comparison of relational assignment and direct component lookup to the [relational components guide](./docs/features/relational-components/relational-components.md#assignment-throughput) ([#1456](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1456)).

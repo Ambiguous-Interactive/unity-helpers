@@ -1411,7 +1411,18 @@ string a = "kitten";
 string b = "sitting";
 int distance = a.LevenshteinDistance(b); // 3 edits
 // Use for: fuzzy matching, spell correction, search suggestions
+
+// Ignore case without creating lower-case copies
+int sameWord = "Kitten".LevenshteinDistance("KITTEN", ignoreCase: true); // 0 edits
+
+// Compare part of a string without creating a substring
+string candidate = "Open Scene";
+int lastWord = candidate.AsSpan(5).LevenshteinDistance("scene", ignoreCase: true); // 0 edits
 ```
+
+The distance compares UTF-16 code units. `ignoreCase` compares each unit by its invariant upper-case form, so
+the result does not depend on the player's language. It does not combine letters: `ß` and `SS` are two edits
+apart. Comparisons do not allocate once the array pool is warm.
 
 **Base64 encoding:**
 

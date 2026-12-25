@@ -7,8 +7,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using System.Collections.Generic;
     using System.Linq;
     using NUnit.Framework;
+    using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
+    using Is = NUnit.Framework.Is;
+    using UnityIs = UnityEngine.TestTools.Constraints.Is;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -326,6 +330,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             return true;
         }
 
+        private static string RandomText(System.Random random, string alphabet, int maximumLength)
+        {
+            char[] text = new char[random.Next(maximumLength + 1)];
+            for (int index = 0; index < text.Length; ++index)
+            {
+                text[index] = alphabet[random.Next(alphabet.Length)];
+            }
+
+            return new string(text);
+        }
+
+        private static string Fold(string text)
+        {
+            char[] folded = text.ToCharArray();
+            for (int index = 0; index < folded.Length; ++index)
+            {
+                folded[index] = char.ToUpperInvariant(folded[index]);
+            }
+
+            return new string(folded);
+        }
+
+        private static int FullTableDistance(string first, string second)
+        {
+            int[,] table = new int[first.Length + 1, second.Length + 1];
+            for (int row = 0; row <= first.Length; ++row)
+            {
+                for (int column = 0; column <= second.Length; ++column)
+                {
+                    if (row == 0 || column == 0)
+                    {
+                        table[row, column] = row + column;
+                        continue;
+                    }
+
+                    int substitution = first[row - 1] == second[column - 1] ? 0 : 1;
+                    table[row, column] = Math.Min(
+                        table[row - 1, column - 1] + substitution,
+                        Math.Min(table[row - 1, column], table[row, column - 1]) + 1
+                    );
+                }
+            }
+
+            return table[first.Length, second.Length];
+        }
+
         private static string Describe(string value)
         {
             return string.Concat(value.Select(character => $"\\u{(int)character:X4}"));
@@ -337,6 +387,113 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             int actual = first.LevenshteinDistance(second);
 
             Assert.AreEqual(expected, actual);
+        }
+
+        [TestCaseSource(nameof(LevenshteinDistanceTestCases))]
+        public void LevenshteinDistanceOverSpansMatchesStrings(
+            string first,
+            string second,
+            int expected
+        )
+        {
+            Assert.AreEqual(expected, first.AsSpan().LevenshteinDistance(second));
+            Assert.AreEqual(expected, second.AsSpan().LevenshteinDistance(first));
+            Assert.AreEqual(expected, first.LevenshteinDistance(second, ignoreCase: false));
+        }
+
+        [TestCase("Kitten", "sITTING", 3)]
+        [TestCase("HELLO", "hello", 0)]
+        [TestCase("", "ABC", 3)]
+        [TestCase(null, "ABC", 3)]
+        [TestCase(null, null, 0)]
+        [TestCase("@[`{", "`{@[", 4)]
+        [TestCase("\u00C9T\u00C9", "\u00E9t\u00E9", 0)]
+        [TestCase("\u03C3", "\u03A3", 0)]
+        [TestCase("stra\u00DFe", "STRASSE", 2)]
+        [TestCase("\u0130", "i", 1)]
+        [TestCase("\uD801\uDC28", "\uD801\uDC00", 1)]
+        [TestCase("az", "AZ", 0)]
+        public void LevenshteinDistanceCanIgnoreCase(string first, string second, int expected)
+        {
+            Assert.AreEqual(expected, first.LevenshteinDistance(second, ignoreCase: true));
+            Assert.AreEqual(expected, second.LevenshteinDistance(first, ignoreCase: true));
+            Assert.AreEqual(expected, first.AsSpan().LevenshteinDistance(second, ignoreCase: true));
+        }
+
+        [Test]
+        public void LevenshteinDistanceCanIgnoreCaseBesideAnUnpairedSurrogate()
+        {
+            // An attribute argument cannot hold an unpaired surrogate, so build the text here.
+            string first = "\uD800x";
+            string second = "\uD800X";
+            Assert.IsTrue(char.IsHighSurrogate(first[0]));
+
+            Assert.AreEqual(0, first.LevenshteinDistance(second, ignoreCase: true));
+            Assert.AreEqual(1, first.LevenshteinDistance(second, ignoreCase: false));
+        }
+
+        [TestCase("ABCD", 6)]
+        [TestCase("aAbB\u00E9\u00C9\u00DF\u0130\u0131iI\uD800\uDC00", 40)]
+        [TestCase("ab", 127)]
+        [TestCase("abAB", 129)]
+        [TestCase("abcdefghABCDEFGH\u03C3\u03C2\u03A3", 300)]
+        public void LevenshteinDistanceMatchesTheFullTable(string alphabet, int maximumLength)
+        {
+            System.Random random = new(maximumLength);
+            for (int round = 0; round < 40; ++round)
+            {
+                string first = RandomText(random, alphabet, maximumLength);
+                string second =
+                    round % 2 == 0
+                        ? RandomText(random, alphabet, maximumLength)
+                        : first.Insert(random.Next(first.Length + 1), "a");
+                Assert.AreEqual(
+                    FullTableDistance(first, second),
+                    first.LevenshteinDistance(second)
+                );
+                Assert.AreEqual(
+                    FullTableDistance(Fold(first), Fold(second)),
+                    first.LevenshteinDistance(second, ignoreCase: true)
+                );
+            }
+        }
+
+        [Test]
+        public void LevenshteinDistanceComparesOverlappingSlicesOfOneBuffer()
+        {
+            char[] text = "Open Scene; open scenes".ToCharArray();
+            char[] original = (char[])text.Clone();
+            ReadOnlySpan<char> words = text;
+
+            Assert.AreEqual(1, words.Slice(0, 10).LevenshteinDistance(words.Slice(12), true));
+            Assert.AreEqual(3, words.Slice(0, 10).LevenshteinDistance(words.Slice(12)));
+            Assert.AreEqual(2, words.Slice(0, 10).LevenshteinDistance(words.Slice(1, 10)));
+            Assert.AreEqual(0, words.LevenshteinDistance(words));
+            Assert.AreEqual(4, default(ReadOnlySpan<char>).LevenshteinDistance(words.Slice(0, 4)));
+            CollectionAssert.AreEqual(original, text);
+        }
+
+        [TestCase(8)]
+        [TestCase(128)]
+        [TestCase(500)]
+        public void LevenshteinDistanceDoesNotAllocate(int length)
+        {
+            string first = new string('a', length) + "Search \u00E9t\u00E9";
+            string second = "find" + new string('A', length);
+            int warm = first.LevenshteinDistance(second, ignoreCase: true);
+            Assert.AreEqual(warm, second.LevenshteinDistance(first, ignoreCase: true));
+            first.LevenshteinDistance(second);
+
+            AllocationProbe.IgnoreWhenUnmeasurable();
+            Assert.That(
+                () =>
+                {
+                    first.LevenshteinDistance(second);
+                    first.LevenshteinDistance(second, ignoreCase: true);
+                    first.AsSpan(1).LevenshteinDistance(second.AsSpan(1), ignoreCase: true);
+                },
+                UnityIs.Not.AllocatingGCMemory()
+            );
         }
 
         [TestCaseSource(nameof(NeedsLowerInvariantConversionTestCases))]
