@@ -1700,22 +1700,22 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return true;
             }
 
+            int separator = FindValueSeparator(content);
             parentIndent = column;
-            int separator;
-            if (!content.IsEmpty && IsQuote(content[0]))
+            return 0 <= separator && ContinuesOnNextLine(content.Slice(separator + 1).Trim());
+        }
+
+        private static int FindValueSeparator(ReadOnlySpan<char> content)
+        {
+            if (content.IsEmpty || !IsQuote(content[0]))
             {
-                separator = FindClosingQuote(content) + 1;
-                if (separator <= 0 || content.Length <= separator || content[separator] != ':')
-                {
-                    return false;
-                }
-            }
-            else
-            {
-                separator = content.IndexOf(ValueSeparator.AsSpan());
+                return content.IndexOf(ValueSeparator.AsSpan());
             }
 
-            return 0 <= separator && ContinuesOnNextLine(content.Slice(separator + 1).Trim());
+            int separator = FindClosingQuote(content) + 1;
+            return 0 < separator && separator < content.Length && content[separator] == ':'
+                ? separator
+                : -1;
         }
 
         private static bool ContinuesOnNextLine(ReadOnlySpan<char> value)

@@ -161,8 +161,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return;
             }
 
-            _fullIndexBuilt = true;
             string[] guids = AssetDatabase.FindAssets(EveryScript);
+            _fullIndexBuilt = true;
             if (guids == null)
             {
                 return;

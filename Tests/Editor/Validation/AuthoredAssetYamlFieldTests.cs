@@ -173,6 +173,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 "  caption text: ",
                 "  'caption': ",
                 "  'caption text': ",
+                "  'caption: text': ",
                 "  \"caption text\": ",
                 "  caption (text): ",
                 "  captions:\n  - ",
@@ -197,6 +198,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             };
 
             AssertOnlyTheDirectFields(Document(lines.ToArray()));
+        }
+
+        [Test]
+        public void ANestedItemAfterABlockScalarItemIsStillRead()
+        {
+            AuthoredAssetDocument document = Document(
+                "  captions:",
+                "  - - |",
+                "      near clip plane: 9",
+                "    - near clip plane: 0.3"
+            );
+
+            Assert.That(
+                AuthoredAssetYaml.TryGetOnlyField(document, "near clip plane", out string value),
+                Is.True
+            );
+            Assert.That(value, Is.EqualTo("0.3"));
         }
 
         [Test]
