@@ -690,8 +690,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             WriteSprite(source, 2);
             AssertCropWidth(12, CropInto(source, outputFolder));
 
+            string firstGuid = AssetDatabase.AssetPathToGUID(source);
+            string secondGuid = System.Guid.NewGuid().ToString("N");
+            string meta = File.ReadAllText(RelToFull(source) + ".meta");
+            StringAssert.Contains(firstGuid, meta);
             Assert.IsTrue(AssetDatabase.DeleteAsset(source));
+            File.WriteAllText(RelToFull(source) + ".meta", meta.Replace(firstGuid, secondGuid));
             WriteSprite(source, 5);
+            Assert.AreEqual(secondGuid, AssetDatabase.AssetPathToGUID(source));
             AssertCropWidth(6, CropInto(source, outputFolder));
 
             Assert.AreEqual(string.Empty, AssetDatabase.MoveAsset(source, moved));

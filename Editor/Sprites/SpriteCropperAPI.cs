@@ -775,12 +775,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             string currentPath = AssetDatabase.GUIDToAssetPath(record[0]);
             bool stillExists =
-                !string.IsNullOrWhiteSpace(currentPath) && File.Exists(ToFullPath(currentPath));
+                !string.IsNullOrWhiteSpace(currentPath)
+                && string.Equals(
+                    record[0],
+                    AssetDatabase.AssetPathToGUID(
+                        currentPath,
+                        AssetPathToGUIDOptions.OnlyExistingAssets
+                    ),
+                    StringComparison.Ordinal
+                );
             if (
-                string.Equals(record[1], sourcePath, StringComparison.Ordinal)
-                && (
-                    !stillExists || string.Equals(currentPath, sourcePath, StringComparison.Ordinal)
-                )
+                !stillExists
+                && string.Equals(record[1], sourcePath, StringComparison.OrdinalIgnoreCase)
             )
             {
                 otherSource = null;

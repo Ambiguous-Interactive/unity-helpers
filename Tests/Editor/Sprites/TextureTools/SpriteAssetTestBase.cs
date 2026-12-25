@@ -53,9 +53,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(unexpectedError == null, unexpectedError);
         }
 
-        /* Unity 2021.3 and 2022.3 crash when an import takes a script or managed type away from an object
-           that is still loaded. Deleting the assets unloads them, so the changed files import as new ones.
-           Dependents are assets built on the changed one, such as its variants. */
+        /* Unity 2021.3 and 2022.3 crashed when a base prefab lost its script while it and a variant were
+           loaded. Deleting the assets unloads them, so the changed files import as new ones. Dependents are
+           assets built on the changed one, such as its variants. */
         protected static void ReplaceInFile(
             string path,
             string oldText,
@@ -69,6 +69,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             paths.AddRange(dependents);
             List<string> texts = paths.ConvertAll(File.ReadAllText);
             List<string> metas = paths.ConvertAll(static file => File.ReadAllText(file + ".meta"));
+            List<UnityEngine.Object> loaded = paths.ConvertAll(AssetDatabase.LoadMainAssetAtPath);
             texts[0] = saved.Replace(oldText, newText);
             for (int index = paths.Count - 1; 0 <= index; --index)
             {
@@ -76,6 +77,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             }
             for (int index = 0; index < paths.Count; ++index)
             {
+                Assert.IsTrue(loaded[index] == null, $"'{paths[index]}' is still loaded.");
                 File.WriteAllText(paths[index] + ".meta", metas[index]);
                 File.WriteAllText(paths[index], texts[index]);
             }
