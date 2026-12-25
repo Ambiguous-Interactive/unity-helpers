@@ -305,7 +305,8 @@ namespace WallstopStudios.UnityHelpers.Editor
         /// <remarks>
         /// Only a count above the highest one already merged from the same source is new. A later last
         /// use without a higher count proves one new use. An entry with the same last use as the target
-        /// or another source is a copy, because that time is recorded in 100 nanosecond steps.
+        /// or another source is treated as a copy. The clock does not rule out two separate uses at one
+        /// instant, but a copied file is far more likely, and older files hold no other sign of a copy.
         /// </remarks>
         internal static bool MergeSettings(
             PersistentDirectorySettings target,
@@ -620,7 +621,16 @@ namespace WallstopStudios.UnityHelpers.Editor
                 }
 
                 DirectoryUsageData usage = FindUsage(merged.histories, key);
-                if (usage != null && (highest == null || highest.count < usage.count))
+                if (usage == null)
+                {
+                    continue;
+                }
+
+                if (
+                    highest == null
+                    || highest.count < usage.count
+                    || (highest.count == usage.count && highest.lastUsedTicks < usage.lastUsedTicks)
+                )
                 {
                     highest = usage;
                 }

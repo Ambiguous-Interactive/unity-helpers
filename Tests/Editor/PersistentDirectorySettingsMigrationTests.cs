@@ -892,7 +892,10 @@ namespace WallstopStudios.UnityHelpers.Tests
         }
 
         [Test]
-        public void RepeatedRecordsForOneSourceUseTheHighest([Values] bool highestFirst)
+        public void RepeatedRecordsForOneSourceUseTheHighestAndNewest(
+            [Values] bool highestFirst,
+            [Values] bool sameCount
+        )
         {
             const string recordsField = "  _mergedSources:\n";
             string targetPath = PersistentDirectorySettings.TargetAssetPath;
@@ -907,7 +910,7 @@ namespace WallstopStudios.UnityHelpers.Tests
             AssetDeleteDenialProcessor.DeniedPaths.Add(sourcePath);
             PersistentDirectorySettings.RunMigration();
             string lower = File.ReadAllText(targetPath);
-            SetUse(source, 5, LateUse);
+            SetUse(source, sameCount ? 3 : 5, LateUse);
             EditorUtility.SetDirty(source);
             Assert.IsTrue(ScopedAssetSave.TrySave(source, out string error), error);
             PersistentDirectorySettings.RunMigration();
@@ -928,8 +931,11 @@ namespace WallstopStudios.UnityHelpers.Tests
             );
             ReloadFromDisk(targetPath);
 
+            // A later last use with the same count is one new use.
+            int expected = sameCount ? 6 : 7;
+            Assert.AreEqual(expected, CountUses(SharedDirectory));
             PersistentDirectorySettings.RunMigration();
-            Assert.AreEqual(7, CountUses(SharedDirectory));
+            Assert.AreEqual(expected, CountUses(SharedDirectory));
         }
 
         [Test]

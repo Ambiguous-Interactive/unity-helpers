@@ -324,25 +324,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(Load(VariantPath).nested[0].next.sprites[0] == _second);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void VariantNestedInAnotherPrefabFollowsTheSameRules(bool overridden)
+        [Test]
+        public void PrefabNestedInAnotherPrefabFollowsTheSameRules(
+            [Values] bool overridden,
+            [Values] bool nestVariant
+        )
         {
             CreateBase(component => component.direct = _first);
-            CreateHost(nested =>
-            {
-                nested.transform.parent.gameObject.AddComponent<SpriteRenderer>().sprite = _first;
-                if (overridden)
+            CreateVariant(static _ => { });
+            byte[] variant = File.ReadAllBytes(VariantPath);
+            CreateHost(
+                nested =>
                 {
-                    SpriteReferenceTestComponent component =
-                        nested.GetComponentInChildren<SpriteReferenceTestComponent>(true);
-                    component.list.Add(_first);
-                    PrefabUtility.RecordPrefabInstancePropertyModifications(component);
-                }
-            });
+                    nested.transform.parent.gameObject.AddComponent<SpriteRenderer>().sprite =
+                        _first;
+                    if (overridden)
+                    {
+                        SpriteReferenceTestComponent component =
+                            nested.GetComponentInChildren<SpriteReferenceTestComponent>(true);
+                        component.list.Add(_first);
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(component);
+                    }
+                },
+                nestVariant ? VariantPath : BasePath
+            );
 
-            Replace(2, overridden ? 3 : 2, BasePath, HostPath);
+            Replace(2, overridden ? 3 : 2, BasePath, VariantPath, HostPath);
 
+            CollectionAssert.AreEqual(variant, File.ReadAllBytes(VariantPath));
             AssertSaved(BasePath, first: false, second: true);
             AssertSaved(HostPath, first: false, second: true);
             GameObject saved = AssetDatabase.LoadAssetAtPath<GameObject>(HostPath);
@@ -419,10 +428,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             TrackAssetPath(BasePath);
         }
 
-        private void CreateHost(Action<GameObject> configureNested)
+        private void CreateHost(Action<GameObject> configureNested, string nestedPath = BasePath)
         {
             GameObject host = NewGameObject("Host");
-            GameObject nested = Track(Instantiate(BasePath));
+            GameObject nested = Track(Instantiate(nestedPath));
             nested.transform.SetParent(host.transform);
             configureNested(nested);
             PrefabUtility.SaveAsPrefabAsset(host, HostPath);
