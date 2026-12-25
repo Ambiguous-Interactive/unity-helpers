@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
+    using System.Threading.Tasks;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -215,6 +216,70 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(matched, Is.True);
         }
 
+        [TestCase(typeof(Holder<>.Nested))]
+        [TestCase(typeof(Holder<int>.Nested))]
+        public void NamesNeedAnEnumWhoseValuesCanBeRead(Type enumType)
+        {
+            // Names alone can be readable, so the runtime decides whether the values are.
+            bool readable;
+            try
+            {
+                readable = Enum.GetValues(enumType).Length == 1;
+            }
+            catch (Exception exception)
+                when (exception is ArgumentException
+                    || exception is InvalidOperationException
+                    || exception is NotSupportedException
+                )
+            {
+                readable = false;
+            }
+
+            for (int pass = 0; pass < 2; ++pass)
+            {
+                Assert.That(
+                    EnumValues.TryGetNames(enumType, out ReadOnlySpan<string> names),
+                    Is.EqualTo(readable)
+                );
+                Assert.That(names.Length, Is.EqualTo(readable ? 1 : 0));
+                Assert.That(
+                    EnumValues.TryParse(enumType, "Only".AsSpan(), false, out object value),
+                    Is.EqualTo(readable)
+                );
+                Assert.That(value != null, Is.EqualTo(readable));
+            }
+        }
+
+        [Test]
+        public void ConcurrentNamesAndParsesShareOneCompleteResult()
+        {
+            Type type = typeof(RacedValues);
+            object[] parsed = new object[64];
+            bool[] found = new bool[parsed.Length];
+            int[] nameCounts = new int[parsed.Length];
+            Parallel.For(0, parsed.Length, index =>
+            {
+                if ((index & 1) == 0)
+                {
+                    nameCounts[index] = EnumValues.GetNames(type).Length;
+                }
+                found[index] = EnumValues.TryParse(
+                    type,
+                    "Third".AsSpan(),
+                    false,
+                    out parsed[index]
+                );
+                nameCounts[index] = EnumValues.GetNames(type).Length;
+            });
+            foreach (object value in parsed)
+            {
+                Assert.That(value, Is.EqualTo(RacedValues.Third));
+                Assert.That(value, Is.SameAs(parsed[0]));
+            }
+            Assert.That(found, Is.All.True);
+            Assert.That(nameCounts, Is.All.EqualTo(4));
+        }
+
         [Test]
         public void TryParseFindsADeclaredName()
         {
@@ -360,6 +425,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         {
             Zero = 0,
             Max = ulong.MaxValue,
+        }
+
+        private enum RacedValues
+        {
+            First = -1,
+            Second = 0,
+            Alias = Second,
+            Third = 400,
+        }
+
+        private static class Holder<T>
+        {
+            internal enum Nested
+            {
+                Only = 1,
+            }
         }
     }
 }

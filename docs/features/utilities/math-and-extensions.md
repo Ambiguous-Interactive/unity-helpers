@@ -1732,6 +1732,8 @@ Use `EnumValues.GetNames(type)` for a read-only view of the cached names. Each n
 the value at the same index in `EnumValues.Of(type)`. Both use unsigned numeric order, which can
 differ from source order. Aliases keep separate entries. For example, a dropdown can show both
 names for the same saved value. Call `ToArray()` if you need to sort or edit the labels.
+Reading names does not box the enum's values. The first `TryParse` call for that type boxes them
+once, and later calls return the same boxed objects.
 
 For a menu that follows the order in the enum declaration, use
 `EnumValues.GetNamesInDeclarationOrder(type)`. This cached, read-only view keeps aliases and

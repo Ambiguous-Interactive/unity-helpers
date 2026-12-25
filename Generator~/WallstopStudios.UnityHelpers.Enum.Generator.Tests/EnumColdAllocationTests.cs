@@ -19,6 +19,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
     public sealed class EnumColdAllocationTests
     {
         private const int LargeCount = 339;
+        private const int BoxBytes = 24;
 
         private static string LargeEnum(string attribute, int step, string aliases)
         {
@@ -91,6 +92,46 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
 
             // One entry of a sized table takes 28 bytes and the declared names take 8 more.
             Assert.That(allocated, Is.LessThan(LargeCount * 64));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NamesByTypeBoxNothingUntilTheFirstParse(bool useTry)
+        {
+            Type warmup = Load(LargeEnum("", 3, "L4 = 12"));
+            Assert.That(EnumValues.TryGetNames(warmup, out _), Is.True);
+            Assert.That(EnumValues.TryParse(warmup, "K7".AsSpan(), false, out _), Is.True);
+
+            Type type = Load(LargeEnum("", 3, "L4 = 12"));
+            // The runtime keeps its own metadata after the first direct read.
+            string[] expected = Enum.GetNames(type);
+            Assert.That(Enum.GetValues(type).Length, Is.EqualTo(LargeCount + 1));
+
+            long start = GC.GetAllocatedBytesForCurrentThread();
+            ReadOnlySpan<string> names = default;
+            bool found = !useTry || EnumValues.TryGetNames(type, out names);
+            if (!useTry)
+            {
+                names = EnumValues.GetNames(type);
+            }
+            long namesOnly = GC.GetAllocatedBytesForCurrentThread() - start;
+
+            start = GC.GetAllocatedBytesForCurrentThread();
+            bool first = EnumValues.TryParse(type, "K7".AsSpan(), false, out object parsed);
+            long firstParse = GC.GetAllocatedBytesForCurrentThread() - start;
+
+            start = GC.GetAllocatedBytesForCurrentThread();
+            bool second = EnumValues.TryParse(type, "K7".AsSpan(), false, out object again);
+            bool stable = names == EnumValues.GetNames(type);
+            long warm = GC.GetAllocatedBytesForCurrentThread() - start;
+
+            Assert.That(found && first && second && stable, Is.True);
+            CollectionAssert.AreEqual(expected, names.ToArray());
+            Assert.That(again, Is.SameAs(parsed));
+            Assert.That(parsed, Is.EqualTo(Enum.Parse(type, "K7")));
+            Assert.That(namesOnly, Is.LessThan(LargeCount * BoxBytes));
+            Assert.That(firstParse, Is.GreaterThan(LargeCount * BoxBytes));
+            Assert.That(warm, Is.Zero);
         }
     }
 }
