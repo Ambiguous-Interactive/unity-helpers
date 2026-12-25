@@ -76,15 +76,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
 
-            guids.Clear();
             if (types == null)
             {
+                guids.Clear();
                 return false;
             }
 
-            CacheScriptsNamedAfter(types, searchFolders);
+            // The caller may pass the keys of the dictionary that is about to be cleared.
+            List<Type> requested = new(types);
+            guids.Clear();
+            CacheScriptsNamedAfter(requested, searchFolders);
             bool complete = true;
-            foreach (Type type in types.AsValueEnumerableRequired())
+            foreach (Type type in requested)
             {
                 if (TryGetScriptGuid(type, out string guid))
                 {

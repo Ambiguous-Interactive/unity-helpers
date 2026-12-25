@@ -146,6 +146,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         [Test]
+        public void TheKeysOfTheResultCanBeResolvedAgain()
+        {
+            Dictionary<Type, string> guids = new() { [typeof(MonoScriptIndex)] = "stale" };
+
+            Assert.That(MonoScriptIndex.TryGetScriptGuids(guids.Keys, null, guids), Is.True);
+
+            Assert.That(
+                MonoScriptIndex.TryGetScriptGuid(typeof(MonoScriptIndex), out string expected),
+                Is.True
+            );
+            CollectionAssert.AreEqual(
+                new Dictionary<Type, string> { [typeof(MonoScriptIndex)] = expected },
+                guids
+            );
+        }
+
+        [Test]
         public void InvalidArgumentsFailWithoutAStaleResult()
         {
             Dictionary<Type, string> guids = new() { [typeof(string)] = "stale" };
