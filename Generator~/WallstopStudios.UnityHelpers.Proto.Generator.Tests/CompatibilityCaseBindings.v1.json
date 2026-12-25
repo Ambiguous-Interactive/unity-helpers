@@ -6793,6 +6793,7 @@
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.ASubtypeEncodesTheSameUnderItsOwnDeclaredTypeAsUnderItsBase",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.AValueTupleShapeEncodesAsTheOracleEncodesIt",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.ArraysBehindAPrivateConstructorInteroperateInBothDirections",
+            "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.CollectionLayoutsFromBeforeVersionThreeFourInteroperateInBothDirections",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.EveryRangeClosureEncodesAsTheOracleEncodesIt",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.ReadonlySurrogatedMembersEncodeAsTheOracleEncodesThem",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.TheGeneratorFamilyEncodesAsTheOracleEncodesIt"
@@ -6817,6 +6818,7 @@
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.ASubtypeEncodesTheSameUnderItsOwnDeclaredTypeAsUnderItsBase",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.AValueTupleShapeEncodesAsTheOracleEncodesIt",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.ArraysBehindAPrivateConstructorInteroperateInBothDirections",
+            "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.CollectionLayoutsFromBeforeVersionThreeFourInteroperateInBothDirections",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.EveryRangeClosureEncodesAsTheOracleEncodesIt",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.ReadonlySurrogatedMembersEncodeAsTheOracleEncodesThem",
             "WallstopStudios.UnityHelpers.Proto.Generator.Tests.PackageContractShapeTests.TheGeneratorFamilyEncodesAsTheOracleEncodesIt"

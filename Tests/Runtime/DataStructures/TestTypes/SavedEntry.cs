@@ -22,25 +22,25 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         [ProtoMember(1)]
 #endif
         [WProtoMember(1)]
-        public string Name;
+        public string name;
 
         /// <summary>Data that equality and ordering ignore.</summary>
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(2)]
 #endif
         [WProtoMember(2)]
-        public int Revision;
+        public int revision;
 
         /// <summary>Creates an entry.</summary>
         public static SavedEntry Create(string name, int revision)
         {
-            return new SavedEntry { Name = name, Revision = revision };
+            return new SavedEntry { name = name, revision = revision };
         }
 
         /// <inheritdoc />
         public bool Equals(SavedEntry other)
         {
-            return other != null && string.Equals(Name, other.Name, StringComparison.Ordinal);
+            return other != null && string.Equals(name, other.name, StringComparison.Ordinal);
         }
 
         /// <inheritdoc />
@@ -52,19 +52,19 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         /// <inheritdoc />
         public override int GetHashCode()
         {
-            return Name == null ? 0 : StringComparer.Ordinal.GetHashCode(Name);
+            return name == null ? 0 : StringComparer.Ordinal.GetHashCode(name);
         }
 
         /// <inheritdoc />
         public int CompareTo(SavedEntry other)
         {
-            return other == null ? 1 : string.CompareOrdinal(Name, other.Name);
+            return other == null ? 1 : string.CompareOrdinal(name, other.name);
         }
 
         /// <inheritdoc />
         public override string ToString()
         {
-            return $"{Name}#{Revision}";
+            return $"{name}#{revision}";
         }
     }
 }

@@ -365,8 +365,8 @@ metadata and is not trimmed or treated as human-facing reason text. Legacy binar
 preserves a stored reason rather than rewriting historical diagnostic content.
 
 Every `Deserialize` method and `Serializer.Serialize` report a failure as a
-`SerializationFailureException`, with the original exception in `InnerException`. These methods can
-also pass on the original exception:
+`SerializationFailureException`. `InnerException` holds the original exception when there is one; a
+null input, for example, has none. These methods can also pass on the original exception:
 
 - The direct writers `JsonSerialize`, `JsonSerializeFast`, `JsonStringify`, `ProtoSerialize` and
   `BinarySerialize`, for a value that the underlying library or your own callback refuses.

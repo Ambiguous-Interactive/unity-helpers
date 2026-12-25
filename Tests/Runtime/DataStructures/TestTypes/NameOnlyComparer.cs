@@ -17,14 +17,14 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         /// <inheritdoc />
         public bool Equals(SavedEntry left, SavedEntry right)
         {
-            return string.Equals(left.Name, right.Name, StringComparison.Ordinal);
+            return string.Equals(left.name, right.name, StringComparison.Ordinal);
         }
 
         /// <inheritdoc />
         public int GetHashCode(SavedEntry entry)
         {
             ++HashCount;
-            return StringComparer.Ordinal.GetHashCode(entry.Name);
+            return StringComparer.Ordinal.GetHashCode(entry.name);
         }
     }
 }

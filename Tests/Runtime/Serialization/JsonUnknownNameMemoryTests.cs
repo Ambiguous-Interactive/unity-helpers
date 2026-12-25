@@ -1,10 +1,10 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
-// Unity 6000.5 and newer use the editor's own System.Text.Json, which this package cannot update.
-#if !UNITY_6000_5_OR_NEWER
 namespace WallstopStudios.UnityHelpers.Tests.Serialization
 {
+    // Unity 6000.5 and newer use the editor's own System.Text.Json, which this package cannot update.
+#if !UNITY_6000_5_OR_NEWER
     using System;
     using System.Text;
     using NUnit.Framework;
@@ -54,5 +54,5 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             public int Level { get; set; }
         }
     }
-}
 #endif
+}

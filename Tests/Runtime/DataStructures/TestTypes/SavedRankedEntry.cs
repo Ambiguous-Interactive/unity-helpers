@@ -24,25 +24,25 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         [ProtoMember(1)]
 #endif
         [WProtoMember(1)]
-        public string Name;
+        public string name;
 
         /// <summary>The identity used by ordering alone.</summary>
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(2)]
 #endif
         [WProtoMember(2)]
-        public int Rank;
+        public int rank;
 
         /// <summary>Creates an entry.</summary>
         public static SavedRankedEntry Create(string name, int rank)
         {
-            return new SavedRankedEntry { Name = name, Rank = rank };
+            return new SavedRankedEntry { name = name, rank = rank };
         }
 
         /// <inheritdoc />
         public bool Equals(SavedRankedEntry other)
         {
-            return other != null && string.Equals(Name, other.Name, StringComparison.Ordinal);
+            return other != null && string.Equals(name, other.name, StringComparison.Ordinal);
         }
 
         /// <inheritdoc />
@@ -54,19 +54,19 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         /// <inheritdoc />
         public override int GetHashCode()
         {
-            return Name == null ? 0 : StringComparer.Ordinal.GetHashCode(Name);
+            return name == null ? 0 : StringComparer.Ordinal.GetHashCode(name);
         }
 
         /// <inheritdoc />
         public int CompareTo(SavedRankedEntry other)
         {
-            return other == null ? 1 : Rank.CompareTo(other.Rank);
+            return other == null ? 1 : rank.CompareTo(other.rank);
         }
 
         /// <inheritdoc />
         public override string ToString()
         {
-            return $"{Name}@{Rank}";
+            return $"{name}@{rank}";
         }
     }
 }

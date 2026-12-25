@@ -3406,7 +3406,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                         continue;
                     }
 
-                    if (options != null && options.IgnoreReadOnlyProperties && !property.CanWrite)
+                    if (
+                        options is { IgnoreReadOnlyProperties: true }
+                        && !property.CanWrite
+                        && !IsReflectionLightMemberAlwaysWritten(property)
+                    )
                     {
                         continue;
                     }
@@ -3449,50 +3453,50 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     );
                 }
 
-                // STJ only walks fields when IncludeFields is set; the default Normal/Pretty options do.
-                if (options is { IncludeFields: true })
+                // STJ writes a field when IncludeFields is set or the field has [JsonInclude].
+                bool includeFields = options is { IncludeFields: true };
+                FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
+                foreach (FieldInfo field in fields)
                 {
-                    FieldInfo[] fields = type.GetFields(
-                        BindingFlags.Public | BindingFlags.Instance
-                    );
-                    foreach (FieldInfo field in fields)
+                    if (!includeFields && !field.IsDefined(typeof(JsonIncludeAttribute), false))
                     {
-                        if (options.IgnoreReadOnlyFields && field.IsInitOnly)
-                        {
-                            continue;
-                        }
-
-                        if (!TryGetReflectionLightMemberName(field, out string fieldName))
-                        {
-                            continue;
-                        }
-
-                        object fieldValue;
-                        try
-                        {
-                            fieldValue = field.GetValue(value);
-                        }
-                        catch
-                        {
-                            continue;
-                        }
-
-                        if (
-                            ShouldSkipReflectionLightMember(
-                                field,
-                                fieldValue,
-                                field.FieldType,
-                                options
-                            )
-                        )
-                        {
-                            continue;
-                        }
-
-                        string name = ApplyNamingPolicy(fieldName, options);
-                        writer.WritePropertyName(name);
-                        WriteValueAotSafe(writer, fieldValue, field.FieldType, options, visited);
+                        continue;
                     }
+
+                    if (
+                        options is { IgnoreReadOnlyFields: true }
+                        && field.IsInitOnly
+                        && !IsReflectionLightMemberAlwaysWritten(field)
+                    )
+                    {
+                        continue;
+                    }
+
+                    if (!TryGetReflectionLightMemberName(field, out string fieldName))
+                    {
+                        continue;
+                    }
+
+                    object fieldValue;
+                    try
+                    {
+                        fieldValue = field.GetValue(value);
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (
+                        ShouldSkipReflectionLightMember(field, fieldValue, field.FieldType, options)
+                    )
+                    {
+                        continue;
+                    }
+
+                    string name = ApplyNamingPolicy(fieldName, options);
+                    writer.WritePropertyName(name);
+                    WriteValueAotSafe(writer, fieldValue, field.FieldType, options, visited);
                 }
 
                 writer.WriteEndObject();
@@ -3504,6 +3508,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     visited.Remove(value);
                 }
             }
+        }
+
+        // STJ writes a read-only member with this annotation in every mode.
+        private static bool IsReflectionLightMemberAlwaysWritten(MemberInfo member)
+        {
+            return member.GetCustomAttribute<JsonIgnoreAttribute>()
+                is { Condition: JsonIgnoreCondition.Never };
         }
 
         private static bool TryGetReflectionLightMemberName(
@@ -3553,7 +3564,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
             catch { }
 
-            if (ignore != null && ignore.Condition != JsonIgnoreCondition.Never)
+            if (ignore != null)
             {
                 // [JsonIgnore(Condition = Always)] is already filtered out before the value is read.
                 condition = ignore.Condition;

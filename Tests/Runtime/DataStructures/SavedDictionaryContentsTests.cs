@@ -196,7 +196,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             quests[SavedEntry.Create("dragon", 9)] = 5;
 
             quests.OnBeforeSerialize();
-            Assert.AreEqual(9, quests.SerializedKeys[0].Revision);
+            Assert.AreEqual(9, quests.SerializedKeys[0].revision);
             Assert.AreEqual(5, quests.SerializedValues[0]);
         }
 
@@ -212,7 +212,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             quests[SavedEntry.Create("dragon", 9)] = 5;
 
             quests.OnBeforeSerialize();
-            Assert.AreEqual(9, quests.SerializedKeys[0].Revision);
+            Assert.AreEqual(9, quests.SerializedKeys[0].revision);
             Assert.AreEqual(5, quests.SerializedValues[0]);
         }
 
@@ -303,7 +303,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 dictionary => dictionary.SerializedKeys,
                 dictionary => dictionary.SerializedValues,
                 SavedEntry.Create,
-                entry => entry.Name,
+                entry => entry.name,
                 StringComparison.Ordinal,
                 tracksAdditions: true
             );
@@ -318,7 +318,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 dictionary => dictionary.SerializedKeys,
                 dictionary => dictionary.SerializedValues,
                 SavedEntry.Create,
-                entry => entry.Name,
+                entry => entry.name,
                 StringComparison.Ordinal,
                 tracksAdditions: false
             );

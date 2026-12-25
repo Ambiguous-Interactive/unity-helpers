@@ -75,7 +75,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
 
         private static int IdOf(SavedEntry entry)
         {
-            return int.Parse(entry.Name);
+            return int.Parse(entry.name);
         }
 
         private static object Create(SavedCollectionKind kind, int savedCount)

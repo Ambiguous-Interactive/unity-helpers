@@ -705,7 +705,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             if (_preserveSerializedEntries && _items != null && !_itemsDirty)
             {
                 // Keep duplicate and null entries visible so the Inspector can report them.
-                if (!_hasDuplicatesOrNulls && !SerializedItemsAreLive())
+                if (!_hasDuplicatesOrNulls && !TryRefreshSerializedItems())
                 {
                     SyncSerializedItemsPreservingOrder();
                 }
@@ -944,22 +944,38 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         }
 
         /// <summary>
-        /// Confirms that serialized items without duplicates still match the set.
+        /// Replaces serialized items without duplicates by the equal items that are in the set now.
         /// </summary>
-        private bool SerializedItemsAreLive()
+        /// <returns><c>false</c> when the items differ, or the set cannot return its own item.</returns>
+        private bool TryRefreshSerializedItems()
         {
-            if (_items.Length != _set.Count)
+            HashSet<T> hashSet = _set as HashSet<T>;
+            SortedSet<T> sortedSet = _set as SortedSet<T>;
+            if ((hashSet == null && sortedSet == null) || _items.Length != _set.Count)
             {
                 return false;
             }
 
-            foreach (T item in _items)
+            for (int index = 0; index < _items.Length; ++index)
             {
+                T item = _items[index];
                 // The full comparison finds null without the comparer, which may refuse it.
-                if (SavedEntryOrder.IsNull(item) || !_set.Contains(item))
+                if (SavedEntryOrder.IsNull(item))
                 {
                     return false;
                 }
+
+                T live;
+                bool found =
+                    hashSet != null
+                        ? hashSet.TryGetValue(item, out live)
+                        : sortedSet.TryGetValue(item, out live);
+                if (!found)
+                {
+                    return false;
+                }
+
+                _items[index] = live;
             }
 
             return true;

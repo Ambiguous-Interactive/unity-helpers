@@ -49,6 +49,18 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             ).SetName("{m}.SymmetricExceptWith");
         }
 
+        private static void VerifyStorageReplacement<TStorage>(TStorage storage)
+            where TStorage : ISet<SavedEntry>, new()
+        {
+            storage.Add(SavedEntry.Create("dragon", 1));
+            SharedStorageSet<TStorage> quests = new(storage);
+            quests.OnBeforeSerialize();
+            storage.Clear();
+            storage.Add(SavedEntry.Create("dragon", 9));
+            quests.OnBeforeSerialize();
+            Assert.AreEqual(9, quests.SerializedItems[0].revision);
+        }
+
         private static void RunSequences<TSet, TStorage, T>(
             Func<TSet> create,
             Func<TStorage> createReference,
@@ -290,13 +302,20 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                         quests
                     )
                     .ToPersistedOrderArray()[0]
-                    .Revision
+                    .revision
             );
             quests.OnAfterDeserialize();
             foreach (SavedEntry quest in quests)
             {
-                Assert.AreEqual(9, quest.Revision);
+                Assert.AreEqual(9, quest.revision);
             }
+        }
+
+        [Test]
+        public void SetSavesAReplacementThatWasMadeInItsStorage()
+        {
+            VerifyStorageReplacement(new HashSet<SavedEntry>());
+            VerifyStorageReplacement(new SortedSet<SavedEntry>());
         }
 
         [Test]
@@ -317,8 +336,8 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             >(scores)
                 .ToPersistedOrderArray();
             Assert.AreEqual(2, saved.Length);
-            Assert.AreEqual(1, saved[0].Rank);
-            Assert.AreEqual(2, saved[1].Rank);
+            Assert.AreEqual(1, saved[0].rank);
+            Assert.AreEqual(2, saved[1].rank);
         }
 
         [Test]
@@ -334,7 +353,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
 
             scores.OnBeforeSerialize();
             Assert.AreEqual(1, scores.SerializedItems.Length);
-            Assert.AreEqual("grace", scores.SerializedItems[0].Name);
+            Assert.AreEqual("grace", scores.SerializedItems[0].name);
         }
 
         [Test]
@@ -377,7 +396,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 () => new SerializableHashSet<SavedEntry>(),
                 () => new HashSet<SavedEntry>(),
                 SavedEntry.Create,
-                entry => entry.Name,
+                entry => entry.name,
                 StringComparison.Ordinal,
                 manyNames ? ManyNames : Names,
                 manyNames ? 40 : SequenceCount
@@ -392,7 +411,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 () => new SerializableSortedSet<SavedEntry>(),
                 () => new SortedSet<SavedEntry>(),
                 SavedEntry.Create,
-                entry => entry.Name,
+                entry => entry.name,
                 StringComparison.Ordinal,
                 manyNames ? ManyNames : Names,
                 manyNames ? 40 : SequenceCount
@@ -464,6 +483,14 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             save();
             save();
             Assert.AreEqual(0, ThreadAllocationCounter.MinimumAllocatedBytes(save));
+        }
+
+        /* Lets its owner change the storage without a call to the set. */
+        private sealed class SharedStorageSet<TStorage> : SerializableSetBase<SavedEntry, TStorage>
+            where TStorage : ISet<SavedEntry>, new()
+        {
+            public SharedStorageSet(TStorage storage)
+                : base(storage) { }
         }
     }
 }

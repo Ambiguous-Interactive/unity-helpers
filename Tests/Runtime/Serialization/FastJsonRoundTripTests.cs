@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using System;
     using System.Collections.Generic;
     using System.Text;
+    using System.Text.Json.Serialization;
     using NUnit.Framework;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
@@ -163,6 +164,37 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
             Assert.AreEqual(default(Line2D), Serializer.JsonDeserializeFast<Line2D>(empty));
             Assert.AreEqual(0f, Serializer.JsonDeserializeFast<Attribute>(empty).BaseValue);
+        }
+
+        [Test]
+        public void MarkedMembersAreSavedWithoutAParameterlessConstructor()
+        {
+            string json = Encoding.UTF8.GetString(
+                Serializer.JsonSerializeFast(new Checkpoint(level: 3, seed: 7))
+            );
+            Assert.AreEqual("{\"Level\":3,\"seed\":7}", json);
+        }
+
+        /* An IL2CPP player writes such a class with the package's own writer. */
+        private sealed class Checkpoint
+        {
+            [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+            public int Level { get; }
+
+            public int NextLevel => Level + 1;
+
+            [JsonInclude]
+            public readonly int seed;
+
+            public readonly int bonus;
+
+            [JsonConstructor]
+            public Checkpoint(int level, int seed)
+            {
+                Level = level;
+                this.seed = seed;
+                bonus = level * seed;
+            }
         }
     }
 }
