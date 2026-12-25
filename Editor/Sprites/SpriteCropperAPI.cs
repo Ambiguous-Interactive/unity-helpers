@@ -22,7 +22,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     {
         private const string CroppedPrefix = "Cropped_";
         private const string OutputSourceKeyPrefix = "WallstopStudios.UnityHelpers.SpriteCropper:";
-        private const char OutputSourceSeparator = '|';
+        private const char OutputSourceSeparator = '\n';
 
         private static readonly string[] ImageFileExtensions =
         {
@@ -621,6 +621,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             OutputSourceKey(outputPath),
                             AssetDatabase.AssetPathToGUID(assetPath)
                                 + OutputSourceSeparator
+                                + assetPath
+                                + OutputSourceSeparator
                                 + outputPath
                         );
                     }
@@ -746,38 +748,46 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         }
 
         /* Two sprites with one file name share an output path in an output folder. Paths that differ only in
-           case count as the same path, because they are one file on Windows and macOS. */
+           case count as the same path, because they are one file on Windows and macOS. A source that was deleted
+           and added again has a new GUID, so its path identifies it unless the recorded sprite moved away. */
         private static bool TryGetOtherOutputSource(
             string outputPath,
             string sourcePath,
             out string otherSource
         )
         {
-            string record = SessionState.GetString(OutputSourceKey(outputPath), string.Empty);
-            int separator = record.IndexOf(OutputSourceSeparator);
-            if (separator <= 0)
-            {
-                otherSource = null;
-                return false;
-            }
-
-            string recordedSource = record.Substring(0, separator);
+            string[] record = SessionState
+                .GetString(OutputSourceKey(outputPath), string.Empty)
+                .Split(OutputSourceSeparator);
             if (
-                string.Equals(
-                    recordedSource,
+                record.Length != 3
+                || string.Equals(
+                    record[0],
                     AssetDatabase.AssetPathToGUID(sourcePath),
                     StringComparison.Ordinal
-                ) || !File.Exists(ToFullPath(record.Substring(separator + 1)))
+                )
+                || !File.Exists(ToFullPath(record[2]))
             )
             {
                 otherSource = null;
                 return false;
             }
 
-            string recordedPath = AssetDatabase.GUIDToAssetPath(recordedSource);
-            otherSource = string.IsNullOrWhiteSpace(recordedPath)
-                ? "a deleted sprite"
-                : recordedPath;
+            string currentPath = AssetDatabase.GUIDToAssetPath(record[0]);
+            bool stillExists =
+                !string.IsNullOrWhiteSpace(currentPath) && File.Exists(ToFullPath(currentPath));
+            if (
+                string.Equals(record[1], sourcePath, StringComparison.Ordinal)
+                && (
+                    !stillExists || string.Equals(currentPath, sourcePath, StringComparison.Ordinal)
+                )
+            )
+            {
+                otherSource = null;
+                return false;
+            }
+
+            otherSource = stillExists ? currentPath : "a deleted sprite";
             return true;
         }
 

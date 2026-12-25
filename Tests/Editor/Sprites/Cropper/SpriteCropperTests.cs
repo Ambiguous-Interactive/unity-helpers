@@ -679,9 +679,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void SourceDeletedAndAddedAgainIsCroppedAgain()
+        {
+            string root = $"{Root}/{nameof(SourceDeletedAndAddedAgainIsCroppedAgain)}";
+            string outputFolder = $"{root}/Out";
+            string source = $"{root}/A/Hero.png";
+            string moved = $"{root}/B/Hero.png";
+            EnsureFolder(outputFolder);
+            EnsureFolder($"{root}/B");
+            WriteSprite(source, 2);
+            AssertCropWidth(12, CropInto(source, outputFolder));
+
+            Assert.IsTrue(AssetDatabase.DeleteAsset(source));
+            WriteSprite(source, 5);
+            AssertCropWidth(6, CropInto(source, outputFolder));
+
+            Assert.AreEqual(string.Empty, AssetDatabase.MoveAsset(source, moved));
+            TrackAssetPath(moved);
+            WriteSprite(source, 3);
+            SpriteCropperAPI.CropResult replaced = CropInto(source, outputFolder);
+            Assert.That(replaced.Status, Is.EqualTo(SpriteCropperAPI.CropStatus.FatalError));
+            Assert.That(replaced.Error, Does.Contain(source).And.Contain(moved));
+            AssertCropWidth(6, CropInto(moved, outputFolder));
+        }
+
+        [Test]
         public void ReplacementMapLeavesOutSourcesThatCouldShareACrop()
         {
-            string root = $"{Root}/{nameof(ReplacementMapLeavesOutSourcesThatCouldShareACrop)}";
+            // The editor session remembers crops by path, so a second run needs a new folder.
+            string root = $"{Root}/{System.Guid.NewGuid():N}";
             string outputFolder = $"{root}/Out";
             string first = $"{root}/A/Hero.png";
             string second = $"{root}/B/Hero.png";
@@ -748,6 +774,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Texture2D output = AssetDatabase.LoadAssetAtPath<Texture2D>(outputPath);
             Assert.IsTrue(output != null);
             Assert.That(output.width, Is.EqualTo(12));
+        }
+
+        private void AssertCropWidth(int expected, SpriteCropperAPI.CropResult result)
+        {
+            Assert.That(
+                result.Status,
+                Is.EqualTo(SpriteCropperAPI.CropStatus.Success),
+                result.Error
+            );
+            TrackAssetPath(result.OutputPath);
+            Texture2D output = AssetDatabase.LoadAssetAtPath<Texture2D>(result.OutputPath);
+            Assert.IsTrue(output != null);
+            Assert.That(output.width, Is.EqualTo(expected));
         }
 
         private void WriteRefusedFile(string path)
