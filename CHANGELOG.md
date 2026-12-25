@@ -11,7 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `LevenshteinDistance` overloads that ignore case and accept `ReadOnlySpan<char>`, so a search can compare words without creating strings ([#1603](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1603)).
+- Add `WallMath.TrySelectByte` to read the byte at a chosen rank from a 256-entry histogram, such as the lower or upper middle value ([#1638](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1638)).
 - Add `DurableFile.TryMoveGroupForRecovery` to set a save and its journals aside, even when the save is missing ([guide](./docs/features/utilities/helper-utilities.md#durable-writes-for-player-data), [#1623](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1623)).
+- Add `StartUnscaledPeriodicJob` for menus and other periodic work that must keep its interval while the game is paused or in slow motion ([#1655](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1655)).
 - Add a measured comparison of relational assignment and direct component lookup to the [relational components guide](./docs/features/relational-components/relational-components.md#assignment-throughput) ([#1456](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1456)).
 - Add a `DurableFile.TryReadAllBytes` overload that accepts your own `ArrayPool<byte>` so you can reuse large save buffers and limit how much memory the pool retains ([#1620](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1620)).
 - Add cached names in value or declaration order and optional parsing of numbers, padded names and flag lists for enum types known at runtime ([#1600](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1600), [#1601](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1601)).
@@ -20,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `MonoScriptIndex.TryGetScriptGuids` to find the script GUIDs of many types at once without loading every script in the project ([#1627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1627)).
 - Add `BendableLine.SetEndImmediate()` to move the endpoint at once while the line draws or retracts, without changing the draw animation ([#1624](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1624)).
 - Add `BendableLine.ReleaseResources()` to free the mesh and material of edit-mode previews and lines that were never active ([#1630](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1630)).
+- Add `TryGetDeclaredDisplayName` to read the label of a declared enum value and return `false` for undeclared numbers and flag combinations ([#1648](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1648)).
+- Add `GetDistinctFlags` to visit each declared flag value in a mask once when several enum members share a value ([#1649](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1649)).
 
 ### Fixed
 
@@ -38,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reduce the memory allocated by `EnumValues.GetNames` and `TryGetNames` for callers that only read names ([#1656](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1656)).
+- Stop allocating on repeated `ToCachedName` calls for flag combinations of enums that use at most eight distinct bits, even when the bits are far apart ([#1640](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1640)).
+- Reduce the memory allocated by the first `ToCachedName` call on an enum with a wide range of values, most of all when members share a value ([#1654](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1654)).
 - Show the first declared label in `ToDisplayName` when enum members share a value, or the first declared name if none has a label. The choice used to depend on the range of the values, so some text can change ([#1647](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1647)).
 - Avoid extra startup work on Unity Mono when `[WEnumHelpers]` already generated the enum's names and labels ([#1650](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1650)).
 - Reduce allocations when a new `BendableLine` is drawn or a line changes its segment count ([#1625](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1625)).

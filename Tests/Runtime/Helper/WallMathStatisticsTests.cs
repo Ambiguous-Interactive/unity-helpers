@@ -703,6 +703,125 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             );
         }
 
+        [TestCase(0L, (byte)10)]
+        [TestCase(1L, (byte)20)]
+        public void ByteRankReturnsARealSampleOfAPair(long rank, byte expected)
+        {
+            int[] counts = new int[256];
+            counts[10] = 1;
+            counts[20] = 1;
+            Assert.IsTrue(WallMath.TrySelectByte(counts, rank, out byte value));
+            Assert.AreEqual(expected, value);
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(257)]
+        [TestCase(4000)]
+        public void EveryByteRankMatchesASortedCopy(int count)
+        {
+            byte[] sorted = new byte[count];
+            System.Random random = new(4021);
+            random.NextBytes(sorted);
+            // Three histograms in one array: only the middle one describes these samples.
+            int[] counts = new int[256 * 3];
+            for (int index = 0; index < 256; ++index)
+            {
+                counts[index] = 1;
+                counts[512 + index] = 1;
+            }
+            foreach (byte sample in sorted)
+            {
+                ++counts[256 + sample];
+            }
+            int[] original = (int[])counts.Clone();
+            Array.Sort(sorted);
+
+            ReadOnlySpan<int> histogram = counts.AsSpan(256, 256);
+            for (int rank = 0; rank < count; ++rank)
+            {
+                Assert.IsTrue(WallMath.TrySelectByte(histogram, rank, out byte value));
+                Assert.AreEqual(sorted[rank], value, $"rank {rank}");
+            }
+            Assert.IsFalse(WallMath.TrySelectByte(histogram, count, out byte outside));
+            Assert.AreEqual(0, outside);
+            CollectionAssert.AreEqual(original, counts);
+        }
+
+        [Test]
+        public void ByteRankAcceptsAPopulationLargerThanAnInt()
+        {
+            int[] counts = new int[256];
+            Array.Fill(counts, int.MaxValue);
+            long population = 256L * int.MaxValue;
+
+            Assert.IsTrue(WallMath.TrySelectByte(counts, int.MaxValue - 1L, out byte lastOfFirst));
+            Assert.AreEqual(0, lastOfFirst);
+            Assert.IsTrue(WallMath.TrySelectByte(counts, int.MaxValue, out byte firstOfSecond));
+            Assert.AreEqual(1, firstOfSecond);
+            Assert.IsTrue(WallMath.TrySelectByte(counts, population - 1, out byte last));
+            Assert.AreEqual(255, last);
+            Assert.IsFalse(WallMath.TrySelectByte(counts, population, out byte outside));
+            Assert.AreEqual(0, outside);
+        }
+
+        [TestCase(0)]
+        [TestCase(100)]
+        [TestCase(200)]
+        public void ByteRankRefusesANegativeCountInAnyBin(int negativeBin)
+        {
+            int[] counts = new int[256];
+            counts[100] = 5;
+            Assert.IsTrue(WallMath.TrySelectByte(counts, 0, out byte control));
+            Assert.AreEqual(100, control);
+
+            counts[negativeBin] = -1;
+            Assert.IsFalse(WallMath.TrySelectByte(counts, 0, out byte value));
+            Assert.AreEqual(0, value);
+        }
+
+        [TestCase(0)]
+        [TestCase(255)]
+        [TestCase(257)]
+        public void ByteRankRefusesAnythingButOneCountPerByte(int length)
+        {
+            int[] counts = new int[length];
+            Array.Fill(counts, 1);
+            Assert.IsFalse(WallMath.TrySelectByte(counts, 0, out byte value));
+            Assert.AreEqual(0, value);
+        }
+
+        [Test]
+        public void ByteRankRefusesAMissingHistogramAndAnUnusableRank()
+        {
+            Assert.IsFalse(WallMath.TrySelectByte(null, 0, out _));
+            Assert.IsFalse(WallMath.TrySelectByte(new int[256], 0, out _), "empty population");
+
+            int[] counts = new int[256];
+            counts[7] = 3;
+            Assert.IsFalse(WallMath.TrySelectByte(counts, -1, out _));
+            Assert.IsFalse(WallMath.TrySelectByte(counts, long.MinValue, out _));
+            Assert.IsFalse(WallMath.TrySelectByte(counts, long.MaxValue, out _));
+            Assert.IsTrue(WallMath.TrySelectByte(counts, 2, out byte value));
+            Assert.AreEqual(7, value);
+        }
+
+        [Test]
+        public void ByteRankDoesNotAllocate()
+        {
+            AllocationProbe.IgnoreWhenUnmeasurable();
+            int[] counts = new int[512];
+            counts[300] = 9;
+            WallMath.TrySelectByte(counts.AsSpan(256, 256), 4, out _);
+            Assert.That(
+                () =>
+                {
+                    WallMath.TrySelectByte(counts.AsSpan(256, 256), 4, out _);
+                },
+                UnityIs.Not.AllocatingGCMemory()
+            );
+        }
+
         [TestCaseSource(nameof(ChiSquareReferenceCases))]
         public void ChiSquareSurvivalMatchesIndependentReference(
             double statistic,

@@ -67,7 +67,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             MonoScript script = MonoScript.FromMonoBehaviour(component);
             string scriptGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(script));
             Assert.IsNotEmpty(scriptGuid);
-            ReplaceInFile(BasePath, scriptGuid, "ffffffffffffffffffffffffffffffff");
+            string[] variants = File.Exists(VariantPath)
+                ? new[] { VariantPath }
+                : Array.Empty<string>();
+            ReplaceInFile(BasePath, scriptGuid, "ffffffffffffffffffffffffffffffff", variants);
         }
 
         private static GameObject Instantiate(string path)
@@ -452,6 +455,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             GameObject variant = PrefabUtility.SaveAsPrefabAsset(instance, variantPath);
             TrackAssetPath(variantPath);
             Assert.AreEqual(PrefabAssetType.Variant, PrefabUtility.GetPrefabAssetType(variant));
+            UnityEngine.Object.DestroyImmediate(instance); // UNH-SUPPRESS: A later base import must not update it.
         }
     }
 #endif

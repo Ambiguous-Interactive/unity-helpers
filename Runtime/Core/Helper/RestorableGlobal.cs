@@ -63,6 +63,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// class of surprise this type exists to remove.
     /// </para>
     /// <para>
+    /// <b>The values must keep their contents.</b> The owner stores what the getter returned and the
+    /// value you borrowed with, and uses both later. A read-only wrapper over live storage is not a
+    /// copy: when the setter clears that storage, the value to restore is lost. For a collection,
+    /// return a copy from the getter and pass a comparer that compares contents. Without that
+    /// comparer, two equal copies look like a write by someone else when an older borrow is released
+    /// first, and the global ends at the older borrow's value.
+    /// </para>
+    /// <para>
     /// <b>Nothing here throws.</b> Disposing a <c>default</c> scope, disposing twice, disposing
     /// after <see cref="ReleaseAll"/>, and a getter or setter that throws are all handled: the
     /// failure is logged and the bookkeeping stays consistent. <see cref="Scope.Dispose"/> in
@@ -74,7 +82,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// ever reached: <see cref="Scope"/> is a <c>readonly struct</c> and <c>using</c> over it calls
     /// <see cref="Scope.Dispose"/> directly rather than through a boxed interface. Construction
     /// allocates the owner and its table. The delegates are supplied once, at construction, rather
-    /// than per borrow.
+    /// than per borrow. A getter that copies a collection allocates that copy on every borrow.
     /// </para>
     /// <para>
     /// <b>Threading.</b> Every public member is guarded by a per-instance monitor, so concurrent
@@ -145,7 +153,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// Creates an owner over the global that <paramref name="read"/> and
         /// <paramref name="write"/> address.
         /// </summary>
-        /// <param name="read">Reads the global's current value.</param>
+        /// <param name="read">
+        /// Reads the global's current value. The result must keep its contents until it is restored, so
+        /// return a copy when the global exposes a view of its own storage.
+        /// </param>
         /// <param name="write">Writes the global's value.</param>
         public RestorableGlobal(Func<T> read, Action<T> write)
             : this(read, write, null) { }
@@ -154,10 +165,14 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// Creates an owner that decides with <paramref name="comparer"/> whether a released
         /// borrow's restore value is still the one an outer borrow should inherit.
         /// </summary>
-        /// <param name="read">Reads the global's current value.</param>
+        /// <param name="read">
+        /// Reads the global's current value. The result must keep its contents until it is restored, so
+        /// return a copy when the global exposes a view of its own storage.
+        /// </param>
         /// <param name="write">Writes the global's value.</param>
         /// <param name="comparer">
         /// Compares two values of the global. Null selects <see cref="EqualityComparer{T}.Default"/>.
+        /// Compare contents when <paramref name="read"/> returns a new copy each time.
         /// </param>
         public RestorableGlobal(Func<T> read, Action<T> write, IEqualityComparer<T> comparer)
         {

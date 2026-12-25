@@ -7,18 +7,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Reflection;
+    using System.Threading;
 
     /// <summary>Provides cached names, values and parsing for an enum known by its runtime type.</summary>
     public static class EnumValues
     {
         private static readonly ConcurrentDictionary<Type, Array> Values = new();
         private static readonly Func<Type, Array> CreateValues = Enum.GetValues;
-        private static readonly ConcurrentDictionary<
-            Type,
-            (string[] Names, object[] Values)
-        > Metadata = new();
-        private static readonly Func<Type, (string[] Names, object[] Values)> CreateMetadata =
-            ReadMetadata;
+        private static readonly ConcurrentDictionary<Type, EnumMetadata> Metadata = new();
+        private static readonly Func<Type, EnumMetadata> CreateMetadata = ReadMetadata;
         private static readonly ConcurrentDictionary<Type, string[]> DeclarationNames = new();
         private static readonly Func<Type, string[]> CreateDeclarationNames = ReadDeclarationNames;
 
@@ -47,7 +44,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Gets a read-only view of the cached names in the same order as <see cref="Of"/>.</summary>
         /// <param name="enumType">The enum type to read.</param>
         /// <returns>All declared names in unsigned numeric order, including aliases.</returns>
-        /// <remarks>The view shares the cache used for parsing. Use <c>ToArray()</c> for a mutable copy.</remarks>
+        /// <remarks>The view shares the cache used for parsing. Values are not boxed until the first parse. Use <c>ToArray()</c> for a mutable copy.</remarks>
         /// <exception cref="ArgumentNullException">The type is null.</exception>
         /// <exception cref="ArgumentException">The type is not an enum.</exception>
         public static ReadOnlySpan<string> GetNames(Type enumType)
@@ -73,15 +70,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <param name="enumType">The enum type to read.</param>
         /// <param name="names">The shared read-only view, or an empty span on failure.</param>
         /// <returns>Whether both names and values can be read, even if no names are declared.</returns>
+        /// <remarks>Values are not boxed until the first parse.</remarks>
         public static bool TryGetNames(Type enumType, out ReadOnlySpan<string> names)
         {
-            bool found = TryRead(
-                enumType,
-                Metadata,
-                CreateMetadata,
-                out (string[] Names, object[] Values) cached
-            );
-            names = cached.Names;
+            bool found = TryRead(enumType, Metadata, CreateMetadata, out EnumMetadata cached);
+            names = found ? cached.Names : default;
             return found;
         }
 
@@ -337,8 +330,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return false;
                 }
 
-                (string[] names, object[] cachedValues) = Metadata.GetOrAdd(type, CreateMetadata);
-                ReadOnlySpan<object> values = cachedValues;
+                EnumMetadata metadata = Metadata.GetOrAdd(type, CreateMetadata);
+                ReadOnlySpan<string> names = metadata.Names;
+                ReadOnlySpan<object> values = GetBoxedValues(type, metadata);
                 StringComparison comparison = ignoreCase
                     ? StringComparison.OrdinalIgnoreCase
                     : StringComparison.Ordinal;
@@ -376,24 +370,63 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return false;
         }
 
-        private static (string[] Names, object[] Values) ReadMetadata(Type enumType)
+        private static EnumMetadata ReadMetadata(Type enumType)
         {
+            // Some types expose names but no values, so those must prove both before publishing.
+            Array values = CanBoxValues(enumType) ? null : Enum.GetValues(enumType);
+            string[] names = Enum.GetNames(enumType);
+            if (values != null)
+            {
+                RequireMatchingLength(names, values);
+            }
+            return new EnumMetadata(names);
+        }
+
+        private static bool CanBoxValues(Type enumType)
+        {
+            try
+            {
+                // Unity's Mono can box a value of an open generic enum whose values it cannot list.
+                return !enumType.ContainsGenericParameters
+                    && IsInRange(Enum.GetUnderlyingType(enumType), 0)
+                    && Enum.ToObject(enumType, 0) != null;
+            }
+            catch (Exception exception) when (IsUnsupportedType(exception))
+            {
+                return false;
+            }
+        }
+
+        private static object[] GetBoxedValues(Type enumType, EnumMetadata metadata)
+        {
+            object[] published = Volatile.Read(ref metadata.BoxedValues);
+            if (published != null)
+            {
+                return published;
+            }
+
             // Pair names with a private copy so a caller editing Of(type) cannot change parsing.
             Array values = Enum.GetValues(enumType);
-            string[] names = Enum.GetNames(enumType);
+            RequireMatchingLength(metadata.Names, values);
             int count = values.Length;
-            if (names.Length != count)
-            {
-                throw new InvalidOperationException(
-                    "Enum names and values have different lengths."
-                );
-            }
             object[] copy = new object[count];
             for (int index = 0; index < count; ++index)
             {
                 copy[index] = values.GetValue(index);
             }
-            return (names, copy);
+
+            // Publish only a full copy, and keep the first one so repeated parses share its boxes.
+            return Interlocked.CompareExchange(ref metadata.BoxedValues, copy, null) ?? copy;
+        }
+
+        private static void RequireMatchingLength(string[] names, Array values)
+        {
+            if (names.Length != values.Length)
+            {
+                throw new InvalidOperationException(
+                    "Enum names and values have different lengths."
+                );
+            }
         }
 
         private static bool IsInRange(Type underlying, long value)
@@ -418,6 +451,17 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     return 0 <= value;
                 default:
                     return false;
+            }
+        }
+
+        private sealed class EnumMetadata
+        {
+            public readonly string[] Names;
+            public object[] BoxedValues;
+
+            public EnumMetadata(string[] names)
+            {
+                Names = names;
             }
         }
     }

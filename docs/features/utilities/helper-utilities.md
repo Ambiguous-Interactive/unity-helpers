@@ -456,13 +456,52 @@ behaviour on an active GameObject can host work, like an ordinary Unity coroutin
 `ExecuteFunctionAfterFrame` use the same required-owner and required-action contract. Validate optional
 inputs before calling these methods, or use `TryExecuteTrackedAfterDelay` when scheduling may fail.
 
-The first tick runs during startup unless `waitBefore` or `useJitter` delays it. Jobs use scaled
-time, run at most once per frame, and start each interval after the previous callback finishes.
+The first tick runs during startup unless `waitBefore` or `useJitter` delays it. Waits use scaled time,
+so they hold while `Time.timeScale` is zero. Jobs run at most once per frame, and start each interval
+after the previous callback finishes.
 Late frames do not produce catch-up ticks. Nonpositive, NaN, and infinite intervals run once per
 frame. Startup allocates a coroutine and a callback wrapper. Scheduling and waits reuse that
 storage; callback allocations are separate. Callback failures are reported once and do not stop the job, even
 if exception formatting or the log handler fails. Keep the returned `Coroutine` to stop it early
 with `owner.StopCoroutine(job)`.
+
+**Keep a job running while the game is paused:**
+
+Use `owner.StartUnscaledPeriodicJob` with the same arguments when the work belongs to a pause menu or
+other UI. Its jitter, `waitBefore` and intervals all use `Time.unscaledTimeAsDouble`, so
+the job keeps running when other code sets `Time.timeScale` to 0. Everything else matches
+`StartPeriodicJob`, and jobs with either clock can share one host.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Extension;
+
+public sealed class PauseMenu : MonoBehaviour
+{
+    private Coroutine _refresh;
+
+    private void OnEnable()
+    {
+        _refresh = this.StartUnscaledPeriodicJob(RefreshControllerImages, 0.25f);
+    }
+
+    private void OnDisable()
+    {
+        if (_refresh != null)
+        {
+            StopCoroutine(_refresh);
+            _refresh = null;
+        }
+    }
+
+    private void RefreshControllerImages()
+    {
+        // Show images that finished loading since the last tick.
+    }
+}
+```
 
 **Run a function repeatedly with an optional randomized initial delay:**
 
@@ -1784,6 +1823,81 @@ rule is stated for any depth and any order:
 Unwinding every newer borrow along with an out-of-order older one was rejected: it takes a value away
 from a scope that is still running.
 
+**Collections need a copy and a comparer.** The owner keeps the value the getter returned and the value
+you borrowed with, and uses both later. Some globals return a view of their own storage, such as a
+`ReadOnlyArray<InputDevice>` from the Input System. A setter that clears that storage also clears the
+view, so the original value is gone. A read-only wrapper does not prevent this. Return a copy from the
+getter, and pass a comparer that compares contents:
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using System.Collections.Generic;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public static class DeviceFilter
+{
+    // Null means "no filter". An empty array means "no device".
+    private static readonly List<int> Allowed = new List<int>();
+    private static bool _filtered;
+
+    private static readonly RestorableGlobal<int[]> Filter = new RestorableGlobal<int[]>(
+        () => _filtered ? Allowed.ToArray() : null,
+        Apply,
+        new SameItems()
+    );
+
+    public static RestorableGlobal<int[]>.Scope Only(params int[] devices)
+    {
+        return Filter.Borrow(devices);
+    }
+
+    private static void Apply(int[] devices)
+    {
+        Allowed.Clear();
+        _filtered = devices != null;
+        if (_filtered)
+        {
+            Allowed.AddRange(devices);
+        }
+    }
+
+    private sealed class SameItems : IEqualityComparer<int[]>
+    {
+        public bool Equals(int[] left, int[] right)
+        {
+            if (left == null || right == null)
+            {
+                return left == right;
+            }
+
+            return left.AsSpan().SequenceEqual(right);
+        }
+
+        public int GetHashCode(int[] items)
+        {
+            return items == null ? -1 : items.Length;
+        }
+    }
+}
+```
+
+This is what a filter that starts at `1` holds after borrowing `2` and then `3`. In the last column,
+other code wrote `9` between the two borrows:
+
+| Getter    | Comparer | Newest released first | Oldest released first | `9` written, oldest released first |
+| --------- | -------- | --------------------: | --------------------: | ---------------------------------: |
+| Live view | any      |             0 (wrong) |             0 (wrong) |                          0 (wrong) |
+| Copy      | default  |                     1 |             2 (wrong) |                                  9 |
+| Copy      | contents |                     1 |                     1 |                                  9 |
+
+If the newest is released first, the filter goes back to `9` and then to `1`, because each borrow
+restores the value it found.
+
+Do not change an array after you borrow with it, and compare devices by identity, not by name. A global
+that holds one object, such as `RenderTexture.active`, needs neither a copy nor a comparer.
+
 **Nothing throws.** Disposing a `default` scope, disposing twice, disposing after `ReleaseAll()`, and
 a getter or setter that throws are all handled — the failure is logged and the bookkeeping stays
 consistent. `TryBorrow` reports whether the value actually took; `IsHeld` answers for every copy at
@@ -1791,7 +1905,8 @@ once; `Depth` is how many borrows are live.
 
 **Cost.** A borrow allocates nothing once the slot table has grown to the deepest nesting reached:
 the scope is a `readonly struct`, so `using` calls `Dispose` directly rather than through a boxed
-interface. Construction allocates the owner, its table and the two delegates, once.
+interface. Construction allocates the owner, its table and the two delegates, once. A getter that copies
+a collection allocates that copy on every borrow.
 
 **Threading.** A per-instance monitor guards the table, so concurrent borrows cannot corrupt it — and
 the getter and setter run under that monitor, which makes a borrow atomic against another thread's. A
@@ -2419,6 +2534,30 @@ stack histogram, taking O(n + 256)
 time without copying, sorting, or mutating the input. Even counts return the average of both middle
 values as a `double`. Null or empty byte input returns false and NaN. The double-span
 overload requires ascending sorted input.
+
+If you already have a histogram, `WallMath.TrySelectByte` returns the byte at a zero-based rank without
+going back to the samples. It returns a real sample, not an average, so you choose the lower or the upper
+middle value:
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public static class ChannelMedian
+{
+    // Each channel owns 256 consecutive counts in one array.
+    public static bool TryUpperMiddle(int[] counts, int channel, int pixels, out byte value)
+    {
+        ReadOnlySpan<int> histogram = counts.AsSpan(channel * 256, 256);
+        return WallMath.TrySelectByte(histogram, pixels / 2, out value);
+    }
+}
+```
+
+For the samples 10 and 20, rank 0 is 10 and rank 1 is 20, while `TryMedian` returns 15. The method returns
+false when there are not exactly 256 counts, a count is negative, or the rank is outside the population.
 
 The [raw samples](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/byte-median-20261114.csv) and
 [method](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/byte-median-20261114.json) record a .NET 9 Linux benchmark of a

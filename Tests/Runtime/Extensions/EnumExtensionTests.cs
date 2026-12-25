@@ -560,9 +560,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Assert.AreSame(first, value.ToCachedName());
         }
 
-        [TestCase(257)]
+        [Test]
+        public void CachedNameRetainsCombinationsOfFewSparseFlags()
+        {
+            WideFlags value = WideFlags.First | WideFlags.Upper;
+
+            string first = value.ToCachedName();
+
+            Assert.AreEqual(value.ToString("G"), first);
+            Assert.AreSame(first, value.ToCachedName());
+        }
+
+        [TestCase(258)]
         [TestCase(511)]
-        public void CachedNameDoesNotExtendWideFlagCombinations(int bits)
+        public void CachedNameDoesNotRetainWideFlagsWithUndeclaredBits(int bits)
         {
             WideFlags value = (WideFlags)bits;
 

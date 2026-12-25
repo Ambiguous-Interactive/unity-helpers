@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
+    using System.Collections.Generic;
     using NUnit.Framework;
     using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -350,6 +351,85 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             );
         }
 
+        [TestCase(false, false, 0, 0, 0, TestName = "CollectionView.Live.DefaultEquality")]
+        [TestCase(false, true, 0, 0, 0, TestName = "CollectionView.Live.ContentEquality")]
+        [TestCase(true, false, 1, 2, 9, TestName = "CollectionView.Copy.DefaultEquality")]
+        [TestCase(true, true, 1, 1, 9, TestName = "CollectionView.Copy.ContentEquality")]
+        public void ACollectionNeedsACopyAndAContentComparer(
+            bool copies,
+            bool comparesContents,
+            int expectedNested,
+            int expectedOlderFirst,
+            int expectedAfterOutsideWrite
+        )
+        {
+            Assert.AreEqual(expectedNested, Run(olderFirst: false, outsideWrite: false));
+            Assert.AreEqual(expectedOlderFirst, Run(olderFirst: true, outsideWrite: false));
+            Assert.AreEqual(expectedAfterOutsideWrite, Run(olderFirst: true, outsideWrite: true));
+
+            int Run(bool olderFirst, bool outsideWrite)
+            {
+                int[] storage = { 1 };
+                RestorableGlobal<ReadOnlyMemory<int>?> owner = new(
+                    () => copies ? (int[])storage.Clone() : storage,
+                    value =>
+                    {
+                        // Clears its storage before it reads the argument, as Unity's Input System does.
+                        storage[0] = 0;
+                        storage[0] = value.Value.Span[0];
+                    },
+                    comparesContents ? new SameContents() : null
+                );
+
+                RestorableGlobal<ReadOnlyMemory<int>?>.Scope older = owner.Borrow(new[] { 2 });
+                if (outsideWrite)
+                {
+                    storage[0] = 9;
+                }
+
+                RestorableGlobal<ReadOnlyMemory<int>?>.Scope newer = owner.Borrow(new[] { 3 });
+                Assert.AreEqual(3, storage[0]);
+                if (olderFirst)
+                {
+                    older.Dispose();
+                    newer.Dispose();
+                }
+                else
+                {
+                    newer.Dispose();
+                    older.Dispose();
+                }
+
+                Assert.AreEqual(0, owner.Depth);
+                return storage[0];
+            }
+        }
+
+        [Test]
+        public void ANullableCollectionKeepsNoFilterApartFromAnEmptyFilter()
+        {
+            int[] filter = null;
+            RestorableGlobal<ReadOnlyMemory<int>?> owner = new(
+                () => filter == null ? default(ReadOnlyMemory<int>?) : (int[])filter.Clone(),
+                value => filter = value?.ToArray(),
+                new SameContents()
+            );
+
+            RestorableGlobal<ReadOnlyMemory<int>?>.Scope older = owner.Borrow(new[] { 5 });
+            filter = Array.Empty<int>();
+            RestorableGlobal<ReadOnlyMemory<int>?>.Scope newer = owner.Borrow(new[] { 6 });
+            older.Dispose();
+            newer.Dispose();
+            Assert.That(filter, Is.Not.Null.And.Empty, "the outside write was an empty filter");
+
+            filter = null;
+            using (owner.Borrow(Array.Empty<int>()))
+            {
+                Assert.That(filter, Is.Not.Null.And.Empty);
+            }
+            Assert.That(filter, Is.Null, "there was no filter before the borrow");
+        }
+
         private RestorableGlobal<int> NewOwner(int initial)
         {
             _cell = initial;
@@ -378,6 +458,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             }
 
             _cell = value;
+        }
+
+        private sealed class SameContents : IEqualityComparer<ReadOnlyMemory<int>?>
+        {
+            public bool Equals(ReadOnlyMemory<int>? left, ReadOnlyMemory<int>? right)
+            {
+                if (!left.HasValue || !right.HasValue)
+                {
+                    return left.HasValue == right.HasValue;
+                }
+
+                return left.Value.Span.SequenceEqual(right.Value.Span);
+            }
+
+            public int GetHashCode(ReadOnlyMemory<int>? value)
+            {
+                return value.HasValue ? value.Value.Length : -1;
+            }
         }
     }
 }

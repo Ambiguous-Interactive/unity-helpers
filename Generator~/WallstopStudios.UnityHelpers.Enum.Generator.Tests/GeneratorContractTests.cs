@@ -171,6 +171,21 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         }
 
         [Test]
+        public void ConcreteDeclaredLookupBindsToTheGeneratedOverload()
+        {
+            const string source =
+                "namespace Fixture { using WallstopStudios.UnityHelpers.Core.Attributes; using WallstopStudios.UnityHelpers.Core.Extension; [WEnumHelpers] public enum E { None = 0, First = 1 } public static class Probe { public static bool Get(E value, out string name) { return value.TryGetDeclaredDisplayName(out name); } } }";
+            RunResult result = Run(source);
+            Assert.That(result.Errors, Is.Empty);
+            IMethodSymbol target = FindInvocationTarget(
+                result.Updated,
+                "TryGetDeclaredDisplayName"
+            );
+            Assert.That(target, Is.Not.Null);
+            Assert.That(target.ContainingType.Name, Is.EqualTo("EWEnumHelpers"));
+        }
+
+        [Test]
         public void GeneratedPublicOverloadIsUsableFromAnotherAssembly()
         {
             const string producer =
@@ -333,8 +348,9 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                     if (
                         node is not InvocationExpressionSyntax
                         || model.GetSymbolInfo(node).Symbol is not IMethodSymbol target
-                        || !target.ContainingType.Name.EndsWith(
-                            "NameCache",
+                        || !string.Equals(
+                            target.ContainingNamespace.ToDisplayString(),
+                            "WallstopStudios.UnityHelpers.Core.Extension",
                             StringComparison.Ordinal
                         )
                     )
@@ -353,7 +369,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
                     );
                 }
             }
-            Assert.That(cacheCalls, Is.InRange(1, 2));
+            Assert.That(cacheCalls, Is.InRange(1, 3));
         }
 
         [Test]

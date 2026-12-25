@@ -1411,7 +1411,18 @@ string a = "kitten";
 string b = "sitting";
 int distance = a.LevenshteinDistance(b); // 3 edits
 // Use for: fuzzy matching, spell correction, search suggestions
+
+// Ignore case without creating lower-case copies
+int sameWord = "Kitten".LevenshteinDistance("KITTEN", ignoreCase: true); // 0 edits
+
+// Compare part of a string without creating a substring
+string candidate = "Open Scene";
+int lastWord = candidate.AsSpan(5).LevenshteinDistance("scene", ignoreCase: true); // 0 edits
 ```
+
+The distance compares UTF-16 code units. `ignoreCase` compares each unit by its invariant upper-case form, so
+the result does not depend on the player's language. It does not combine letters: `ß` and `SS` are two edits
+apart. Comparisons do not allocate once the array pool is warm.
 
 **Base64 encoding:**
 
@@ -1606,6 +1617,11 @@ declared composite values are yielded exactly as declared, zero is skipped, and 
 member declares are ignored. After cache initialization, `foreach` allocates nothing; the
 enumerator exposes `Current`, `MoveNext`, `GetEnumerator()`, and value equality.
 
+When several members share a value, `GetUniqueFlags()` yields that value once per member. Use
+`flags.GetDistinctFlags()` to visit each value once, in the same order and still including declared
+composites. With `Move = 1`, `Walk = 1`, `Drop = 2` and `Both = 3`, the mask 3 yields 1, 1, 2, 3 from
+`GetUniqueFlags()` and 1, 2, 3 from `GetDistinctFlags()`.
+
 <!-- doc-sample: compiles -->
 
 ```csharp
@@ -1626,6 +1642,12 @@ AccessFlags mask = AccessFlags.Read | AccessFlags.Execute;
 foreach (AccessFlags flag in mask.GetUniqueFlags())
 {
     Console.WriteLine(flag.ToDisplayName());
+}
+
+int total = 0;
+foreach (AccessFlags flag in mask.GetDistinctFlags())
+{
+    total += (int)flag; // An alias never adds its value twice.
 }
 
 AccessFlags all = EnumValues<AccessFlags>.AllFlags;
@@ -1721,6 +1743,9 @@ Use `EnumValues.GetNames(type)` for a read-only view of the cached names. Each n
 the value at the same index in `EnumValues.Of(type)`. Both use unsigned numeric order, which can
 differ from source order. Aliases keep separate entries. For example, a dropdown can show both
 names for the same saved value. Call `ToArray()` if you need to sort or edit the labels.
+Reading names does not box the enum's values, except for one value that checks what the runtime
+supports. The first `TryParse` call for that type boxes them once, and later calls return the same
+boxed objects.
 
 For a menu that follows the order in the enum declaration, use
 `EnumValues.GetNamesInDeclarationOrder(type)`. This cached, read-only view keeps aliases and
@@ -1801,6 +1826,13 @@ For `[Flags]` enums with nonnegative declared values, `ToCachedName()` extends t
 through the bitwise OR of those values when the result is below 256. The first lookup formats each unnamed
 combination with the runtime's general enum format. Later lookups reuse the string.
 
+Other `[Flags]` enums also keep combined names when their members use at most eight distinct bits,
+however far apart those bits are. With `Move = 1` and `Hold = 512`, `Move | Hold` is formatted once
+and then reused. The cache holds at most 256 combinations and is created by the first one you read.
+A flags enum with more than eight distinct bits, or a value with a bit no member declares, is
+formatted again on every call and allocates each time. If you read such values often, keep the
+strings yourself.
+
 `ToCachedName()` always equals `value.ToString("G")` on the backend you run on, for every declared
 value and for small and wide enums. When two members share a value, the backend chooses the name and
 backends can differ, so do not hard-code which one you expect. On Unity Mono, a `[Flags]` enum
@@ -1857,6 +1889,38 @@ ties by the earliest declared flags, and emit their display names in declaration
 emits a deterministic covering set of declared flags. If no declared flags cover every bit, or zero
 has no declared member, the result falls back to `value.ToString("G")`. Small flag enums whose declared bitwise OR fits the 256-slot cache window
 cache composed strings; wide or sparse enums compose per call without growing a cache.
+
+Call `TryGetDeclaredDisplayName` when only a declared member may supply the text, for example to
+look up one command's label and handle combinations yourself. It returns `true` and the
+`ToDisplayName` text for every declared value, including aliases, zero and declared composites. It
+returns `false` and `null` for anything else, even after `ToDisplayName` has composed that
+combination. Neither result allocates once the caches exist.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Attributes;
+using WallstopStudios.UnityHelpers.Core.Extension;
+
+[Flags]
+public enum Command
+{
+    None = 0,
+
+    [EnumDisplayName("Interact")]
+    Talk = 1,
+
+    [EnumDisplayName("Hold or Drop")]
+    Pickup = 512
+}
+
+Command both = Command.Talk | Command.Pickup;
+bool declared = Command.Pickup.TryGetDeclaredDisplayName(out string label); // true, "Hold or Drop"
+bool combined = both.TryGetDeclaredDisplayName(out string none); // false, null
+string composed = both.ToDisplayName(); // "Interact, Hold or Drop"
+string general = both.ToCachedName(); // "Talk, Pickup"
+```
 
 <a id="random-generators"></a>
 
