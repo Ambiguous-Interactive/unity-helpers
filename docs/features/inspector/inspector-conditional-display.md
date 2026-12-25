@@ -67,6 +67,9 @@ public class WeaponConfig : MonoBehaviour
 throw `ArgumentException` when the attribute is constructed. Use `nameof` for direct members.
 The name is preserved exactly, so whitespace around a member name is not trimmed.
 
+In a nested class or struct, also inside a list, a condition uses the member next to the field first and then
+one of the same name on the component or asset.
+
 ---
 
 ## Comparison Operators

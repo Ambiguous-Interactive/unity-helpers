@@ -21,8 +21,6 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
     [CustomPropertyDrawer(typeof(WShowIfAttribute))]
     public sealed class WShowIfPropertyDrawer : PropertyDrawer
     {
-        private const string ArrayDataMarker = ".Array.data[";
-
         /// <summary>
         /// The standard property name for C# indexers ("Item").
         /// </summary>
@@ -178,13 +176,9 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 
         private static bool IsArrayElement(SerializedProperty property)
         {
+            // A field inside an element, such as "items.Array.data[0].speed", decides for itself.
             string propertyPath = property?.propertyPath;
-            if (string.IsNullOrWhiteSpace(propertyPath))
-            {
-                return false;
-            }
-
-            return propertyPath.Contains(ArrayDataMarker);
+            return !string.IsNullOrWhiteSpace(propertyPath) && propertyPath[^1] == ']';
         }
 
         private static bool TryEvaluateCondition(
@@ -286,51 +280,25 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return conditionProperty != null;
             }
 
-            SerializedProperty resolvedProperty = FindPropertyOrBackingField(
-                serializedObject,
-                conditionField
-            );
-            if (resolvedProperty != null)
-            {
-                EditorCacheHelper.AddToBoundedCache(
-                    ConditionPropertyCache,
-                    cacheKey,
-                    resolvedProperty,
-                    MaxConditionPropertyCacheSize
-                );
-                conditionProperty = resolvedProperty;
-                return true;
-            }
-
-            if (!string.IsNullOrWhiteSpace(propertyPath))
-            {
-                int separatorIndex = propertyPath.LastIndexOf('.');
-                string siblingPath =
-                    separatorIndex < 0
-                        ? conditionField
-                        : propertyPath.Substring(0, separatorIndex + 1) + conditionField;
-                resolvedProperty = FindPropertyOrBackingField(serializedObject, siblingPath);
-                if (resolvedProperty != null)
-                {
-                    EditorCacheHelper.AddToBoundedCache(
-                        ConditionPropertyCache,
-                        cacheKey,
-                        resolvedProperty,
-                        MaxConditionPropertyCacheSize
+            // The member next to the field comes first: the root object can have another one with the same name.
+            int separatorIndex = propertyPath.LastIndexOf('.');
+            SerializedProperty found =
+                separatorIndex < 0
+                    ? null
+                    : FindPropertyOrBackingField(
+                        serializedObject,
+                        propertyPath.Substring(0, separatorIndex + 1) + conditionField
                     );
-                    conditionProperty = resolvedProperty;
-                    return true;
-                }
-            }
+            found ??= FindPropertyOrBackingField(serializedObject, conditionField);
 
             EditorCacheHelper.AddToBoundedCache(
                 ConditionPropertyCache,
                 cacheKey,
-                (SerializedProperty)null,
+                found,
                 MaxConditionPropertyCacheSize
             );
-            conditionProperty = null;
-            return false;
+            conditionProperty = found;
+            return conditionProperty != null;
         }
 
         private static Func<object, object> GetAccessor(Type ownerType, string memberPath)
