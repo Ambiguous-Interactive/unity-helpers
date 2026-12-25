@@ -169,15 +169,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             try
             {
-                fullPath = LatestWriteFile.NormalizePath(path);
+                string normalized = LatestWriteFile.NormalizePath(path);
                 // "folder" and "folder/" are one path, but the separator of a root belongs to it.
-                int length = fullPath.Length;
-                int rootLength = Path.GetPathRoot(fullPath).Length;
-                while (rootLength < length && IsSeparator(fullPath[length - 1]))
+                int length = normalized.Length;
+                int rootLength = Path.GetPathRoot(normalized).Length;
+                while (rootLength < length && IsSeparator(normalized[length - 1]))
                 {
                     --length;
                 }
-                fullPath = fullPath.Substring(0, length);
+                fullPath = normalized.Substring(0, length);
                 error = null;
                 return true;
             }
