@@ -421,8 +421,8 @@ try {
     $script:eventQueryLimit = 0
     function Get-WinEvent {
         [CmdletBinding()]
-        param([hashtable]$FilterHashtable, [int]$MaxEvents)
-        $script:eventQueryFilter = $FilterHashtable
+        param([string]$LogName, [string]$FilterXPath, [int]$MaxEvents)
+        $script:eventQueryFilter = @{ LogName = $LogName; XPath = $FilterXPath }
         $script:eventQueryLimit = $MaxEvents
         if ($script:eventQueryMode -eq 'empty' -or $script:eventQueryMode -eq 'unavailable') {
             $errorId = if ($script:eventQueryMode -eq 'empty') { 'NoMatchingEventsFound' } else { 'AccessDenied' }
@@ -431,9 +431,21 @@ try {
         } elseif ($script:eventQueryMode -eq 'throw') { throw 'not exported' }
         else { return @($decimal) * 65 }
     }
-    $query = Read-UnityProcessFailureEvents -ProcessObservation $observation
+    # Clocks move back during this interval, so local times cannot replace the UTC bounds.
+    $fold = $observation.Clone()
+    $fold.LaunchUtc = '2025-11-02T01:58:00.1234567-07:00'
+    $fold.EndObservedUtc = '2025-11-02T01:04:00.7654321-08:00'
+    $query = Read-UnityProcessFailureEvents -ProcessObservation $fold
     Assert-That 'native no-events error maps to no-matching rather than unavailable' ($query.State -eq 'no-matching-events')
-    Assert-That 'query bounds request sixty-five and only intended event providers and IDs' ($script:eventQueryLimit -eq 65 -and $script:eventQueryFilter.LogName -eq 'Application' -and $script:eventQueryFilter.ProviderName.Count -eq 2 -and $script:eventQueryFilter.Id.Count -eq 2)
+    Assert-That 'query bounds request sixty-five and only intended event providers and IDs' (
+        $script:eventQueryLimit -eq 65 -and $script:eventQueryFilter.LogName -eq 'Application' -and
+        $script:eventQueryFilter.XPath.Contains("Provider[@Name='Application Error'] and EventID=1000") -and
+        $script:eventQueryFilter.XPath.Contains("Provider[@Name='Windows Error Reporting'] and EventID=1001")
+    )
+    Assert-That 'the event log receives both UTC bounds across a clock change' (
+        $script:eventQueryFilter.XPath.Contains("@SystemTime >= '2025-11-02T08:57:58.1234567Z'") -and
+        $script:eventQueryFilter.XPath.Contains("@SystemTime <= '2025-11-02T09:04:15.7654321Z'")
+    )
     foreach ($queryMode in @('unavailable', 'throw')) {
         $script:eventQueryMode = $queryMode
         $query = Read-UnityProcessFailureEvents -ProcessObservation $observation
@@ -445,7 +457,10 @@ try {
     $future = $observation.Clone()
     $future.EndObservedUtc = [DateTime]::UtcNow.AddHours(1).ToString('o')
     $query = Read-UnityProcessFailureEvents -ProcessObservation $future
-    Assert-That 'query upper time is clamped to capture time without waiting' ([DateTime]$query.WindowEndUtc -eq [DateTime]$query.CapturedUtc)
+    Assert-That 'query upper time is clamped to capture time without waiting' (
+        $query.WindowEndUtc -eq $query.CapturedUtc -and
+        $script:eventQueryFilter.XPath.Contains("@SystemTime <= '$($query.CapturedUtc)'")
+    )
     Remove-Item Function:\Get-WinEvent
 
     $persistPath = Join-Path $temporaryRoot 'event-failure.log'

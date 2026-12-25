@@ -560,6 +560,41 @@ jobs:
       # signal now comes from runner-preflight, which already holds build-lock
       # credentials for work it actually does. See #596 and #322.
 
+  main-queue-wait:
+    # Runners take jobs in queue order, and each push to main queues about an hour of Unity work. The
+    # next pull request would wait behind it, so main waits until no pull request needs a machine.
+    # Main never loses coverage: the wait has a limit, and no step can fail this job. A failed job would
+    # turn a tested main commit red, and re-running it would repeat both Unity jobs.
+    name: Let waiting pull requests start first
+    if: ${{ github.event_name == 'push' && github.ref_protected }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
+        with:
+          persist-credentials: false
+
+      - name: Setup Python tooling
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: ./.github/actions/setup-python-tools
+
+      - name: Wait for pull requests that need a Unity machine
+        continue-on-error: true
+        timeout-minutes: 46
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: uv run --project scripts/python~ --locked --no-dev python scripts/unity/wait_for_pull_requests.py
+
   runner-preflight:
     name: Self-hosted runner access preflight
     # Enrollment contract (Preconditions item 2): fork and Dependabot runs must
@@ -624,6 +659,7 @@ jobs:
     needs:
       - matrix-config
       - runner-preflight
+      - main-queue-wait
     if: >-
       ${{ !cancelled() &&
         !(github.event_name == 'workflow_dispatch' && inputs.native-readback-run-id != '') &&
@@ -1906,6 +1942,7 @@ jobs:
     needs:
       - matrix-config
       - runner-preflight
+      - main-queue-wait
     if: >-
       ${{ !cancelled() &&
         (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_protected)) &&
@@ -2023,10 +2060,8 @@ jobs:
           ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || (inputs.acceptance == 'none' && !inputs.fresh-conversion && !inputs.native-diagnostics &&
           !inputs.native-loader-snaps-comparison)) && steps.unity_lock.outputs.acquired == 'true' }}
         continue-on-error: true
-        # Serialized single-threaded modes: one editor at a time avoids CPU
-        # starvation on single-core hosts (5 concurrent editors caused 60 s test
-        # timeouts and a 300 s no-output stall) and the longer deadline covers
-        # the sequential 5-mode total.
+        # Player builds run alone, as in the selected modes job. A build next to four
+        # editors once starved them into 60 s test timeouts and a 300 s stall.
         timeout-minutes: 70
         shell: pwsh
         env:
@@ -2046,7 +2081,7 @@ jobs:
           $ErrorActionPreference = 'Stop'
           ./scripts/unity/assert-no-active-unity-editor.ps1
           uv run --project scripts/python~ --locked --no-dev python scripts/unity/run_ci_modes.py --version '${{ matrix.unity-version }}' `
-            --editmode-shards 2 --max-workers 1 --timeout-seconds 3600 --single-threaded
+            --editmode-shards 2 --max-workers 4 --isolate-player-builds --timeout-seconds 3600 --single-threaded
           if ($LASTEXITCODE -ne 0) { throw 'One or more concurrent Unity modes failed.' }
           ./scripts/unity/assert-no-active-unity-editor.ps1
 
