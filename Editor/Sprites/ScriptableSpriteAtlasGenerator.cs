@@ -1615,7 +1615,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             string outputPath = config.FullOutputPath;
             SpriteAtlas atlas = AssetDatabase.LoadAssetAtPath<SpriteAtlas>(outputPath);
-            List<string> differences = new List<string>();
+            using PooledResource<List<string>> differenceLease = Buffers<string>.List.Get(
+                out List<string> differences
+            );
             AddAtlasDifferences(config, differences);
             if (differences.Count == 0)
             {
@@ -1688,7 +1690,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             );
             if (config.spritesToPack != null)
             {
-                List<Object> sprites = new List<Object>(config.spritesToPack.Count);
+                using PooledResource<List<Object>> spriteLease = Buffers<Object>.List.Get(
+                    out List<Object> sprites
+                );
                 foreach (Sprite sprite in config.spritesToPack)
                 {
                     if (sprite != null)
