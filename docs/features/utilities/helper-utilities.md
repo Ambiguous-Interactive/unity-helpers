@@ -81,12 +81,13 @@ public sealed class RegisteredLevelStatus : MonoBehaviour
 }
 ```
 
-| Operation                    | Behavior                                                                          |
-| ---------------------------- | --------------------------------------------------------------------------------- |
-| `Count`                      | Reconcile scenes and count all active matches.                                    |
-| `TryGetFirst(out found)`     | Return the first active cached match; reconcile on a miss.                        |
-| `TryGetIn(scene, out found)` | Return the first active match in the object's current scene; reconcile on a miss. |
-| `CopyTo(destination)`        | Reconcile and replace a reusable list with all active matches. Null is ignored.   |
+| Operation                       | Behavior                                                                          |
+| ------------------------------- | --------------------------------------------------------------------------------- |
+| `Count`                         | Reconcile scenes and count all active matches.                                    |
+| `TryGetFirst(out found)`        | Return the first active cached match; reconcile on a miss.                        |
+| `TryGetIn(scene, out found)`    | Return the first active match in the object's current scene; reconcile on a miss. |
+| `CopyTo(destination)`           | Reconcile and replace a reusable list with all active matches. Null is ignored.   |
+| `CopyToAllocating(destination)` | Do the same, but let Unity find a built-in type at the cost of an array per call. |
 
 Results retain first-discovery order. Initial discovery order is unspecified. Inactive GameObjects,
 disabled `Behaviour` components and destroyed objects are excluded. Enabling, adding, instantiating,
@@ -107,9 +108,28 @@ results. Subsystem registration clears type caches. The next query discovers sur
 including when domain or scene reload is disabled. Existing component callbacks are untouched.
 
 All operations require Unity's initialized main thread. Worker calls return empty results or false;
-`CopyTo` leaves its destination untouched on a worker. In Edit Mode, queries visit loaded scenes.
+both copy calls leave their destination untouched on a worker. In Edit Mode, queries visit loaded scenes.
 During Play Mode, results exclude objects belonging only to an editor or prefab world. A class that
 is neither a component class nor an interface produces empty results.
+
+### Occasional queries for built-in types
+
+Use `CopyToAllocating` for a rare query of a built-in class such as `Canvas` in a large scene. Keep
+`CopyTo` for frequent queries. For scripts and interfaces both calls do the same work.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+public static void FindCanvasesAfterLoad(List<Canvas> canvases)
+{
+    LiveComponents<Canvas>.CopyToAllocating(canvases);
+}
+```
+
+[Measurements by the issue author](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1642)
+on Unity 6000.6 in the editor show the cost of `CopyTo` growing with the scene while a search for the
+same two canvases stays flat. The search skips objects marked `HideFlags.DontSave`, such as TextMeshPro
+sub-meshes; this call returns one only after another query for the same type has found it.
 
 ## Coroutine Wait Pools
 

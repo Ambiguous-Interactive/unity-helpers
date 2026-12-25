@@ -24,6 +24,74 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     [Category("Fast")]
     public sealed class LiveComponentsTests : CommonTestBase
     {
+        private static void Copy<T>(bool search, List<T> destination)
+            where T : class
+        {
+            if (search)
+            {
+                LiveComponents<T>.CopyToAllocating(destination);
+            }
+            else
+            {
+                LiveComponents<T>.CopyTo(destination);
+            }
+        }
+
+        private static void AssertCopies(bool search, params Canvas[] expected)
+        {
+            List<Canvas> actual = new();
+            Copy(search, actual);
+            CollectionAssert.AreEqual(expected, actual);
+            Assert.IsTrue(LiveComponents<Canvas>.TryGetFirst(out Canvas first));
+            Assert.AreSame(expected[0], first);
+        }
+
+        private static void AssertSearchMatchesWalk<T>(List<GameObject> owners)
+            where T : class
+        {
+            List<T> expected = owners.ConvertAll(owner => owner.GetComponent<T>());
+            foreach (bool search in new[] { true, false })
+            {
+                LiveComponentRegistry.OnSubsystemRegistration();
+                List<T> initial = new();
+                Copy(search, initial);
+                CollectionAssert.AreEquivalent(expected, initial);
+                List<T> repeated = new();
+                Copy(!search, repeated);
+                CollectionAssert.AreEqual(initial, repeated);
+                Copy(search, repeated);
+                CollectionAssert.AreEqual(initial, repeated);
+                Assert.AreEqual(expected.Count, LiveComponents<T>.Count);
+            }
+        }
+
+        private static bool TryFindAnchor(out GameObject anchor)
+        {
+            foreach (GameObject candidate in Resources.FindObjectsOfTypeAll<GameObject>())
+            {
+                if (LiveComponentRegistry.IsAnchor(candidate))
+                {
+                    anchor = candidate;
+                    return true;
+                }
+            }
+            anchor = null;
+            return false;
+        }
+
+        private static bool WalksScenes<T>()
+            where T : class
+        {
+            if (TryFindAnchor(out GameObject anchor))
+            {
+                UnityEngine.Object.DestroyImmediate(anchor); // UNH-SUPPRESS: A walk recreates the internal anchor, a search does not.
+            }
+            List<T> found = new();
+            LiveComponents<T>.CopyToAllocating(found);
+            Assert.IsNotEmpty(found);
+            return TryFindAnchor(out _);
+        }
+
         [SetUp]
         public void ResetRegistrations()
         {
@@ -67,6 +135,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             LiveComponents<LiveRegistryTestComponent>.CopyTo(destination);
             Assert.IsEmpty(destination);
             Assert.DoesNotThrow(() => LiveComponents<LiveRegistryTestComponent>.CopyTo(null));
+            List<Canvas> canvases = new() { null };
+            LiveComponents<Canvas>.CopyToAllocating(canvases);
+            Assert.IsEmpty(canvases);
+            Assert.DoesNotThrow(() => LiveComponents<Canvas>.CopyToAllocating(null));
         }
 
         [Test]
@@ -78,6 +150,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(found == null);
             Assert.IsFalse(LiveComponents<string>.TryGetIn(SceneManager.GetActiveScene(), out _));
             LiveComponents<string>.CopyTo(destination);
+            Assert.IsEmpty(destination);
+            destination.Add("existing");
+            LiveComponents<string>.CopyToAllocating(destination);
             Assert.IsEmpty(destination);
         }
 
@@ -174,6 +249,102 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             LiveComponents<Transform>.CopyTo(actual);
             Assert.IsTrue(actual.Contains(owner.transform));
             Assert.AreEqual(actual.Count, LiveComponents<Transform>.Count);
+            LiveComponentRegistry.OnSubsystemRegistration();
+            LiveComponents<Transform>.CopyToAllocating(actual);
+            Assert.IsTrue(actual.Contains(owner.transform));
+            foreach (Transform component in actual)
+            {
+                Assert.IsFalse(LiveComponentRegistry.IsAnchor(component.gameObject));
+            }
+        }
+
+        [Test]
+        public void SearchMatchesTheWalkInEveryObjectState()
+        {
+            GameObject active = CreateSearchTarget("Active");
+            GameObject inactive = CreateSearchTarget("Inactive");
+            inactive.SetActive(false);
+            GameObject child = CreateSearchTarget("ChildOfInactive");
+            child.transform.SetParent(inactive.transform);
+            GameObject disabled = CreateSearchTarget("Disabled");
+            disabled.GetComponent<Canvas>().enabled = false;
+            disabled.GetComponent<LiveRegistryTestComponent>().enabled = false;
+            List<GameObject> enabled = new() { active };
+            if (Application.isPlaying)
+            {
+                GameObject persistent = CreateSearchTarget("Persistent");
+                UnityEngine.Object.DontDestroyOnLoad(persistent);
+                GameObject additive = CreateSearchTarget("Additive");
+                Scene second = CreateTempScene("LiveRegistryAdditive", setActive: false);
+                SceneManager.MoveGameObjectToScene(additive, second);
+                enabled.Add(persistent);
+                enabled.Add(additive);
+            }
+            AssertSearchMatchesWalk<Canvas>(enabled);
+            AssertSearchMatchesWalk<LiveRegistryTestComponent>(enabled);
+            AssertSearchMatchesWalk<ILiveRegistryTestComponent>(enabled);
+            enabled.Add(disabled);
+            AssertSearchMatchesWalk<SpriteRenderer>(enabled);
+            AssertSearchMatchesWalk<Renderer>(enabled);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MixedCallsShareOneDiscoveryOrder(bool search)
+        {
+            Canvas first = CreateSearchTarget("First").GetComponent<Canvas>();
+            AssertCopies(search, first);
+            GameObject dormant = CreateSearchTarget("Dormant");
+            dormant.SetActive(false);
+            AssertCopies(!search, first);
+            Canvas last = CreateSearchTarget("Last").GetComponent<Canvas>();
+            last.transform.SetSiblingIndex(0);
+            AssertCopies(search, first, last);
+            dormant.SetActive(true);
+            Canvas second = dormant.GetComponent<Canvas>();
+            AssertCopies(!search, first, second, last);
+            AssertCopies(search, first, second, last);
+            UnityEngine.Object.DestroyImmediate(first.gameObject); // UNH-SUPPRESS: Verify both calls forget a destroyed component.
+            AssertCopies(search, second, last);
+            AssertCopies(!search, second, last);
+        }
+
+        [Test]
+        public void SearchKeepsKnownObjectsThatUnityLeavesOutOfItsSearch()
+        {
+            GameObject unsaved = CreateSearchTarget("Unsaved");
+            unsaved.hideFlags = HideFlags.DontSave;
+            CreateSearchTarget("Saved");
+            List<Canvas> walked = new();
+            LiveComponents<Canvas>.CopyTo(walked);
+            Assert.IsTrue(LiveComponents<Canvas>.TryGetFirst(out Canvas first));
+            List<Canvas> actual = new();
+            LiveComponents<Canvas>.CopyToAllocating(actual);
+            CollectionAssert.AreEqual(walked, actual);
+            Assert.IsTrue(LiveComponents<Canvas>.TryGetFirst(out Canvas afterSearch));
+            Assert.AreSame(first, afterSearch);
+            LiveComponents<Canvas>.CopyTo(actual);
+            CollectionAssert.AreEqual(walked, actual);
+        }
+
+        [Test]
+        public void SearchWalksScenesOnlyForTypesUnityFindsSlowly()
+        {
+            if (!Application.isPlaying)
+            {
+                Assert.Ignore("Only play mode has the persistent scene that a walk marks.");
+            }
+            Canvas expected = CreateSearchTarget("Persistent").GetComponent<Canvas>();
+            UnityEngine.Object.DontDestroyOnLoad(expected.gameObject);
+            Assert.IsFalse(WalksScenes<Canvas>());
+            Assert.IsFalse(WalksScenes<Renderer>());
+            Assert.IsTrue(WalksScenes<LiveRegistryTestComponent>());
+            Assert.IsTrue(WalksScenes<ILiveRegistryTestComponent>());
+            Assert.IsTrue(WalksScenes<MonoBehaviour>());
+            Assert.IsTrue(WalksScenes<Behaviour>());
+            Assert.IsTrue(WalksScenes<Component>());
+            LiveComponents<Canvas>.CopyTo(new List<Canvas>());
+            Assert.IsTrue(TryFindAnchor(out _));
         }
 
         [Test]
@@ -248,6 +419,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             {
                 Assert.IsTrue(probe.foundSelf);
                 Assert.AreEqual(2, probe.observedCount);
+                Assert.AreEqual(2, probe.searchedPeers);
             }
             yield return SceneManager.UnloadSceneAsync(actual[0].gameObject.scene);
         }
@@ -424,6 +596,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             TestDelegate query = () =>
             {
                 LiveComponents<ILiveRegistryTestComponent>.CopyTo(destination);
+                LiveComponents<ILiveRegistryTestComponent>.CopyToAllocating(destination);
                 _ = LiveComponents<ILiveRegistryTestComponent>.TryGetFirst(out _);
                 _ = LiveComponents<ILiveRegistryTestComponent>.TryGetIn(scene, out _);
                 _ = LiveComponents<ILiveRegistryTestComponent>.Count;
@@ -440,6 +613,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             LiveRegistryTestComponent item = Track(new GameObject("MainThreadEntry"))
                 .AddComponent<LiveRegistryTestComponent>();
             List<ILiveRegistryTestComponent> destination = new() { item };
+            List<Canvas> canvases = new() { null };
             Exception failure = null;
             bool found = true;
             bool inScene = true;
@@ -453,6 +627,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                     inScene = LiveComponents<ILiveRegistryTestComponent>.TryGetIn(scene, out _);
                     count = LiveComponents<ILiveRegistryTestComponent>.Count;
                     LiveComponents<ILiveRegistryTestComponent>.CopyTo(destination);
+                    LiveComponents<Canvas>.CopyToAllocating(canvases);
                 }
                 catch (Exception exception)
                 {
@@ -470,7 +645,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.AreEqual(0, count);
             Assert.AreEqual(1, LiveComponents<ILiveRegistryTestComponent>.Count);
             CollectionAssert.AreEqual(new ILiveRegistryTestComponent[] { item }, destination);
+            Assert.AreEqual(1, canvases.Count);
         }
 #endif
+
+        private GameObject CreateSearchTarget(string name)
+        {
+            GameObject owner = Track(new GameObject(name));
+            owner.AddComponent<Canvas>();
+            owner.AddComponent<SpriteRenderer>();
+            owner.AddComponent<LiveRegistryTestComponent>();
+            return owner;
+        }
     }
 }

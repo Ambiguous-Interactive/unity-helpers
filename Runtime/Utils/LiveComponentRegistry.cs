@@ -8,6 +8,9 @@ namespace WallstopStudios.UnityHelpers.Utils
     using UnityEngine;
     using UnityEngine.SceneManagement;
     using WallstopStudios.UnityHelpers.Core.Helper;
+#if UNITY_EDITOR
+    using UnityEditor.SceneManagement;
+#endif
 
     internal static class LiveComponentRegistry
     {
@@ -22,9 +25,32 @@ namespace WallstopStudios.UnityHelpers.Utils
             Resets.Add(reset);
         }
 
+        internal static bool IsDiscoverable(Component component)
+        {
+            if (component == null)
+            {
+                return false;
+            }
+            Scene scene = component.gameObject.scene;
+            if (!scene.IsValid())
+            {
+                return false;
+            }
+#if UNITY_EDITOR
+            return !EditorSceneManager.IsPreviewScene(scene);
+#else
+            return true;
+#endif
+        }
+
         internal static bool IsActive(Component component)
         {
-            if (component == null || !component.gameObject.scene.IsValid())
+            if (component == null)
+            {
+                return false;
+            }
+            GameObject owner = component.gameObject;
+            if (!owner.scene.IsValid())
             {
                 return false;
             }
@@ -34,7 +60,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return false;
             }
 #endif
-            return component.gameObject.activeInHierarchy
+            return owner.activeInHierarchy
                 && (!(component is Behaviour behaviour) || behaviour.enabled);
         }
 
