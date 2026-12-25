@@ -181,17 +181,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
         }
 
         /// <remarks>
-        /// Unity refuses asset database searches off the main thread, so a lookup that succeeds there
-        /// made none. The cold lookup is the control that proves the refusal.
+        /// Unity refuses asset database searches off the main thread, so a lookup that finds a script
+        /// there made none. The cold lookup is the control that proves the refusal.
         /// </remarks>
         [Test]
         public void ARepeatedBatchDoesNotQueryTheAssetDatabase()
         {
             Type[] types = { typeof(MonoScriptIndex), typeof(NotAScriptType) };
-            Dictionary<Type, string> warm = new();
-            Exception cold = LookUpOffTheMainThread(types, warm);
-            Assert.That(cold, Is.Not.Null);
-            MonoScriptIndex.ClearCaches();
+            Dictionary<Type, string> warm = new() { [typeof(string)] = "stale" };
+            Assert.That(LookUpOffTheMainThread(types, warm), Is.False);
+            Assert.That(warm, Is.Empty);
             Dictionary<Type, string> expected = new();
             Assert.That(
                 MonoScriptIndex.TryGetScriptGuids(types, new[] { _validationFolder }, expected),
@@ -199,11 +198,49 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             );
             Assert.That(expected, Has.Count.EqualTo(1));
 
-            Assert.That(LookUpOffTheMainThread(types, warm), Is.Null);
+            Assert.That(LookUpOffTheMainThread(types, warm), Is.False);
             CollectionAssert.AreEquivalent(expected, warm);
 
             MonoScriptIndex.ClearCaches();
-            Assert.That(LookUpOffTheMainThread(types, warm), Is.Not.Null);
+            Assert.That(LookUpOffTheMainThread(types, warm), Is.False);
+            Assert.That(warm, Is.Empty);
+        }
+
+        [Test]
+        public void ALookupThatCannotRunReturnsFalseAndIsNotRemembered()
+        {
+            Type type = typeof(MonoScriptIndex);
+            Assert.That(MonoScriptIndex.TryGetScriptGuid(type, out string expectedGuid), Is.True);
+            MonoScriptIndex.ClearCaches();
+            string guid = "stale";
+            string path = "stale";
+            Type bound = typeof(string);
+            Dictionary<Type, string> guids = new();
+            List<bool> results = new();
+
+            Assert.That(
+                RunOffTheMainThread(() =>
+                {
+                    results.Add(MonoScriptIndex.TryGetScriptGuid(type, out guid));
+                    results.Add(MonoScriptIndex.TryGetScriptPath(type, out path));
+                    results.Add(MonoScriptIndex.TryGetScriptType(expectedGuid, out bound));
+                    results.Add(MonoScriptIndex.TryGetScriptGuids(new[] { type }, null, guids));
+                }),
+                Is.Null
+            );
+
+            Assert.That(results, Is.EqualTo(new[] { false, false, false, false }));
+            Assert.That(guid, Is.Null);
+            Assert.That(path, Is.Null);
+            Assert.That(bound, Is.Null);
+            Assert.That(guids, Is.Empty);
+            Assert.That(MonoScriptIndex.TryGetScriptType(expectedGuid, out bound), Is.True);
+            Assert.That(bound, Is.SameAs(type));
+            Assert.That(MonoScriptIndex.TryGetScriptGuids(new[] { type }, null, guids), Is.True);
+            CollectionAssert.AreEqual(
+                new Dictionary<Type, string> { [type] = expectedGuid },
+                guids
+            );
         }
 
         /// <remarks>
@@ -221,7 +258,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             {
                 found = MonoScriptIndex.TryGetScriptType(guid, out bound);
             }
-            Assert.That(RunOffTheMainThread(FindClass), Is.Not.Null);
+            Assert.That(RunOffTheMainThread(FindClass), Is.Null);
+            Assert.That(found, Is.False);
 
             MonoScriptIndex.ClearCaches();
             Assert.That(
@@ -233,15 +271,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 Is.True
             );
 
-            Assert.That(RunOffTheMainThread(FindClass), Is.Null, "The batch loaded no script.");
-            Assert.That(found, Is.True);
+            Assert.That(RunOffTheMainThread(FindClass), Is.Null);
+            Assert.That(found, Is.True, "The batch loaded no script.");
             Assert.That(bound, Is.SameAs(requested));
             Assert.That(
                 LookUpOffTheMainThread(
                     new[] { typeof(AuthoredAssetHierarchy) },
                     new Dictionary<Type, string>()
                 ),
-                Is.Not.Null,
+                Is.False,
                 "The batch built the full index."
             );
         }
@@ -256,18 +294,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             Dictionary<Type, string> guids = new();
             Assert.That(
                 LookUpOffTheMainThread(new[] { typeof(MonoScriptIndex) }, guids),
-                Is.Null,
+                Is.True,
                 "The failed attempt marked the index as built."
             );
             Assert.That(guids, Has.Count.EqualTo(1));
         }
 
-        private Exception LookUpOffTheMainThread(Type[] types, Dictionary<Type, string> guids)
+        private bool LookUpOffTheMainThread(Type[] types, Dictionary<Type, string> guids)
         {
             string[] folders = { _validationFolder };
-            return RunOffTheMainThread(() =>
-                _ = MonoScriptIndex.TryGetScriptGuids(types, folders, guids)
+            bool complete = false;
+            Exception exception = RunOffTheMainThread(() =>
+                complete = MonoScriptIndex.TryGetScriptGuids(types, folders, guids)
             );
+            Assert.That(exception, Is.Null);
+            return complete;
         }
 
         private sealed class NotAScriptType { }

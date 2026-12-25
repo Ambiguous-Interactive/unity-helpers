@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.IO;
     using UnityEditor;
@@ -17,16 +18,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
     /// <remarks>
     /// The forward lookup is name-narrowed first, then falls through to a full index rather than to
     /// <c>null</c> -- a resolver that silently answers "no such type" makes every "except its own
-    /// file" exclusion match nothing. See
+    /// file" exclusion match nothing. A lookup that is not cached needs the asset database, which only
+    /// answers on Unity's main thread. Elsewhere a lookup returns <c>false</c> and caches nothing. See
     /// <see href="https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/docs/features/editor-tools/authored-asset-validation.md">Authored Asset Validation</see>.
     /// </remarks>
     public static class MonoScriptIndex
     {
         private const string EveryScript = "t:MonoScript";
 
-        private static readonly Dictionary<Type, string> TypeToGuid = new();
-        private static readonly Dictionary<string, Type> GuidToType = new();
-        private static bool _fullIndexBuilt;
+        // Other threads may read cached results while the main thread fills or clears them.
+        private static readonly ConcurrentDictionary<Type, string> TypeToGuid = new();
+        private static readonly ConcurrentDictionary<string, Type> GuidToType = new();
+        private static volatile bool _fullIndexBuilt;
 
         /// <summary>
         /// Finds the guid of the <c>MonoScript</c> that binds <paramref name="type"/>.
@@ -48,7 +51,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return cached != null;
             }
 
-            string resolved = FindScriptGuid(type);
+            string resolved;
+            try
+            {
+                resolved = FindScriptGuid(type);
+            }
+            catch (Exception)
+            {
+                guid = null;
+                return false;
+            }
+
             TypeToGuid[type] = resolved;
             guid = resolved;
             return resolved != null;
@@ -58,7 +71,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="types">The types to resolve. A repeated type is resolved once.</param>
         /// <param name="searchFolders">Project-relative folders to search first. A null or empty list searches the whole project.</param>
         /// <param name="guids">Cleared, then receives the script guid of each type that has a script.</param>
-        /// <returns><c>false</c> when an argument is null, or when any type is null or has no script.</returns>
+        /// <returns><c>false</c> when an argument is null, or when any type is null, has no script or cannot be looked up.</returns>
         /// <remarks>
         /// Loads only the scripts whose file name matches a requested type, and checks the class of each.
         /// A type that this does not find, such as one outside the folders, is resolved by
@@ -85,7 +98,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             // The caller may pass the keys of the dictionary that is about to be cleared.
             List<Type> requested = new(types);
             guids.Clear();
-            CacheScriptsNamedAfter(requested, searchFolders);
+            try
+            {
+                CacheScriptsNamedAfter(requested, searchFolders);
+            }
+            catch (Exception)
+            {
+                // Each type below still reports its own cached or failed lookup.
+            }
+
             bool complete = true;
             foreach (Type type in requested)
             {
@@ -116,7 +137,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
 
-            string path = AssetDatabase.GUIDToAssetPath(guid);
+            string path;
+            try
+            {
+                path = AssetDatabase.GUIDToAssetPath(guid);
+            }
+            catch (Exception)
+            {
+                assetPath = null;
+                return false;
+            }
+
             assetPath = path;
             return !string.IsNullOrWhiteSpace(path);
         }
@@ -141,7 +172,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return cached != null;
             }
 
-            Type resolved = LoadScriptType(guid);
+            Type resolved;
+            try
+            {
+                resolved = LoadScriptType(guid);
+            }
+            catch (Exception)
+            {
+                type = null;
+                return false;
+            }
+
             GuidToType[guid] = resolved;
             type = resolved;
             return resolved != null;
@@ -164,13 +205,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return;
             }
 
-            string[] guids = AssetDatabase.FindAssets(EveryScript);
-            _fullIndexBuilt = true;
-            if (guids == null)
-            {
-                return;
-            }
-
+            string[] guids = AssetDatabase.FindAssets(EveryScript) ?? Array.Empty<string>();
             foreach (string guid in guids)
             {
                 Type bound = BoundTypeOf(guid);
@@ -185,6 +220,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     TypeToGuid[bound] = guid;
                 }
             }
+
+            _fullIndexBuilt = true;
         }
 
         private static void CacheScriptsNamedAfter(

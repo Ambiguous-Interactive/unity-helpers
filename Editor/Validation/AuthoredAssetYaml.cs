@@ -68,6 +68,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// glob per extension. Windows matches a search pattern against a file's 8.3 short name as
         /// well as its long one, so <c>*.unity</c> hands back a <c>.unityproj</c> and a check then
         /// reports findings about a file it cannot parse. There is no pattern to be wrong about.
+        /// Linked folders are read, and a folder that several paths reach is listed once.
         /// </remarks>
         public static IReadOnlyList<string> EnumerateAuthoredAssets(
             string rootDirectory,
@@ -86,43 +87,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             IReadOnlyList<string> extensions
         )
         {
-            List<string> matches = new();
             if (string.IsNullOrWhiteSpace(rootDirectory))
             {
-                return matches;
+                return Array.Empty<string>();
             }
 
             IReadOnlyList<string> accepted =
                 extensions == null || extensions.Count == 0 ? AuthoredExtensions : extensions;
 
-            try
-            {
-                if (!Directory.Exists(rootDirectory))
-                {
-                    return matches;
-                }
-
-                foreach (
-                    string path in Directory.EnumerateFiles(
-                        rootDirectory,
-                        "*",
-                        SearchOption.AllDirectories
-                    )
-                )
-                {
-                    if (HasAcceptedExtension(path, accepted))
-                    {
-                        matches.Add(path.SanitizePath());
-                    }
-                }
-            }
-            catch (Exception)
-            {
-                return matches;
-            }
-
-            matches.Sort(StringComparer.Ordinal);
-            return matches;
+            return AuthoredAssetWalk.Run(
+                rootDirectory,
+                accepted,
+                stopAtFirstError: false,
+                out string _
+            );
         }
 
         /// <summary>Lists every authored asset under a directory, or fails without a partial list.</summary>
@@ -153,7 +131,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <remarks>
         /// A missing root, a directory that denies access and an error during the walk are failures.
         /// An empty tree is a success. <see cref="EnumerateAuthoredAssets(string, IReadOnlyList{string})"/>
-        /// returns what it found in each of those cases.
+        /// returns what it found in each of those cases. Linked folders are read. A folder that several
+        /// paths reach is listed once, by its own path when it is under the root, so a loop of links ends.
         /// </remarks>
         public static bool TryEnumerateAuthoredAssets(
             string rootDirectory,
@@ -169,54 +148,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
 
-            string current = rootDirectory;
-            try
-            {
-                if (!Directory.Exists(rootDirectory))
-                {
-                    assets = Array.Empty<string>();
-                    error =
-                        $"'{rootDirectory.SanitizePath()}' is not a directory that can be read.";
-                    return false;
-                }
-
-                IReadOnlyList<string> accepted =
-                    extensions == null || extensions.Count == 0 ? AuthoredExtensions : extensions;
-                List<string> matches = new();
-                Stack<string> pending = new();
-                pending.Push(rootDirectory);
-                /*
-                    One directory at a time, because SearchOption.AllDirectories skips a nested
-                    directory that disappears during the walk and does not say which one failed.
-                */
-                while (pending.TryPop(out string directory))
-                {
-                    current = directory;
-                    foreach (string child in Directory.EnumerateDirectories(directory))
-                    {
-                        pending.Push(child);
-                    }
-
-                    foreach (string path in Directory.EnumerateFiles(directory))
-                    {
-                        if (HasAcceptedExtension(path, accepted))
-                        {
-                            matches.Add(path.SanitizePath());
-                        }
-                    }
-                }
-
-                matches.Sort(StringComparer.Ordinal);
-                assets = matches;
-                error = null;
-                return true;
-            }
-            catch (Exception exception)
+            IReadOnlyList<string> accepted =
+                extensions == null || extensions.Count == 0 ? AuthoredExtensions : extensions;
+            List<string> matches = AuthoredAssetWalk.Run(
+                rootDirectory,
+                accepted,
+                stopAtFirstError: true,
+                out string failure
+            );
+            if (failure != null)
             {
                 assets = Array.Empty<string>();
-                error = $"Could not read '{current.SanitizePath()}': {exception.Message}";
+                error = failure;
                 return false;
             }
+
+            assets = matches;
+            error = null;
+            return true;
         }
 
         /// <summary>
@@ -925,18 +874,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         /// <param name="type">The type to resolve.</param>
         /// <param name="guid">Receives the GUID, or null when no script defines the type.</param>
         /// <returns>Whether a script asset binds the type.</returns>
-        /// <remarks>Forwards to <see cref="MonoScriptIndex.TryGetScriptGuid"/>. A lookup that cannot run on the calling thread reports no match instead of throwing. A caller that requires the GUID should fail its own assertion; this API never throws.</remarks>
+        /// <remarks>Forwards to <see cref="MonoScriptIndex.TryGetScriptGuid"/>. A caller that requires the GUID should fail its own assertion; this API never throws.</remarks>
         public static bool TryGetScriptGuid(Type type, out string guid)
         {
-            try
-            {
-                return MonoScriptIndex.TryGetScriptGuid(type, out guid);
-            }
-            catch (Exception)
-            {
-                guid = null;
-                return false;
-            }
+            return MonoScriptIndex.TryGetScriptGuid(type, out guid);
         }
 
         /// <summary>Finds the script GUID Unity writes for a type, or an empty string when none exists.</summary>
@@ -1230,7 +1171,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             return index;
         }
 
-        private static bool HasAcceptedExtension(string path, IReadOnlyList<string> accepted)
+        internal static bool HasAcceptedExtension(string path, IReadOnlyList<string> accepted)
         {
             for (int index = 0; index < accepted.Count; ++index)
             {

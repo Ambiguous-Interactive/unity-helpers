@@ -78,6 +78,11 @@ list is then empty, and `error` names the path that failed. An empty folder is a
 list. Extensions, order and slashes match `EnumerateAuthoredAssets`, which still returns what it could
 read.
 
+Both methods read linked folders, because Unity imports them. A folder that several paths reach is listed
+once: by its own path when it is under the root, otherwise through the first link in name order. So a link
+back to a parent folder does not repeat files. A link that cannot be followed counts as a folder that
+cannot be read. One case differs: on macOS and Linux, a link whose target does not exist is skipped.
+
 The required field, dictionary and stale key project reports use the complete list. If a folder cannot be
 read, they log its path as a warning and judge no assets.
 
@@ -387,6 +392,10 @@ public static class ScriptGuidBatch
 It returns `false` when any type is null or has no script; the other types are still in `guids`. The
 results share the cache of the single lookups, including `ScriptGuidOf`. A second call with the same types
 does not query the asset database. Call `MonoScriptIndex.ClearCaches()` after script changes.
+
+Look types up on Unity's main thread. Unity refuses asset database calls on other threads. There,
+`TryGetScriptGuid`, `TryGetScriptGuids` and `TryGetScriptType` answer what the cache already holds, and
+return `false` without caching a guess for the rest. `TryGetScriptPath` needs the main thread every time.
 
 ### Field reads
 
