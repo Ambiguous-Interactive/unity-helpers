@@ -19,7 +19,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
     public sealed class EnumNameParityTests
     {
         private const string BridgeSource =
-            " public sealed class Bridge : WallstopStudios.UnityHelpers.Enum.Generator.Tests.EnumNameParityTests.IEnumBridge { public void Accept(WallstopStudios.UnityHelpers.Enum.Generator.Tests.EnumNameParityTests.IEnumProbe probe) { probe.Run<E>(typeof(EWEnumHelpers)); } }";
+            " public sealed class Bridge : WallstopStudios.UnityHelpers.Enum.Generator.Tests.IEnumBridge { public void Accept(WallstopStudios.UnityHelpers.Enum.Generator.Tests.IEnumProbe probe) { probe.Run<E>(typeof(EWEnumHelpers)); } }";
 
         private const string AliasedFlags =
             "None = 0, [EnumDisplayName(\"Go\")] Walk = 1, [EnumDisplayName(\"Sprint\")] Run = 1, Wait = 4";
@@ -399,19 +399,6 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             );
             Assert.That(small, Is.Not.Empty);
             Assert.That(wide, Is.EqualTo(small));
-        }
-
-        /// <summary>Test code that runs on an enum type known only after its fixture is compiled.</summary>
-        public interface IEnumProbe
-        {
-            void Run<T>(Type helpers)
-                where T : unmanaged, Enum;
-        }
-
-        /// <summary>Implemented by the compiled fixture, which passes its own enum type to a probe.</summary>
-        public interface IEnumBridge
-        {
-            void Accept(IEnumProbe probe);
         }
 
         private sealed class ParityProbe : IEnumProbe
