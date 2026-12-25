@@ -926,6 +926,10 @@ operands, user-defined equality operators, overloads that pass a policy or cultu
 or the `Invariant` methods. It is off by default because implicit equality is valid and common;
 the diagnostic is an explicit-policy audit, not a claim that one policy is wrong.
 
+[`WUH030`](#wuh030-explicit-string-comparison-and-culture-opt-in) covers the same method calls. When both
+rules are on, a method call is reported once: by the rule with the stricter setting, or by `WUH030` when
+both have the same one. The operators are always reported by `WUH018`.
+
 ## `WUH019`: repeated stable loop bound (opt-in)
 
 Cache a stable `Length`, `LongLength`, `Count`, `childCount`, `arraySize`, or array dimension
@@ -1403,7 +1407,9 @@ bool startsWithPrefix = "prefix-value".StartsWith("prefix", System.StringCompari
 string lower = "TEXT".ToLower(System.Globalization.CultureInfo.CurrentCulture);
 ```
 
-This is separate from `WUH018`, which covers string equality operators. Both are
+[`WUH018`](#wuh018-implicit-string-comparison-policy-opt-in) also covers the `==` and `!=`
+operators. When both rules are on, a method call is reported once: by the rule with the
+stricter setting, or by `WUH030` when both have the same one. Both are
 off by default for consumers. Explicit arguments are accepted as the caller's
 policy, including values selected at runtime.
 
