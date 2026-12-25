@@ -49,6 +49,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <remarks>
         /// Inside an operation, do not block on the task of a later operation for the same path. Restore
         /// thread state you change, such as the culture, because a later operation can use the thread.
+        /// Do not pass an <c>async void</c> method. It ends before its work does, and is not detected.
         /// </remarks>
         public static Task<FileOperationResult> Enqueue(string path, Action<string> operation)
         {

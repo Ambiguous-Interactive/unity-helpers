@@ -833,11 +833,16 @@ def test_windows_phases_preserve_bounded_concurrency_and_shared_bootstrap() -> N
     job_steps = steps(job)
     assert all("continue-on-error" not in step for step in job_steps)
     bootstrap = job_steps[:4]
-    assert all("if" not in step and "env" not in step for step in bootstrap)
+    assert all("if" not in step for step in bootstrap)
+    assert all("env" not in step for step in bootstrap[1:])
     assert all(step["timeout-minutes"] == 3 for step in bootstrap)
     checkout, node, install, python = bootstrap
     assert str(checkout["uses"]).startswith("actions/checkout@")
     assert "with" not in checkout
+    assert checkout["env"] == {
+        "GIT_HTTP_LOW_SPEED_LIMIT": "1000",
+        "GIT_HTTP_LOW_SPEED_TIME": "30",
+    }
     assert str(node["uses"]).startswith("actions/setup-node@")
     assert node["with"] == {
         "node-version": "22",

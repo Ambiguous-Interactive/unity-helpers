@@ -300,7 +300,9 @@ def test_every_checkout_can_retry_a_stalled_fetch() -> None:
     """Git waits forever for a silent server, and the checkout action retries only a failed fetch."""
     found = 0
     for source in sorted((ROOT / ".github").rglob("*.yml")):
-        steps = re.split(r"^ *- (?=[a-z-]+:)", source.read_text(encoding="utf-8"), flags=re.MULTILINE)
+        steps = re.split(
+            r"^ *- (?=[a-z-]+:)", source.read_text(encoding="utf-8"), flags=re.MULTILINE
+        )
         for step in steps:
             if "uses: actions/checkout@" not in step:
                 continue

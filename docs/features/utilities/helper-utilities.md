@@ -1716,7 +1716,8 @@ Nothing is logged, so check the result. Later operations still run after a failu
 
 - The operation receives the normalized full path. Links are not followed, so a link has its own queue.
 - The work must be synchronous. An operation that returns a `Task` or `ValueTask`, such as an async lambda,
-  is refused. Other awaitable types, such as `Awaitable` or `UniTask`, are not detected, so do not return them.
+  is refused. Other awaitable types, such as `Awaitable` or `UniTask`, and `async void` methods are not
+  detected, so do not use them.
 - Return finished data, not an open stream or a lazy sequence such as `File.ReadLines`.
 - If you change thread state, such as the current culture, restore it. A later operation can use the same
   thread.
