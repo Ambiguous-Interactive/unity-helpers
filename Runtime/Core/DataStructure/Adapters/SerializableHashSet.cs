@@ -944,9 +944,9 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         }
 
         /// <summary>
-        /// Replaces serialized items without duplicates by the equal items that are in the set now.
+        /// Refreshes serialized items without duplicates when the set still holds each of them.
         /// </summary>
-        /// <returns><c>false</c> when the items differ, or the set cannot return its own item.</returns>
+        /// <returns><c>false</c> when the full comparison has to decide.</returns>
         private bool TryRefreshSerializedItems()
         {
             HashSet<T> hashSet = _set as HashSet<T>;
@@ -970,7 +970,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
                     hashSet != null
                         ? hashSet.TryGetValue(item, out live)
                         : sortedSet.TryGetValue(item, out live);
-                if (!found)
+                // Two saved items can be equal to one live item only if one of them is another instance.
+                if (!found || (!ObjectsTypeTraits<T>.IsValueType && !ReferenceEquals(item, live)))
                 {
                     return false;
                 }

@@ -61,6 +61,25 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             Assert.AreEqual(9, quests.SerializedItems[0].revision);
         }
 
+        private static void VerifyRenamedEntry<TStorage>(TStorage storage)
+            where TStorage : ISet<SavedEntry>, new()
+        {
+            SavedEntry map = SavedEntry.Create("map", 1);
+            storage.Add(SavedEntry.Create("bow", 1));
+            storage.Add(map);
+            SharedStorageSet<TStorage> inventory = new(storage);
+            inventory.OnBeforeSerialize();
+            storage.Remove(map);
+            map.name = "bow";
+            storage.Add(SavedEntry.Create("key", 1));
+            inventory.OnBeforeSerialize();
+
+            CollectionAssert.AreEquivalent(
+                new[] { "bow", "key" },
+                Array.ConvertAll(inventory.SerializedItems, entry => entry.name)
+            );
+        }
+
         private static void RunSequences<TSet, TStorage, T>(
             Func<TSet> create,
             Func<TStorage> createReference,
@@ -316,6 +335,13 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         {
             VerifyStorageReplacement(new HashSet<SavedEntry>());
             VerifyStorageReplacement(new SortedSet<SavedEntry>());
+        }
+
+        [Test]
+        public void SetSavesEveryEntryWhenARemovedOneTakesTheNameOfAnother()
+        {
+            VerifyRenamedEntry(new HashSet<SavedEntry>());
+            VerifyRenamedEntry(new SortedSet<SavedEntry>());
         }
 
         [Test]
