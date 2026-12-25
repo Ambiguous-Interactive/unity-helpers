@@ -87,9 +87,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// </remarks>
         public static bool TrySelectByte(ReadOnlySpan<int> counts, long rank, out byte value)
         {
-            value = 0;
             if (counts.Length != ByteValueCount || rank < 0)
             {
+                value = 0;
                 return false;
             }
 
@@ -100,6 +100,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 int count = counts[index];
                 if (count < 0)
                 {
+                    value = 0;
                     return false;
                 }
 
@@ -112,6 +113,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             if (selected < 0)
             {
+                value = 0;
                 return false;
             }
 

@@ -423,9 +423,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Test]
         public void LevenshteinDistanceCanIgnoreCaseBesideAnUnpairedSurrogate()
         {
-            // An attribute argument cannot hold an unpaired surrogate, so build the text here.
-            string first = "\uD800x";
-            string second = "\uD800X";
+            // IL2CPP stores literals as UTF-8, which cannot hold an unpaired surrogate, so build the text here.
+            string first = new(new[] { '\uD800', 'x' });
+            string second = new(new[] { '\uD800', 'X' });
             Assert.IsTrue(char.IsHighSurrogate(first[0]));
 
             Assert.AreEqual(0, first.LevenshteinDistance(second, ignoreCase: true));
