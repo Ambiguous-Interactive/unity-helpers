@@ -71,6 +71,9 @@ dotnet test Generator~/WallstopStudios.UnityHelpers.DurableFile.Tests/WallstopSt
 Native Unity tests retain responsibility for Unity-runtime and player-platform behavior. This project
 covers the deterministic exception path without claiming native platform qualification.
 
+`FileOperationQueueTests` runs here on .NET as well as in Unity. Its check that finished operations are
+released needs a precise garbage collector, so it compiles only outside Unity.
+
 ## Rollback journal
 
 Run the internal v1 journal tests on Linux, local Windows NTFS or local Apple Silicon APFS

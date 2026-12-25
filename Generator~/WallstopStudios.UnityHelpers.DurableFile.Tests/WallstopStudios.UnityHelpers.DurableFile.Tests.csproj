@@ -68,6 +68,32 @@
       Link="PooledArrayClearPolicy.cs"
     />
     <Compile Include="../../Runtime/Utils/SystemArrayPool.cs" Link="SystemArrayPool.cs" />
+    <Compile
+      Include="../../Runtime/Core/Helper/FileOperationQueue.cs"
+      Link="FileOperationQueue.cs"
+    />
+    <Compile
+      Include="../../Runtime/Core/Helper/FileOperationResult.cs"
+      Link="FileOperationResult.cs"
+    />
+    <Compile
+      Include="../../Runtime/Core/Helper/FileOperationResult1.cs"
+      Link="FileOperationResult1.cs"
+    />
+    <Compile Include="../../Runtime/Core/Helper/LatestWriteFile.cs" Link="LatestWriteFile.cs" />
+    <Compile
+      Include="../../Runtime/Core/Helper/LatestWriteFilePathOrder.cs"
+      Link="LatestWriteFilePathOrder.cs"
+    />
+    <Compile
+      Include="../../Runtime/Core/Helper/StopwatchTimestamp.cs"
+      Link="StopwatchTimestamp.cs"
+    />
+    <Compile Include="../../Runtime/Core/OneOf/FastOneOf2.cs" Link="FastOneOf2.cs" />
+    <Compile
+      Include="../../Tests/Runtime/Helper/FileOperationQueueTests.cs"
+      Link="FileOperationQueueTests.cs"
+    />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />

@@ -1639,6 +1639,91 @@ both errors without stopping other paths. Failed writes are not automatically re
 The underlying [DurableFile guarantees and limits](#durable-writes-for-player-data) still apply.
 Each path is published independently.
 
+Use a [`FileOperationQueue`](#keep-every-file-operation-in-order) when no request may be skipped.
+
+### Keep Every File Operation in Order
+
+`FileOperationQueue` runs every operation you queue for a path, one at a time and in request order.
+Each request returns its own result. The order holds for all callers and all spellings of the path.
+Work for other paths does not wait.
+
+| You need                                                        | Use                  |
+| --------------------------------------------------------------- | -------------------- |
+| Only the newest contents, such as a repeated full save          | `LatestWriteFile`    |
+| Every step, such as appends, a read before a write, or a repair | `FileOperationQueue` |
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using System.IO;
+using System.Threading.Tasks;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+string ledgerPath = Path.Combine(Path.GetTempPath(), "ledger.txt");
+
+Task<FileOperationResult> append = FileOperationQueue.Enqueue(
+    ledgerPath,
+    path => File.AppendAllText(path, "entry\n")
+);
+Task<FileOperationResult<string>> read = FileOperationQueue.Enqueue(
+    ledgerPath,
+    path => File.ReadAllText(path)
+);
+
+if (!FileOperationQueue.TryWait(ledgerPath, TimeSpan.FromSeconds(5)))
+{
+    Console.Error.WriteLine("The ledger is still busy.");
+}
+else if (!append.Result.Succeeded)
+{
+    Console.Error.WriteLine(append.Result.Error);
+}
+else if (read.Result.Succeeded)
+{
+    Console.WriteLine(read.Result.Value);
+}
+```
+
+You can also `await` the task. It never faults or cancels. An exception from the operation, an invalid
+path or a missing operation gives a result with `Succeeded` set to `false` and the reason in `Error`.
+Nothing is logged, so check the result. Later operations still run after a failure.
+
+**Inside an operation:**
+
+- The operation receives the normalized full path. Links are not followed, so a link has its own queue.
+- The work must be synchronous. An operation that returns a `Task`, such as an async lambda, is refused.
+  Return finished data, not an open stream or a lazy sequence such as `File.ReadLines`.
+- You can queue more work for the same path. It runs after everything already waiting. Do not block on
+  its task, because it cannot start until the current operation ends.
+- `TryWait` for the same path returns `false` at once. To wait for another path, use a finite limit, because
+  two operations that wait for each other's path would never end.
+
+**Waiting:** `TryWait` returns `true` when every operation accepted before the call has finished. After
+the limit it returns `false` and the work continues. `TimeSpan.Zero` only asks.
+
+**When the player quits:** queued operations are lost and a running one can stop partway. Call `TryWait` for
+each path you care about in `Application.quitting` or `OnApplicationQuit`. Do not queue operations that
+need the main thread if the main thread waits for them. Leaving play mode in the editor does not stop
+queued work, but a domain reload does.
+
+**Durability:** the queue adds order and results only. It does not lock out other processes, other code
+that opens the file, or a `LatestWriteFile` for the same path. To survive a crash, call
+[`DurableFile`](#durable-writes-for-player-data) inside the operation, and throw its error if it returns
+`false` so that the result reports the failure.
+
+**Threads:** operations run in the background, never on the calling thread. Each busy path uses one thread.
+Paths share at most half of the thread pool's ready threads. When more paths are busy, each extra one
+gets its own thread, so blocked paths cannot hold up others or use up the pool. To process hundreds of
+files, group them into fewer operations.
+
+**Web players and `SINGLE_THREADED` builds:** each operation runs before `Enqueue` returns, and the task is
+already complete. An operation queued inside another one runs right away, before the outer one
+continues, so close the file first.
+
+**Memory:** a request allocates about 150 to 220 bytes on .NET 9, plus your delegate, the full path and
+the returned value. The size does not depend on the queue length. An idle path keeps nothing.
+
 ---
 
 <a id="scene-helpers"></a>
