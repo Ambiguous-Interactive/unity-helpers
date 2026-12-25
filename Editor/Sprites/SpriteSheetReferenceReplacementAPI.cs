@@ -133,112 +133,87 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             Dictionary<(string guid, long localId), string> replacedSprites = FindReplacedSprites(
                 replacements
             );
-            List<KeyValuePair<string, Object[]>> pending = new();
-            AssetDatabaseBatchScope batch = default;
-            bool batchStarted = false;
-            try
+            List<string> pending = new();
+            for (int i = 0; i < assetPaths.Count; ++i)
             {
-                if (applyChanges)
+                if (cancelRequested != null)
                 {
-                    batch = AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: false);
-                    batchStarted = true;
-                }
-
-                for (int i = 0; i < assetPaths.Count; ++i)
-                {
-                    if (cancelRequested != null)
+                    try
                     {
-                        try
+                        if (cancelRequested(i, assetPaths.Count))
                         {
-                            if (cancelRequested(i, assetPaths.Count))
-                            {
-                                result.Canceled = true;
-                                break;
-                            }
-                        }
-                        catch (Exception error)
-                        {
-                            result.AddError($"Progress callback failed: {error.Message}");
+                            result.Canceled = true;
                             break;
                         }
                     }
-
-                    string path = assetPaths[i];
-                    if (!IsProjectAsset(path) || !seen.Add(path))
-                    {
-                        continue;
-                    }
-
-                    if (path.EndsWith(SceneExtension, StringComparison.OrdinalIgnoreCase))
-                    {
-                        ++result.SkippedScenes;
-                    }
-
-                    if (!candidates.Contains(path))
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        ScanAsset(
-                            path,
-                            candidates,
-                            replacements,
-                            replacedSprites,
-                            result,
-                            applyChanges ? pending : null
-                        );
-                    }
                     catch (Exception error)
                     {
-                        result.AddError($"Failed to scan '{path}': {error.Message}");
+                        result.AddError($"Progress callback failed: {error.Message}");
+                        break;
                     }
                 }
 
-                if (applyChanges)
+                string path = assetPaths[i];
+                if (!IsProjectAsset(path) || !seen.Add(path))
                 {
-                    ApplyChanges(pending, replacements, replacedSprites, result);
+                    continue;
                 }
-            }
-            catch (Exception error)
-            {
-                result.AddError($"Failed to start or finish asset batch: {error.Message}");
-            }
-            finally
-            {
-                if (batchStarted)
+
+                if (path.EndsWith(SceneExtension, StringComparison.OrdinalIgnoreCase))
                 {
-                    batch.Dispose();
+                    ++result.SkippedScenes;
+                }
+
+                if (!candidates.Contains(path))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    ScanAsset(
+                        path,
+                        candidates,
+                        replacements,
+                        replacedSprites,
+                        result,
+                        applyChanges ? pending : null
+                    );
+                }
+                catch (Exception error)
+                {
+                    result.AddError($"Failed to scan '{path}': {error.Message}");
                 }
             }
 
+            ApplyChanges(pending, replacements, replacedSprites, result);
             return result;
         }
 
         private static void ApplyChanges(
-            List<KeyValuePair<string, Object[]>> pending,
+            List<string> pending,
             IReadOnlyDictionary<Sprite, Sprite> replacements,
             Dictionary<(string guid, long localId), string> replacedSprites,
             SpriteReferenceReplacementResult result
         )
         {
             /*
-                Unity applies overrides in the same order. A prefab is edited and saved after the
-                prefabs it is built on, so that it does not record their old sprites as its own. The
-                caller's batch delays imports, which could reload a prefab before its save.
+                A prefab is edited and saved before the prefabs it is built on. Those are still
+                unchanged then, so Unity cannot record an old inherited sprite as an override. The
+                imports that follow a save only reload prefabs that are already saved.
             */
             Dictionary<string, int> depths = new(StringComparer.Ordinal);
             pending.Sort(
                 (left, right) =>
-                    GetPrefabDepth(left.Key, depths).CompareTo(GetPrefabDepth(right.Key, depths))
+                    GetPrefabDepth(right, depths).CompareTo(GetPrefabDepth(left, depths))
             );
-            foreach ((string path, Object[] objects) in pending)
+            foreach (string path in pending)
             {
                 int previousErrors = result.Errors.Count;
                 int previousMatches = result.MatchedReferences;
                 try
                 {
+                    Object[] objects = AssetDatabase.LoadAllAssetsAtPath(path);
                     Object changed = ProcessObjects(path, objects, replacements, true, result);
                     if (previousMatches == result.MatchedReferences)
                     {
@@ -434,7 +409,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             IReadOnlyDictionary<Sprite, Sprite> replacements,
             Dictionary<(string guid, long localId), string> replacedSprites,
             SpriteReferenceReplacementResult result,
-            List<KeyValuePair<string, Object[]>> pending
+            List<string> pending
         )
         {
             Object[] objects = AssetDatabase.LoadAllAssetsAtPath(path);
@@ -464,7 +439,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             if (pending != null && 0 < scan.MatchedReferences)
             {
-                pending.Add(new KeyValuePair<string, Object[]>(path, objects));
+                pending.Add(path);
                 return;
             }
 
