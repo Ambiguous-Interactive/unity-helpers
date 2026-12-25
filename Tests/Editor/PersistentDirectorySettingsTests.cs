@@ -212,7 +212,7 @@ namespace WallstopStudios.UnityHelpers.Tests
             other.RecordPath("Tool", "existingcontext", "Assets/CaseContextPath");
             other.RecordPath("Tool", "ExistingContext", "Assets/existing");
 
-            PersistentDirectorySettings.MergeSettings(target, other);
+            PersistentDirectorySettings.MergeSettings(target, other, "other", null);
 
             DirectoryUsageData[] newContextPaths = target.GetPaths("Tool", "NewContext");
             Assert.AreEqual(1, newContextPaths.Length);
