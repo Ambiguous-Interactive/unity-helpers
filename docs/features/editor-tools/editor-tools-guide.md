@@ -1098,8 +1098,9 @@ Editor scripts can save events without opening the window. Call
 `AnimationEventSaveAPI.TrySave(clip, events, frameRate, out error)` with an explicit clip and event
 array. Pass `null` for `frameRate` to keep the clip's current rate. The call records Unity Undo,
 marks the clip dirty, and saves the asset. It returns `false` with an error for invalid input or a
-failed save. Unity Undo covers clip changes; external asset save side effects may not be fully
-reversible.
+failed save, such as a read-only or locked file. The clip then keeps the new events in the editor and
+stays unsaved, so you can fix the cause and save again. Unity Undo covers clip changes; external asset
+save side effects may not be fully reversible.
 
 Putting a footstep sound on frame 4 of a run cycle in Unity's Animation window means finding the
 right time value and typing a method name from memory. This shows the sprite at each event, lists the

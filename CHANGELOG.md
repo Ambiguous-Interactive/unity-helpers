@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix the Texture Resizer and Sprite Cropper replacing source images with their smaller, compressed or converted import. PNG and JPEG files are now read directly, and a file that would lose layers, frames, 16-bit color or pixels is no longer overwritten ([guide](./docs/features/editor-tools/editor-tools-guide.md#texture-resizer), [#1675](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1675)).
 - Fix the Sprite Cropper window leaving **Read/Write** on for sprites that it skipped, refused or did not reach with **Overwrite Originals** on. Refused sprites are now logged as errors and counted as failed ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-cropper), [#1675](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1675)).
 - Fix the Sprite Cropper losing a crop when two sprites with the same file name went to one output folder. The second one now fails with a message, and reference replacement no longer points both at one crop ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-cropper), [#1675](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1675)).
+- Fix `AnimationEventSaveAPI.TrySave` and the Animation Event Editor reporting success when the clip file could not be written, for example because it was read-only or locked ([guide](./docs/features/editor-tools/editor-tools-guide.md#animation-event-editor), [#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 
 ### Changed
 

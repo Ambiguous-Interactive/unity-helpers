@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tests.Tools
 {
 #if UNITY_EDITOR
+    using System.IO;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
@@ -54,6 +55,39 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
             Undo.PerformUndo();
             Assert.That(AnimationUtility.GetAnimationEvents(clip).Length, Is.EqualTo(1));
             Assert.That(clip.frameRate, Is.EqualTo(originalFrameRate));
+        }
+
+        [Test]
+        public void TrySaveReportsAFileThatCannotBeWritten()
+        {
+            const string Folder = "Assets/Temp/AnimationEventSaveAPITests";
+            const string ClipPath = Folder + "/ReadOnly.anim";
+            EnsureFolder(Folder);
+            AnimationClip clip = new();
+            AssetDatabase.CreateAsset(clip, ClipPath);
+            TrackAssetPath(ClipPath);
+            byte[] savedBytes = File.ReadAllBytes(ClipPath);
+            AnimationEvent[] events =
+            {
+                new() { functionName = "OnStep", time = 0.25f },
+            };
+            File.SetAttributes(ClipPath, FileAttributes.ReadOnly);
+            try
+            {
+                Assert.IsFalse(AnimationEventSaveAPI.TrySave(clip, events, null, out string error));
+                Assert.That(error, Does.Contain(ClipPath));
+                CollectionAssert.AreEqual(savedBytes, File.ReadAllBytes(ClipPath));
+                Assert.IsTrue(EditorUtility.IsDirty(clip));
+
+                File.SetAttributes(ClipPath, FileAttributes.Normal);
+                Assert.IsTrue(AnimationEventSaveAPI.TrySave(clip, events, null, out error), error);
+                Assert.IsTrue(error == null);
+                Assert.That(File.ReadAllText(ClipPath), Does.Contain("OnStep"));
+            }
+            finally
+            {
+                File.SetAttributes(ClipPath, FileAttributes.Normal);
+            }
         }
 
         [Test]
