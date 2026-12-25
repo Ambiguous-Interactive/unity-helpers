@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
     using System;
     using System.Collections;
     using System.Collections.Generic;
+    using System.Globalization;
     using NUnit.Framework;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
@@ -32,7 +33,9 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             Func<string, int, TKey> createKey,
             Func<TKey, string> nameOf,
             StringComparison comparison,
-            bool tracksAdditions
+            bool tracksAdditions,
+            Func<TDictionary, IDictionary<TKey, int>> storageOf = null,
+            Action<TKey, string> rename = null
         )
             where TDictionary : class,
                 IDictionary<TKey, int>,
@@ -53,7 +56,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                     string name = Names[random.Next(Names.Length)];
                     ++revision;
                     TKey key = createKey(name, revision);
-                    switch (random.Next(12))
+                    switch (random.Next(storageOf == null ? 12 : 16))
                     {
                         case 0:
                         case 1:
@@ -92,6 +95,36 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                             reference.Remove(key);
                             ((IDictionary)dictionary).Remove(key);
                             break;
+                        case 12:
+                            model.Note($"stored[{key}]={revision}");
+                            model.ForgetAdditionOrder();
+                            reference[key] = revision;
+                            storageOf(dictionary)[key] = revision;
+                            break;
+                        case 13:
+                            model.Note($"stored-{name}");
+                            model.ForgetAdditionOrder();
+                            reference.Remove(key);
+                            storageOf(dictionary).Remove(key);
+                            break;
+                        case 14:
+                            string newName = Names[random.Next(Names.Length)];
+                            model.Note($"rename({name},{newName})");
+                            model.ForgetSavedOrder();
+                            RemoveAndRename(name, newName);
+                            break;
+                        case 15:
+                            TKey[] keys = keysOf(dictionary);
+                            if (keys is { Length: > 0 })
+                            {
+                                int source = random.Next(keys.Length);
+                                int target = random.Next(keys.Length);
+                                model.Note($"overwrite({source},{target})");
+                                model.ForgetSavedOrder();
+                                keys[target] = keys[source];
+                            }
+
+                            break;
                         default:
                             int path = random.Next(7);
                             if (path == 6)
@@ -112,6 +145,19 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
 
                 dictionary = Save(0);
                 Save(1);
+
+                void RemoveAndRename(string oldName, string newName)
+                {
+                    foreach (TKey candidate in new List<TKey>(storageOf(dictionary).Keys))
+                    {
+                        if (string.Equals(nameOf(candidate), oldName, comparison))
+                        {
+                            reference.Remove(candidate);
+                            storageOf(dictionary).Remove(candidate);
+                            rename(candidate, newName);
+                        }
+                    }
+                }
 
                 void NoteAddition(string addedName, TKey addedKey)
                 {
@@ -182,6 +228,154 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             }
 
             return described;
+        }
+
+        private static void VerifyRenamedKey(
+            ISerializationCallbackReceiver inventory,
+            IDictionary<SavedEntry, int> storage,
+            Func<SavedEntry[]> savedKeys,
+            Func<int[]> savedValues
+        )
+        {
+            SavedEntry map = SavedEntry.Create("map", 1);
+            storage.Add(SavedEntry.Create("bow", 1), 1);
+            storage.Add(map, 2);
+            inventory.OnBeforeSerialize();
+            storage.Remove(map);
+            map.name = "bow";
+            storage.Add(SavedEntry.Create("key", 1), 3);
+            inventory.OnBeforeSerialize();
+
+            VerifySavedPairs(new[] { "bow=1", "key=3" }, savedKeys(), savedValues());
+        }
+
+        private static void VerifyOverwrittenKey(
+            ISerializationCallbackReceiver inventory,
+            IDictionary<SavedEntry, int> storage,
+            Func<SavedEntry[]> savedKeys,
+            Func<int[]> savedValues
+        )
+        {
+            storage.Add(SavedEntry.Create("bow", 1), 1);
+            storage.Add(SavedEntry.Create("key", 1), 2);
+            for (int overwritten = 0; overwritten < 2; ++overwritten)
+            {
+                inventory.OnBeforeSerialize();
+                savedKeys()[overwritten] = savedKeys()[1 - overwritten];
+                inventory.OnBeforeSerialize();
+                VerifySavedPairs(new[] { "bow=1", "key=2" }, savedKeys(), savedValues());
+            }
+        }
+
+        private static void VerifySavedPairs(string[] expected, SavedEntry[] keys, int[] values)
+        {
+            List<string> saved = new();
+            for (int index = 0; index < keys.Length; ++index)
+            {
+                saved.Add($"{keys[index].name}={values[index]}");
+            }
+
+            CollectionAssert.AreEquivalent(expected, saved);
+        }
+
+        [Test]
+        public void DictionarySavesEveryEntryWhenARemovedKeyTakesTheNameOfAnother()
+        {
+            SerializableDictionary<SavedEntry, int> hashed = new();
+            VerifyRenamedKey(
+                hashed,
+                hashed._dictionary,
+                () => hashed.SerializedKeys,
+                () => hashed.SerializedValues
+            );
+            SerializableSortedDictionary<SavedEntry, int> sorted = new();
+            VerifyRenamedKey(
+                sorted,
+                sorted._dictionary,
+                () => sorted.SerializedKeys,
+                () => sorted.SerializedValues
+            );
+        }
+
+        [Test]
+        public void DictionarySavesEveryEntryWhenASavedKeyWasOverwritten()
+        {
+            SerializableDictionary<SavedEntry, int> hashed = new();
+            VerifyOverwrittenKey(
+                hashed,
+                hashed._dictionary,
+                () => hashed.SerializedKeys,
+                () => hashed.SerializedValues
+            );
+            SerializableSortedDictionary<SavedEntry, int> sorted = new();
+            VerifyOverwrittenKey(
+                sorted,
+                sorted._dictionary,
+                () => sorted.SerializedKeys,
+                () => sorted.SerializedValues
+            );
+        }
+
+        [Test]
+        public void DictionarySavesItsEntriesAfterAComparerSavedDuringASave()
+        {
+            CallbackEqualityComparer comparer = new();
+            SerializableDictionary<int, int> scores = new(
+                new Dictionary<int, int>(comparer)
+                {
+                    [1] = 10,
+                    [2] = 20,
+                    [3] = 30,
+                }
+            );
+            scores.OnBeforeSerialize();
+            comparer.onEquals = RemoveAndSave;
+
+            scores.OnBeforeSerialize();
+            Assert.IsTrue(comparer.onEquals == null);
+            scores.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { 1, 3 }, scores.SerializedKeys);
+            CollectionAssert.AreEqual(new[] { 10, 30 }, scores.SerializedValues);
+
+            void RemoveAndSave(int _)
+            {
+                comparer.onEquals = null;
+                scores.Remove(2);
+                scores.OnBeforeSerialize();
+            }
+        }
+
+        private static void VerifyValuesSavedWithTheirKeys<TDictionary>(
+            TDictionary dictionary,
+            Func<string[]> savedValues
+        )
+            where TDictionary : IDictionary<string, int>, ISerializationCallbackReceiver
+        {
+            dictionary["a"] = 1;
+            dictionary["b"] = 2;
+            dictionary.OnBeforeSerialize();
+            dictionary.Remove("a");
+            dictionary.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { "b=2" }, savedValues());
+
+            dictionary["c"] = 3;
+            dictionary["d"] = 4;
+            dictionary.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { "b=2", "c=3", "d=4" }, savedValues());
+        }
+
+        [Test]
+        public void DictionaryStoresEachValueAfterItsKey()
+        {
+            KeyedValueDictionary hashed = new();
+            VerifyValuesSavedWithTheirKeys(hashed, () => hashed.SerializedValues);
+        }
+
+        [Test]
+        public void SortedDictionaryStoresEachValueAfterItsKey()
+        {
+            KeyedValueSortedDictionary sorted = new();
+            VerifyValuesSavedWithTheirKeys(sorted, () => sorted.SerializedValues);
         }
 
         [Test]
@@ -273,9 +467,10 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             CollectionAssert.AreEqual(new[] { 7, 2 }, values);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void SavingAnUnchangedDictionaryDoesNotAllocate(bool sorted)
+        // Walking a sorted collection allocates a small stack.
+        [TestCase(false, 0)]
+        [TestCase(true, 1000)]
+        public void SavingAnUnchangedDictionaryDoesNotAllocateForEachEntry(bool sorted, long limit)
         {
             ThreadAllocationCounter.IgnoreWhenUnavailable();
             SerializableDictionary<int, int> dictionary = new();
@@ -291,7 +486,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 : dictionary.OnBeforeSerialize;
             save();
             save();
-            Assert.AreEqual(0, ThreadAllocationCounter.MinimumAllocatedBytes(save));
+            Assert.LessOrEqual(ThreadAllocationCounter.MinimumAllocatedBytes(save), limit);
         }
 
         [Test]
@@ -321,6 +516,40 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 entry => entry.name,
                 StringComparison.Ordinal,
                 tracksAdditions: false
+            );
+        }
+
+        [Test]
+        public void DictionarySequencesWithStorageEditsSaveWhatTheyHold()
+        {
+            RunSequences<SerializableDictionary<SavedEntry, int>, SavedEntry>(
+                () => new SerializableDictionary<SavedEntry, int>(),
+                () => new Dictionary<SavedEntry, int>(),
+                dictionary => dictionary.SerializedKeys,
+                dictionary => dictionary.SerializedValues,
+                SavedEntry.Create,
+                entry => entry.name,
+                StringComparison.Ordinal,
+                tracksAdditions: true,
+                storageOf: dictionary => dictionary._dictionary,
+                rename: (entry, name) => entry.name = name
+            );
+        }
+
+        [Test]
+        public void SortedDictionarySequencesWithStorageEditsSaveWhatTheyHold()
+        {
+            RunSequences<SerializableSortedDictionary<SavedEntry, int>, SavedEntry>(
+                () => new SerializableSortedDictionary<SavedEntry, int>(),
+                () => new SortedDictionary<SavedEntry, int>(),
+                dictionary => dictionary.SerializedKeys,
+                dictionary => dictionary.SerializedValues,
+                SavedEntry.Create,
+                entry => entry.name,
+                StringComparison.Ordinal,
+                tracksAdditions: false,
+                storageOf: dictionary => dictionary._dictionary,
+                rename: (entry, name) => entry.name = name
             );
         }
 
@@ -358,6 +587,35 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 StringComparison.OrdinalIgnoreCase,
                 tracksAdditions: false
             );
+        }
+
+        /* Its saved values name the saved key at the same position. */
+        private sealed class KeyedValueDictionary : SerializableDictionaryBase<string, int, string>
+        {
+            protected override void SetValue(string[] cache, int index, int value)
+            {
+                cache[index] = $"{SerializedKeys[index]}={value}";
+            }
+
+            protected override int GetValue(string[] cache, int index)
+            {
+                return int.Parse(cache[index].Split('=')[1], CultureInfo.InvariantCulture);
+            }
+        }
+
+        /* Its saved values name the saved key at the same position. */
+        private sealed class KeyedValueSortedDictionary
+            : SerializableSortedDictionaryBase<string, int, string>
+        {
+            protected override void SetValue(string[] cache, int index, int value)
+            {
+                cache[index] = $"{SerializedKeys[index]}={value}";
+            }
+
+            protected override int GetValue(string[] cache, int index)
+            {
+                return int.Parse(cache[index].Split('=')[1], CultureInfo.InvariantCulture);
+            }
         }
     }
 }

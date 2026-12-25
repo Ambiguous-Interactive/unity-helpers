@@ -705,7 +705,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             if (_preserveSerializedEntries && _items != null && !_itemsDirty)
             {
                 // Keep duplicate and null entries visible so the Inspector can report them.
-                if (!_hasDuplicatesOrNulls && !TryRefreshSerializedItems())
+                if (!_hasDuplicatesOrNulls)
                 {
                     SyncSerializedItemsPreservingOrder();
                 }
@@ -914,72 +914,32 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             return _set is SortedSet<T> sortedSet ? sortedSet.Comparer : null;
         }
 
-        private void CopyLiveItemsTo(List<T> live)
-        {
-            /*
-               HashSet and SortedSet enumerate by value (including the shipped storage subclass);
-               other set shapes only offer the interface enumerator.
-            */
-            if (_set is HashSet<T> hashSet)
-            {
-                foreach (T item in hashSet)
-                {
-                    live.Add(item);
-                }
-            }
-            else if (_set is SortedSet<T> sortedSet)
-            {
-                foreach (T item in sortedSet)
-                {
-                    live.Add(item);
-                }
-            }
-            else
-            {
-                foreach (T item in _set)
-                {
-                    live.Add(item);
-                }
-            }
-        }
-
         /// <summary>
-        /// Refreshes serialized items without duplicates when the set still holds each of them.
+        /// Copies at most <paramref name="capacity"/> live items.
         /// </summary>
-        /// <returns><c>false</c> when the full comparison has to decide.</returns>
-        private bool TryRefreshSerializedItems()
+        /// <returns>The number of copied items.</returns>
+        private int CopyLiveItemsTo(T[] live, int capacity)
         {
-            HashSet<T> hashSet = _set as HashSet<T>;
-            SortedSet<T> sortedSet = _set as SortedSet<T>;
-            if ((hashSet == null && sortedSet == null) || _items.Length != _set.Count)
+            if (_set is HashSet<T> || _set is SortedSet<T>)
             {
-                return false;
+                _set.CopyTo(live, 0);
+                return capacity;
             }
 
-            for (int index = 0; index < _items.Length; ++index)
+            // A storage of another kind may not support CopyTo, or may count other items.
+            int count = 0;
+            foreach (T item in _set)
             {
-                T item = _items[index];
-                // The full comparison finds null without the comparer, which may refuse it.
-                if (SavedEntryOrder.IsNull(item))
+                if (count == capacity)
                 {
-                    return false;
+                    break;
                 }
 
-                T live;
-                bool found =
-                    hashSet != null
-                        ? hashSet.TryGetValue(item, out live)
-                        : sortedSet.TryGetValue(item, out live);
-                // Two saved items can be equal to one live item only if one of them is another instance.
-                if (!found || (!ObjectsTypeTraits<T>.IsValueType && !ReferenceEquals(item, live)))
-                {
-                    return false;
-                }
-
-                _items[index] = live;
+                live[count] = item;
+                ++count;
             }
 
-            return true;
+            return count;
         }
 
         /// <summary>
@@ -987,21 +947,23 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         /// </summary>
         private void SyncSerializedItemsPreservingOrder()
         {
-            using PooledResource<List<T>> liveLease = Buffers<T>.List.Get(out List<T> live);
-            using PooledResource<List<int>> orderLease = Buffers<int>.List.Get(out List<int> order);
-            CopyLiveItemsTo(live);
+            T[] saved = _items;
+            int capacity = _set.Count;
+            using PooledArray<T> liveLease = SystemArrayPool<T>.Get(capacity, out T[] live);
+            using PooledArray<int> orderLease = SystemArrayPool<int>.Get(capacity, out int[] order);
+            int count = CopyLiveItemsTo(live, capacity);
             ListAdditions();
             bool sameMembers = SavedEntryOrder.Resolve(
                 live,
+                count,
                 LiveEquality(),
                 LiveOrdering(),
-                _items,
+                saved,
                 _newItemsOrder,
                 order
             );
 
-            int count = order.Count;
-            T[] items = sameMembers ? _items : new T[count];
+            T[] items = sameMembers ? saved : new T[count];
             for (int index = 0; index < count; ++index)
             {
                 items[index] = live[order[index]];

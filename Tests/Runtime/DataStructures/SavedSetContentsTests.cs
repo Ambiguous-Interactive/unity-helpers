@@ -53,7 +53,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             where TStorage : ISet<SavedEntry>, new()
         {
             storage.Add(SavedEntry.Create("dragon", 1));
-            SharedStorageSet<TStorage> quests = new(storage);
+            SharedStorageSet<TStorage, SavedEntry> quests = new(storage);
             quests.OnBeforeSerialize();
             storage.Clear();
             storage.Add(SavedEntry.Create("dragon", 9));
@@ -67,7 +67,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             SavedEntry map = SavedEntry.Create("map", 1);
             storage.Add(SavedEntry.Create("bow", 1));
             storage.Add(map);
-            SharedStorageSet<TStorage> inventory = new(storage);
+            SharedStorageSet<TStorage, SavedEntry> inventory = new(storage);
             inventory.OnBeforeSerialize();
             storage.Remove(map);
             map.name = "bow";
@@ -80,6 +80,24 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             );
         }
 
+        private static void VerifyOverwrittenItem<TStorage, T>(
+            SerializableSetBase<T, TStorage> set,
+            T first,
+            T second
+        )
+            where TStorage : ISet<T>, new()
+        {
+            set.Add(first);
+            set.Add(second);
+            for (int overwritten = 0; overwritten < 2; ++overwritten)
+            {
+                set.OnBeforeSerialize();
+                set.SerializedItems[overwritten] = set.SerializedItems[1 - overwritten];
+                set.OnBeforeSerialize();
+                CollectionAssert.AreEquivalent(new[] { first, second }, set.SerializedItems);
+            }
+        }
+
         private static void RunSequences<TSet, TStorage, T>(
             Func<TSet> create,
             Func<TStorage> createReference,
@@ -87,7 +105,9 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             Func<T, string> nameOf,
             StringComparison comparison,
             string[] names,
-            int sequenceCount
+            int sequenceCount,
+            bool editsStorage = false,
+            Action<T, string> rename = null
         )
             where TSet : SerializableSetBase<T, TStorage>
             where TStorage : ISet<T>, new()
@@ -104,7 +124,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 for (int step = 0; step < StepCount; ++step)
                 {
                     string name = names[random.Next(names.Length)];
-                    switch (random.Next(12))
+                    switch (random.Next(editsStorage ? 16 : 12))
                     {
                         case 0:
                         case 1:
@@ -158,6 +178,36 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                                 )
                             );
                             break;
+                        case 12:
+                            T stored = NextEntry(name);
+                            model.Note($"stored+{stored}");
+                            model.ForgetAdditionOrder();
+                            Assert.AreEqual(reference.Add(stored), set._set.Add(stored));
+                            break;
+                        case 13:
+                            model.Note($"stored-{name}");
+                            model.ForgetAdditionOrder();
+                            reference.Remove(NextEntry(name));
+                            set._set.Remove(NextEntry(name));
+                            break;
+                        case 14:
+                            string newName = names[random.Next(names.Length)];
+                            model.Note($"rename({name},{newName})");
+                            model.ForgetSavedOrder();
+                            RemoveAndRename(name, newName);
+                            break;
+                        case 15:
+                            T[] items = set.SerializedItems;
+                            if (items is { Length: > 0 })
+                            {
+                                int source = random.Next(items.Length);
+                                int target = random.Next(items.Length);
+                                model.Note($"overwrite({source},{target})");
+                                model.ForgetSavedOrder();
+                                items[target] = items[source];
+                            }
+
+                            break;
                         default:
                             int path = random.Next(7);
                             if (path == 6)
@@ -183,6 +233,19 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 {
                     ++revision;
                     return createEntry(entryName, revision);
+                }
+
+                void RemoveAndRename(string oldName, string newName)
+                {
+                    foreach (T entry in set.ToArray())
+                    {
+                        if (string.Equals(nameOf(entry), oldName, comparison))
+                        {
+                            reference.Remove(entry);
+                            set._set.Remove(entry);
+                            rename?.Invoke(entry, newName);
+                        }
+                    }
                 }
 
                 List<T> NextEntries(string operation)
@@ -345,6 +408,95 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         }
 
         [Test]
+        public void SetSavesEveryEntryWhenASavedOneWasOverwritten()
+        {
+            SavedEntry bow = SavedEntry.Create("bow", 1);
+            SavedEntry key = SavedEntry.Create("key", 1);
+            VerifyOverwrittenItem(new SerializableHashSet<SavedEntry>(), bow, key);
+            VerifyOverwrittenItem(new SerializableSortedSet<SavedEntry>(), bow, key);
+            VerifyOverwrittenItem(new SerializableHashSet<int>(), 1, 2);
+            VerifyOverwrittenItem(new SerializableSortedSet<int>(), 1, 2);
+        }
+
+        [Test]
+        public void SetSavesItsMembersAfterAComparerSavedDuringASave()
+        {
+            CallbackEqualityComparer comparer = new();
+            SerializableHashSet<int> set = new(comparer) { 1, 2, 3 };
+            set.OnBeforeSerialize();
+            comparer.onEquals = RemoveAndSave;
+
+            set.OnBeforeSerialize();
+            Assert.IsTrue(comparer.onEquals == null);
+            set.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { 1, 3 }, set.SerializedItems);
+
+            void RemoveAndSave(int _)
+            {
+                comparer.onEquals = null;
+                set.Remove(2);
+                set.OnBeforeSerialize();
+            }
+        }
+
+        [Test]
+        public void SetSavesItsAdditionsWhenAComparerSavesDuringTheirLookup()
+        {
+            CallbackEqualityComparer comparer = new();
+            SerializableHashSet<int> set = new(comparer) { 1, 2 };
+            set.OnBeforeSerialize();
+            set.Add(3);
+            set.Add(4);
+            comparer.onEquals = SaveAtTheNewestAddition;
+
+            set.OnBeforeSerialize();
+            Assert.IsTrue(comparer.onEquals == null);
+            CollectionAssert.AreEquivalent(new[] { 1, 2, 3, 4 }, set.SerializedItems);
+
+            void SaveAtTheNewestAddition(int item)
+            {
+                if (item == 4)
+                {
+                    comparer.onEquals = null;
+                    set.OnBeforeSerialize();
+                }
+            }
+        }
+
+        [Test]
+        public void SetSavesAStorageThatCannotBeCopied()
+        {
+            SharedStorageSet<ListedSet, int> set = new(new ListedSet()) { _items = new[] { 2, 1 } };
+            set.OnAfterDeserialize();
+            set.Add(3);
+            set.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { 2, 1, 3 }, set.SerializedItems);
+
+            set.Remove(1);
+            set.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { 2, 3 }, set.SerializedItems);
+        }
+
+        [Test]
+        public void SetKeepsItsSavedOrderAfterAnotherSave()
+        {
+            SerializableHashSet<int> hashSet = new() { 1, 2, 3 };
+            hashSet.OnBeforeSerialize();
+            hashSet.Remove(1);
+            hashSet.Add(4);
+            SerializableSortedSet<int> sortedSet = new() { 2, 3 };
+            sortedSet.OnBeforeSerialize();
+            sortedSet.Add(1);
+            for (int save = 0; save < 3; ++save)
+            {
+                hashSet.OnBeforeSerialize();
+                sortedSet.OnBeforeSerialize();
+                CollectionAssert.AreEqual(new[] { 2, 3, 4 }, hashSet.SerializedItems);
+                CollectionAssert.AreEqual(new[] { 2, 3, 1 }, sortedSet.SerializedItems);
+            }
+        }
+
+        [Test]
         public void SortedSetSavesEntriesThatAreEqualButOrderedApart()
         {
             SerializableSortedSet<SavedRankedEntry> scores = new()
@@ -444,6 +596,63 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             );
         }
 
+        [Test]
+        public void HashSetSequencesWithStorageEditsSaveWhatTheyHold()
+        {
+            RunSequences<SerializableHashSet<SavedEntry>, HashSet<SavedEntry>, SavedEntry>(
+                () => new SerializableHashSet<SavedEntry>(),
+                () => new HashSet<SavedEntry>(),
+                SavedEntry.Create,
+                entry => entry.name,
+                StringComparison.Ordinal,
+                Names,
+                SequenceCount,
+                editsStorage: true,
+                rename: (entry, name) => entry.name = name
+            );
+        }
+
+        [Test]
+        public void SortedSetSequencesWithStorageEditsSaveWhatTheyHold()
+        {
+            RunSequences<SerializableSortedSet<SavedEntry>, SortedSet<SavedEntry>, SavedEntry>(
+                () => new SerializableSortedSet<SavedEntry>(),
+                () => new SortedSet<SavedEntry>(),
+                SavedEntry.Create,
+                entry => entry.name,
+                StringComparison.Ordinal,
+                Names,
+                SequenceCount,
+                editsStorage: true,
+                rename: (entry, name) => entry.name = name
+            );
+        }
+
+        [Test]
+        public void ValueSetSequencesWithStorageEditsSaveWhatTheyHold()
+        {
+            RunSequences<SerializableHashSet<int>, HashSet<int>, int>(
+                () => new SerializableHashSet<int>(),
+                () => new HashSet<int>(),
+                (name, _) => name[0],
+                entry => ((char)entry).ToString(),
+                StringComparison.Ordinal,
+                Names,
+                SequenceCount,
+                editsStorage: true
+            );
+            RunSequences<SerializableSortedSet<int>, SortedSet<int>, int>(
+                () => new SerializableSortedSet<int>(),
+                () => new SortedSet<int>(),
+                (name, _) => name[0],
+                entry => ((char)entry).ToString(),
+                StringComparison.Ordinal,
+                Names,
+                SequenceCount,
+                editsStorage: true
+            );
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void IgnoreCaseHashSetSequencesSaveWhatTheyHold(bool manyNames)
@@ -492,9 +701,10 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void SavingAnUnchangedSetDoesNotAllocate(bool sorted)
+        // Walking a sorted collection allocates a small stack.
+        [TestCase(false, 0)]
+        [TestCase(true, 1000)]
+        public void SavingAnUnchangedSetDoesNotAllocateForEachMember(bool sorted, long limit)
         {
             ThreadAllocationCounter.IgnoreWhenUnavailable();
             SerializableHashSet<int> hashSet = new();
@@ -508,12 +718,12 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             Action save = sorted ? sortedSet.OnBeforeSerialize : hashSet.OnBeforeSerialize;
             save();
             save();
-            Assert.AreEqual(0, ThreadAllocationCounter.MinimumAllocatedBytes(save));
+            Assert.LessOrEqual(ThreadAllocationCounter.MinimumAllocatedBytes(save), limit);
         }
 
         /* Lets its owner change the storage without a call to the set. */
-        private sealed class SharedStorageSet<TStorage> : SerializableSetBase<SavedEntry, TStorage>
-            where TStorage : ISet<SavedEntry>, new()
+        private sealed class SharedStorageSet<TStorage, T> : SerializableSetBase<T, TStorage>
+            where TStorage : ISet<T>, new()
         {
             public SharedStorageSet(TStorage storage)
                 : base(storage) { }

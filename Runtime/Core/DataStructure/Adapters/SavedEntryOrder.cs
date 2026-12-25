@@ -3,7 +3,9 @@
 
 namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 {
+    using System;
     using System.Collections.Generic;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>
@@ -16,9 +18,10 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
     internal static class SavedEntryOrder
     {
         /// <summary>
-        /// Writes positions in <paramref name="live"/> to <paramref name="order"/>, in save order.
+        /// Writes each position in <paramref name="live"/> once to <paramref name="order"/>, in save order.
         /// </summary>
         /// <param name="live">The live entries, sorted by <paramref name="ordering"/> when that is given.</param>
+        /// <param name="liveCount">The number of live entries; the arrays can be longer.</param>
         /// <param name="equality">The equality of the collection, for a hashed collection.</param>
         /// <param name="ordering">The ordering of the collection, or null for a hashed collection.</param>
         /// <param name="saved">The entries of the previous save.</param>
@@ -26,59 +29,89 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         /// <param name="order">Receives one position for each live entry.</param>
         /// <returns><c>true</c> when the previous save already holds exactly the live entries.</returns>
         internal static bool Resolve<T>(
-            List<T> live,
+            T[] live,
+            int liveCount,
             IEqualityComparer<T> equality,
             IComparer<T> ordering,
             T[] saved,
             List<T> added,
-            List<int> order
+            int[] order
         )
         {
-            int liveCount = live.Count;
             int savedCount = saved.Length;
-            using PooledResource<Dictionary<T, int>> positionsLease = DictionaryBuffer<T, int>
-                .GetDictionaryPool(equality)
-                .Get(out Dictionary<T, int> hashed);
+            int next = 0;
+            // Most saved entries are in live order, and then they need no lookup.
+            for (int position = 0; position < liveCount && next < savedCount; ++position)
+            {
+                if (IsSame(saved[next], live[position], equality, ordering))
+                {
+                    order[next] = position;
+                    ++next;
+                }
+            }
+
+            if (next == liveCount)
+            {
+                return savedCount == liveCount;
+            }
+
+            Dictionary<T, int> hashed = null;
+            using PooledResource<Dictionary<T, int>> hashedLease =
+                ordering == null
+                    ? DictionaryBuffer<T, int>.GetDictionaryPool(equality).Get(out hashed)
+                    : default;
             using PooledArray<bool> placedLease = SystemArrayPool<bool>.Get(
                 liveCount,
                 clearArray: true,
                 out bool[] placed
             );
-            using PooledResource<List<int>> additionsLease = Buffers<int>.List.Get(
-                out List<int> additions
-            );
-            int nullPosition = IndexLive(live, ordering, hashed);
-
-            foreach (T item in saved)
+            for (int index = 0; index < next; ++index)
             {
-                int position = Find(item, live, ordering, hashed, nullPosition);
+                placed[order[index]] = true;
+            }
+
+            int nullPosition = IndexUnplaced(live, liveCount, placed, hashed);
+            for (int index = next; index < savedCount; ++index)
+            {
+                int position = Find(saved[index], live, liveCount, ordering, hashed, nullPosition);
                 if (0 <= position && !placed[position])
                 {
                     placed[position] = true;
-                    order.Add(position);
+                    order[next] = position;
+                    ++next;
                 }
             }
 
-            if (order.Count == savedCount && savedCount == liveCount)
+            if (next == savedCount && savedCount == liveCount)
             {
                 return true;
             }
 
-            CollectAdditions(live, ordering, hashed, nullPosition, added, placed, additions);
-            if (order.Count + additions.Count < liveCount)
+            int end = liveCount;
+            for (int index = (added?.Count ?? 0) - 1; 0 <= index; --index)
             {
-                for (int position = 0; position < liveCount; ++position)
+                // A comparer that saves the collection clears the list.
+                if (added.Count <= index)
                 {
-                    if (!placed[position])
-                    {
-                        order.Add(position);
-                    }
+                    continue;
+                }
+
+                int position = Find(added[index], live, liveCount, ordering, hashed, nullPosition);
+                if (0 <= position && !placed[position])
+                {
+                    placed[position] = true;
+                    --end;
+                    order[end] = position;
                 }
             }
 
-            for (int index = additions.Count - 1; 0 <= index; --index)
+            for (int position = 0; next < end; ++position)
             {
-                order.Add(additions[index]);
+                if (!placed[position])
+                {
+                    order[next] = position;
+                    ++next;
+                }
             }
 
             return false;
@@ -92,50 +125,56 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             return default(T) is null && item is null;
         }
 
-        private static void CollectAdditions<T>(
-            List<T> live,
-            IComparer<T> ordering,
-            Dictionary<T, int> hashed,
-            int nullPosition,
-            List<T> added,
-            bool[] placed,
-            List<int> additions
+        /// <summary>
+        /// Tests a saved entry against a live one, asking a comparer only about value types.
+        /// </summary>
+        /// <remarks>Another instance has to be looked up, because it can have been renamed.</remarks>
+        private static bool IsSame<T>(
+            T saved,
+            T live,
+            IEqualityComparer<T> equality,
+            IComparer<T> ordering
         )
         {
-            if (added == null)
+            if (!ObjectsTypeTraits<T>.IsValueType)
             {
-                return;
+                return ReferenceEquals(saved, live);
             }
 
-            for (int index = added.Count - 1; 0 <= index; --index)
+            // A comparer may refuse null.
+            if (IsNull(saved) || IsNull(live))
             {
-                int position = Find(added[index], live, ordering, hashed, nullPosition);
-                if (0 <= position && !placed[position])
-                {
-                    placed[position] = true;
-                    additions.Add(position);
-                }
+                return false;
             }
+
+            return ordering != null
+                ? ordering.Compare(saved, live) == 0
+                : equality.Equals(saved, live);
         }
 
-        private static int IndexLive<T>(
-            List<T> live,
-            IComparer<T> ordering,
+        private static int IndexUnplaced<T>(
+            T[] live,
+            int liveCount,
+            bool[] placed,
             Dictionary<T, int> hashed
         )
         {
             int nullPosition = -1;
-            int liveCount = live.Count;
             for (int position = 0; position < liveCount; ++position)
             {
+                if (placed[position])
+                {
+                    continue;
+                }
+
                 T item = live[position];
                 if (IsNull(item))
                 {
                     nullPosition = position;
                 }
-                else if (ordering == null)
+                else
                 {
-                    hashed.TryAdd(item, position);
+                    hashed?.TryAdd(item, position);
                 }
             }
 
@@ -144,7 +183,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
         private static int Find<T>(
             T item,
-            List<T> live,
+            T[] live,
+            int liveCount,
             IComparer<T> ordering,
             Dictionary<T, int> hashed,
             int nullPosition
@@ -157,7 +197,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
             if (ordering != null)
             {
-                return live.BinarySearch(item, ordering);
+                return Array.BinarySearch(live, 0, liveCount, item, ordering);
             }
 
             return hashed.TryGetValue(item, out int position) ? position : -1;
