@@ -1355,6 +1355,24 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         internal static CyclicBuffer<T> DeserializeCyclicBufferWrapper<T>(byte[] data)
         {
             using MemoryStream ms = new(data, writable: false);
+            if (ReleasedCollectionLayout.IsCyclicBuffer(data))
+            {
+                ReleasedCyclicBufferProtoWrapper<T> released =
+                    (ReleasedCyclicBufferProtoWrapper<T>)
+                        ProtoBuf.Serializer.NonGeneric.Deserialize(
+                            typeof(ReleasedCyclicBufferProtoWrapper<T>),
+                            ms
+                        );
+                if (!released.TryRestore(out CyclicBuffer<T> restored))
+                {
+                    throw new InvalidOperationException(
+                        "CyclicBuffer payload from before 3.4.0 is incomplete."
+                    );
+                }
+
+                return restored;
+            }
+
             CyclicBufferProtoWrapper<T> wrapper =
                 (CyclicBufferProtoWrapper<T>)
                     ProtoBuf.Serializer.NonGeneric.Deserialize(
@@ -1383,6 +1401,23 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         internal static SparseSet DeserializeSparseSetWrapper(byte[] data)
         {
             using MemoryStream ms = new(data, writable: false);
+            if (ReleasedCollectionLayout.IsSparseSet(data))
+            {
+                ReleasedSparseSetProtoWrapper released = (ReleasedSparseSetProtoWrapper)
+                    ProtoBuf.Serializer.NonGeneric.Deserialize(
+                        typeof(ReleasedSparseSetProtoWrapper),
+                        ms
+                    );
+                if (!released.TryRestore(out SparseSet restored))
+                {
+                    throw new InvalidOperationException(
+                        "SparseSet payload from before 3.4.0 is incomplete or invalid."
+                    );
+                }
+
+                return restored;
+            }
+
             SparseSetProtoWrapper wrapper = (SparseSetProtoWrapper)
                 ProtoBuf.Serializer.NonGeneric.Deserialize(typeof(SparseSetProtoWrapper), ms);
 

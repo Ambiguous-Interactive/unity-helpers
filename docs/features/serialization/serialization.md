@@ -108,6 +108,15 @@ These collections are not thread safe, and serialization does not provide an imm
 snapshot against consumer mutations. The ownership scope does not remove protobuf-net's
 existing standalone `Compile()` restrictions on private fields and callbacks.
 
+### Collection saves from before 3.4.0
+
+Version 3.4.0 changed the field numbers of `CyclicBuffer<T>` and `SparseSet` when they are the
+root of a protobuf save. Both layouts load, and new saves use the current one. Versions 3.4.0 to
+3.8.0 read the older layout wrong, so load such a file with a later version and save it again.
+
+A save in the older layout that was cut short, or whose item count does not match its items, is
+refused instead of loading with missing items.
+
 ### Protobuf equality and hashing
 
 Use `ProtoEquals` or `GetProtoComparer<T>()` when equality should follow your protobuf

@@ -428,6 +428,27 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <inheritdoc />
         public bool TryRead(ref WProtoReader reader, out CyclicBuffer<T> value)
         {
+            WProtoReader peek = reader;
+            if (
+                peek.TryReadRemaining(out ReadOnlySpan<byte> payload)
+                && ReleasedCollectionLayout.IsCyclicBuffer(payload)
+            )
+            {
+                if (
+                    ReleasedCyclicBufferProtoWrapper<T>.WProtoFormatter.Instance.TryRead(
+                        ref reader,
+                        out ReleasedCyclicBufferProtoWrapper<T> released
+                    ) && released.TryRestore(out value)
+                )
+                {
+                    return true;
+                }
+
+                reader.MarkMalformed();
+                value = default;
+                return false;
+            }
+
             if (
                 !CyclicBufferProtoWrapper<T>.WProtoFormatter.Instance.TryRead(
                     ref reader,
@@ -486,6 +507,27 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// </remarks>
         public bool TryRead(ref WProtoReader reader, out SparseSet value)
         {
+            WProtoReader peek = reader;
+            if (
+                peek.TryReadRemaining(out ReadOnlySpan<byte> payload)
+                && ReleasedCollectionLayout.IsSparseSet(payload)
+            )
+            {
+                if (
+                    ReleasedSparseSetProtoWrapper.WProtoFormatter.Instance.TryRead(
+                        ref reader,
+                        out ReleasedSparseSetProtoWrapper released
+                    ) && released.TryRestore(out value)
+                )
+                {
+                    return true;
+                }
+
+                reader.MarkMalformed();
+                value = default;
+                return false;
+            }
+
             if (
                 !SparseSetProtoWrapper.WProtoFormatter.Instance.TryRead(
                     ref reader,
