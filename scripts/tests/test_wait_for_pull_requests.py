@@ -219,18 +219,24 @@ def test_a_run_that_no_machine_takes_stops_holding_main(
     assert waiting == expected
 
 
-def test_a_run_that_starts_between_two_requests_is_seen_once() -> None:
-    seen = {"queued": "queued", "in_progress": "in_progress"}
+@pytest.mark.parametrize("change", range(len(subject.ACTIVE_RUN) + 1))
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [("queued", "pending"), ("pending", "queued"), ("queued", "in_progress")],
+)
+def test_a_run_that_changes_during_a_poll_is_seen_once(
+    before: str, after: str, change: int
+) -> None:
+    requests: list[str] = []
 
     def read(endpoint: str) -> object:
         if "/workflows/" not in endpoint:
             return {"jobs": [job("queued")]}
-        status = endpoint.split("status=")[1].split("&")[0]
+        status = before if len(requests) < change else after
+        requests.append(endpoint)
         listed = [{"id": 7, "status": status, "run_started_at": started_ago()}]
-        return {"workflow_runs": listed if status in seen else []}
+        return {"workflow_runs": listed if f"status={status}&" in endpoint else []}
 
-    assert subject.waiting_pull_requests(read, datetime.now(UTC)) == [7]
-    del seen["queued"]
     assert subject.waiting_pull_requests(read, datetime.now(UTC)) == [7]
 
 

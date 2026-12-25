@@ -32,8 +32,8 @@ FAILED_READS = 3
 # GitHub keeps a job that no runner takes for a day. Such a run must not hold every push until then.
 STALE_RUN = timedelta(hours=3)
 # `waiting` and `action_required` runs need a person, so they must not hold main.
-# They follow the life of a run, so one that moves on between two requests is still seen.
-ACTIVE_RUN = ("requested", "pending", "queued", "in_progress")
+# A run can move between queued and pending both ways, so pending is asked for before and after queued.
+ACTIVE_RUN = ("requested", "pending", "queued", "pending", "in_progress")
 STARTED_JOB = frozenset(("in_progress", "completed"))
 LICENSED_JOB = re.compile(r"^Unity .+ \(.+ modes\)$")
 REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
