@@ -184,7 +184,8 @@ namespace WallstopStudios.UnityHelpers.Editor
         /// </summary>
         /// <remarks>
         /// The merged counts and the record of what each source contributed are written in one save, so
-        /// a source that outlives its merge is not counted again.
+        /// a source that outlives its merge is not counted again. A file that was moved here and then
+        /// used is still counted twice if version control restores it at its old path.
         /// </remarks>
         /// <returns>The target PersistentDirectorySettings instance after migration, or null if migration failed.</returns>
         internal static PersistentDirectorySettings RunMigration()
@@ -323,80 +324,39 @@ namespace WallstopStudios.UnityHelpers.Editor
                 return false;
             }
 
-            MergedSource record = null;
-            foreach (MergedSource candidateRecord in target._mergedSources)
-            {
-                if (string.Equals(candidateRecord.sourceGuid, sourceGuid, StringComparison.Ordinal))
-                {
-                    record = candidateRecord;
-                    break;
-                }
-            }
-
             bool changed = false;
-            foreach (ToolHistory tool in CombineRepeatedEntries(source._allToolHistories))
+            foreach (
+                KeyValuePair<
+                    (string tool, string context, string path),
+                    DirectoryUsageData
+                > entry in CombineRepeatedEntries(source._allToolHistories)
+            )
             {
-                foreach (ContextHistory context in tool.contexts)
+                DirectoryUsageData usage = entry.Value;
+                DirectoryUsageData recorded = FindHighestRecord(target, sourceGuid, entry.Key);
+                DirectoryUsageData counted = recorded
+                    ?? FindCopy(target, beforeMerge, entry.Key, usage.lastUsedTicks);
+                int newUses = CountNewUses(usage, counted);
+                if (counted == null || 0 < newUses)
                 {
-                    foreach (DirectoryUsageData usage in context.directories)
-                    {
-                        DirectoryUsageData recorded =
-                            record == null
-                                ? null
-                                : FindUsage(
-                                    record.histories,
-                                    tool.toolName,
-                                    context.contextKey,
-                                    usage.path
-                                );
-                        DirectoryUsageData counted = recorded
-                            ?? FindCopy(
-                                target,
-                                beforeMerge,
-                                tool.toolName,
-                                context.contextKey,
-                                usage
-                            );
-                        int newUses = CountNewUses(usage, counted);
-                        if (counted == null || 0 < newUses)
-                        {
-                            AddUses(
-                                target._allToolHistories,
-                                tool.toolName,
-                                context.contextKey,
-                                usage.path,
-                                newUses,
-                                usage.lastUsedTicks
-                            );
-                            changed = true;
-                        }
+                    AddUses(target._allToolHistories, entry.Key, newUses, usage.lastUsedTicks);
+                    changed = true;
+                }
 
-                        if (
-                            recorded != null
-                            && usage.count <= recorded.count
-                            && usage.lastUsedTicks <= recorded.lastUsedTicks
-                        )
-                        {
-                            continue;
-                        }
-
-                        if (record == null)
-                        {
-                            record = new MergedSource { sourceGuid = sourceGuid };
-                            target._mergedSources.Add(record);
-                        }
-                        AddUses(
-                            record.histories,
-                            tool.toolName,
-                            context.contextKey,
-                            usage.path,
-                            recorded == null
-                                ? usage.count
-                                : Math.Max(0, usage.count - recorded.count),
-                            usage.lastUsedTicks
-                        );
-                        changed = true;
-                    }
+                if (recorded == null)
+                {
+                    List<ToolHistory> record = GetOrAddRecord(target, sourceGuid);
+                    AddUses(record, entry.Key, usage.count, usage.lastUsedTicks);
+                    changed = true;
+                }
+                else if (
+                    recorded.count < usage.count
+                    || recorded.lastUsedTicks < usage.lastUsedTicks
+                )
+                {
+                    int unrecordedUses = Math.Max(0, usage.count - recorded.count);
+                    AddUses(recorded, unrecordedUses, usage.lastUsedTicks);
+                    changed = true;
                 }
             }
             return changed;
@@ -427,10 +387,11 @@ namespace WallstopStudios.UnityHelpers.Editor
         {
             List<string> mergedPaths = new();
             HashSet<string> presentSources = new(StringComparer.Ordinal);
-            PersistentDirectorySettings beforeMerge = null;
+            PersistentDirectorySettings beforeMerge = Instantiate(target);
             bool saved = false;
             try
             {
+                beforeMerge.name = target.name;
                 bool changed = false;
                 foreach (string path in candidatePaths)
                 {
@@ -451,16 +412,11 @@ namespace WallstopStudios.UnityHelpers.Editor
                         continue;
                     }
 
-                    presentSources.Add(sourceGuid);
-                    if (beforeMerge == null)
-                    {
-                        beforeMerge = Instantiate(target);
-                        beforeMerge.name = target.name;
-                    }
                     if (MergeSettings(target, source, sourceGuid, beforeMerge))
                     {
                         changed = true;
                     }
+                    presentSources.Add(sourceGuid);
                     mergedPaths.Add(path);
                 }
 
@@ -475,15 +431,12 @@ namespace WallstopStudios.UnityHelpers.Editor
             }
             finally
             {
-                if (beforeMerge != null)
+                if (!saved)
                 {
-                    if (!saved)
-                    {
-                        // Memory must match the file again, or a later save could write a partial merge.
-                        EditorUtility.CopySerialized(beforeMerge, target);
-                    }
-                    DestroyImmediate(beforeMerge);
+                    // Memory must match the file again, or a later save could write a partial merge.
+                    EditorUtility.CopySerialized(beforeMerge, target);
                 }
+                DestroyImmediate(beforeMerge);
             }
 
             if (saved)
@@ -507,12 +460,10 @@ namespace WallstopStudios.UnityHelpers.Editor
                 }
             }
 
-            if (deletedPaths.Count == 0)
+            if (0 < deletedPaths.Count)
             {
-                return;
+                AssetDatabase.Refresh();
             }
-
-            AssetDatabase.Refresh();
             foreach (string deletedPath in deletedPaths)
             {
                 TryDeleteEmptyParentFolders(deletedPath);
@@ -560,9 +511,13 @@ namespace WallstopStudios.UnityHelpers.Editor
             }
         }
 
-        private static List<ToolHistory> CombineRepeatedEntries(List<ToolHistory> histories)
+        private static Dictionary<
+            (string tool, string context, string path),
+            DirectoryUsageData
+        > CombineRepeatedEntries(List<ToolHistory> histories)
         {
-            List<ToolHistory> combined = new();
+            Dictionary<(string tool, string context, string path), DirectoryUsageData> combined =
+                new();
             foreach (ToolHistory tool in histories)
             {
                 if (tool == null || string.IsNullOrWhiteSpace(tool.toolName))
@@ -584,14 +539,20 @@ namespace WallstopStudios.UnityHelpers.Editor
                             continue;
                         }
 
-                        AddUses(
-                            combined,
+                        (string tool, string context, string path) key = (
                             tool.toolName,
                             context.contextKey,
-                            usage.path,
-                            Math.Max(0, usage.count),
-                            usage.lastUsedTicks
+                            usage.path
                         );
+                        if (!combined.TryGetValue(key, out DirectoryUsageData total))
+                        {
+                            total = new DirectoryUsageData(usage.path)
+                            {
+                                lastUsedTicks = usage.lastUsedTicks,
+                            };
+                            combined.Add(key, total);
+                        }
+                        AddUses(total, Math.Max(0, usage.count), usage.lastUsedTicks);
                     }
                 }
             }
@@ -616,39 +577,26 @@ namespace WallstopStudios.UnityHelpers.Editor
         private static DirectoryUsageData FindCopy(
             PersistentDirectorySettings target,
             PersistentDirectorySettings beforeMerge,
-            string toolName,
-            string contextKey,
-            DirectoryUsageData usage
+            (string tool, string context, string path) key,
+            long lastUsedTicks
         )
         {
-            if (usage.lastUsedTicks <= 0)
+            if (lastUsedTicks <= 0)
             {
                 return null;
             }
 
-            if (beforeMerge != null)
+            DirectoryUsageData original =
+                beforeMerge == null ? null : FindUsage(beforeMerge._allToolHistories, key);
+            if (original != null && original.lastUsedTicks == lastUsedTicks)
             {
-                DirectoryUsageData original = FindUsage(
-                    beforeMerge._allToolHistories,
-                    toolName,
-                    contextKey,
-                    usage.path
-                );
-                if (original != null && original.lastUsedTicks == usage.lastUsedTicks)
-                {
-                    return original;
-                }
+                return original;
             }
 
             foreach (MergedSource otherSource in target._mergedSources)
             {
-                DirectoryUsageData merged = FindUsage(
-                    otherSource.histories,
-                    toolName,
-                    contextKey,
-                    usage.path
-                );
-                if (merged != null && merged.lastUsedTicks == usage.lastUsedTicks)
+                DirectoryUsageData merged = FindUsage(otherSource.histories, key);
+                if (merged != null && merged.lastUsedTicks == lastUsedTicks)
                 {
                     return merged;
                 }
@@ -656,30 +604,52 @@ namespace WallstopStudios.UnityHelpers.Editor
             return null;
         }
 
+        private static DirectoryUsageData FindHighestRecord(
+            PersistentDirectorySettings target,
+            string sourceGuid,
+            (string tool, string context, string path) key
+        )
+        {
+            // A hand-merged version control conflict can leave two records for one source.
+            DirectoryUsageData highest = null;
+            foreach (MergedSource merged in target._mergedSources)
+            {
+                if (!string.Equals(merged.sourceGuid, sourceGuid, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                DirectoryUsageData usage = FindUsage(merged.histories, key);
+                if (usage != null && (highest == null || highest.count < usage.count))
+                {
+                    highest = usage;
+                }
+            }
+            return highest;
+        }
+
         private static DirectoryUsageData FindUsage(
             List<ToolHistory> histories,
-            string toolName,
-            string contextKey,
-            string path
+            (string tool, string context, string path) key
         )
         {
             foreach (ToolHistory tool in histories)
             {
-                if (!string.Equals(tool.toolName, toolName, StringComparison.Ordinal))
+                if (!string.Equals(tool.toolName, key.tool, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
                 foreach (ContextHistory context in tool.contexts)
                 {
-                    if (!string.Equals(context.contextKey, contextKey, StringComparison.Ordinal))
+                    if (!string.Equals(context.contextKey, key.context, StringComparison.Ordinal))
                     {
                         continue;
                     }
 
                     foreach (DirectoryUsageData usage in context.directories)
                     {
-                        if (string.Equals(usage.path, path, StringComparison.Ordinal))
+                        if (string.Equals(usage.path, key.path, StringComparison.Ordinal))
                         {
                             return usage;
                         }
@@ -691,30 +661,45 @@ namespace WallstopStudios.UnityHelpers.Editor
 
         private static void AddUses(
             List<ToolHistory> histories,
-            string toolName,
-            string contextKey,
-            string path,
+            (string tool, string context, string path) key,
             int uses,
             long lastUsedTicks
         )
         {
-            ContextHistory context = GetOrAddToolHistory(histories, toolName)
-                .GetOrAddContext(contextKey);
-            foreach (DirectoryUsageData usage in context.directories)
+            ContextHistory context = GetOrAddToolHistory(histories, key.tool)
+                .GetOrAddContext(key.context);
+            int knownDirectories = context.directories.Count;
+            DirectoryUsageData usage = context.GetOrAddDirectory(key.path);
+            if (knownDirectories < context.directories.Count)
             {
-                if (!string.Equals(usage.path, path, StringComparison.Ordinal))
-                {
-                    continue;
-                }
+                // A new entry starts with the current time as its last use.
+                usage.lastUsedTicks = lastUsedTicks;
+            }
+            AddUses(usage, uses, lastUsedTicks);
+        }
 
-                usage.count = (int)Math.Min(int.MaxValue, (long)usage.count + uses);
-                usage.lastUsedTicks = Math.Max(usage.lastUsedTicks, lastUsedTicks);
-                return;
+        private static void AddUses(DirectoryUsageData usage, int uses, long lastUsedTicks)
+        {
+            usage.count = (int)Math.Min(int.MaxValue, (long)usage.count + uses);
+            usage.lastUsedTicks = Math.Max(usage.lastUsedTicks, lastUsedTicks);
+        }
+
+        private static List<ToolHistory> GetOrAddRecord(
+            PersistentDirectorySettings target,
+            string sourceGuid
+        )
+        {
+            foreach (MergedSource merged in target._mergedSources)
+            {
+                if (string.Equals(merged.sourceGuid, sourceGuid, StringComparison.Ordinal))
+                {
+                    return merged.histories;
+                }
             }
 
-            context.directories.Add(
-                new DirectoryUsageData(path) { count = uses, lastUsedTicks = lastUsedTicks }
-            );
+            MergedSource added = new() { sourceGuid = sourceGuid };
+            target._mergedSources.Add(added);
+            return added.histories;
         }
 
         private static ToolHistory GetOrAddToolHistory(List<ToolHistory> histories, string toolName)

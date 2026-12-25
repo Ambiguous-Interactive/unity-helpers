@@ -17,6 +17,7 @@ namespace WallstopStudios.UnityHelpers.Tests
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor;
     using WallstopStudios.UnityHelpers.Editor.Utils;
+    using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Core.TestUtils;
     using WallstopStudios.UnityHelpers.Utils;
@@ -29,6 +30,7 @@ namespace WallstopStudios.UnityHelpers.Tests
     {
         private const string WallstopRoot = "Assets/Resources/Wallstop Studios";
         private const string SourceFolder = "Assets/Resources/DirectorySettingsSources";
+        private const string CustomFolder = "Assets/Resources/Custom/Path";
         private const string SharedDirectory = "Assets/Shared";
         private const long EarlyUse = 100;
         private const long MiddleUse = 200;
@@ -121,7 +123,7 @@ namespace WallstopStudios.UnityHelpers.Tests
             {
                 paths.Add(AssetDatabase.GUIDToAssetPath(guid));
             }
-            foreach (string folder in FixtureOwnedCleanupFolders)
+            foreach (string folder in new[] { WallstopRoot, SourceFolder, CustomFolder })
             {
                 if (!AssetDatabase.IsValidFolder(folder))
                 {
@@ -518,6 +520,7 @@ namespace WallstopStudios.UnityHelpers.Tests
             {
                 _existingAssets?.Dispose();
                 ScriptableObjectSingleton<PersistentDirectorySettings>.ClearInstance();
+                ScriptableObjectSingleton<AttributeMetadataCache>.ClearInstance();
                 AssetPostprocessorDeferralTestAccess.Flush();
             }
         }
@@ -889,6 +892,47 @@ namespace WallstopStudios.UnityHelpers.Tests
         }
 
         [Test]
+        public void RepeatedRecordsForOneSourceUseTheHighest([Values] bool highestFirst)
+        {
+            const string recordsField = "  _mergedSources:\n";
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            string sourcePath = SourceFolder + "/M.asset";
+            CreateSettingsAsset(PersistentDirectorySettings.TargetFolder, targetPath, 2);
+            PersistentDirectorySettings source = CreateSettingsAsset(
+                SourceFolder,
+                sourcePath,
+                3,
+                MiddleUse
+            );
+            AssetDeleteDenialProcessor.DeniedPaths.Add(sourcePath);
+            PersistentDirectorySettings.RunMigration();
+            string lower = File.ReadAllText(targetPath);
+            SetUse(source, 5, LateUse);
+            EditorUtility.SetDirty(source);
+            Assert.IsTrue(ScopedAssetSave.TrySave(source, out string error), error);
+            PersistentDirectorySettings.RunMigration();
+            string higher = File.ReadAllText(targetPath);
+            StringAssert.Contains(recordsField, lower);
+            StringAssert.Contains(recordsField, higher);
+            int start =
+                higher.IndexOf(recordsField, StringComparison.Ordinal) + recordsField.Length;
+            string lowerRecords = lower.Substring(
+                lower.IndexOf(recordsField, StringComparison.Ordinal) + recordsField.Length
+            );
+            string higherRecords = higher.Substring(start);
+
+            File.WriteAllText(
+                targetPath,
+                higher.Substring(0, start)
+                    + (highestFirst ? higherRecords + lowerRecords : lowerRecords + higherRecords)
+            );
+            ReloadFromDisk(targetPath);
+
+            PersistentDirectorySettings.RunMigration();
+            Assert.AreEqual(7, CountUses(SharedDirectory));
+        }
+
+        [Test]
         public void RepeatedEntriesInOneSourceAreAllCountedOnce()
         {
             const string repeatedDirectory = "Assets/Repeated";
@@ -1040,10 +1084,9 @@ namespace WallstopStudios.UnityHelpers.Tests
             EnsureFolderExists(PersistentDirectorySettings.LegacyFolder);
             _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
 
-            string customFolder = "Assets/Resources/Custom/Path";
-            EnsureFolderExists(customFolder);
-            _createdFolders.Add(customFolder);
-            string customAssetPath = customFolder + "/PersistentDirectorySettings.asset";
+            EnsureFolderExists(CustomFolder);
+            _createdFolders.Add(CustomFolder);
+            string customAssetPath = CustomFolder + "/PersistentDirectorySettings.asset";
             yield return null;
 
             PersistentDirectorySettings first = Track(
