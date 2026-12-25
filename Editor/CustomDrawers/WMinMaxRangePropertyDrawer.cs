@@ -1,0 +1,317 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
+{
+#if UNITY_EDITOR
+    using System;
+    using UnityEditor;
+    using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Attributes;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils;
+
+    /// <summary>
+    /// Draws <see cref="WMinMaxRangeAttribute"/> fields on one line: label, lower end, slider, upper end.
+    /// </summary>
+    [CustomPropertyDrawer(typeof(WMinMaxRangeAttribute))]
+    public sealed class WMinMaxRangePropertyDrawer : PropertyDrawer
+    {
+        internal const string WrongTypeMessage =
+            "[WMinMaxRange] works on Vector2 and Vector2Int fields.";
+        internal const string BoundsMessage = "The bounds of [WMinMaxRange] must be finite.";
+
+        private const float NumberWidth = 50f;
+        private const float MinSliderWidth = 30f;
+        private const float Spacing = 4f;
+
+        /// <summary>
+        /// Width of each number field. Without room for a slider the two fields share the line.
+        /// </summary>
+        internal static float GetNumberWidth(float lineWidth)
+        {
+            float withSlider = 2f * (NumberWidth + Spacing) + MinSliderWidth;
+            return withSlider <= lineWidth
+                ? NumberWidth
+                : Mathf.Max(0f, (lineWidth - Spacing) * 0.5f);
+        }
+
+        internal static bool HasUsableBounds(WMinMaxRangeAttribute range)
+        {
+            return WallMath.IsFinite(range.Min)
+                && WallMath.IsFinite(range.Max)
+                && WallMath.IsFinite((float)(range.Max - range.Min));
+        }
+
+        /// <summary>
+        /// Moves a bound of the attribute to the nearest whole number inside the range for integer fields.
+        /// </summary>
+        internal static double GetBound(WMinMaxRangeAttribute range, bool whole, bool isLower)
+        {
+            if (!whole)
+            {
+                return isLower ? range.Min : range.Max;
+            }
+
+            double lower = ClampToInt(Math.Ceiling(range.Min));
+            return isLower ? lower : Math.Max(lower, ClampToInt(Math.Floor(range.Max)));
+        }
+
+        /// <summary>
+        /// Moves an edited value inside the bounds, to a whole number for integer fields.
+        /// </summary>
+        internal static double Limit(WMinMaxRangeAttribute range, bool whole, double value)
+        {
+            // Halves always go up. Math.Round would send them to the even number and change the length of a dragged range.
+            double edited = whole ? Math.Floor(value + 0.5) : value;
+            double lower = GetBound(range, whole, isLower: true);
+            double upper = GetBound(range, whole, isLower: false);
+            return Math.Max(lower, Math.Min(upper, edited));
+        }
+
+        /// <summary>
+        /// Where the slider draws a saved value: inside its bounds, or at <paramref name="missing"/> for NaN.
+        /// </summary>
+        internal static float GetShown(double value, float min, float max, float missing)
+        {
+            return double.IsNaN(value) ? missing : Mathf.Clamp((float)value, min, max);
+        }
+
+        /// <summary>
+        /// Writes one end as an edit does: inside the bounds, and the other end follows when the edit passes it.
+        /// </summary>
+        internal static void SetEnd(
+            SerializedProperty property,
+            WMinMaxRangeAttribute range,
+            bool isLower,
+            double value
+        )
+        {
+            if (double.IsNaN(value))
+            {
+                return;
+            }
+
+            value = Limit(range, IsWhole(property), value);
+            Write(GetEnd(property, isLower), value);
+            SerializedProperty other = GetEnd(property, !isLower);
+            if (!other.hasMultipleDifferentValues)
+            {
+                Follow(other, isLower, value);
+                return;
+            }
+
+            // The other end differs between the selected objects, so each object decides for itself.
+            SerializedObject selection = property.serializedObject;
+            selection.ApplyModifiedProperties();
+            foreach (UnityEngine.Object target in selection.targetObjects)
+            {
+                using SerializedObject single = new(target);
+                SerializedProperty singleOther = single.FindProperty(other.propertyPath);
+                if (singleOther != null && Follow(singleOther, isLower, value))
+                {
+                    single.ApplyModifiedProperties();
+                }
+            }
+            selection.Update();
+        }
+
+        private static bool Follow(SerializedProperty other, bool editedLower, double value)
+        {
+            double current = Read(other);
+            bool passed = editedLower ? current < value : value < current;
+            if (passed)
+            {
+                Write(other, value);
+            }
+
+            return passed;
+        }
+
+        private static bool IsWhole(SerializedProperty property)
+        {
+            return property.propertyType == SerializedPropertyType.Vector2Int;
+        }
+
+        private static SerializedProperty GetEnd(SerializedProperty property, bool isLower)
+        {
+            return property.FindPropertyRelative(isLower ? nameof(Vector2.x) : nameof(Vector2.y));
+        }
+
+        private static double Read(SerializedProperty end)
+        {
+            return end.propertyType == SerializedPropertyType.Integer
+                ? end.intValue
+                : end.floatValue;
+        }
+
+        private static void Write(SerializedProperty end, double value)
+        {
+            if (end.propertyType == SerializedPropertyType.Integer)
+            {
+                end.intValue = (int)value;
+            }
+            else
+            {
+                end.floatValue = (float)value;
+            }
+        }
+
+        private static double ClampToInt(double value)
+        {
+            return Math.Max(int.MinValue, Math.Min(int.MaxValue, value));
+        }
+
+        /// <inheritdoc />
+        public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
+        {
+            string problem = GetProblem(property);
+            if (problem == null)
+            {
+                return EditorGUIUtility.singleLineHeight;
+            }
+
+            return ValidationShared.GetHelpBoxHeight(problem)
+                + EditorGUIUtility.standardVerticalSpacing
+                + EditorGUI.GetPropertyHeight(property, label, true);
+        }
+
+        /// <inheritdoc />
+        public override void OnGUI(Rect position, SerializedProperty property, GUIContent label)
+        {
+            string problem = GetProblem(property);
+            if (problem != null)
+            {
+                Rect help = position;
+                help.height = ValidationShared.GetHelpBoxHeight(problem);
+                EditorGUI.HelpBox(help, problem, MessageType.Warning);
+                position.yMin = help.yMax + EditorGUIUtility.standardVerticalSpacing;
+                EditorGUI.PropertyField(position, property, label, true);
+                return;
+            }
+
+            GUIContent content = EditorGUI.BeginProperty(position, label, property);
+            int indent = EditorGUI.indentLevel;
+            try
+            {
+                Rect line = EditorGUI.PrefixLabel(position, content);
+                EditorGUI.indentLevel = 0;
+
+                float numberWidth = GetNumberWidth(line.width);
+                Rect number = line;
+                number.width = numberWidth;
+                DrawEnd(number, property, isLower: true);
+
+                Rect slider = line;
+                slider.xMin += numberWidth + Spacing;
+                slider.xMax -= numberWidth + Spacing;
+                if (MinSliderWidth <= slider.width)
+                {
+                    DrawSlider(slider, property);
+                }
+
+                number.x = line.xMax - numberWidth;
+                DrawEnd(number, property, isLower: false);
+            }
+            finally
+            {
+                EditorGUI.indentLevel = indent;
+                EditorGUI.EndProperty();
+            }
+        }
+
+        private void DrawEnd(Rect position, SerializedProperty property, bool isLower)
+        {
+            SerializedProperty end = GetEnd(property, isLower);
+            EditorGUI.BeginProperty(position, GUIContent.none, end);
+            // Unity drops a typed number that equals the shown one. NaN equals none, so with mixed values each number counts.
+            double shown = end.hasMultipleDifferentValues ? double.NaN : Read(end);
+
+            // Delayed: the first digit of a longer number must not already push the other end.
+            EditorGUI.BeginChangeCheck();
+            double edited =
+                double.IsNaN(shown) ? EditorGUI.DelayedDoubleField(position, shown)
+                : IsWhole(property) ? EditorGUI.DelayedIntField(position, (int)shown)
+                : EditorGUI.DelayedFloatField(position, (float)shown);
+            if (EditorGUI.EndChangeCheck() && edited != shown)
+            {
+                SetEnd(property, (WMinMaxRangeAttribute)attribute, isLower, edited);
+            }
+            EditorGUI.EndProperty();
+        }
+
+        private void DrawSlider(Rect position, SerializedProperty property)
+        {
+            WMinMaxRangeAttribute range = (WMinMaxRangeAttribute)attribute;
+            bool whole = IsWhole(property);
+            float min = (float)GetBound(range, whole, isLower: true);
+            float max = (float)GetBound(range, whole, isLower: false);
+            if (max <= min)
+            {
+                return;
+            }
+
+            // MinMaxSlider moves both ends when it gets a value outside its bounds.
+            float x = GetShown(Read(GetEnd(property, isLower: true)), min, max, missing: min);
+            float y = GetShown(Read(GetEnd(property, isLower: false)), min, max, missing: max);
+            bool reversed = y < x;
+            float shownLower = reversed ? y : x;
+            float shownUpper = reversed ? x : y;
+            float lower = shownLower;
+            float upper = shownUpper;
+
+            /*
+                The slider never takes the keyboard focus, so a number that is still being edited would overwrite the
+                drag later. End that edit first. Unity commits its text after this event, so the press itself writes nothing.
+            */
+            Event current = Event.current;
+            bool endsTextEdit =
+                current.type == EventType.MouseDown
+                && current.button == 0
+                && position.Contains(current.mousePosition)
+                && EditorGUIUtility.editingTextField;
+            if (endsTextEdit)
+            {
+                EditorGUIUtility.editingTextField = false;
+                GUIUtility.keyboardControl = 0;
+            }
+
+            EditorGUI.BeginChangeCheck();
+            EditorGUI.MinMaxSlider(position, ref lower, ref upper, min, max);
+            if (!EditorGUI.EndChangeCheck() || endsTextEdit)
+            {
+                return;
+            }
+
+            // The slider returns the end that nobody moved with a rounding error.
+            float noise = Mathf.Max(
+                (max - min) * 1e-5f,
+                Mathf.Max(Mathf.Abs(shownLower), Mathf.Abs(shownUpper)) * 2.5e-7f
+            );
+            if (reversed || noise < Mathf.Abs(lower - shownLower))
+            {
+                SetEnd(property, range, isLower: true, lower);
+            }
+            if (reversed || noise < Mathf.Abs(upper - shownUpper))
+            {
+                SetEnd(property, range, isLower: false, upper);
+            }
+        }
+
+        private string GetProblem(SerializedProperty property)
+        {
+            if (
+                property.propertyType != SerializedPropertyType.Vector2
+                && property.propertyType != SerializedPropertyType.Vector2Int
+            )
+            {
+                return WrongTypeMessage;
+            }
+
+            return attribute is WMinMaxRangeAttribute range && HasUsableBounds(range)
+                ? null
+                : BoundsMessage;
+        }
+    }
+#endif
+}

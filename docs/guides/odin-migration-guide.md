@@ -499,6 +499,7 @@ source preview/apply API remains source-only.
 | `[ShowIf]` / `[HideIf]`   | `[WShowIf]`                                            |
 | `[EnumToggleButtons]`     | `[WEnumToggleButtons]`                                 |
 | `[ValueDropdown]`         | `[WValueDropDown]`, `[IntDropDown]`, `[StringInList]`  |
+| `[MinMaxSlider]`          | `[WMinMaxRange]`                                       |
 | `[BoxGroup]`              | `[WGroup]`                                             |
 | `[FoldoutGroup]`          | `[WGroup(collapsible: true)]`                          |
 | `[InlineEditor]`          | `[WInLineEditor]`                                      |
