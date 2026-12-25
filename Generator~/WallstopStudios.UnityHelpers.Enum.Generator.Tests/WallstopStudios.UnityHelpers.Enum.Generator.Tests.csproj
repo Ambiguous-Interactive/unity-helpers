@@ -21,6 +21,10 @@
       Link="Runtime/WEnumHelpersAttribute.cs"
     />
     <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumAliasParityTests.cs"
+      Link="Runtime/EnumAliasParityTests.cs"
+    />
+    <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumDisplayNameFlagsTests.cs"
       Link="Runtime/EnumDisplayNameFlagsTests.cs"
     />
@@ -33,8 +37,20 @@
       Link="Runtime/EnumGeneratedFastPathTests.cs"
     />
     <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedAliasFlags.cs"
+      Link="Runtime/GeneratedAliasFlags.cs"
+    />
+    <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedDisplayFlags.cs"
       Link="Runtime/GeneratedDisplayFlags.cs"
+    />
+    <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedOverlapFlags.cs"
+      Link="Runtime/GeneratedOverlapFlags.cs"
+    />
+    <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedZeroAliasFlags.cs"
+      Link="Runtime/GeneratedZeroAliasFlags.cs"
     />
     <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumUniqueFlagsTests.cs"

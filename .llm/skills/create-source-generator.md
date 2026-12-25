@@ -46,7 +46,10 @@ Compute the generated type's visibility from the enum and **every** containing t
 - Never reference the enum's members directly. Emit numeric literals so aliases cannot create
   duplicate `case` labels and `[Obsolete]` members cannot warn or fail.
 - Duplicate values are aliases. Leave the value out of generated tables and delegate to the
-  generalized path; the runtime owns which alias `ToString` reports.
+  generalized path; the runtime owns which alias `ToString` reports. A `[Flags]` enum with two names
+  for zero gets no name table at all: Unity Mono formats its other members as `No, A`.
+- Reach a runtime cache from a table lookup only through a private `NoInlining` method. Unity's Mono
+  JIT runs the cache's static constructor while compiling a method that can inline the call.
 - When generated code falls back to an existing extension method, call the static generic method
   explicitly (`EnumNameCache<T>.ToCachedName(value)`), never the same extension syntax, or it
   recurses into the generated method.

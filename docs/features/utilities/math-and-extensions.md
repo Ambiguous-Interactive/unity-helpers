@@ -1521,6 +1521,11 @@ enums in already-compiled assemblies or enums created at runtime through `Reflec
 continue through the generalized path. The generator also skips and reports `WENUM001` for enums
 nested in generic types, private or protected nested enums, and obsolete-error enum types.
 
+Generated calls return the same text as generic calls. A name the compiler cannot know is left to
+the runtime cache: any value with more than one name, and every member of a `[Flags]` enum with two
+names for zero. Reading a value from the generated table does not start that cache on Unity Mono;
+the first value outside the table does.
+
 Generic call sites cannot select a concrete overload:
 
 <!-- doc-sample: compiles -->
@@ -1543,7 +1548,8 @@ For the measured hot-path and cold-start differences, see
 
 `TryFormatCachedName` writes the same cached name into a caller-owned buffer. After an enum's
 generated or cached table is initialized, declared values reuse that text without allocating; an
-undefined value or an uncached flag combination may allocate its first formatted string.
+undefined value, an uncached flag combination or a value of an enum with aliases may allocate its
+first formatted string.
 
 <!-- doc-sample: compiles -->
 
@@ -1795,6 +1801,15 @@ For `[Flags]` enums with nonnegative declared values, `ToCachedName()` extends t
 through the bitwise OR of those values when the result is below 256. The first lookup formats each unnamed
 combination with the runtime's general enum format. Later lookups reuse the string.
 
+`ToCachedName()` always equals `value.ToString("G")` on the backend you run on, for every declared
+value and for small and wide enums. When two members share a value, the backend chooses the name and
+backends can differ, so do not hard-code which one you expect. On Unity Mono, a `[Flags]` enum
+with two names for zero also formats its other members with one of those names, such as `No, A`.
+Every declared name still parses to its value.
+
+To read saved `ToCachedName()` text back, use `EnumNameCache<T>.TryParseWithFallback`. The strict
+`EnumNameCache<T>.TryParse` accepts one declared name, so it rejects combined text such as `No, A`.
+
 The boolean `ignoreCase` overload remains available and selects ordinal or ordinal-ignore-case
 comparison. Undefined `StringComparison` values return false.
 
@@ -1829,6 +1844,11 @@ Use for:
 - Dropdown labels in UI
 - Localization keys
 - User-facing text that doesn't match code names
+
+When members share a value, the first label you declare supplies the text. If none of them has a
+label, the first declared name does. A null label counts as no label. For example, with `OldName = 1`
+and `[EnumDisplayName("Nice")] NewName = 1`, the value 1 displays as `Nice` in either order. This
+holds for small and wide enums, for combined flags, and with or without `[WEnumHelpers]`.
 
 For `[Flags]` enums, an exact declared member always wins, including a declared composite or
 `None`. Other combinations select the fewest declared non-zero flags that cover every bit, breaking

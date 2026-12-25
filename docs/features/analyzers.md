@@ -1229,7 +1229,8 @@ rewrite. Suppress intentional calls with the normal analyzer policy controls.
 
 For a source enum whose concrete call sites are hot, add `[WEnumHelpers]` to generate per-enum
 overloads for the same methods. Concrete calls then bind to typed casts and literal name tables;
-generic calls and enums from compiled assemblies keep using the generalized helpers. See
+generic calls and enums from compiled assemblies keep using the generalized helpers. Both return the
+same text, including for members that share a value. See
 [Enum Helper Performance](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/enum-helpers-performance.md).
 
 ## `WUH025`: unsupported relational field

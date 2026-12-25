@@ -18,6 +18,12 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
         public const int MaximumArrayLength = 256;
         public const int MaximumSwitchEntries = 16;
 
+        /*
+            Two names for zero make some runtimes prefix every other flags name with one of them,
+            so the compiler cannot know any general-format name of such an enum.
+        */
+        public bool HasNameTable => Entries.Length != 0 && !(IsFlags && HasZeroAliases);
+
         public bool HasDisplayTable => HasDisplayNames || HasAliases;
 
         public readonly INamedTypeSymbol EnumType;
@@ -35,6 +41,8 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
         public readonly int ArrayLength;
         public readonly bool HasDisplayNames;
         public readonly bool HasAliases;
+        public readonly bool HasZeroAliases;
+        public readonly bool IsFlags;
 
         private EnumGenerationPlan(
             INamedTypeSymbol enumType,
@@ -51,7 +59,9 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             ulong minimum,
             int arrayLength,
             bool hasDisplayNames,
-            bool hasAliases
+            bool hasAliases,
+            bool hasZeroAliases,
+            bool isFlags
         )
         {
             EnumType = enumType;
@@ -69,6 +79,8 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             ArrayLength = arrayLength;
             HasDisplayNames = hasDisplayNames;
             HasAliases = hasAliases;
+            HasZeroAliases = hasZeroAliases;
+            IsFlags = isFlags;
         }
 
         public static EnumGenerationPlan TryCreate(
@@ -139,7 +151,8 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             EnumNameEntry[] entries = CollectEntries(
                 enumType,
                 out bool hasDisplayNames,
-                out bool hasAliases
+                out bool hasAliases,
+                out bool hasZeroAliases
             );
             bool useArray = false;
             bool useSwitch = false;
@@ -190,14 +203,17 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
                 minimum,
                 arrayLength,
                 hasDisplayNames,
-                hasAliases
+                hasAliases,
+                hasZeroAliases,
+                IsFlagsEnum(enumType)
             );
         }
 
         private static EnumNameEntry[] CollectEntries(
             INamedTypeSymbol enumType,
             out bool hasDisplayNames,
-            out bool hasAliases
+            out bool hasAliases,
+            out bool hasZeroAliases
         )
         {
             hasDisplayNames = false;
@@ -263,9 +279,8 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             foreach (EnumNameEntry candidate in candidates)
             {
                 /*
-                    Duplicate values are aliases. The runtime owns which alias ToString and display
-                    names report, so generated tables leave the value out and the generalized path
-                    answers it.
+                    Duplicate values are aliases. The runtime owns which alias ToString reports, so
+                    generated tables leave the value out and the generalized path answers it.
                 */
                 if (counts.TryGetValue(candidate.Key, out int occurrences) && occurrences == 1)
                 {
@@ -277,6 +292,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
                 }
             }
             entries.Sort((left, right) => left.Key.CompareTo(right.Key));
+            hasZeroAliases = counts.TryGetValue(0, out int zeroCount) && 1 < zeroCount;
             return entries.ToArray();
         }
 
@@ -429,6 +445,25 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
                     isSigned = false;
                     return false;
             }
+        }
+
+        private static bool IsFlagsEnum(INamedTypeSymbol enumType)
+        {
+            foreach (AttributeData attribute in enumType.GetAttributes())
+            {
+                if (
+                    attribute.AttributeClass != null
+                    && string.Equals(
+                        attribute.AttributeClass.ToDisplayString(),
+                        "System.FlagsAttribute",
+                        StringComparison.Ordinal
+                    )
+                )
+                {
+                    return true;
+                }
+            }
+            return false;
         }
 
         private static bool IsObsoleteError(INamedTypeSymbol type)

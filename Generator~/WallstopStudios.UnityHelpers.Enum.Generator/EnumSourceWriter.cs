@@ -24,7 +24,10 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             AppendUsings(builder);
             AppendClassHeader(builder, plan);
             AppendFlagMethods(builder, plan);
-            AppendNameTable(builder, plan, "Names", false);
+            if (plan.HasNameTable)
+            {
+                AppendTable(builder, plan, "Names", false);
+            }
             AppendDisplayTable(builder, plan);
             AppendNameLookup(builder, plan);
             AppendDisplayLookup(builder, plan);
@@ -133,14 +136,14 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             builder.AppendLine();
         }
 
-        private static void AppendNameTable(
+        private static void AppendTable(
             StringBuilder builder,
             EnumGenerationPlan plan,
             string tableName,
             bool display
         )
         {
-            if (plan.Entries.Length == 0 || plan.UseSwitch)
+            if (plan.UseSwitch)
             {
                 return;
             }
@@ -160,7 +163,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
             {
                 return;
             }
-            AppendNameTable(builder, plan, "DisplayNames", true);
+            AppendTable(builder, plan, "DisplayNames", true);
         }
 
         private static void AppendArrayTable(
@@ -236,7 +239,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
 
         private static void AppendNameLookup(StringBuilder builder, EnumGenerationPlan plan)
         {
-            if (plan.Entries.Length == 0)
+            if (!plan.HasNameTable)
             {
                 return;
             }
@@ -336,62 +339,97 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator
 
         private static void AppendNameMethods(StringBuilder builder, EnumGenerationPlan plan)
         {
-            string fallbackName =
-                "global::WallstopStudios.UnityHelpers.Core.Extension.EnumNameCache<"
-                + plan.EnumTypeName
-                + ">.ToCachedName(value)";
-            builder.AppendLine(
-                "        /// <summary>Returns the cached general-format name.</summary>"
+            AppendConversion(
+                builder,
+                plan,
+                "Returns the cached general-format name.",
+                "ToCachedName",
+                plan.HasNameTable ? "FindCachedName" : null,
+                CacheCall(plan, "EnumNameCache", "ToCachedName")
             );
+
+            string displayLookup = null;
+            string displayFallback = CacheCall(plan, "EnumDisplayNameCache", "ToDisplayName");
+            if (plan.HasDisplayTable || plan.IsFlags)
+            {
+                if (plan.Entries.Length != 0)
+                {
+                    displayLookup = plan.HasDisplayTable ? "FindDisplayName" : "FindCachedName";
+                }
+            }
+            else
+            {
+                displayFallback = "ToCachedName(value)";
+            }
+            AppendConversion(
+                builder,
+                plan,
+                "Returns the first declared label, falling back to the first declared name.",
+                "ToDisplayName",
+                displayLookup,
+                displayFallback
+            );
+        }
+
+        private static string CacheCall(EnumGenerationPlan plan, string cache, string method)
+        {
+            return "global::WallstopStudios.UnityHelpers.Core.Extension."
+                + cache
+                + "<"
+                + plan.EnumTypeName
+                + ">."
+                + method
+                + "(value)";
+        }
+
+        private static void AppendConversion(
+            StringBuilder builder,
+            EnumGenerationPlan plan,
+            string summary,
+            string method,
+            string lookup,
+            string fallback
+        )
+        {
+            builder.Append("        /// <summary>").Append(summary).AppendLine("</summary>");
             builder
                 .Append("        ")
                 .Append(plan.AccessibilityModifier)
-                .Append(" static string ToCachedName(this ")
+                .Append(" static string ")
+                .Append(method)
+                .Append("(this ")
                 .Append(plan.EnumTypeName)
                 .AppendLine(" value)");
             builder.AppendLine("        {");
-            if (plan.Entries.Length != 0)
+            if (lookup != null)
             {
-                builder.AppendLine("            string cached = FindCachedName(value);");
+                string missMethod = method + "Uncached";
+                builder
+                    .Append("            string cached = ")
+                    .Append(lookup)
+                    .AppendLine("(value);");
                 builder.AppendLine("            if (cached != null)");
                 builder.AppendLine("            {");
                 builder.AppendLine("                return cached;");
                 builder.AppendLine("            }");
-            }
-            builder.Append("            return ").Append(fallbackName).AppendLine(";");
-            builder.AppendLine("        }");
-            builder.AppendLine();
+                builder.Append("            return ").Append(missMethod).AppendLine("(value);");
+                builder.AppendLine("        }");
+                builder.AppendLine();
 
-            string fallbackDisplay =
-                "global::WallstopStudios.UnityHelpers.Core.Extension.EnumDisplayNameCache<"
-                + plan.EnumTypeName
-                + ">.ToDisplayName(value)";
-            builder.AppendLine(
-                "        /// <summary>Returns the display name, falling back to the field name.</summary>"
-            );
-            builder
-                .Append("        ")
-                .Append(plan.AccessibilityModifier)
-                .Append(" static string ToDisplayName(this ")
-                .Append(plan.EnumTypeName)
-                .AppendLine(" value)");
-            builder.AppendLine("        {");
-            if (plan.HasDisplayTable)
-            {
-                if (plan.Entries.Length != 0)
-                {
-                    builder.AppendLine("            string cached = FindDisplayName(value);");
-                    builder.AppendLine("            if (cached != null)");
-                    builder.AppendLine("            {");
-                    builder.AppendLine("                return cached;");
-                    builder.AppendLine("            }");
-                }
-                builder.Append("            return ").Append(fallbackDisplay).AppendLine(";");
+                /*
+                    Unity's Mono JIT runs the cache's static constructor while compiling a method
+                    that can inline the call, so a table hit must not share a body with the miss.
+                */
+                builder.AppendLine("        [MethodImpl(MethodImplOptions.NoInlining)]");
+                builder
+                    .Append("        private static string ")
+                    .Append(missMethod)
+                    .Append("(")
+                    .Append(plan.EnumTypeName)
+                    .AppendLine(" value)");
+                builder.AppendLine("        {");
             }
-            else
-            {
-                builder.AppendLine("            return ToCachedName(value);");
-            }
+            builder.Append("            return ").Append(fallback).AppendLine(";");
             builder.AppendLine("        }");
             builder.AppendLine();
         }
