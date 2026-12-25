@@ -21,17 +21,20 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         private const int LargeCount = 339;
         private const int BoxBytes = 24;
 
-        private static string LargeEnum(string attribute, int step, string aliases)
+        private static string LargeEnum(string aliases)
         {
             StringBuilder members = new();
             for (int index = 0; index < LargeCount; ++index)
             {
-                members.Append("K").Append(index).Append(" = ").Append(index * step).Append(", ");
+                members.Append("K").Append(index).Append(" = ").Append(index * 3).Append(", ");
             }
-            return "using System; " + attribute + " public enum E { " + members + aliases + " }";
+            return "public enum E { "
+                + members
+                + aliases
+                + " } public sealed class Bridge : WallstopStudios.UnityHelpers.Enum.Generator.Tests.IEnumBridge { public void Accept(WallstopStudios.UnityHelpers.Enum.Generator.Tests.IEnumProbe probe) { probe.Run<E>(null); } }";
         }
 
-        private static Type Load(string source)
+        private static Assembly Load(string source)
         {
             Compilation compilation = GeneratorContractTests.CreateCompilation(
                 "ColdFixture",
@@ -40,29 +43,15 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             using MemoryStream stream = new();
             EmitResult emitted = compilation.Emit(stream);
             Assert.That(emitted.Success, Is.True, string.Join("\n", emitted.Diagnostics));
-            return Assembly.Load(stream.ToArray()).GetType("E", throwOnError: true);
+            return Assembly.Load(stream.ToArray());
         }
 
-        private static object Invoke(string method, string source)
+        private static long MeasureFirstName(string source)
         {
-            // Reflection is unavoidable: Load emits the enum at run time, so typed code cannot name it.
-            return typeof(EnumColdAllocationTests)
-                .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)
-                .MakeGenericMethod(Load(source))
-                .Invoke(null, BindingFlags.DoNotWrapExceptions, null, null, null);
-        }
-
-        private static long MeasureFirstName<T>()
-            where T : unmanaged, Enum
-        {
-            // Reading the values first leaves only the name cache to build.
-            T value = EnumValues<T>.Values[5];
-            string expected = value.ToString("G");
-            long before = GC.GetAllocatedBytesForCurrentThread();
-            string name = value.ToCachedName();
-            long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-            Assert.That(name, Is.EqualTo(expected));
-            return allocated;
+            FirstNameProbe probe = new();
+            Type bridge = Load(source).GetType("Bridge", throwOnError: true);
+            ((IEnumBridge)Activator.CreateInstance(bridge)).Accept(probe);
+            return probe.Allocated;
         }
 
         [SetUp]
@@ -80,8 +69,8 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         public void FirstNameBuildsOneSizedTable(string aliases)
         {
             // Compiling the same generic path once keeps its one-time runtime work out of the result.
-            Invoke(nameof(MeasureFirstName), LargeEnum("", 3, aliases));
-            long allocated = (long)Invoke(nameof(MeasureFirstName), LargeEnum("", 3, aliases));
+            MeasureFirstName(LargeEnum(aliases));
+            long allocated = MeasureFirstName(LargeEnum(aliases));
 
             // One entry of a sized table takes 28 bytes and the declared names take 8 more.
             Assert.That(allocated, Is.LessThan(LargeCount * 48));
@@ -91,11 +80,11 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
         [TestCase(true)]
         public void NamesByTypeBoxNothingUntilTheFirstParse(bool useTry)
         {
-            Type warmup = Load(LargeEnum("", 3, "L4 = 12"));
+            Type warmup = Load(LargeEnum("L4 = 12")).GetType("E", throwOnError: true);
             Assert.That(EnumValues.TryGetNames(warmup, out _), Is.True);
             Assert.That(EnumValues.TryParse(warmup, "K7".AsSpan(), false, out _), Is.True);
 
-            Type type = Load(LargeEnum("", 3, "L4 = 12"));
+            Type type = Load(LargeEnum("L4 = 12")).GetType("E", throwOnError: true);
             // The runtime keeps its own metadata after the first direct read.
             string[] expected = Enum.GetNames(type);
             Assert.That(Enum.GetValues(type).Length, Is.EqualTo(LargeCount + 1));
@@ -125,6 +114,23 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             Assert.That(namesOnly, Is.LessThan(LargeCount * BoxBytes));
             Assert.That(firstParse, Is.GreaterThan(LargeCount * BoxBytes));
             Assert.That(warm, Is.Zero);
+        }
+
+        private sealed class FirstNameProbe : IEnumProbe
+        {
+            public long Allocated { get; private set; }
+
+            public void Run<T>(Type helpers)
+                where T : unmanaged, Enum
+            {
+                // Reading the values first leaves only the name cache to build.
+                T value = EnumValues<T>.Values[5];
+                string expected = value.ToString("G");
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                string name = value.ToCachedName();
+                Allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+                Assert.That(name, Is.EqualTo(expected));
+            }
         }
     }
 }
