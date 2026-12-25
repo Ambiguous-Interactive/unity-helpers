@@ -1031,8 +1031,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             bool removed = _dictionary.Remove(key);
             if (removed)
             {
-                _newKeysOrder?.Remove(key);
                 MarkSerializationCacheDirty();
+                DropStaleAdditions();
             }
 
             return removed;
@@ -1056,8 +1056,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             bool removed = _dictionary.Remove(key, out value);
             if (removed)
             {
-                _newKeysOrder?.Remove(key);
                 MarkSerializationCacheDirty();
+                DropStaleAdditions();
             }
 
             return removed;
@@ -1173,8 +1173,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             bool removed = ((IDictionary<TKey, TValue>)_dictionary).Remove(item);
             if (removed)
             {
-                _newKeysOrder?.Remove(item.Key);
                 MarkSerializationCacheDirty();
+                DropStaleAdditions();
             }
 
             return removed;
@@ -1255,11 +1255,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             dictionary.Remove(key);
             if (existed)
             {
-                if (key is TKey typedKey)
-                {
-                    _newKeysOrder?.Remove(typedKey);
-                }
                 MarkSerializationCacheDirty();
+                DropStaleAdditions();
             }
         }
 
@@ -1399,15 +1396,14 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         {
             bool arraysIntact = _keys != null && _values != null && _keys.Length == _values.Length;
 
-            // Keep duplicate and null entries visible so the Inspector can report them.
-            if (_preserveSerializedEntries && arraysIntact && _hasDuplicatesOrNulls)
-            {
-                return;
-            }
-
             if (_preserveSerializedEntries && arraysIntact)
             {
-                SyncSerializedArraysPreservingOrder();
+                // Keep duplicate and null entries visible so the Inspector can report them.
+                if (!_hasDuplicatesOrNulls && !TryRefreshSerializedValues())
+                {
+                    SyncSerializedArraysPreservingOrder();
+                }
+
                 return;
             }
 
@@ -1435,106 +1431,70 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         }
 
         /// <summary>
-        /// Synchronizes the serialized arrays with the dictionary while preserving the existing order.
-        /// Existing keys are kept in their original positions, removed keys are filtered out,
-        /// and new keys are appended in insertion order.
+        /// Refreshes the values of serialized keys without duplicates that still match the dictionary.
+        /// </summary>
+        /// <returns><c>false</c> when the serialized keys differ from the live keys.</returns>
+        private bool TryRefreshSerializedValues()
+        {
+            int length = _keys.Length;
+            if (length != _dictionary.Count)
+            {
+                return false;
+            }
+
+            for (int index = 0; index < length; ++index)
+            {
+                TKey key = _keys[index];
+                if (key is null || !_dictionary.TryGetValue(key, out TValue value))
+                {
+                    return false;
+                }
+
+                SetValue(_values, index, value);
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Saves every live entry, keeping the existing order and appending new entries.
         /// </summary>
         private void SyncSerializedArraysPreservingOrder()
         {
-            int dictCount = _dictionary.Count;
-            int arrayLength = _keys.Length;
-
-            // Equal counts do not imply equal keys when serialized keys contain duplicates.
-            if (dictCount == arrayLength)
-            {
-                using PooledResource<HashSet<TKey>> fastPathSeenResource = SetBuffers<TKey>
-                    .GetHashSetPool(_dictionary.Comparer)
-                    .Get(out HashSet<TKey> fastPathSeenKeys);
-
-                bool allEntriesMatchAndUnique = true;
-                for (int i = 0; i < arrayLength; ++i)
-                {
-                    TKey key = _keys[i];
-
-                    if (
-                        !_dictionary.TryGetValue(key, out TValue dictValue)
-                        || !fastPathSeenKeys.Add(key)
-                    )
-                    {
-                        allEntriesMatchAndUnique = false;
-                        break;
-                    }
-                }
-
-                if (allEntriesMatchAndUnique)
-                {
-                    for (int i = 0; i < arrayLength; ++i)
-                    {
-                        TKey key = _keys[i];
-                        if (_dictionary.TryGetValue(key, out TValue currentValue))
-                        {
-                            SetValue(_values, i, currentValue);
-                        }
-                    }
-
-                    _newKeysOrder?.Clear();
-                    return;
-                }
-            }
-
-            using PooledResource<List<TKey>> keysResource = Buffers<TKey>.List.Get(
-                out List<TKey> newKeys
+            using PooledResource<List<TKey>> liveKeysLease = Buffers<TKey>.List.Get(
+                out List<TKey> liveKeys
             );
-            using PooledResource<List<TValue>> valuesResource = Buffers<TValue>.List.Get(
-                out List<TValue> newValues
+            using PooledResource<List<TValue>> liveValuesLease = Buffers<TValue>.List.Get(
+                out List<TValue> liveValues
             );
-            using PooledResource<HashSet<TKey>> seenResource = SetBuffers<TKey>
-                .GetHashSetPool(_dictionary.Comparer)
-                .Get(out HashSet<TKey> seenKeys);
-
-            for (int i = 0; i < arrayLength; ++i)
+            using PooledResource<List<int>> orderLease = Buffers<int>.List.Get(out List<int> order);
+            foreach (KeyValuePair<TKey, TValue> pair in _dictionary)
             {
-                TKey key = _keys[i];
-                if (_dictionary.TryGetValue(key, out TValue value) && seenKeys.Add(key))
-                {
-                    newKeys.Add(key);
-                    newValues.Add(value);
-                }
+                liveKeys.Add(pair.Key);
+                liveValues.Add(pair.Value);
             }
 
-            if (_newKeysOrder is { Count: > 0 })
+            bool sameKeys = SavedEntryOrder.Resolve(
+                liveKeys,
+                _dictionary.Comparer,
+                ordering: null,
+                _keys,
+                _newKeysOrder,
+                order
+            );
+
+            int count = order.Count;
+            TKey[] keys = sameKeys ? _keys : new TKey[count];
+            TValueCache[] values = sameKeys ? _values : new TValueCache[count];
+            for (int index = 0; index < count; ++index)
             {
-                foreach (TKey key in _newKeysOrder)
-                {
-                    if (_dictionary.TryGetValue(key, out TValue value) && seenKeys.Add(key))
-                    {
-                        newKeys.Add(key);
-                        newValues.Add(value);
-                    }
-                }
-            }
-            else
-            {
-                // Untracked keys have no insertion order to recover.
-                foreach (KeyValuePair<TKey, TValue> pair in _dictionary)
-                {
-                    if (seenKeys.Add(pair.Key))
-                    {
-                        newKeys.Add(pair.Key);
-                        newValues.Add(pair.Value);
-                    }
-                }
+                int position = order[index];
+                keys[index] = liveKeys[position];
+                SetValue(values, index, liveValues[position]);
             }
 
-            int newCount = newKeys.Count;
-            _keys = new TKey[newCount];
-            _values = new TValueCache[newCount];
-            for (int i = 0; i < newCount; ++i)
-            {
-                _keys[i] = newKeys[i];
-                SetValue(_values, i, newValues[i]);
-            }
-
+            _keys = keys;
+            _values = values;
             _newKeysOrder?.Clear();
         }
 
@@ -1545,6 +1505,29 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         {
             _newKeysOrder ??= new List<TKey>();
             _newKeysOrder.Add(key);
+        }
+
+        private void DropStaleAdditions()
+        {
+            if (!SavedEntryOrder.HasStaleAdditions(_newKeysOrder, _dictionary.Count))
+            {
+                return;
+            }
+
+            using PooledResource<List<TKey>> liveKeysLease = Buffers<TKey>.List.Get(
+                out List<TKey> liveKeys
+            );
+            foreach (KeyValuePair<TKey, TValue> pair in _dictionary)
+            {
+                liveKeys.Add(pair.Key);
+            }
+
+            SavedEntryOrder.DropStaleAdditions(
+                liveKeys,
+                _dictionary.Comparer,
+                ordering: null,
+                _newKeysOrder
+            );
         }
 
         private void MarkSerializationCacheDirty()

@@ -605,6 +605,16 @@ public class ThresholdLogger : MonoBehaviour
 
 ---
 
+### What a Save Contains
+
+Sets and dictionaries save exactly what they hold, through JSON, protobuf and Unity:
+
+- Every live entry is saved once. When you remove an entry and add an equal one, the save holds the
+  new instance, or the new spelling of a key in a case-insensitive dictionary.
+- Entries from the previous save keep their positions. New entries follow them.
+- A null key or item from a damaged file stays visible in the Inspector until you change the
+  collection. The next save then leaves it out.
+
 ## SerializableType
 
 Unity-friendly type reference that can resolve types moved between assemblies when their full names stay the same.

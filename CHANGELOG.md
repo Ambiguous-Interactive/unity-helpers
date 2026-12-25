@@ -61,6 +61,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix Fit Texture Size, Sprite Pivot Adjuster, Sprite Settings Applier and Texture Settings Applier reporting success for a read-only or locked `.meta` file. It is now an error ([guide](./docs/features/editor-tools/editor-tools-guide.md), [#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 - Fix the Sprite Sheet Extractor preview leaving **Read/Write** on for sheets in `AlphaDetection` mode or with an automatic grid. Most PNG and JPEG sheets are now previewed without a reimport ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-sheet-extractor), [#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 - Fix **Save Active Clip** in the Sprite Animation Editor deleting frames whose sprite is empty or missing, and undoing changes made after the clip was loaded. Such a clip is now left as it is, with an error ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-animation-editor-animation-viewer-window), [#1679](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1679)).
+- Fix `SerializableHashSet` and `SerializableSortedSet` losing members in a save after `ExceptWith`, `IntersectWith` or `SymmetricExceptWith` was followed by `Add` ([#1683](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1683)).
+- Fix serializable sets and dictionaries saving the old item or key after you replaced it with an equal one that holds other data or other letter case ([guide](./docs/features/serialization/serialization-types.md#what-a-save-contains), [#1683](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1683)).
+- Fix `SerializableDictionary` throwing on the next save after a file with a null key was loaded and changed ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix `SerializableDictionary` and `SerializableHashSet` slowing down and keeping memory when many unsaved entries are removed ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
 
 ### Changed
 

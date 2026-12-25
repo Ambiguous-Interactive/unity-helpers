@@ -637,8 +637,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             bool removed = _set.Remove(item);
             if (removed)
             {
-                _newItemsOrder?.Remove(item);
                 MarkSerializationCacheDirty();
+                DropStaleAdditions();
             }
 
             return removed;
@@ -665,8 +665,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             int removed = RemoveWhereInternal(match);
             if (0 < removed)
             {
-                _newItemsOrder?.RemoveAll(match);
                 MarkSerializationCacheDirty();
+                DropStaleAdditions();
             }
 
             return removed;
@@ -698,20 +698,14 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         /// </example>
         public void OnBeforeSerialize()
         {
-            // Keep duplicate and null entries visible so the Inspector can report them.
-            if (
-                _preserveSerializedEntries
-                && _items != null
-                && !_itemsDirty
-                && _hasDuplicatesOrNulls
-            )
-            {
-                return;
-            }
-
             if (_preserveSerializedEntries && _items != null && !_itemsDirty)
             {
-                SyncSerializedItemsPreservingOrder();
+                // Keep duplicate and null entries visible so the Inspector can report them.
+                if (!_hasDuplicatesOrNulls && !SerializedItemsAreLive())
+                {
+                    SyncSerializedItemsPreservingOrder();
+                }
+
                 return;
             }
 
@@ -726,6 +720,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             int count = _set.Count;
             _items = new T[count];
             _set.CopyTo(_items, 0);
+            _newItemsOrder?.Clear();
             _preserveSerializedEntries = true;
             _itemsDirty = false;
         }
@@ -813,106 +808,108 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             _newItemsOrder.Add(item);
         }
 
-        /// <summary>
-        /// Synchronizes the serialized items array with the set while preserving the existing order.
-        /// New items are appended, removed items are filtered out.
-        /// </summary>
-        private void SyncSerializedItemsPreservingOrder()
+        private void DropStaleAdditions()
         {
-            int setCount = _set.Count;
-            int arrayLength = _items.Length;
-
-            // Equal counts do not imply equal members when serialized items contain duplicates.
-            if (setCount == arrayLength)
+            if (!SavedEntryOrder.HasStaleAdditions(_newItemsOrder, _set.Count))
             {
-                using PooledResource<HashSet<T>> fastPathSeenResource = SetBuffers<T>
-                    .GetHashSetPool(SetComparer)
-                    .Get(out HashSet<T> fastPathSeenItems);
-
-                bool allItemsMatchAndUnique = true;
-                for (int i = 0; i < arrayLength; ++i)
-                {
-                    T item = _items[i];
-
-                    if (!_set.Contains(item) || !fastPathSeenItems.Add(item))
-                    {
-                        allItemsMatchAndUnique = false;
-                        break;
-                    }
-                }
-
-                if (allItemsMatchAndUnique)
-                {
-                    _newItemsOrder?.Clear();
-                    return;
-                }
+                return;
             }
 
-            using PooledResource<List<T>> itemsResource = Buffers<T>.List.Get(out List<T> newItems);
-            using PooledResource<HashSet<T>> seenResource = SetBuffers<T>
-                .GetHashSetPool(SetComparer)
-                .Get(out HashSet<T> seenItems);
+            using PooledResource<List<T>> liveLease = Buffers<T>.List.Get(out List<T> live);
+            CopyLiveItemsTo(live);
+            SavedEntryOrder.DropStaleAdditions(
+                live,
+                LiveEquality(),
+                LiveOrdering(),
+                _newItemsOrder
+            );
+        }
 
-            for (int i = 0; i < arrayLength; ++i)
+        private IEqualityComparer<T> LiveEquality()
+        {
+            return _set is HashSet<T> hashSet ? hashSet.Comparer : SetComparer;
+        }
+
+        private IComparer<T> LiveOrdering()
+        {
+            return _set is SortedSet<T> sortedSet ? sortedSet.Comparer : null;
+        }
+
+        private void CopyLiveItemsTo(List<T> live)
+        {
+            /*
+               HashSet and SortedSet enumerate by value (including the shipped storage subclass);
+               other set shapes only offer the interface enumerator.
+            */
+            if (_set is HashSet<T> hashSet)
             {
-                T item = _items[i];
-                if (_set.Contains(item) && seenItems.Add(item))
+                foreach (T item in hashSet)
                 {
-                    newItems.Add(item);
+                    live.Add(item);
                 }
             }
-
-            if (_newItemsOrder is { Count: > 0 })
+            else if (_set is SortedSet<T> sortedSet)
             {
-                foreach (T item in _newItemsOrder)
+                foreach (T item in sortedSet)
                 {
-                    if (_set.Contains(item) && seenItems.Add(item))
-                    {
-                        newItems.Add(item);
-                    }
+                    live.Add(item);
                 }
             }
             else
             {
-                /*
-                   Untracked elements have no insertion order to recover. The HashSet and
-                   SortedSet branches enumerate by value (including the shipped storage
-                   subclass); other set shapes keep the constrained enumeration they had before.
-                */
-                if (_set is HashSet<T> hashSet)
+                foreach (T item in _set)
                 {
-                    foreach (T item in hashSet)
-                    {
-                        if (seenItems.Add(item))
-                        {
-                            newItems.Add(item);
-                        }
-                    }
+                    live.Add(item);
                 }
-                else if (_set is SortedSet<T> sortedSet)
+            }
+        }
+
+        /// <summary>
+        /// Confirms that serialized items without duplicates still match the set.
+        /// </summary>
+        private bool SerializedItemsAreLive()
+        {
+            if (_items.Length != _set.Count)
+            {
+                return false;
+            }
+
+            foreach (T item in _items)
+            {
+                if (!_set.Contains(item))
                 {
-                    foreach (T item in sortedSet)
-                    {
-                        if (seenItems.Add(item))
-                        {
-                            newItems.Add(item);
-                        }
-                    }
-                }
-                else
-                {
-                    foreach (T item in _set)
-                    {
-                        if (seenItems.Add(item))
-                        {
-                            newItems.Add(item);
-                        }
-                    }
+                    return false;
                 }
             }
 
-            _items = newItems.ToArray();
+            return true;
+        }
 
+        /// <summary>
+        /// Saves every live item, keeping the existing order and appending new items.
+        /// </summary>
+        private void SyncSerializedItemsPreservingOrder()
+        {
+            using PooledResource<List<T>> liveLease = Buffers<T>.List.Get(out List<T> live);
+            using PooledResource<List<int>> orderLease = Buffers<int>.List.Get(out List<int> order);
+            CopyLiveItemsTo(live);
+            bool sameMembers = SavedEntryOrder.Resolve(
+                live,
+                LiveEquality(),
+                LiveOrdering(),
+                _items,
+                _newItemsOrder,
+                order
+            );
+
+            int count = order.Count;
+            T[] items = sameMembers ? _items : new T[count];
+            for (int index = 0; index < count; ++index)
+            {
+                items[index] = live[order[index]];
+            }
+
+            _items = items;
             _newItemsOrder?.Clear();
         }
 
