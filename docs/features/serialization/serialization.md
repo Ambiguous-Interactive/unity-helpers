@@ -364,6 +364,12 @@ reason keeps its exact text, including padding and line breaks. `InputDescriptor
 metadata and is not trimmed or treated as human-facing reason text. Legacy binary restoration
 preserves a stored reason rather than rewriting historical diagnostic content.
 
+`Serializer.Serialize` reports a value it cannot write as a `SerializationFailureException` in every
+format, with the original exception in `InnerException`. The direct writers, such as `JsonSerialize`,
+`ProtoSerialize` and `BinarySerialize`, can still pass on the exception of the underlying library.
+
+JSON readers skip one UTF-8 byte order mark at the start of a file or byte array.
+
 ### Reading Untrusted JSON
 
 A save file, a downloaded payload, and anything that crossed a network are all input nobody in

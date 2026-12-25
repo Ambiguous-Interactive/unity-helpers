@@ -765,31 +765,47 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// </example>
         public static byte[] Serialize<T>(T instance, SerializationType serializationType)
         {
-            switch (serializationType)
+            try
             {
+                switch (serializationType)
+                {
 #pragma warning disable CS0618
-                case SerializationType.SystemBinary:
+                    case SerializationType.SystemBinary:
 #pragma warning restore CS0618
-                {
-                    return BinarySerialize(instance);
+                    {
+                        if (instance == null)
+                        {
+                            SerializationFailureException.ThrowNullInput<T>(
+                                SerializationFormat.Binary,
+                                SerializationOperation.Serialize
+                            );
+                        }
+
+                        return BinarySerialize(instance);
+                    }
+                    case SerializationType.Protobuf:
+                    {
+                        return ProtoSerialize(instance);
+                    }
+                    case SerializationType.Json:
+                    {
+                        return JsonSerialize(instance);
+                    }
+                    default:
+                    {
+                        SerializationFailureException.ThrowConfiguration<T>(
+                            SerializationFormat.Dispatcher,
+                            SerializationOperation.Serialize,
+                            $"Unknown SerializationType '{(int)serializationType}'."
+                        );
+                        return default;
+                    }
                 }
-                case SerializationType.Protobuf:
-                {
-                    return ProtoSerialize(instance);
-                }
-                case SerializationType.Json:
-                {
-                    return JsonSerialize(instance);
-                }
-                default:
-                {
-                    SerializationFailureException.ThrowConfiguration<T>(
-                        SerializationFormat.Dispatcher,
-                        SerializationOperation.Serialize,
-                        $"Unknown SerializationType '{(int)serializationType}'."
-                    );
-                    return default;
-                }
+            }
+            catch (Exception exception) when (exception is not SerializationFailureException)
+            {
+                ThrowSerializeFailure<T>(serializationType, exception);
+                return default;
             }
         }
 
@@ -807,31 +823,47 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             ref byte[] buffer
         )
         {
-            switch (serializationType)
+            try
             {
+                switch (serializationType)
+                {
 #pragma warning disable CS0618
-                case SerializationType.SystemBinary:
+                    case SerializationType.SystemBinary:
 #pragma warning restore CS0618
-                {
-                    return BinarySerialize(instance, ref buffer);
+                    {
+                        if (instance == null)
+                        {
+                            SerializationFailureException.ThrowNullInput<T>(
+                                SerializationFormat.Binary,
+                                SerializationOperation.Serialize
+                            );
+                        }
+
+                        return BinarySerialize(instance, ref buffer);
+                    }
+                    case SerializationType.Protobuf:
+                    {
+                        return ProtoSerialize(instance, ref buffer);
+                    }
+                    case SerializationType.Json:
+                    {
+                        return JsonSerialize(instance, ref buffer);
+                    }
+                    default:
+                    {
+                        SerializationFailureException.ThrowConfiguration<T>(
+                            SerializationFormat.Dispatcher,
+                            SerializationOperation.Serialize,
+                            $"Unknown SerializationType '{(int)serializationType}'."
+                        );
+                        return 0;
+                    }
                 }
-                case SerializationType.Protobuf:
-                {
-                    return ProtoSerialize(instance, ref buffer);
-                }
-                case SerializationType.Json:
-                {
-                    return JsonSerialize(instance, ref buffer);
-                }
-                default:
-                {
-                    SerializationFailureException.ThrowConfiguration<T>(
-                        SerializationFormat.Dispatcher,
-                        SerializationOperation.Serialize,
-                        $"Unknown SerializationType '{(int)serializationType}'."
-                    );
-                    return 0;
-                }
+            }
+            catch (Exception exception) when (exception is not SerializationFailureException)
+            {
+                ThrowSerializeFailure<T>(serializationType, exception);
+                return 0;
             }
         }
 
@@ -2409,7 +2441,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     SerializationOperation.Deserialize
                 );
             }
-            if (data.Length == 0)
+
+            ReadOnlySpan<byte> span = SkipByteOrderMark(data);
+            if (span.IsEmpty)
             {
                 SerializationFailureException.ThrowEmptyInput<T>(
                     SerializationFormat.JsonFast,
@@ -2419,7 +2453,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                ReadOnlySpan<byte> span = new(data);
                 return JsonSerializer.Deserialize<T>(span, SerializerEncoding.FastJsonOptions);
             }
             catch (SerializationFailureException)
@@ -2814,7 +2847,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     SerializationOperation.Deserialize
                 );
             }
-            if (length == 0)
+            ReadOnlySpan<byte> span = SkipByteOrderMark(new ReadOnlySpan<byte>(data, 0, length));
+            if (span.IsEmpty)
             {
                 SerializationFailureException.ThrowEmptyInput<T>(
                     SerializationFormat.Json,
@@ -2824,7 +2858,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                ReadOnlySpan<byte> span = new(data, 0, length);
                 JsonSerializerOptions resolvedOptions = options
                     ?? SerializerEncoding.NormalJsonOptions;
                 if (limits != null)
@@ -2934,6 +2967,35 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             writer = CreateJsonWriter(indented, encoder);
             return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
+        }
+
+        private static void ThrowSerializeFailure<T>(
+            SerializationType serializationType,
+            Exception exception
+        )
+        {
+            SerializationFailureException.ThrowCorrupt<T>(
+                serializationType switch
+                {
+                    SerializationType.Protobuf => SerializationFormat.Protobuf,
+                    SerializationType.Json => SerializationFormat.Json,
+                    _ => SerializationFormat.Binary,
+                },
+                SerializationOperation.Serialize,
+                -1,
+                SerializationStage.Encode,
+                exception
+            );
+        }
+
+        /// <summary>
+        /// Skips the byte order mark that some editors write at the start of a UTF-8 file.
+        /// </summary>
+        private static ReadOnlySpan<byte> SkipByteOrderMark(ReadOnlySpan<byte> utf8)
+        {
+            return 3 <= utf8.Length && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF
+                ? utf8.Slice(3)
+                : utf8;
         }
 
 #if WALLSTOP_PROTO || WALLSTOP_PROTO_ONLY

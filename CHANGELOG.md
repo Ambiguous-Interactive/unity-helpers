@@ -68,6 +68,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix `JsonSerializeFast` dropping the data of `BoundingBox3D`, `Circle`, `Sphere`, `Line2D`, `Line3D`, `Parabola`, `Attribute` and `AttributeModification` ([guide](./docs/features/serialization/serialization.md#read-only-data-in-fast-mode), [#1685](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1685)).
 - Fix `SerializableDictionary` throwing on the next save after a file with a null key was loaded and changed ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
 - Fix `SerializableDictionary` and `SerializableHashSet` slowing down and keeping memory when many unsaved entries are removed ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix JSON readers rejecting UTF-8 files that start with a byte order mark, which some text editors add ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix `BinarySerialize` throwing for `Deque<T>` and `CyclicBuffer<T>` ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix `Serializer.Serialize` throwing raw framework exceptions instead of `SerializationFailureException` ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
 
 ### Changed
 

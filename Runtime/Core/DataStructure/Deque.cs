@@ -108,6 +108,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
 #endif
         private List<T> _serializedItems;
 
+        [NonSerialized]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoIgnore]
 #endif

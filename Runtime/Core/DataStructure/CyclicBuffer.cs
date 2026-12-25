@@ -73,6 +73,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             }
         }
 
+        [NonSerialized]
 #if !WALLSTOP_PROTO_ONLY
         [ProtoIgnore]
 #endif
