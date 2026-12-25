@@ -784,6 +784,41 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.AreEqual(AnimationCopierAPI.Status.Unchanged, entries[0].Classification);
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ApiDeletesASourceWithAMissingSpriteOnlyWhenTheCopyMissesTheSameOne(
+            bool sameSprite
+        )
+        {
+            string folder = $"MissingSprite{sameSprite}";
+            string sourceFolder = Path.Combine(SrcRoot, folder).SanitizePath();
+            string destinationFolder = Path.Combine(DstRoot, folder).SanitizePath();
+            string firstPath = Path.Combine(sourceFolder, "First.png").SanitizePath();
+            string secondPath = Path.Combine(sourceFolder, "Second.png").SanitizePath();
+            Sprite first = CreateSprites(firstPath, "First")[0];
+            Sprite second = CreateSprites(secondPath, "Second")[0];
+            string source = Path.Combine(sourceFolder, "Clip.anim").SanitizePath();
+            string destination = Path.Combine(destinationFolder, "Clip.anim").SanitizePath();
+            CreateClipWithSprites(source, first);
+            CreateClipWithSprites(destination, sameSprite ? first : second);
+            Assert.IsTrue(AssetDatabase.DeleteAsset(firstPath));
+            Assert.IsTrue(AssetDatabase.DeleteAsset(secondPath));
+            AssetDatabase.ImportAsset(source, ImportAssetOptions.ForceUpdate);
+            AssetDatabase.ImportAsset(destination, ImportAssetOptions.ForceUpdate);
+
+            AnimationCopierAPI.Result deleted = AnimationCopierAPI.Run(
+                sourceFolder,
+                destinationFolder,
+                new[] { source },
+                AnimationCopierAPI.Operation.DeleteUnchangedSource,
+                true
+            );
+
+            Assert.IsTrue(deleted.Succeeded, deleted.Error);
+            Assert.AreEqual(sameSprite ? 1 : 0, deleted.ProcessedCount);
+            Assert.AreEqual(!sameSprite, File.Exists(ToFull(source)));
+        }
+
         [TestCase("")]
         [TestCase(" ")]
         [TestCase("\t\r\n")]

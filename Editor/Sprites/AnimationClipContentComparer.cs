@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections.Generic;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Extension;
@@ -99,7 +100,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return false;
             }
 
-            return true;
+            return AreMissingReferencesEqual(sourceClip, destClip);
         }
 
         private static bool AreAnimationClipSettingsEqual(
@@ -267,7 +268,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /*
             Sprites of one sheet share an asset path, and files in different folders share a name, so
             only object identity proves that two clips use the same reference. A copy of a clip that
-            refers to itself refers to the copy.
+            refers to itself refers to the copy, and a copy that refers to its source would lose that
+            reference with the source.
         */
         private static bool AreObjectReferencesEqual(
             AnimationClip sourceClip,
@@ -276,7 +278,110 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             UnityEngine.Object b
         )
         {
-            return a == b || (a == sourceClip && b == destClip);
+            return a == sourceClip ? b == destClip : a == b;
+        }
+
+        // Every missing asset loads as null, so only the stored identity tells two of them apart.
+        private static bool AreMissingReferencesEqual(
+            AnimationClip sourceClip,
+            AnimationClip destClip
+        )
+        {
+            List<string> source = new();
+            List<string> dest = new();
+            if (
+                !TryFindMissingReferences(sourceClip, source)
+                || !TryFindMissingReferences(destClip, dest)
+            )
+            {
+                return false;
+            }
+
+            int count = source.Count;
+            if (count != dest.Count)
+            {
+                return false;
+            }
+            for (int i = 0; i < count; ++i)
+            {
+                if (!string.Equals(source[i], dest[i], StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool TryFindMissingReferences(AnimationClip clip, List<string> missing)
+        {
+            using SerializedObject serialized = new(clip);
+            using SerializedProperty events = serialized.FindProperty("m_Events");
+            using SerializedProperty curves = serialized.FindProperty("m_PPtrCurves");
+            using SerializedProperty additivePose = serialized.FindProperty(
+                "m_AnimationClipSettings.m_AdditiveReferencePoseClip"
+            );
+            if (events == null || curves == null || additivePose == null)
+            {
+                return false;
+            }
+
+            AddIfMissing(additivePose, "pose", 0, missing);
+            AddMissingElements(events, "objectReferenceParameter", "event", missing);
+            int curveCount = curves.arraySize;
+            for (int i = 0; i < curveCount; ++i)
+            {
+                using SerializedProperty curve = curves.GetArrayElementAtIndex(i);
+                using SerializedProperty path = curve.FindPropertyRelative("path");
+                using SerializedProperty attribute = curve.FindPropertyRelative("attribute");
+                using SerializedProperty classId = curve.FindPropertyRelative("classID");
+                using SerializedProperty keyframes = curve.FindPropertyRelative("curve");
+                AddMissingElements(
+                    keyframes,
+                    "value",
+                    $"{path.stringValue}|{attribute.stringValue}|{classId.intValue}",
+                    missing
+                );
+            }
+            return true;
+        }
+
+        private static void AddMissingElements(
+            SerializedProperty array,
+            string referenceName,
+            string owner,
+            List<string> missing
+        )
+        {
+            int count = array.arraySize;
+            for (int i = 0; i < count; ++i)
+            {
+                using SerializedProperty element = array.GetArrayElementAtIndex(i);
+                using SerializedProperty reference = element.FindPropertyRelative(referenceName);
+                AddIfMissing(reference, owner, i, missing);
+            }
+        }
+
+        private static void AddIfMissing(
+            SerializedProperty reference,
+            string owner,
+            int index,
+            List<string> missing
+        )
+        {
+            if (reference.objectReferenceValue != null)
+            {
+                return;
+            }
+
+#if UNITY_6000_4_OR_NEWER
+            ulong storedId = EntityId.ToULong(reference.objectReferenceEntityIdValue);
+#else
+            int storedId = reference.objectReferenceInstanceIDValue;
+#endif
+            if (storedId != 0)
+            {
+                missing.Add($"{owner}|{index}|{storedId}");
+            }
         }
 
         private static bool AreCurveBindingsEqual(

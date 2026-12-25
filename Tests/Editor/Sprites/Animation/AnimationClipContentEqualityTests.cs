@@ -802,6 +802,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void DestinationEventThatRefersToTheSourceClipIsDetected()
+        {
+            AnimationClip source = NewClip();
+            AnimationClip destination = NewClip();
+            AnimationEvent[] events =
+            {
+                new()
+                {
+                    time = 0.1f,
+                    functionName = "A",
+                    objectReferenceParameter = source,
+                },
+            };
+            AnimationUtility.SetAnimationEvents(source, events);
+            AnimationUtility.SetAnimationEvents(destination, events);
+            Assert.IsFalse(Equal(source, destination));
+        }
+
+        [Test]
         public void DifferingEventObjectReferenceParameterIsDetected()
         {
             AnimationClip a = NewClip();

@@ -894,6 +894,8 @@ too and preserves their GUIDs.
 curve key, every event and its parameters, every clip setting — not by an asset hash, so a re-import that
 produces an identical clip does not show up as a change. Sprites and other references must be the same
 object: another sprite of the same sheet, or a file with the same name in another folder, is a change.
+Two missing references match only when they point at the same missing asset. A copy that refers to its
+source clip counts as changed, because deleting the source would break it.
 
 **Cleanup** is where the destructive buttons live: **Delete N Unchanged Source Duplicates** removes
 the redundant copies left behind in the source folder, and
