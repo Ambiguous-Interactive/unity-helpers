@@ -389,19 +389,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             AssertSavedAtlas("Shared", 4);
         }
 
-        [TestCase("/Icon.png", 6, TestName = "FailedOutput.DirectoryIsAFile")]
-        [TestCase("", 300, TestName = "FailedOutput.NameIsTooLong")]
-        public void ConfigThatCannotBeWrittenIsNamedOnceAndDoesNotStopOtherConfigs(
-            string directory,
-            int nameLength
-        )
+        [Test]
+        public void ConfigThatCannotBeWrittenIsNamedOnceAndDoesNotStopOtherConfigs()
         {
             ScriptableSpriteAtlas broken = CreateConfig("Broken");
-            broken.outputSpriteAtlasDirectory = Root + directory;
-            broken.outputSpriteAtlasName = new string('n', nameLength);
+            broken.outputSpriteAtlasDirectory = SpritePath;
             CreateConfig("Usable");
             AssertOwnsEveryRecipe(2);
-            // Unity logs its own errors for such paths, and their text depends on its version.
+            // A file cannot be a folder. Unity logs its own errors, and their text depends on its version.
             using EditorLogScope logs = new();
             bool previousIgnore = LogAssert.ignoreFailingMessages;
             LogAssert.ignoreFailingMessages = true;

@@ -502,7 +502,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                 EditorGUILayout.BeginVertical(EditorStyles.helpBox);
                 string foldoutLabel =
-                    $"{config.name} (Output: {config.FullOutputPath ?? "Path Not Set or Invalid"})";
+                    $"{config.name} (Output: {ScriptableSpriteAtlasGenerator.GetOutput(config) ?? "Path Not Set or Invalid"})";
                 if (AssetDatabase.Contains(config))
                 {
                     foldoutLabel += $" - Path: {AssetDatabase.GetAssetPath(config)}";
@@ -599,8 +599,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
                     EditorGUILayout.Space();
 
-                    string fullOutputPath = config.FullOutputPath;
-                    if (string.IsNullOrWhiteSpace(fullOutputPath))
+                    string fullOutputPath = ScriptableSpriteAtlasGenerator.GetOutput(config);
+                    if (fullOutputPath == null)
                     {
                         EditorGUILayout.HelpBox(
                             ScriptableSpriteAtlasGenerator.DescribeInvalidOutput(config),

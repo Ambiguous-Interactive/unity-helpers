@@ -417,7 +417,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
-        private static string GetOutput(ScriptableSpriteAtlas config)
+        /// <summary>The path that a configuration writes to, or null when Unity cannot write there.</summary>
+        internal static string GetOutput(ScriptableSpriteAtlas config)
         {
             string path = config == null ? null : config.FullOutputPath;
             // Unity never imports a file or folder whose name starts with a dot.
