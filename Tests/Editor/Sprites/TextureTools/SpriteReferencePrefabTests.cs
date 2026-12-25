@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Editor.Sprites;
+    using WallstopStudios.UnityHelpers.Editor.Utils;
     using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
 
     [TestFixture]
@@ -23,7 +24,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         private const string SecondPath = Root + "/Second.png";
         private const string BasePath = Root + "/Base.prefab";
         private const string VariantPath = Root + "/Variant.prefab";
+        private const string SecondVariantPath = Root + "/SecondVariant.prefab";
         private const string HostPath = Root + "/Host.prefab";
+        private const string DatabasePath = Root + "/Database.asset";
 
         private Sprite _first;
         private Sprite _second;
@@ -46,9 +49,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             );
         }
 
-        private static GameObject InstantiateBase()
+        private static void ReplaceInFile(string path, string oldText, string newText)
         {
-            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(BasePath);
+            string saved = File.ReadAllText(path);
+            StringAssert.Contains(oldText, saved);
+            File.WriteAllText(path, saved.Replace(oldText, newText));
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        private static GameObject Instantiate(string path)
+        {
+            GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
             return (GameObject)PrefabUtility.InstantiatePrefab(prefab);
         }
 
@@ -89,47 +100,87 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(Load(BasePath).list[0] == _first);
         }
 
-        [Test]
-        public void PlainPrefabWithMissingScriptIsReplaced()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void PrefabWithMissingScriptIsReportedAndNotChanged(bool variant)
         {
-            const string MissingGuid = "ffffffffffffffffffffffffffffffff";
             CreateBase(component =>
             {
                 component.gameObject.AddComponent<AssignmentComponent>();
-                component.list.Add(_first);
+                component.direct = variant ? null : _first;
             });
+            CreateVariant(component => component.direct = _first);
             MonoScript script = MonoScript.FromMonoBehaviour(
                 Load(BasePath).GetComponent<AssignmentComponent>()
             );
             string scriptGuid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(script));
             Assert.IsNotEmpty(scriptGuid);
-            File.WriteAllText(
-                BasePath,
-                File.ReadAllText(BasePath).Replace(scriptGuid, MissingGuid)
-            );
-            AssetDatabase.ImportAsset(BasePath, ImportAssetOptions.ForceSynchronousImport);
-            Component[] components = Load(BasePath).GetComponents<Component>();
+            ReplaceInFile(BasePath, scriptGuid, "ffffffffffffffffffffffffffffffff");
+            string path = variant ? VariantPath : BasePath;
+            Component[] components = Load(path).GetComponents<Component>();
             Assert.IsTrue(Array.Exists(components, static component => component == null));
 
-            Replace(1, 1, BasePath);
+            AssertReportedAndNotChanged(path, "missing script");
+        }
 
-            AssertSaved(BasePath, first: false, second: true);
-            StringAssert.Contains(MissingGuid, File.ReadAllText(BasePath));
+        [Test]
+        public void PrefabWithMissingManagedTypeIsReportedAndNotChanged()
+        {
+            CreateBase(component =>
+            {
+                component.direct = _first;
+                SpriteReferenceTestNode next = new() { sprites = new[] { _second } };
+                component.nested.Add(new SpriteReferenceTestNode { next = next });
+            });
+            ReplaceInFile(
+                BasePath,
+                "class: " + nameof(SpriteReferenceTestNode),
+                "class: RemovedTestNode"
+            );
+
+            AssertReportedAndNotChanged(BasePath, "missing [SerializeReference] types");
         }
 
         [Test]
         public void VariantInheritingTheSpriteIsNotChanged()
         {
-            CreateBase(component => component.list.Add(_first));
+            CreateBase(component => component.direct = _first);
             CreateVariant(static _ => { });
             byte[] variant = File.ReadAllBytes(VariantPath);
 
-            Replace(0, 0, VariantPath);
             Replace(1, 1, VariantPath, BasePath);
 
             AssertSaved(BasePath, first: false, second: true);
             CollectionAssert.AreEqual(variant, File.ReadAllBytes(VariantPath));
-            Assert.IsTrue(Load(VariantPath).list[0] == _second);
+            Assert.IsTrue(Load(VariantPath).direct == _second);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InheritedSpriteOutsideTheRunIsReported(bool setInVariant)
+        {
+            CreateBase(component => component.direct = setInVariant ? null : _first);
+            CreateVariant(component => component.direct = _first);
+            CreateVariant(static _ => { }, VariantPath, SecondVariantPath);
+
+            string setter = setInVariant ? VariantPath : BasePath;
+            AssertReportedAndNotChanged(SecondVariantPath, $"from '{setter}'");
+        }
+
+        [Test]
+        public void AssetEmbeddedInVariantIsReplaced()
+        {
+            CreateBase(static _ => { });
+            CreateVariant(static _ => { });
+            SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
+            asset.direct = _first;
+            AssetDatabase.AddObjectToAsset(asset, VariantPath);
+            PrefabUtility.SavePrefabAsset(AssetDatabase.LoadAssetAtPath<GameObject>(VariantPath));
+            AssertSaved(VariantPath, first: true, second: false);
+
+            Replace(1, 1, VariantPath);
+
+            AssertSaved(VariantPath, first: false, second: true);
         }
 
         [Test]
@@ -170,12 +221,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(saved.GetComponent<SpriteRenderer>().sprite == _second);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void VariantAndBaseBothKeepTheirEdits(bool baseFirst)
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void VariantAndBaseBothKeepTheirEdits(bool baseFirst, bool listedInDatabase)
         {
-            CreateBase(component => component.direct = _first);
+            SpriteReferenceTestAsset database = CreateScriptableObject<SpriteReferenceTestAsset>();
+            AssetDatabase.CreateAsset(database, DatabasePath);
+            TrackAssetPath(DatabasePath);
+            CreateBase(component =>
+            {
+                component.direct = _first;
+                component.related = listedInDatabase ? database : null;
+            });
             CreateVariant(component => component.list.Add(_first));
+            if (listedInDatabase)
+            {
+                // Both prefabs now have the same recursive dependencies.
+                database.prefabs.Add(AssetDatabase.LoadAssetAtPath<GameObject>(BasePath));
+                database.prefabs.Add(AssetDatabase.LoadAssetAtPath<GameObject>(VariantPath));
+                EditorUtility.SetDirty(database);
+                Assert.IsTrue(ScopedAssetSave.TrySave(database, out string error), error);
+            }
 
             string[] paths = baseFirst
                 ? new[] { BasePath, VariantPath }
@@ -211,19 +279,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         public void VariantNestedInAnotherPrefabFollowsTheSameRules(bool overridden)
         {
             CreateBase(component => component.direct = _first);
-            GameObject host = NewGameObject("Host");
-            host.AddComponent<SpriteRenderer>().sprite = _first;
-            GameObject nested = Track(InstantiateBase());
-            nested.transform.SetParent(host.transform);
-            if (overridden)
+            CreateHost(nested =>
             {
-                SpriteReferenceTestComponent component =
-                    nested.GetComponentInChildren<SpriteReferenceTestComponent>(true);
-                component.list.Add(_first);
-                PrefabUtility.RecordPrefabInstancePropertyModifications(component);
-            }
-            PrefabUtility.SaveAsPrefabAsset(host, HostPath);
-            TrackAssetPath(HostPath);
+                nested.transform.parent.gameObject.AddComponent<SpriteRenderer>().sprite = _first;
+                if (overridden)
+                {
+                    SpriteReferenceTestComponent component =
+                        nested.GetComponentInChildren<SpriteReferenceTestComponent>(true);
+                    component.list.Add(_first);
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(component);
+                }
+            });
 
             Replace(2, overridden ? 3 : 2, BasePath, HostPath);
 
@@ -240,6 +306,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 nameof(SpriteReferenceTestComponent.direct)
             );
             Assert.IsFalse(inherited.prefabOverride);
+        }
+
+        [Test]
+        public void ComponentAddedToNestedPrefabIsReplaced()
+        {
+            CreateBase(static _ => { });
+            CreateHost(nested => nested.AddComponent<SpriteRenderer>().sprite = _first);
+            byte[] original = File.ReadAllBytes(BasePath);
+
+            Replace(1, 1, BasePath, HostPath);
+
+            AssertSaved(HostPath, first: false, second: true);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(BasePath));
         }
 
         private void Replace(int expectedAssets, int expectedMatches, params string[] paths)
@@ -262,6 +341,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             }
         }
 
+        private void AssertReportedAndNotChanged(string path, string expectedError)
+        {
+            byte[] original = File.ReadAllBytes(path);
+            foreach (bool applyChanges in new[] { false, true })
+            {
+                SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                    new Dictionary<Sprite, Sprite> { { _first, _second } },
+                    new[] { path },
+                    applyChanges
+                );
+                Assert.AreEqual(1, result.Errors.Count, string.Join("\n", result.Errors));
+                StringAssert.Contains(expectedError, result.Errors[0]);
+                Assert.AreEqual(0, result.ModifiedAssets);
+                Assert.AreEqual(0, result.MatchedReferences);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+            }
+        }
+
         private void CreateBase(Action<SpriteReferenceTestComponent> configure)
         {
             GameObject root = NewGameObject("Root");
@@ -272,15 +369,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             TrackAssetPath(BasePath);
         }
 
-        private void CreateVariant(Action<SpriteReferenceTestComponent> configure)
+        private void CreateHost(Action<GameObject> configureNested)
         {
-            GameObject instance = Track(InstantiateBase());
+            GameObject host = NewGameObject("Host");
+            GameObject nested = Track(Instantiate(BasePath));
+            nested.transform.SetParent(host.transform);
+            configureNested(nested);
+            PrefabUtility.SaveAsPrefabAsset(host, HostPath);
+            TrackAssetPath(HostPath);
+        }
+
+        private void CreateVariant(
+            Action<SpriteReferenceTestComponent> configure,
+            string basePath = BasePath,
+            string variantPath = VariantPath
+        )
+        {
+            GameObject instance = Track(Instantiate(basePath));
             SpriteReferenceTestComponent component =
                 instance.GetComponentInChildren<SpriteReferenceTestComponent>(true);
             configure(component);
             PrefabUtility.RecordPrefabInstancePropertyModifications(component);
-            GameObject variant = PrefabUtility.SaveAsPrefabAsset(instance, VariantPath);
-            TrackAssetPath(VariantPath);
+            GameObject variant = PrefabUtility.SaveAsPrefabAsset(instance, variantPath);
+            TrackAssetPath(variantPath);
             Assert.AreEqual(PrefabAssetType.Variant, PrefabUtility.GetPrefabAssetType(variant));
         }
     }

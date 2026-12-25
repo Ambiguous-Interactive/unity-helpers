@@ -35,7 +35,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     /// <para>
     /// How it works: scans input directories for textures with SpriteImportMode.Multiple, reads
     /// sprite metadata (rects, names, pivots, borders), extracts pixel data for each sprite,
-    /// and writes individual PNG files. Optionally updates references in prefabs and scenes.
+    /// and writes individual PNG files. Optionally updates references in prefabs and other
+    /// assets, but not in scenes.
     /// </para>
     /// <para>
     /// Usage:
@@ -3868,6 +3869,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     this.LogWarn($"Reference replacement cancelled by user.");
                 }
 
+                if (0 < result.SkippedScenes)
+                {
+                    this.LogWarn(
+                        $"Scenes skipped: {result.SkippedScenes}. They can still use the original sprites, so check them before you delete anything."
+                    );
+                }
+
                 this.Log(
                     $"Reference replacement complete. Modified assets: {result.ModifiedAssets}. Mapped pairs: {mapping.Count}."
                 );
@@ -6620,8 +6628,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
 
                 EditorGUILayout.HelpBox(
-                    "This will scan prefabs and scenes for references to original sprite sheet sprites "
-                        + "and replace them with references to extracted individual sprites. This is potentially "
+                    "This will scan prefabs, animation clips and other assets for references to original sprite sheet sprites "
+                        + "and replace them with references to extracted individual sprites. Scenes are not changed. This is potentially "
                         + "destructive. Ensure you have backups/version control.",
                     MessageType.Error
                 );

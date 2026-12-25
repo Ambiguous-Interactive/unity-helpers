@@ -473,11 +473,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             string savedPath = Root + "/Saved.asset";
             foreach (string path in new[] { failedPath, savedPath })
             {
-                SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
-                asset.list.Add(_first);
-                AssetDatabase.CreateAsset(asset, path);
-                TrackAssetPath(path);
-                Assert.IsTrue(ScopedAssetSave.TrySave(asset, out string error), error);
+                CreateDirectAsset(path);
             }
             byte[] original = File.ReadAllBytes(failedPath);
             if (notEditable)
@@ -499,6 +495,126 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             StringAssert.Contains(notEditable ? "not editable" : "read-only", result.Errors[0]);
             CollectionAssert.AreEqual(original, File.ReadAllBytes(failedPath));
             AssertOnlySecondIsSaved(savedPath);
+        }
+
+        [Test]
+        public void ChangesLostBeforeTheSaveAreReported()
+        {
+            string lostPath = Root + "/Lost.asset";
+            string savedPath = Root + "/Saved.asset";
+            SpriteReferenceTestAsset lost = CreateDirectAsset(lostPath);
+            CreateDirectAsset(savedPath);
+            byte[] original = File.ReadAllBytes(lostPath);
+
+            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                new Dictionary<Sprite, Sprite> { { _first, _second } },
+                new[] { lostPath, savedPath },
+                applyChanges: true,
+                cancelRequested: (index, _) =>
+                {
+                    if (index == 1)
+                    {
+                        EditorUtility.ClearDirty(lost);
+                    }
+                    return false;
+                }
+            );
+
+            Assert.AreEqual(1, result.Errors.Count, string.Join("\n", result.Errors));
+            StringAssert.Contains($"'{lostPath}' lost its changes", result.Errors[0]);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(lostPath));
+            AssertOnlySecondIsSaved(savedPath);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ClipWithMissingReferenceIsReportedAndNotChanged(bool missingInEvent)
+        {
+            string deletedPath = Root + "/Deleted.png";
+            Sprite deleted = CreateSprite(deletedPath);
+            string deletedGuid = AssetDatabase.AssetPathToGUID(deletedPath);
+            AnimationClip clip = CreateSpriteClip(Root + "/Missing.anim", _first);
+            if (missingInEvent)
+            {
+                AnimationEvent missing = new()
+                {
+                    functionName = "Show",
+                    objectReferenceParameter = deleted,
+                };
+                AnimationUtility.SetAnimationEvents(clip, new[] { missing });
+            }
+            else
+            {
+                AnimationUtility.SetObjectReferenceCurve(
+                    clip,
+                    AnimationUtility.GetObjectReferenceCurveBindings(clip)[0],
+                    new[]
+                    {
+                        new ObjectReferenceKeyframe { time = 0f, value = _first },
+                        new ObjectReferenceKeyframe { time = 0.25f, value = deleted },
+                    }
+                );
+            }
+            EditorUtility.SetDirty(clip);
+            Assert.IsTrue(ScopedAssetSave.TrySave(clip, out string error), error);
+            string path = AssetDatabase.GetAssetPath(clip);
+            byte[] original = File.ReadAllBytes(path);
+            StringAssert.Contains(deletedGuid, File.ReadAllText(path));
+            Assert.IsTrue(AssetDatabase.DeleteAsset(deletedPath));
+
+            SpriteReferenceReplacementResult result = SpriteSheetReferenceReplacementAPI.Run(
+                new Dictionary<Sprite, Sprite> { { _first, _second } },
+                new[] { path },
+                applyChanges: true
+            );
+
+            Assert.AreEqual(1, result.Errors.Count, string.Join("\n", result.Errors));
+            StringAssert.Contains("missing reference", result.Errors[0]);
+            Assert.AreEqual(0, result.MatchedReferences);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+            Assert.IsFalse(EditorUtility.IsDirty(clip));
+        }
+
+        [Test]
+        public void AssetWithMissingManagedTypeKeepsItsData()
+        {
+            string path = Root + "/MissingType.asset";
+            SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
+            asset.direct = _first;
+            asset.managed = new SpriteReferenceTestNode { sprites = new[] { _second } };
+            AssetDatabase.CreateAsset(asset, path);
+            TrackAssetPath(path);
+            Assert.IsTrue(ScopedAssetSave.TrySave(asset, out string error), error);
+            string saved = File.ReadAllText(path);
+            string savedType = "class: " + nameof(SpriteReferenceTestNode);
+            StringAssert.Contains(savedType, saved);
+            File.WriteAllText(path, saved.Replace(savedType, "class: RemovedTestNode"));
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+
+            Assert.AreEqual(1, ReplaceFirst(true, path).MatchedReferences);
+
+            AssertOnlySecondIsSaved(path);
+            StringAssert.Contains("class: RemovedTestNode", File.ReadAllText(path));
+        }
+
+        [Test]
+        public void ScenesAreCountedAndSkipped()
+        {
+            string path = Root + "/Direct.asset";
+            CreateDirectAsset(path);
+
+            SpriteReferenceReplacementResult result = ReplaceFirst(
+                true,
+                Root + "/First.unity",
+                path,
+                Root + "/First.unity",
+                Root + "/Second.UNITY",
+                "Packages/Third.unity"
+            );
+
+            Assert.AreEqual(2, result.SkippedScenes);
+            Assert.AreEqual(1, result.ModifiedAssets);
+            AssertOnlySecondIsSaved(path);
         }
 
         [Test]
@@ -568,6 +684,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 StringAssert.Contains("m_SampleRate: 12", File.ReadAllText(CopierDestinationPath));
             }
             _unrelated.AssertUntouched();
+        }
+
+        private SpriteReferenceTestAsset CreateDirectAsset(string path)
+        {
+            SpriteReferenceTestAsset asset = CreateScriptableObject<SpriteReferenceTestAsset>();
+            asset.direct = _first;
+            AssetDatabase.CreateAsset(asset, path);
+            TrackAssetPath(path);
+            Assert.IsTrue(ScopedAssetSave.TrySave(asset, out string error), error);
+            return asset;
         }
 
         private AnimationClip CreateCopierClips(

@@ -16,6 +16,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         [HideInInspector]
         public Sprite hidden;
         public List<Sprite> list = new();
+        public List<GameObject> prefabs = new();
         public List<SpriteReferenceTestNode> nested = new();
 
         [SerializeReference]

@@ -107,24 +107,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             return false;
         }
 
-        /*
-            Unity saves changed prefab overrides through SavePrefabAsset when it applies them, so an
-            edit to a variant or a nested prefab does the same.
-        */
-        private static GameObject FindPrefabWithOverrides(Object asset)
-        {
-            if (asset is not Component component)
-            {
-                return null;
-            }
-
-            GameObject root = component.transform.root.gameObject;
-            bool hasOverrides =
-                PrefabUtility.GetCorrespondingObjectFromSource(component) != null
-                || PrefabUtility.GetCorrespondingObjectFromSource(root) != null;
-            return hasOverrides ? root : null;
-        }
-
         private static string Write(Object asset, string path, string absolutePath)
         {
             bool written;
@@ -150,10 +132,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             Application.logMessageReceivedThreaded += captureError;
             try
             {
-                GameObject prefabWithOverrides = FindPrefabWithOverrides(asset);
-                if (prefabWithOverrides != null)
+                /*
+                    Unity's own inspector saves every prefab through SavePrefabAsset. A plain asset
+                    save may crash the editor when the file holds a variant or a nested prefab.
+                */
+                if (path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase))
                 {
-                    PrefabUtility.SavePrefabAsset(prefabWithOverrides, out written);
+                    GameObject prefab = AssetDatabase.LoadMainAssetAtPath(path) as GameObject;
+                    if (prefab == null)
+                    {
+                        return "Unity could not load the prefab.";
+                    }
+                    PrefabUtility.SavePrefabAsset(prefab, out written);
                 }
                 else
                 {

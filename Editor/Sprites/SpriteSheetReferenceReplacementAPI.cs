@@ -25,6 +25,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <summary>Gets the number of sprite references found.</summary>
         public int MatchedReferences { get; internal set; }
 
+        /// <summary>Gets the number of scenes skipped. References in scenes are never changed.</summary>
+        public int SkippedScenes { get; internal set; }
+
         /// <summary>Gets whether a progress callback canceled the scan.</summary>
         public bool Canceled { get; internal set; }
 
@@ -45,10 +48,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     public static class SpriteSheetReferenceReplacementAPI
     {
         private const string UndoName = "Replace sprite references";
+        private const string PrefabExtension = ".prefab";
+        private const string SceneExtension = ".unity";
 
         private static readonly string[] CandidateExtensions =
         {
-            ".prefab",
+            PrefabExtension,
             ".asset",
             ".mat",
             ".anim",
@@ -61,7 +66,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <remarks>
         /// Every serialized reference counts, including those in lists, nested types, animation clip
         /// keyframes and animation event parameters. A sprite that a prefab variant or nested prefab
-        /// inherits is changed only in the prefab that sets it. Scenes are skipped.
+        /// inherits is changed only in the prefab that sets it, and reported when that prefab is not in
+        /// <paramref name="assetPaths"/> or is outside the Assets folder. Scenes are counted and skipped.
+        /// Prefabs with missing scripts or missing managed types, and clips with missing references,
+        /// are reported and left unchanged, because a save could delete that data.
         /// </remarks>
         public static SpriteReferenceReplacementResult Run(
             IReadOnlyDictionary<Sprite, Sprite> replacements,
@@ -103,8 +111,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return result;
             }
 
+            HashSet<string> candidates = new(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in assetPaths.AsValueEnumerableRequired())
+            {
+                if (IsCandidate(path))
+                {
+                    candidates.Add(path);
+                }
+            }
+
             HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
-            List<KeyValuePair<int, Object>> changedObjects = new();
+            List<KeyValuePair<string, Object>> changedAssets = new();
             AssetDatabaseBatchScope batch = default;
             bool batchStarted = false;
             try
@@ -135,14 +152,33 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
 
                     string path = assetPaths[i];
-                    if (!IsCandidate(path) || !seen.Add(path))
+                    if (!IsProjectAsset(path) || !seen.Add(path))
+                    {
+                        continue;
+                    }
+
+                    if (path.EndsWith(SceneExtension, StringComparison.OrdinalIgnoreCase))
+                    {
+                        ++result.SkippedScenes;
+                    }
+
+                    if (!candidates.Contains(path))
                     {
                         continue;
                     }
 
                     try
                     {
-                        if (ProcessAsset(path, replacements, applyChanges, result, changedObjects))
+                        if (
+                            ProcessAsset(
+                                path,
+                                candidates,
+                                replacements,
+                                applyChanges,
+                                result,
+                                changedAssets
+                            )
+                        )
                         {
                             ++result.ModifiedAssets;
                         }
@@ -165,28 +201,79 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
+            SaveChanges(changedAssets, result);
+            return result;
+        }
+
+        private static void SaveChanges(
+            List<KeyValuePair<string, Object>> changedAssets,
+            SpriteReferenceReplacementResult result
+        )
+        {
             /*
                 Saving a prefab imports it again and reloads the prefabs built on it, which can drop
-                their unsaved edits. Those have more dependencies, so they are saved first.
+                their unsaved edits. So a prefab is saved before the prefabs it is built on.
             */
-            changedObjects.Sort(static (left, right) => right.Key.CompareTo(left.Key));
-            foreach ((_, Object changedObject) in changedObjects)
+            Dictionary<string, int> depths = new(StringComparer.Ordinal);
+            changedAssets.Sort(
+                (left, right) =>
+                    GetPrefabDepth(right.Key, depths).CompareTo(GetPrefabDepth(left.Key, depths))
+            );
+            foreach ((string path, Object changed) in changedAssets)
             {
-                if (!ScopedAssetSave.TrySave(changedObject, out string saveError))
+                if (changed == null || !EditorUtility.IsDirty(changed))
+                {
+                    result.AddError(
+                        $"Failed to save changed assets: '{path}' lost its changes before the save."
+                    );
+                }
+                else if (!ScopedAssetSave.TrySave(changed, out string saveError))
                 {
                     result.AddError($"Failed to save changed assets: {saveError}");
                 }
             }
+        }
 
-            return result;
+        // A variant or a prefab with nested prefabs is always deeper than every prefab it is built on.
+        private static int GetPrefabDepth(string path, Dictionary<string, int> depths)
+        {
+            if (depths.TryGetValue(path, out int depth))
+            {
+                return depth;
+            }
+
+            depths[path] = 0;
+            GameObject prefab = AssetDatabase.LoadMainAssetAtPath(path) as GameObject;
+            if (prefab != null)
+            {
+                using PooledResource<List<Transform>> transformLease = Buffers<Transform>.List.Get(
+                    out List<Transform> transforms
+                );
+                prefab.GetComponentsInChildren(true, transforms);
+                foreach (Transform transform in transforms)
+                {
+                    Transform source = PrefabUtility.GetCorrespondingObjectFromSource(transform);
+                    if (source != null)
+                    {
+                        string sourcePath = AssetDatabase.GetAssetPath(source);
+                        depth = Math.Max(depth, 1 + GetPrefabDepth(sourcePath, depths));
+                    }
+                }
+            }
+
+            depths[path] = depth;
+            return depth;
+        }
+
+        private static bool IsProjectAsset(string path)
+        {
+            return !string.IsNullOrWhiteSpace(path)
+                && path.StartsWith("Assets/", StringComparison.Ordinal);
         }
 
         private static bool IsCandidate(string path)
         {
-            if (
-                string.IsNullOrWhiteSpace(path)
-                || !path.StartsWith("Assets/", StringComparison.Ordinal)
-            )
+            if (!IsProjectAsset(path))
             {
                 return false;
             }
@@ -215,16 +302,113 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         private static bool ProcessAsset(
             string path,
+            HashSet<string> candidates,
             IReadOnlyDictionary<Sprite, Sprite> replacements,
             bool applyChanges,
             SpriteReferenceReplacementResult result,
-            List<KeyValuePair<int, Object>> changedObjects
+            List<KeyValuePair<string, Object>> changedAssets
         )
         {
-            int assetMatches = result.MatchedReferences;
-            Component changedComponent = null;
-            Object changedSubAsset = null;
             Object[] objects = AssetDatabase.LoadAllAssetsAtPath(path);
+            using PooledResource<HashSet<string>> inheritedLease = Buffers<string>.HashSet.Get(
+                out HashSet<string> inheritedFrom
+            );
+
+            // The whole file is judged before the first write.
+            SpriteReferenceReplacementResult scan = new();
+            ProcessObjects(path, objects, replacements, false, scan, inheritedFrom);
+            foreach (string source in inheritedFrom)
+            {
+                if (!candidates.Contains(source))
+                {
+                    result.AddError(
+                        $"'{path}' inherits a mapped sprite from '{source}', which this run cannot change."
+                    );
+                }
+            }
+
+            if (0 < scan.MatchedReferences)
+            {
+                string problem = FindPrefabProblem(path);
+                if (problem != null)
+                {
+                    result.AddError($"Skipped '{path}': {problem}");
+                    return false;
+                }
+
+                if (applyChanges)
+                {
+                    scan = new SpriteReferenceReplacementResult();
+                    Object changed = ProcessObjects(
+                        path,
+                        objects,
+                        replacements,
+                        true,
+                        scan,
+                        inheritedFrom
+                    );
+                    if (changed != null)
+                    {
+                        changedAssets.Add(new KeyValuePair<string, Object>(path, changed));
+                    }
+                }
+            }
+
+            result.MatchedReferences += scan.MatchedReferences;
+            foreach (string error in scan.Errors.AsValueEnumerableRequired())
+            {
+                result.AddError(error);
+            }
+
+            return 0 < scan.MatchedReferences;
+        }
+
+        // Unity's inspector refuses to save these prefabs, or warns that the save deletes data.
+        private static string FindPrefabProblem(string path)
+        {
+            if (!path.EndsWith(PrefabExtension, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            GameObject prefab = AssetDatabase.LoadMainAssetAtPath(path) as GameObject;
+            if (prefab == null)
+            {
+                return "Unity could not load the prefab.";
+            }
+
+            if (ValidationManagedReferences.HasMissingTypes(prefab))
+            {
+                return "the prefab has missing [SerializeReference] types, and a save would delete their data.";
+            }
+
+            using PooledResource<List<Transform>> transformLease = Buffers<Transform>.List.Get(
+                out List<Transform> transforms
+            );
+            prefab.GetComponentsInChildren(true, transforms);
+            foreach (Transform transform in transforms)
+            {
+                GameObject child = transform.gameObject;
+                if (0 < GameObjectUtility.GetMonoBehavioursWithMissingScriptCount(child))
+                {
+                    return $"the prefab has a missing script on '{child.name}'.";
+                }
+            }
+
+            return null;
+        }
+
+        // Returns one changed object, because one save writes the whole file.
+        private static Object ProcessObjects(
+            string path,
+            Object[] objects,
+            IReadOnlyDictionary<Sprite, Sprite> replacements,
+            bool applyChanges,
+            SpriteReferenceReplacementResult result,
+            HashSet<string> inheritedFrom
+        )
+        {
+            Object changed = null;
             foreach (Object target in objects)
             {
                 if (!CanOwnSpriteReferences(target))
@@ -241,7 +425,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                     else
                     {
-                        ProcessProperties(target, replacements, applyChanges, result);
+                        ProcessProperties(
+                            target,
+                            replacements,
+                            applyChanges,
+                            result,
+                            inheritedFrom
+                        );
                     }
                 }
                 catch (Exception error)
@@ -251,42 +441,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     );
                 }
 
-                if (!applyChanges || result.MatchedReferences == targetMatches || target == null)
+                if (applyChanges && targetMatches < result.MatchedReferences && target != null)
                 {
-                    continue;
-                }
-
-                EditorUtility.SetDirty(target);
-                Undo.FlushUndoRecordObjects();
-                if (target is not Component component)
-                {
-                    changedSubAsset = target;
-                }
-                else if (changedComponent == null || IsInherited(component))
-                {
-                    changedComponent = component;
+                    EditorUtility.SetDirty(target);
+                    Undo.FlushUndoRecordObjects();
+                    changed = target;
                 }
             }
 
-            if (result.MatchedReferences == assetMatches)
-            {
-                return false;
-            }
-
-            if (applyChanges)
-            {
-                // One save writes the whole file.
-                string[] dependencies = AssetDatabase.GetDependencies(path, recursive: true);
-                foreach (Object changed in new[] { changedComponent, changedSubAsset })
-                {
-                    if (changed != null)
-                    {
-                        changedObjects.Add(new(dependencies.Length, changed));
-                    }
-                }
-            }
-
-            return true;
+            return changed;
         }
 
         private static bool IsInherited(Object target)
@@ -311,7 +474,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             SpriteReferenceReplacementResult result
         )
         {
-            bool undoRegistered = false;
+            bool started = false;
             foreach (
                 EditorCurveBinding binding in AnimationUtility.GetObjectReferenceCurveBindings(clip)
             )
@@ -331,7 +494,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                 }
 
-                if (BeginClipChange(clip, curveMatches, applyChanges, result, ref undoRegistered))
+                if (BeginClipChange(clip, curveMatches, applyChanges, result, ref started))
                 {
                     AnimationUtility.SetObjectReferenceCurve(clip, binding, keyframes);
                 }
@@ -354,7 +517,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
-            if (BeginClipChange(clip, eventMatches, applyChanges, result, ref undoRegistered))
+            if (BeginClipChange(clip, eventMatches, applyChanges, result, ref started))
             {
                 AnimationUtility.SetAnimationEvents(clip, events);
             }
@@ -366,7 +529,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             int matches,
             bool applyChanges,
             SpriteReferenceReplacementResult result,
-            ref bool undoRegistered
+            ref bool started
         )
         {
             if (matches == 0)
@@ -374,29 +537,86 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return false;
             }
 
-            ThrowIfLocked(clip);
-            result.MatchedReferences += matches;
-            if (applyChanges && !undoRegistered)
+            if (!started)
             {
-                Undo.RegisterCompleteObjectUndo(clip, UndoName);
-                undoRegistered = true;
+                ThrowIfLocked(clip);
+                ThrowIfReferencesAreMissing(clip);
+                if (applyChanges)
+                {
+                    Undo.RegisterCompleteObjectUndo(clip, UndoName);
+                }
+
+                started = true;
             }
 
+            result.MatchedReferences += matches;
             return applyChanges;
+        }
+
+        // Curves and events are written back whole, which would turn a missing reference into None.
+        private static void ThrowIfReferencesAreMissing(AnimationClip clip)
+        {
+            using SerializedObject serialized = new(clip);
+            using SerializedProperty curves = serialized.FindProperty("m_PPtrCurves");
+            using SerializedProperty events = serialized.FindProperty("m_Events");
+            if (curves == null || events == null)
+            {
+                throw new InvalidOperationException("Unity did not expose the clip's keyframes.");
+            }
+
+            bool missing = HasMissingReference(events, "objectReferenceParameter");
+            int curveCount = curves.arraySize;
+            for (int i = 0; i < curveCount && !missing; ++i)
+            {
+                using SerializedProperty curve = curves.GetArrayElementAtIndex(i);
+                using SerializedProperty keyframes = curve.FindPropertyRelative("curve");
+                missing = HasMissingReference(keyframes, "value");
+            }
+
+            if (missing)
+            {
+                throw new InvalidOperationException(
+                    "The clip has a missing reference that a save would delete. Fix or remove it first."
+                );
+            }
+        }
+
+        private static bool HasMissingReference(SerializedProperty array, string referenceName)
+        {
+            int count = array.arraySize;
+            for (int i = 0; i < count; ++i)
+            {
+                using SerializedProperty element = array.GetArrayElementAtIndex(i);
+                using SerializedProperty reference = element.FindPropertyRelative(referenceName);
+                if (
+                    reference.objectReferenceValue == null
+#if UNITY_6000_4_OR_NEWER
+                    && EntityId.ToULong(reference.objectReferenceEntityIdValue) != 0
+#else
+                    && reference.objectReferenceInstanceIDValue != 0
+#endif
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static void ProcessProperties(
             Object target,
             IReadOnlyDictionary<Sprite, Sprite> replacements,
             bool applyChanges,
-            SpriteReferenceReplacementResult result
+            SpriteReferenceReplacementResult result,
+            HashSet<string> inheritedFrom
         )
         {
             using SerializedObject serialized = new(target);
             using PooledResource<List<KeyValuePair<string, Sprite>>> matchLease = Buffers<
                 KeyValuePair<string, Sprite>
             >.List.Get(out List<KeyValuePair<string, Sprite>> matches);
-            FindMatches(serialized, IsInherited(target), replacements, matches);
+            FindMatches(serialized, IsInherited(target), replacements, matches, inheritedFrom);
             if (matches.Count == 0)
             {
                 return;
@@ -433,7 +653,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             SerializedObject serialized,
             bool inherited,
             IReadOnlyDictionary<Sprite, Sprite> replacements,
-            List<KeyValuePair<string, Sprite>> matches
+            List<KeyValuePair<string, Sprite>> matches,
+            HashSet<string> inheritedFrom
         )
         {
             using PooledResource<HashSet<long>> visitedLease = Buffers<long>.HashSet.Get(
@@ -445,22 +666,49 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 enterChildren = ShouldEnter(property, visitedReferences);
                 if (
-                    property.propertyType == SerializedPropertyType.ObjectReference
-                    && !IsUnityLink(property)
-                    && TryGetReplacement(
+                    property.propertyType != SerializedPropertyType.ObjectReference
+                    || IsUnityLink(property)
+                    || !TryGetReplacement(
                         property.objectReferenceValue,
                         replacements,
                         out Sprite replacement
                     )
-                    // The prefab that sets an inherited sprite gets the edit instead.
-                    && (!inherited || property.prefabOverride)
                 )
                 {
-                    matches.Add(
-                        new KeyValuePair<string, Sprite>(property.propertyPath, replacement)
-                    );
+                    continue;
+                }
+
+                string propertyPath = property.propertyPath;
+                if (inherited && !property.prefabOverride)
+                {
+                    // The prefab that sets the sprite gets the edit instead.
+                    inheritedFrom.Add(FindSettingPrefab(serialized.targetObject, propertyPath));
+                }
+                else
+                {
+                    matches.Add(new KeyValuePair<string, Sprite>(propertyPath, replacement));
                 }
             }
+        }
+
+        private static string FindSettingPrefab(Object target, string propertyPath)
+        {
+            Object source = PrefabUtility.GetCorrespondingObjectFromSource(target);
+            Object next = PrefabUtility.GetCorrespondingObjectFromSource(source);
+            while (next != null)
+            {
+                using SerializedObject serialized = new(source);
+                using SerializedProperty property = serialized.FindProperty(propertyPath);
+                if (property == null || property.prefabOverride)
+                {
+                    break;
+                }
+
+                source = next;
+                next = PrefabUtility.GetCorrespondingObjectFromSource(source);
+            }
+
+            return AssetDatabase.GetAssetPath(source);
         }
 
         private static bool IsUnityLink(SerializedProperty property)

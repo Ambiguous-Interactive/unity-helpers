@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fix sprite reference replacement, also used by the sprite sheet extractor and cropper, skipping sprites in lists, nested types, animation clips and animation events. Prefab variants that only inherit a sprite no longer get an override ([#1669](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1669)).
+- Fix sprite reference replacement, also used by the sprite sheet extractor and cropper, skipping sprites in lists, nested types, animation clips and animation events. Scenes are not rewritten, and read-only objects are reported ([#1669](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1669)).
 - Fix sprite atlas generation, automatic settings and cache updates, and sprite and animation tools saving unrelated unsaved assets. Failed atlas saves are now reported, and the animation copier now includes unsaved edits to the source clip ([#1658](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1658)).
 - Fix sets and dictionaries losing random generator keys with different cached draws, PCG streams or generator types ([#1616](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1616)).
 - Restore the `UnityHelpers.Compatibility.props` source import for projects that use enum flags, collection partitions and attributed properties ([#1610](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1610)).
