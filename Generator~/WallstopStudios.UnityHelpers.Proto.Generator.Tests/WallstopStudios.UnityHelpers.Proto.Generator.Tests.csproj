@@ -212,7 +212,7 @@
   </ItemGroup>
 
   <ItemGroup Condition="'$(ProtobufNetOracle)' == 'candidate'">
-    <PackageReference Include="System.Collections.Immutable" Version="10.0.15" />
+    <PackageReference Include="System.Collections.Immutable" Version="10.0.16" />
     <None
       Include="$(ProtobufNetCandidateRoot)/candidate-receipt.json"
       CopyToOutputDirectory="Always"

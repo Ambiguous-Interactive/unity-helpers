@@ -89,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verify Odin migration backups before editing assets and refuse occupied backup names. Recover interrupted backup transactions for up to 31 assets on supported local storage ([guide](./docs/guides/odin-migration-guide.md#backup-publication-and-recovery), [#1608](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1608), [#1617](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1617)).
 - Return Windows replacement contention after one `DurableFile` attempt. Editor settings defer one save without blocking the editor ([#1142](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1142), [#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
 
+### Security
+
+- Update the bundled `System.Text.Json` and its companion libraries to 10.0.16, which stops hostile JSON from exhausting memory or processor time (CVE-2026-136570, CVE-2026-128145). Unity 2021.3 to 6000.4 use these files; newer versions use the editor's own copy ([#1704](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1704)).
+
 ## [3.8.0] - 2026-12-19
 
 ### Added
