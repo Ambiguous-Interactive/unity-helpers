@@ -216,10 +216,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(matched, Is.True);
         }
 
-        [TestCase(typeof(Holder<>.Nested))]
-        [TestCase(typeof(Holder<int>.Nested))]
-        public void NamesNeedAnEnumWhoseValuesCanBeRead(Type enumType)
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NamesNeedAnEnumWhoseValuesCanBeRead(bool openGeneric)
         {
+            Type enumType = Holder<int>.EnumType;
+            if (openGeneric)
+            {
+                enumType = enumType.GetGenericTypeDefinition();
+            }
+
             // Names alone can be readable, so the runtime decides whether the values are.
             bool readable;
             try
@@ -437,7 +443,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
         private static class Holder<T>
         {
-            internal enum Nested
+            internal static Type EnumType => typeof(Nested);
+
+            private enum Nested
             {
                 Only = 1,
             }
