@@ -234,9 +234,9 @@ public class CharacterStats : MonoBehaviour
 
 <div class="feature-card" markdown>
 
-### 20,000+ Tests
+### 21,000+ Tests
 
-20,000+ automated tests.
+21,000+ automated tests.
 
 </div>
 
