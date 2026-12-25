@@ -45,6 +45,10 @@
       Link="Runtime/EnumGeneratedFastPathTests.cs"
     />
     <Compile
+      Include="$(RepoRoot)/Tests/Runtime/Extensions/EnumSparseFlagsNameTests.cs"
+      Link="Runtime/EnumSparseFlagsNameTests.cs"
+    />
+    <Compile
       Include="$(RepoRoot)/Tests/Runtime/Extensions/GeneratedAliasFlags.cs"
       Link="Runtime/GeneratedAliasFlags.cs"
     />

@@ -1814,6 +1814,13 @@ For `[Flags]` enums with nonnegative declared values, `ToCachedName()` extends t
 through the bitwise OR of those values when the result is below 256. The first lookup formats each unnamed
 combination with the runtime's general enum format. Later lookups reuse the string.
 
+Other `[Flags]` enums also keep combined names when their members use at most eight distinct bits,
+however far apart those bits are. With `Move = 1` and `Hold = 512`, `Move | Hold` is formatted once
+and then reused. The cache holds at most 256 combinations and is created by the first one you read.
+A flags enum with more than eight distinct bits, or a value with a bit no member declares, is
+formatted again on every call and allocates each time. If you read such values often, keep the
+strings yourself.
+
 `ToCachedName()` always equals `value.ToString("G")` on the backend you run on, for every declared
 value and for small and wide enums. When two members share a value, the backend chooses the name and
 backends can differ, so do not hard-code which one you expect. On Unity Mono, a `[Flags]` enum

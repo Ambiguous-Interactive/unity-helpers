@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Read names with `EnumValues.GetNames` and `TryGetNames` without boxing the enum's values, which now happens on the first parse ([#1656](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1656)).
+- Cache combined names in `ToCachedName` for flags enums that use at most eight distinct bits, even when the bits are far apart. Each combination used to be formatted on every call ([#1640](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1640)).
 - Reduce the memory allocated by the first `ToCachedName` call on an enum with a wide range of values, most of all when members share a value ([#1654](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1654)).
 - Show the first declared label in `ToDisplayName` when enum members share a value, or the first declared name if none has a label. The choice used to depend on the range of the values, so some text can change ([#1647](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1647)).
 - Avoid extra startup work on Unity Mono when `[WEnumHelpers]` already generated the enum's names and labels ([#1650](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1650)).

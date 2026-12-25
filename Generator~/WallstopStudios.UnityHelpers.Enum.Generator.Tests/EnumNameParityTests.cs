@@ -59,6 +59,18 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             );
             yield return Shape("FlagsSmall", "[Flags] enum E { None = 0, A = 1, B = 2, C = 4 }");
             yield return Shape("FlagsWide", "[Flags] enum E { None = 0, A = 1, B = 2, C = 512 }");
+            yield return Shape(
+                "FlagsSparseEightBits",
+                "[Flags] enum E { None = 0, A = 1, B = 2, C = 4, D = 32, E1 = 64, F = 128, G = 256, H = 512, Other = 512 }"
+            );
+            yield return Shape(
+                "FlagsSparseSigned",
+                "[Flags] enum E : short { None = 0, No = 0, A = 1, B = 1024, Sign = short.MinValue }"
+            );
+            yield return Shape(
+                "FlagsSparseComposites",
+                "[Flags] enum E { Low = 5, High = 5120, Both = 1029 }"
+            );
             yield return Shape("FlagsWithoutZero", "[Flags] enum E { A = 1, B = 2, C = 8 }");
             yield return Shape(
                 "FlagsSmallAliases",

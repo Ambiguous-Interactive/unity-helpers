@@ -28,13 +28,20 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         public readonly bool useArray;
         public readonly ulong minValue;
         public readonly int arrayLength;
+        public readonly int combinationCount;
+        public readonly ulong combinationMask;
+        public readonly ulong combinationBits;
+        public string[] combinationNames;
 
         public EnumNameCacheData(
             string[] namesArray,
             Dictionary<ulong, string> namesDict,
             bool useArray,
             ulong minValue,
-            int arrayLength
+            int arrayLength,
+            int combinationCount,
+            ulong combinationMask,
+            ulong combinationBits
         )
         {
             this.namesArray = namesArray;
@@ -42,6 +49,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             this.useArray = useArray;
             this.minValue = minValue;
             this.arrayLength = arrayLength;
+            this.combinationCount = combinationCount;
+            this.combinationMask = combinationMask;
+            this.combinationBits = combinationBits;
         }
     }
 
@@ -52,12 +62,15 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     /// <remarks>
     /// Uses an array for small ranges and a dictionary, sized once for the declared values, for larger enums.
     /// Flag masks below 256 extend the name window from zero through the full mask.
+    /// Other flags enums with at most eight distinct declared bits cache each combination of those bits on first use, so at most 256 names.
     /// Names are published atomically when first requested.
     /// Every name equals the running backend's <c>ToString("G")</c>, including its choice between members that share a value.
     /// </remarks>
     public static class EnumNameCache<T>
         where T : unmanaged, Enum
     {
+        private const int MaximumCombinations = 256;
+
         private static readonly EnumNameCacheData Cache;
         private static readonly string[] DeclaredNames = Enum.GetNames(typeof(T));
 
@@ -73,6 +86,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 members.
             */
             bool hasAliases = HasAliasedValues(values);
+            bool isFlags = typeof(T).IsDefined(typeof(FlagsAttribute), inherit: false);
+            int flagWindowLength = isFlags ? GetSmallFlagWindowLength(values) : 0;
 
             bool useArray = EnumLookupStrategy<T>.TryComputeArrayWindow(
                 values,
@@ -87,7 +102,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
             if (useArray)
             {
-                int flagWindowLength = GetSmallFlagWindowLength(values);
                 minValue = flagWindowLength == 0 ? windowMinValue : 0UL;
                 arrayLength = flagWindowLength == 0 ? windowLength : flagWindowLength;
                 namesArray = new string[arrayLength];
@@ -117,8 +131,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     an ordinary enum an alias changes only the names of its own value.
                 */
                 namesDict = new Dictionary<ulong, string>(valueCount);
-                bool formatEveryValue =
-                    hasAliases && typeof(T).IsDefined(typeof(FlagsAttribute), inherit: false);
+                bool formatEveryValue = hasAliases && isFlags;
 
                 for (int i = 0; i < valueCount; ++i)
                 {
@@ -149,7 +162,27 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 arrayLength = 0;
             }
 
-            Cache = new EnumNameCacheData(namesArray, namesDict, useArray, minValue, arrayLength);
+            int combinationCount = 0;
+            ulong combinationMask = 0;
+            ulong combinationBits = 0;
+            if (isFlags && flagWindowLength == 0)
+            {
+                combinationCount = CountCombinations(
+                    values,
+                    out combinationMask,
+                    out combinationBits
+                );
+            }
+            Cache = new EnumNameCacheData(
+                namesArray,
+                namesDict,
+                useArray,
+                minValue,
+                arrayLength,
+                combinationCount,
+                combinationMask,
+                combinationBits
+            );
         }
 
         /// <summary>Parses a declared name using the requested string comparison.</summary>
@@ -268,16 +301,83 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 }
             }
 
-            return value.ToString("G");
+            return FormatUndeclared(value, key, cache);
+        }
+
+        private static string FormatUndeclared(T value, ulong key, EnumNameCacheData cache)
+        {
+            if (cache.combinationCount == 0 || (key & ~cache.combinationMask) != 0)
+            {
+                return value.ToString("G");
+            }
+
+            // One index bit per declared bit bounds the table, however far apart the bits are.
+            int index = 0;
+            int indexBit = 1;
+            for (ulong bits = cache.combinationBits; bits != 0; bits &= bits - 1)
+            {
+                if ((key & bits & (0UL - bits)) != 0)
+                {
+                    index |= indexBit;
+                }
+                indexBit <<= 1;
+            }
+
+            string[] names = Volatile.Read(ref cache.combinationNames);
+            if (names == null)
+            {
+                string[] created = new string[cache.combinationCount];
+                names = Interlocked.CompareExchange(ref cache.combinationNames, created, null)
+                    ?? created;
+            }
+
+            string existing = Volatile.Read(ref names[index]);
+            if (existing != null)
+            {
+                return existing;
+            }
+
+            string generated = value.ToString("G");
+            return Interlocked.CompareExchange(ref names[index], generated, null) ?? generated;
+        }
+
+        private static int CountCombinations(
+            ReadOnlySpan<T> values,
+            out ulong mask,
+            out ulong distinctBits
+        )
+        {
+            mask = 0;
+            foreach (T value in values)
+            {
+                if (!EnumNumericHelper<T>.TryConvertToUInt64(value, out ulong key))
+                {
+                    distinctBits = 0;
+                    return 0;
+                }
+                mask |= key;
+            }
+
+            // A negative member also sets every bit above its own width. Those copies are not flags.
+            T sample = default;
+            ReadOnlySpan<T> single = MemoryMarshal.CreateReadOnlySpan(ref sample, 1);
+            int width = 8 * MemoryMarshal.AsBytes(single).Length;
+            distinctBits = mask & (ulong.MaxValue >> (64 - width));
+
+            int count = 1;
+            for (ulong bits = distinctBits; bits != 0; bits &= bits - 1)
+            {
+                count <<= 1;
+                if (MaximumCombinations < count)
+                {
+                    return 0;
+                }
+            }
+            return count;
         }
 
         private static int GetSmallFlagWindowLength(ReadOnlySpan<T> values)
         {
-            if (!typeof(T).IsDefined(typeof(FlagsAttribute), inherit: false))
-            {
-                return 0;
-            }
-
             ulong mask = 0;
             foreach (T value in values)
             {
@@ -1031,9 +1131,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <returns>The cached name string, or ToString("G") if not cached.</returns>
         /// <remarks>
         /// Null handling: N/A - operates on value types.
-        /// Thread-safe: Yes with reader-writer locking.
+        /// Thread-safe: Yes.
         /// Performance: O(1) - uses cached lookups via EnumNameCache.
-        /// Allocations: Zero for cached values, one string allocation for uncached values on first access.
+        /// Allocations: Declared values allocate nothing once the cache exists. Undeclared values allocate once when the cache can keep them: values inside the lookup range of an enum that spans at most 256 values, and combinations of a flags enum with at most eight distinct declared bits. Any other undeclared value allocates on every call.
         /// Edge cases: Returns ToString("G") for values not in the cache. When members share a value, the running backend chooses the name exactly as ToString("G") does. To read the text back, use <see cref="EnumNameCache{T}.TryParseWithFallback(ReadOnlySpan{char}, out T, bool)"/>, because flags text can hold several names.
         /// </remarks>
         public static string ToCachedName<T>(this T value)
@@ -1074,7 +1174,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Null handling: Not applicable; <typeparamref name="T"/> is a value type.
         /// Thread-safe: Yes.
         /// Performance: O(1) for cached values; formatting an uncached value uses the runtime's general format.
-        /// Allocations: Zero for cached values. An uncached value may allocate its name on first use.
+        /// Allocations: Zero for cached values. An undeclared value the cache cannot keep allocates its name on every call; see <see cref="ToCachedName{T}"/>.
         /// Edge cases: A destination shorter than the name returns false and leaves the buffer unchanged.
         /// </remarks>
         public static bool TryFormatCachedName<T>(
