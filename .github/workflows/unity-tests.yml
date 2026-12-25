@@ -590,7 +590,7 @@ jobs:
 
       - name: Wait for pull requests that need a Unity machine
         continue-on-error: true
-        timeout-minutes: 50
+        timeout-minutes: 46
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: uv run --project scripts/python~ --locked --no-dev python scripts/unity/wait_for_pull_requests.py

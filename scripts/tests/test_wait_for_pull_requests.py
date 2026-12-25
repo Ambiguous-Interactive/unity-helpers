@@ -49,17 +49,19 @@ class GitHub:
         self.poll = -1
 
     def read(self, endpoint: str) -> object:
-        if endpoint.startswith("actions/workflows/unity-tests.yml/runs?event=pull_request"):
+        status = re.search(r"runs\?event=pull_request&status=(\w+)&per_page=100$", endpoint)
+        if status and status[1] == subject.ACTIVE_RUN[0]:
             self.poll += 1
         state = self.states[min(self.poll, len(self.states) - 1)]
         if isinstance(state, Exception):
             raise state
         runs, jobs = state
-        if "/workflows/" in endpoint:
+        if status:
             return {
                 "workflow_runs": [
                     {"id": run, "status": runs[run], "run_started_at": started_ago()}
                     for run in runs
+                    if runs[run] == status[1]
                 ]
             }
         return {"jobs": jobs.get(int(endpoint.split("/")[2]), [])}
@@ -148,7 +150,15 @@ def test_main_waits_until_the_pull_request_has_a_machine(
 def test_a_pull_request_that_opens_during_the_grace_time_goes_first() -> None:
     waiting = ({7: "queued"}, {7: [job("queued")]})
     started = ({7: "in_progress"}, {7: [job("in_progress")]})
-    states: list[State] = [({}, {}), ({}, {}), waiting, waiting, waiting, waiting, started]
+    states: list[State] = [
+        ({}, {}),
+        ({}, {}),
+        waiting,
+        waiting,
+        waiting,
+        waiting,
+        started,
+    ]
     assert run(GitHub(*states), grace=90) == ("no pull request is waiting", 180)
     assert run(GitHub(({}, {})), grace=90) == ("no pull request is waiting", 90)
 
@@ -207,6 +217,21 @@ def test_a_run_that_no_machine_takes_stops_holding_main(
         datetime.now(UTC),
     )
     assert waiting == expected
+
+
+def test_a_run_that_starts_between_two_requests_is_seen_once() -> None:
+    seen = {"queued": "queued", "in_progress": "in_progress"}
+
+    def read(endpoint: str) -> object:
+        if "/workflows/" not in endpoint:
+            return {"jobs": [job("queued")]}
+        status = endpoint.split("status=")[1].split("&")[0]
+        listed = [{"id": 7, "status": status, "run_started_at": started_ago()}]
+        return {"workflow_runs": listed if status in seen else []}
+
+    assert subject.waiting_pull_requests(read, datetime.now(UTC)) == [7]
+    del seen["queued"]
+    assert subject.waiting_pull_requests(read, datetime.now(UTC)) == [7]
 
 
 def test_a_missing_token_is_reported(
@@ -272,7 +297,9 @@ def test_no_step_can_fail_the_job_or_outlast_it() -> None:
     )
     assert limit is not None
     minutes = [cast("int", step["timeout-minutes"]) for step in steps]
-    assert int(limit[1]) < minutes[-1] * 60
+    assert int(limit[1]) < minutes[-1] * 60 <= int(limit[1]) + 60, (
+        "a slow request must not add to it"
+    )
     assert sum(minutes) < cast("int", job["timeout-minutes"])
     assert all(step["continue-on-error"] is True for step in steps)
 

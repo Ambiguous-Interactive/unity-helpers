@@ -28,12 +28,12 @@ from cli_encoding import configure_output
 
 LABEL = "[wait-for-pull-requests]"
 WORKFLOW = "unity-tests.yml"
-RECENT_RUNS = 50
 FAILED_READS = 3
 # GitHub keeps a job that no runner takes for a day. Such a run must not hold every push until then.
 STALE_RUN = timedelta(hours=3)
 # `waiting` and `action_required` runs need a person, so they must not hold main.
-ACTIVE_RUN = frozenset(("queued", "in_progress", "pending", "requested"))
+# They follow the life of a run, so one that moves on between two requests is still seen.
+ACTIVE_RUN = ("requested", "pending", "queued", "in_progress")
 STARTED_JOB = frozenset(("in_progress", "completed"))
 LICENSED_JOB = re.compile(r"^Unity .+ \(.+ modes\)$")
 REPOSITORY = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -62,17 +62,24 @@ def is_stale(run: dict[str, object], now: datetime) -> bool:
     return now - started > STALE_RUN
 
 
+def active_runs(read: Callable[[str], object]) -> dict[int, dict[str, object]]:
+    """Ask for each status: finished runs would push an old waiting run off the first page."""
+    active: dict[int, dict[str, object]] = {}
+    for status in ACTIVE_RUN:
+        listing = read(
+            f"actions/workflows/{WORKFLOW}/runs?event=pull_request&status={status}&per_page=100"
+        )
+        for run in records(listing, "workflow_runs"):
+            identity = run.get("id")
+            if isinstance(identity, int):
+                active[identity] = run
+    return active
+
+
 def waiting_pull_requests(read: Callable[[str], object], now: datetime) -> list[int]:
-    """Return the recent runs of pull requests whose Unity job has not started."""
-    runs = records(
-        read(f"actions/workflows/{WORKFLOW}/runs?event=pull_request&per_page={RECENT_RUNS}"),
-        "workflow_runs",
-    )
+    """Return the active runs of pull requests whose Unity job has not started."""
     waiting: list[int] = []
-    for run in runs:
-        identity = run.get("id")
-        if run.get("status") not in ACTIVE_RUN or not isinstance(identity, int):
-            continue
+    for identity, run in active_runs(read).items():
         if is_stale(run, now):
             continue
         jobs = records(read(f"actions/runs/{identity}/jobs?filter=latest&per_page=100"), "jobs")
