@@ -62,6 +62,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         )
         {
             Texture2D decoded = null;
+            string failure;
             try
             {
                 byte[] bytes = File.ReadAllBytes(ToPhysicalPath(assetPath));
@@ -85,11 +86,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     return true;
                 }
 
-                error = $"The image file at '{assetPath}' could not be decoded.";
+                failure = $"The image file at '{assetPath}' could not be decoded.";
             }
             catch (Exception exception)
             {
-                error = $"The image file at '{assetPath}' could not be read: {exception.Message}";
+                failure = $"The image file at '{assetPath}' could not be read: {exception.Message}";
             }
 
             if (decoded != null)
@@ -98,6 +99,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             texture = null;
             encoded = null;
+            error = failure;
             return false;
         }
 

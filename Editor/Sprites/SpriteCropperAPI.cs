@@ -753,11 +753,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             out string otherSource
         )
         {
-            otherSource = null;
             string record = SessionState.GetString(OutputSourceKey(outputPath), string.Empty);
             int separator = record.IndexOf(OutputSourceSeparator);
             if (separator <= 0)
             {
+                otherSource = null;
                 return false;
             }
 
@@ -770,14 +770,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 ) || !File.Exists(ToFullPath(record.Substring(separator + 1)))
             )
             {
+                otherSource = null;
                 return false;
             }
 
-            otherSource = AssetDatabase.GUIDToAssetPath(recordedSource);
-            if (string.IsNullOrWhiteSpace(otherSource))
-            {
-                otherSource = "a deleted sprite";
-            }
+            string recordedPath = AssetDatabase.GUIDToAssetPath(recordedSource);
+            otherSource = string.IsNullOrWhiteSpace(recordedPath)
+                ? "a deleted sprite"
+                : recordedPath;
             return true;
         }
 
