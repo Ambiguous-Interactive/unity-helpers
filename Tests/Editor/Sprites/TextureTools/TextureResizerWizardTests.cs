@@ -41,6 +41,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 .SanitizePath();
         }
 
+        private static bool DoubleSize(Texture2D texture, string outputFolder, bool dryRun)
+        {
+            return TextureResizerAPI.TryResizeTextures(
+                new[] { texture },
+                null,
+                1,
+                TextureResizerWizard.ResizeAlgorithm.Point,
+                1,
+                1f,
+                1f,
+                outputFolder,
+                dryRun
+            );
+        }
+
         [SetUp]
         public override void BaseSetUp()
         {
@@ -502,6 +517,94 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             CollectionAssert.AreEqual(outputBytes, File.ReadAllBytes(RelToFull(outPath)));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ResizesTheFileWhenTheImportIsSmallerAndCompressed(bool inPlace)
+        {
+            const int Width = 64;
+            const int Height = 32;
+            string name = $"limited{inPlace}";
+            string path = Path.Combine(Root, $"{name}.png").SanitizePath();
+            Color32[] source = CreatePatternPng(path, Width, Height, 255);
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.maxTextureSize = Height;
+            importer.textureCompression = TextureImporterCompression.Compressed;
+            importer.isReadable = false;
+            importer.SaveAndReimport();
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Assert.That(imported.width, Is.EqualTo(Height), "The import must be the smaller one.");
+
+            LogAssert.Expect(LogType.Log, new Regex($"Would resize {name} to \\[128x64\\]"));
+            Assert.IsTrue(DoubleSize(imported, inPlace ? null : OutRoot, true));
+            Assert.IsTrue(DoubleSize(imported, inPlace ? null : OutRoot, false));
+
+            string output = inPlace ? path : Path.Combine(OutRoot, $"{name}.png").SanitizePath();
+            AssertDoubled(output, source, Width, Height);
+            importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            Assert.That(importer.maxTextureSize, Is.EqualTo(Height));
+            Assert.IsFalse(importer.isReadable);
+        }
+
+        [Test]
+        public void ResizesInPlaceWithoutLosingAlphaThatTheImportIgnores()
+        {
+            string path = Path.Combine(Root, "ignored-alpha.png").SanitizePath();
+            Color32[] source = CreatePatternPng(path, 8, 8, 0);
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.alphaSource = TextureImporterAlphaSource.None;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Assert.IsTrue(DoubleSize(imported, null, false));
+
+            AssertDoubled(path, source, 8, 8);
+        }
+
+        [Test]
+        public void ResizesInPlaceAndKeepsTheGammaOfTheFile()
+        {
+            const int HeaderEnd = 33;
+            byte[] gamma =
+            {
+                0x00,
+                0x00,
+                0x00,
+                0x04,
+                0x67,
+                0x41,
+                0x4D,
+                0x41,
+                0x00,
+                0x01,
+                0x86,
+                0xA0,
+                0x31,
+                0xE8,
+                0x96,
+                0x5F,
+            };
+            string path = Path.Combine(Root, "gamma.png").SanitizePath();
+            Color32[] source = CreatePatternPng(path, 8, 8, 255);
+            List<byte> withGamma = new(File.ReadAllBytes(RelToFull(path)));
+            withGamma.InsertRange(HeaderEnd, gamma);
+            File.WriteAllBytes(RelToFull(path), withGamma.ToArray());
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Assert.IsTrue(DoubleSize(imported, null, false));
+
+            byte[] resized = File.ReadAllBytes(RelToFull(path));
+            CollectionAssert.AreEqual(
+                gamma,
+                new System.ArraySegment<byte>(resized, HeaderEnd, gamma.Length)
+            );
+            AssertDoubled(path, source, 8, 8);
+        }
+
         [Test]
         public void MultiplePassesAccumulateSize()
         {
@@ -590,6 +693,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             importer = AssetImporter.GetAtPath(path) as TextureImporter;
             Assert.IsTrue(importer != null);
             Assert.IsFalse(importer.isReadable, "Importer readability should be restored");
+        }
+
+        private void AssertDoubled(string relPath, Color32[] source, int width, int height)
+        {
+            Texture2D output = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
+            Assert.IsTrue(output.LoadImage(File.ReadAllBytes(RelToFull(relPath))));
+            Assert.That(output.width, Is.EqualTo(width * 2));
+            Assert.That(output.height, Is.EqualTo(height * 2));
+            Color32[] actual = output.GetPixels32();
+            for (int y = 0; y < height * 2; ++y)
+            {
+                for (int x = 0; x < width * 2; ++x)
+                {
+                    Color32 expected = source[(y / 2 * width) + (x / 2)];
+                    if (!actual[(y * width * 2) + x].Equals(expected))
+                    {
+                        Assert.Fail(
+                            $"Pixel ({x}, {y}) is {actual[(y * width * 2) + x]}, but the file had {expected}."
+                        );
+                    }
+                }
+            }
+        }
+
+        private Color32[] CreatePatternPng(string relPath, int width, int height, byte cornerAlpha)
+        {
+            EnsureFolder(Path.GetDirectoryName(relPath).SanitizePath());
+            Color32[] pixels = new Color32[width * height];
+            for (int i = 0; i < pixels.Length; ++i)
+            {
+                int bits = (i % width) + (i / width * 3);
+                pixels[i] = new Color32(
+                    (byte)((bits & 1) * 255),
+                    (byte)(((bits >> 1) & 1) * 255),
+                    (byte)(((bits >> 2) & 1) * 255),
+                    255
+                );
+            }
+            pixels[0].a = cornerAlpha;
+
+            Texture2D texture = Track(new Texture2D(width, height, TextureFormat.RGBA32, false));
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            File.WriteAllBytes(RelToFull(relPath), texture.EncodeToPNG());
+            AssetDatabase.ImportAsset(relPath, ImportAssetOptions.ForceSynchronousImport);
+            return pixels;
         }
 
         private void CreatePng(string relPath, int w, int h, Color c)

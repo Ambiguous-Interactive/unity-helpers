@@ -180,7 +180,11 @@ Art tools export the whole canvas, so a 40-pixel-tall character often ships insi
 that is mostly transparency. Sprite Cropper trims each texture to its alpha bounds, moves the pivot
 so the sprite does not shift in the scene, and shrinks the 9-slice border by the same amount.
 Padding a sprite that has no 9-slice border keeps that border at zero. When padding grows the
-output beyond the source import size limit, the output limit grows to fit the new image.
+output beyond the source import size limit, the output limit grows to fit the new image. A source file
+that is already larger than its limit keeps that limit.
+
+PNG and JPEG sources are cropped from the file itself, and padding counts file pixels. A sprite that
+imports at a smaller **Max Size** or compressed therefore keeps its full resolution and exact colors.
 Large sprites scan alpha in parallel to keep batch cropping responsive.
 
 1. Drop `Assets/Sprites/Characters` into **Input directories**.
@@ -221,6 +225,10 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
 
 - Output is always PNG bytes. In overwrite mode a `.jpg` source keeps its `.jpg` name and holds PNG
   data.
+- BMP, TGA, PSD and GIF files, and images whose **Alpha Source** setting replaces the alpha in the file,
+  are read through their importer. **Overwrite Originals** leaves such a file alone and reports an error
+  when the import shrinks it, compresses it or replaces its alpha. A separate `Cropped_*` file is still
+  written, with a warning.
 - Only `Sprite Import Mode: Single` textures are cropped. Multi-sprite sheets are reported and
   skipped — run [Sprite Sheet Extractor](#sprite-sheet-extractor) first if you need them split.
 - There is no undo, so commit before you run it.
@@ -548,7 +556,7 @@ you ship at and you want the bigger pixels baked into the file rather than paid 
 Editor scripts can call `TextureResizerAPI.TryResizeTextures` with selected textures, source
 asset-folder paths, sizing settings, an optional output asset-folder path, and a dry-run flag. The
 call does not open a window or ask for input. It returns `false` for invalid settings, a destination
-collision, a failed resize, a failed importer restore, or cancellation. Pass `null` for the output
+collision, a failed resize, or cancellation. Pass `null` for the output
 folder to overwrite the source PNGs; an empty string is invalid. For example, this Editor script
 previews one asset folder:
 
@@ -586,6 +594,9 @@ textures resized.
 **Before you run it:**
 
 - Only `.png` files are processed; anything else is counted as skipped.
+- Sizes and pixels come from the PNG file, not from the imported texture. A smaller **Max Size**,
+  compression, or a **Texture Type** that converts pixels does not reduce the result. Import settings
+  stay as they are, so raise **Max Size** yourself if the larger file should also import larger.
 - With **Output Folder** empty this **overwrites the originals in place** and there is no undo. Set
   **Output Folder** to write copies instead.
 - Invalid sizing settings and output-name collisions are rejected before any source, importer, or

@@ -169,6 +169,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <summary>
         /// Crops one project sprite and restores its source readability after writing a separate output.
         /// </summary>
+        /// <remarks>
+        /// PNG and JPEG sources are cropped from the file, so import size limits and compression do not reduce
+        /// the result. Other formats are read through their importer, and are not overwritten when it loses data.
+        /// </remarks>
         public static CropResult Crop(string assetPath, CropOptions options)
         {
             if (options == null)
@@ -470,19 +474,55 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             try
             {
-                Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
-                if (texture == null)
+                string warning = null;
+                byte[] sourceBytes = null;
+                bool importLosesPixels = false;
+                Color32[] pixels;
+                int width;
+                int height;
+                if (CanCropSourceFile(assetPath, importer))
                 {
-                    return new CropResult(
-                        CropStatus.RetryableError,
-                        null,
-                        $"The texture at '{assetPath}' could not be loaded."
-                    );
+                    if (
+                        !SourceImageFile.TryDecode(
+                            assetPath,
+                            out Texture2D decoded,
+                            out sourceBytes,
+                            out string decodeError
+                        )
+                    )
+                    {
+                        return new CropResult(CropStatus.RetryableError, null, decodeError);
+                    }
+
+                    try
+                    {
+                        pixels = decoded.GetPixels32();
+                        width = decoded.width;
+                        height = decoded.height;
+                    }
+                    finally
+                    {
+                        UnityEngine.Object.DestroyImmediate(decoded);
+                    }
+                }
+                else
+                {
+                    Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+                    if (texture == null)
+                    {
+                        return new CropResult(
+                            CropStatus.RetryableError,
+                            null,
+                            $"The texture at '{assetPath}' could not be loaded."
+                        );
+                    }
+
+                    importLosesPixels = !SourceImageFile.IsImportedWithoutLoss(importer, texture);
+                    pixels = texture.GetPixels32();
+                    width = texture.width;
+                    height = texture.height;
                 }
 
-                Color32[] pixels = texture.GetPixels32();
-                int width = texture.width;
-                int height = texture.height;
                 SpriteCropper.CropComputation crop = SpriteCropper.ComputeCrop(
                     pixels,
                     width,
@@ -499,6 +539,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return new CropResult(CropStatus.SkippedNoChange, null, null);
                 }
+                if (importLosesPixels)
+                {
+                    const string LossyImport =
+                        "its imported pixels differ from the file, because the import limits its size, compresses it or replaces its alpha";
+                    if (options.OverwriteOriginals)
+                    {
+                        return new CropResult(
+                            CropStatus.FatalError,
+                            null,
+                            $"'{assetPath}' was not overwritten: {LossyImport}. Import it uncompressed at full size with alpha from the input, or write a separate file."
+                        );
+                    }
+
+                    warning = $"'{assetPath}' was cropped at import quality: {LossyImport}.";
+                }
 
                 TextureImporterSettings sourceSettings = new();
                 importer.ReadTextureSettings(sourceSettings);
@@ -508,8 +563,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 TextureWrapMode sourceWrap = importer.wrapMode;
                 bool sourceMipmaps = importer.mipmapEnabled;
                 float sourcePixelsPerUnit = importer.spritePixelsPerUnit;
+                int sourceMaxTextureSize = importer.maxTextureSize;
+                bool sourceFitsImport = Mathf.Max(width, height) <= sourceMaxTextureSize;
                 TextureImporterPlatformSettings defaultPlatform = null;
-                string warning = null;
                 if (options.CopyDefaultPlatformSettings)
                 {
                     try
@@ -518,7 +574,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                     catch (Exception exception)
                     {
-                        warning = $"Default platform settings were not copied: {exception.Message}";
+                        warning = AppendWarning(
+                            warning,
+                            $"Default platform settings were not copied: {exception.Message}"
+                        );
                     }
                 }
 
@@ -556,7 +615,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     if (
                         !TryWriteCroppedPng(
                             ToFullPath(outputPath),
-                            cropped.EncodeToPNG(),
+                            SourceImageFile.WithSourceGamma(cropped.EncodeToPNG(), sourceBytes),
                             out Exception writeError
                         )
                     )
@@ -605,9 +664,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 sourceSettings.spriteAlignment = (int)SpriteAlignment.Custom;
                 sourceSettings.spriteBorder = border;
                 outputImporter.SetTextureSettings(sourceSettings);
-                int outputMaxTextureSize = Mathf.NextPowerOfTwo(
-                    Mathf.Max(crop.CropWidth, crop.CropHeight)
-                );
+                // A source larger than its import limit was limited on purpose, so only a source that fits grows it.
+                int outputMaxTextureSize = sourceFitsImport
+                    ? Mathf.NextPowerOfTwo(Mathf.Max(crop.CropWidth, crop.CropHeight))
+                    : sourceMaxTextureSize;
                 outputImporter.maxTextureSize = Mathf.Max(
                     outputImporter.maxTextureSize,
                     outputMaxTextureSize
@@ -632,7 +692,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                     catch (Exception exception)
                     {
-                        warning = $"Default platform settings were not copied: {exception.Message}";
+                        warning = AppendWarning(
+                            warning,
+                            $"Default platform settings were not copied: {exception.Message}"
+                        );
                     }
                 }
                 switch (options.OutputReadability)
@@ -675,6 +738,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
 
             return DurableFile.TryWriteAllBytes(path, bytes, out error);
+        }
+
+        private static bool CanCropSourceFile(string assetPath, TextureImporter importer)
+        {
+            return SourceImageFile.CanDecode(assetPath)
+                && (
+                    importer.alphaSource == TextureImporterAlphaSource.FromInput
+                    || (
+                        importer.alphaSource == TextureImporterAlphaSource.None
+                        && !importer.DoesSourceTextureHaveAlpha()
+                    )
+                );
+        }
+
+        private static string AppendWarning(string existing, string additional)
+        {
+            return string.IsNullOrWhiteSpace(existing) ? additional : $"{existing} {additional}";
         }
 
         private static bool IsAssetsFolder(string folder)

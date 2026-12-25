@@ -241,6 +241,100 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.That(output.height, Is.EqualTo(192));
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void CropsTheFileWhenTheImportIsSmallerAndCompressed(bool overwrite)
+        {
+            const int Size = 64;
+            const int Margin = 8;
+            const int Cropped = Size - Margin * 2;
+            const int ImportLimit = 32;
+            string name = $"limited{overwrite}.png";
+            string path = Path.Combine(Root, name).SanitizePath();
+            Color32[] source = WritePattern(path, Size, Margin, false);
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.maxTextureSize = ImportLimit;
+            importer.textureCompression = TextureImporterCompression.Compressed;
+            importer.isReadable = true;
+            importer.SaveAndReimport();
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Assert.That(imported.width, Is.EqualTo(ImportLimit));
+
+            SpriteCropperAPI.CropResult result = SpriteCropperAPI.Crop(
+                path,
+                new SpriteCropperAPI.CropOptions { OverwriteOriginals = overwrite }
+            );
+
+            Assert.That(
+                result.Status,
+                Is.EqualTo(SpriteCropperAPI.CropStatus.Success),
+                result.Error
+            );
+            TrackAssetPath(result.OutputPath);
+            Texture2D output = Track(new Texture2D(2, 2, TextureFormat.RGBA32, false));
+            Assert.IsTrue(output.LoadImage(File.ReadAllBytes(RelToFull(result.OutputPath))));
+            Assert.That(output.width, Is.EqualTo(Cropped));
+            Assert.That(output.height, Is.EqualTo(Cropped));
+            Color32[] actual = output.GetPixels32();
+            for (int y = 0; y < Cropped; ++y)
+            {
+                for (int x = 0; x < Cropped; ++x)
+                {
+                    Color32 expected = source[((y + Margin) * Size) + x + Margin];
+                    if (!actual[(y * Cropped) + x].Equals(expected))
+                    {
+                        Assert.Fail(
+                            $"Pixel ({x}, {y}) is {actual[(y * Cropped) + x]}, but the file had {expected}."
+                        );
+                    }
+                }
+            }
+
+            if (overwrite)
+            {
+                importer = AssetImporter.GetAtPath(path) as TextureImporter;
+                Assert.IsTrue(importer != null);
+                Assert.That(importer.maxTextureSize, Is.EqualTo(ImportLimit));
+            }
+        }
+
+        [TestCase(".tga", TextureImporterAlphaSource.FromInput)]
+        [TestCase(".png", TextureImporterAlphaSource.None)]
+        public void RefusesToOverwriteAFileWithPixelsThatTheImportChanged(
+            string extension,
+            TextureImporterAlphaSource alphaSource
+        )
+        {
+            string path = Path.Combine(Root, $"changed{extension}").SanitizePath();
+            _ = WritePattern(
+                path,
+                32,
+                8,
+                string.Equals(extension, ".tga", System.StringComparison.Ordinal)
+            );
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.textureCompression = TextureImporterCompression.Compressed;
+            importer.alphaSource = alphaSource;
+            importer.isReadable = true;
+            importer.SaveAndReimport();
+            byte[] originalBytes = File.ReadAllBytes(RelToFull(path));
+
+            SpriteCropperAPI.CropResult result = SpriteCropperAPI.Crop(
+                path,
+                new SpriteCropperAPI.CropOptions { OverwriteOriginals = true }
+            );
+
+            Assert.That(result.Status, Is.EqualTo(SpriteCropperAPI.CropStatus.FatalError));
+            Assert.That(result.Error, Does.Contain(path).And.Contain("was not overwritten"));
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(RelToFull(path)));
+        }
+
         [Test]
         public void WritesToOutputDirectoryWhenNotOverwriting()
         {
@@ -312,6 +406,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.That(overwriteReplacement.ModifiedAssets, Is.Zero);
             Assert.That(overwriteReplacement.MatchedReferences, Is.Zero);
             Assert.That(overwriteReplacement.Errors, Has.Count.EqualTo(1));
+        }
+
+        private Color32[] WritePattern(string relPath, int size, int margin, bool targa)
+        {
+            EnsureFolder(Path.GetDirectoryName(relPath)?.SanitizePath());
+            Color32[] pixels = new Color32[size * size];
+            for (int y = margin; y < size - margin; ++y)
+            {
+                for (int x = margin; x < size - margin; ++x)
+                {
+                    int bits = x + (y * 3);
+                    pixels[(y * size) + x] = new Color32(
+                        (byte)((bits & 1) * 255),
+                        (byte)(((bits >> 1) & 1) * 255),
+                        (byte)(((bits >> 2) & 1) * 255),
+                        255
+                    );
+                }
+            }
+
+            Texture2D texture = Track(new Texture2D(size, size, TextureFormat.RGBA32, false));
+            texture.SetPixels32(pixels);
+            texture.Apply();
+            File.WriteAllBytes(
+                RelToFull(relPath),
+                targa ? texture.EncodeToTGA() : texture.EncodeToPNG()
+            );
+            AssetDatabase.ImportAsset(relPath, ImportAssetOptions.ForceSynchronousImport);
+            TrackAssetPath(relPath);
+            return pixels;
         }
 
         private void CreatePngWithOpaqueRect(
