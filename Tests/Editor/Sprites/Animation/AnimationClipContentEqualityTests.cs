@@ -110,6 +110,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(Equal(a, b));
         }
 
+        [TestCase(typeof(Transform), "localEulerAnglesRaw.x", "localEulerAnglesRaw.y")]
+        [TestCase(typeof(Transform), "m_LocalRotation.z", "m_LocalRotation.w")]
+        [TestCase(typeof(GameObject), "m_IsActive")]
+        [TestCase(typeof(SpriteRenderer), "m_Color.a", "m_Enabled")]
+        public void IdenticalCurvesOfEveryKindAreEqual(System.Type type, params string[] properties)
+        {
+            AnimationClip a = NewClip();
+            AnimationClip b = NewClip();
+            foreach (string property in properties)
+            {
+                SetFloatCurve(a, "Child", type, property, AnimationCurve.Linear(0, 0, 1, 1));
+                SetFloatCurve(b, "Child", type, property, AnimationCurve.Linear(0, 0, 1, 1));
+            }
+            Assert.IsNotEmpty(AnimationUtility.GetCurveBindings(a));
+            Assert.IsTrue(Equal(a, b));
+        }
+
         [Test]
         public void IdenticalEventsAreEqual()
         {

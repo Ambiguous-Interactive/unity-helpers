@@ -384,7 +384,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         private static bool IsSame(float a, float b)
         {
-            // Stepped keys have infinite tangents, which are never approximately equal.
+            // Equals accepts identical infinities, such as the tangents of stepped keys.
             return a.Equals(b) || a.Approximately(b, 0f);
         }
 
@@ -400,7 +400,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             Array.Sort(dest, BindingOrder);
             for (int i = 0; i < count; ++i)
             {
-                // Unity reads only the first of two curves with one binding.
+                // A binding names one curve, so a second curve with it was not compared.
                 if (source[i] != dest[i] || (0 < i && source[i] == source[i - 1]))
                 {
                     return false;
