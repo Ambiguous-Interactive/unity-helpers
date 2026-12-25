@@ -620,7 +620,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 0x5F,
             };
             string path = Path.Combine(Root, $"gamma{legacyDecoding}.png").SanitizePath();
-            Color32[] source = CreatePatternPng(path, 8, 8, 255);
+            // Black and white look the same with any gamma, so this needs the values between them.
+            Color32[] source = CreatePatternPng(path, 8, 8, 255, 3);
             List<byte> withGamma = new(File.ReadAllBytes(RelToFull(path)));
             withGamma.InsertRange(HeaderEnd, gamma);
             File.WriteAllBytes(RelToFull(path), withGamma.ToArray());
@@ -762,17 +763,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             }
         }
 
-        private Color32[] CreatePatternPng(string relPath, int width, int height, byte cornerAlpha)
+        private Color32[] CreatePatternPng(
+            string relPath,
+            int width,
+            int height,
+            byte cornerAlpha,
+            int maxLevel = 1
+        )
         {
+            int step = 255 / maxLevel;
             EnsureFolder(Path.GetDirectoryName(relPath).SanitizePath());
             Color32[] pixels = new Color32[width * height];
             for (int i = 0; i < pixels.Length; ++i)
             {
                 int bits = (i % width) + (i / width * 3);
                 pixels[i] = new Color32(
-                    (byte)((bits & 1) * 255),
-                    (byte)(((bits >> 1) & 1) * 255),
-                    (byte)(((bits >> 2) & 1) * 255),
+                    (byte)((bits & maxLevel) * step),
+                    (byte)(((bits >> 1) & maxLevel) * step),
+                    (byte)(((bits >> 2) & maxLevel) * step),
                     255
                 );
             }

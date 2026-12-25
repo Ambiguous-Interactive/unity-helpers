@@ -372,6 +372,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [Test]
+        public void SamplesWithAnyDifferentMemberAreNotEqual()
+        {
+            FrameBenchmarkSample sample = new(4, 10, 20, 0.1d, 0.2d, 0.3d);
+            FrameBenchmarkSample[] others =
+            {
+                new(5, 10, 20, 0.1d, 0.2d, 0.3d),
+                new(4, 11, 20, 0.1d, 0.2d, 0.3d),
+                new(4, 10, 21, 0.1d, 0.2d, 0.3d),
+                new(4, 10, 20, null, 0.2d, 0.3d),
+                new(4, 10, 20, 0.1d, null, 0.3d),
+                new(4, 10, 20, 0.1d, 0.2d, null),
+            };
+            Assert.IsTrue(sample == new FrameBenchmarkSample(4, 10, 20, 0.1d, 0.2d, 0.3d));
+            for (int index = 0; index < others.Length; ++index)
+            {
+                Assert.IsTrue(sample != others[index], $"Member {index}");
+                Assert.IsFalse(sample.Equals(others[index]), $"Member {index}");
+            }
+        }
+
+        [Test]
         public void SamplingDoesNotAllocate()
         {
             using FrameBenchmark benchmark = new(4);

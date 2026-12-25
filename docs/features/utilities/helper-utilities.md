@@ -1712,7 +1712,7 @@ You can also `await` the task. It never faults or cancels. An exception from the
 path or a missing operation gives a result with `Succeeded` set to `false` and the reason in `Error`.
 Nothing is logged, so check the result. Later operations still run after a failure.
 
-**Inside an operation:**
+#### Inside an operation
 
 - The operation receives the normalized full path. Links are not followed, so a link has its own queue.
 - The work must be synchronous. An operation that returns a `Task` or `ValueTask`, such as an async lambda,

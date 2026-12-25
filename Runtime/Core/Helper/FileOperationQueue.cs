@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 {
     using System;
     using System.Collections.Generic;
+    using System.Diagnostics;
     using System.IO;
     using System.Threading;
     using System.Threading.Tasks;
@@ -124,16 +125,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 return false;
             }
-            TimeSpan wait = limit;
-            if (MaximumWait < limit)
+            if (limit == Timeout.InfiniteTimeSpan)
             {
-                wait = Timeout.InfiniteTimeSpan;
+                return last.Completion.Wait(limit);
             }
-            else if (limit < TimeSpan.Zero && limit != Timeout.InfiniteTimeSpan)
+            // One wait cannot be longer than MaximumWait.
+            long started = Stopwatch.GetTimestamp();
+            TimeSpan remaining = limit;
+            while (MaximumWait < remaining)
             {
-                wait = TimeSpan.Zero;
+                if (last.Completion.Wait(MaximumWait))
+                {
+                    return true;
+                }
+                remaining = limit - StopwatchTimestamp.Since(started);
             }
-            return last.Completion.Wait(wait);
+            return last.Completion.Wait(remaining < TimeSpan.Zero ? TimeSpan.Zero : remaining);
 #endif
         }
 
