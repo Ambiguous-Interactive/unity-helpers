@@ -410,6 +410,7 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
         /// can stay in its panel, where it keeps its size but shows nothing. It cannot draw its layers again, so create a
         /// new image to show them.
         /// </remarks>
+        /// <exception cref="System.InvalidOperationException">Called off the main thread. Nothing is released.</exception>
         public void Dispose()
         {
             UnityMainThreadGuard.EnsureMainThread();
