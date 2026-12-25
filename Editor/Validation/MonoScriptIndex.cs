@@ -62,7 +62,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
 
-            TypeToGuid[type] = resolved;
+            Remember(TypeToGuid, type, resolved);
             guid = resolved;
             return resolved != null;
         }
@@ -183,7 +183,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                 return false;
             }
 
-            GuidToType[guid] = resolved;
+            Remember(GuidToType, guid, resolved);
             type = resolved;
             return resolved != null;
         }
@@ -214,14 +214,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     continue;
                 }
 
-                GuidToType[guid] = bound;
+                Remember(GuidToType, guid, bound);
                 if (!TypeToGuid.TryGetValue(bound, out string existing) || existing == null)
                 {
-                    TypeToGuid[bound] = guid;
+                    Remember(TypeToGuid, bound, guid);
                 }
             }
 
             _fullIndexBuilt = true;
+        }
+
+        private static void Remember<TKey, TValue>(
+            ConcurrentDictionary<TKey, TValue> cache,
+            TKey key,
+            TValue value
+        )
+        {
+            // concurrent-overwrite: a script that was found replaces an earlier "not found".
+            cache[key] = value;
         }
 
         private static void CacheScriptsNamedAfter(
@@ -278,7 +288,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     {
                         continue;
                     }
-                    GuidToType[guid] = bound;
+                    Remember(GuidToType, guid, bound);
                 }
 
                 if (!pending.Remove(bound))
@@ -286,7 +296,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     continue;
                 }
 
-                TypeToGuid[bound] = guid;
+                Remember(TypeToGuid, bound, guid);
                 if (pending.Count == 0)
                 {
                     return;
