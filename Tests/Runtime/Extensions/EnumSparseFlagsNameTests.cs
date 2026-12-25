@@ -115,6 +115,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum TwoBits
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             Move = 1,
             Hold = 512,
@@ -123,6 +124,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum EightBits
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             A = 1,
             B = 2,
@@ -137,8 +139,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum AliasedBits
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
-            Off = None,
+            Off = 0,
             A = 1,
             OtherA = A,
             B = 2,
@@ -148,6 +151,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SignedNarrow : sbyte
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             A = 1,
             B = 2,
@@ -157,6 +161,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SignedWide : long
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             A = 1,
             Far = 1L << 40,
@@ -173,6 +178,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum CompositesOnly
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             Low = 5,
             High = 1024 | 4096,
@@ -181,6 +187,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum NineBits
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             A = 1,
             B = 1 << 2,
@@ -196,6 +203,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum RacedBits
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             A = 1,
             B = 1 << 6,

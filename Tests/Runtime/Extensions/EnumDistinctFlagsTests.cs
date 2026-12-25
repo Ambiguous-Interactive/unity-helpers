@@ -151,6 +151,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum InputFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             Move = 1,
             Walk = Move,
@@ -161,8 +162,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum ManyAliasFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
-            Off = None,
+            Off = 0,
             First = 1,
             FirstAlias = First,
             OtherAlias = First,
@@ -174,6 +176,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SignedByteFlags : sbyte
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             First = 1,
             High = sbyte.MinValue,
@@ -184,6 +187,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SparseLongFlags : long
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             First = 1,
             Far = 1L << 40,

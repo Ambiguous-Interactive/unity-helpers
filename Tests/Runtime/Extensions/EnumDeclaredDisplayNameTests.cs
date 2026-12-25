@@ -121,6 +121,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum DenseFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("One")]
@@ -134,6 +135,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SparseFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("Bottom")]
@@ -145,6 +147,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         private enum SignedValues : sbyte
         {
             Negative = -3,
+
+            [Obsolete("Reserved zero value.")]
             None = 0,
             One = 1,
         }
@@ -152,6 +156,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum WideSignedFlags : long
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             One = 1,
             Two = 2,

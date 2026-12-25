@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     [WEnumHelpers]
     internal enum GeneratedCommandFlags
     {
+        [Obsolete("Reserved zero value.")]
         None = 0,
 
         [EnumDisplayName("Interact")]

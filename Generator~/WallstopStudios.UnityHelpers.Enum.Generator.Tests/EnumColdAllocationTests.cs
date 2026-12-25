@@ -45,6 +45,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
 
         private static object Invoke(string method, string source)
         {
+            // Reflection is unavoidable: Load emits the enum at run time, so typed code cannot name it.
             return typeof(EnumColdAllocationTests)
                 .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)
                 .MakeGenericMethod(Load(source))
