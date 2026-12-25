@@ -5,17 +5,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections.Generic;
     using System.IO;
     using System.Threading;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
+    using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
 
     /// <summary>Writes one known asset without saving the project's other dirty assets.</summary>
     internal static class ScopedAssetSave
     {
+        private const string NotWritten = "Unity did not write the file.";
+
         /// <summary>Writes an asset if it is dirty, and leaves it dirty when the write does not land.</summary>
         /// <returns>Whether the asset's current state is on disk, so an older copy can be removed.</returns>
         /// <remarks>
@@ -77,18 +81,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                 }
 
                 string writeError = Write(asset, path, absolutePath.SanitizePath());
-                if (
-                    writeError == null
-                    && File.Exists(absolutePath)
-                    && !EditorUtility.IsDirty(asset)
-                )
+                if (writeError == null && File.Exists(absolutePath))
                 {
                     ValidationSaveProcessor.QueueSaved(new[] { path });
                     error = null;
                     return true;
                 }
                 EditorUtility.SetDirty(asset);
-                error = $"Could not save '{path}': {writeError ?? "Unity did not write the file."}";
+                error = $"Could not save '{path}': {writeError ?? NotWritten}";
                 return false;
             }
             catch (Exception exception)
@@ -109,8 +109,35 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             return false;
         }
 
+        /*
+            Unity's inspector saves every prefab with SavePrefabAsset. A plain asset save fails on
+            Unity 2021.3, and may crash the editor on a variant or a nested prefab. SavePrefabAsset
+            can itself crash some 6000.x editors (UUM-144557), so those use it only where they must.
+        */
+        private static bool NeedsPrefabSave(GameObject prefab)
+        {
+#if UNITY_6000_0_OR_NEWER
+            using PooledResource<List<Transform>> transformLease = Buffers<Transform>.List.Get(
+                out List<Transform> transforms
+            );
+            prefab.GetComponentsInChildren(true, transforms);
+            foreach (Transform transform in transforms)
+            {
+                if (PrefabUtility.GetPrefabInstanceHandle(transform) != null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+#else
+            return true;
+#endif
+        }
+
         private static string Write(Object asset, string path, string absolutePath)
         {
+            bool written;
             string nativeError = null;
             Application.LogCallback captureError = (message, _, type) =>
             {
@@ -133,13 +160,34 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
             Application.logMessageReceivedThreaded += captureError;
             try
             {
-                AssetDatabase.SaveAssetIfDirty(asset);
+                bool isPrefab = path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase);
+                GameObject prefab = isPrefab
+                    ? AssetDatabase.LoadMainAssetAtPath(path) as GameObject
+                    : null;
+                if (isPrefab && prefab == null)
+                {
+                    return "Unity could not load the prefab.";
+                }
+                if (isPrefab && NeedsPrefabSave(prefab))
+                {
+                    PrefabUtility.SavePrefabAsset(prefab, out written);
+                    if (written)
+                    {
+                        // A project's own import code can log an error about a file that was saved.
+                        return null;
+                    }
+                }
+                else
+                {
+                    AssetDatabase.SaveAssetIfDirty(asset);
+                    written = !EditorUtility.IsDirty(asset);
+                }
             }
             finally
             {
                 Application.logMessageReceivedThreaded -= captureError;
             }
-            return Volatile.Read(ref nativeError);
+            return Volatile.Read(ref nativeError) ?? (written ? null : NotWritten);
         }
     }
 #endif

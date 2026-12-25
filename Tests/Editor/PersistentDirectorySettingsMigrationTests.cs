@@ -17,8 +17,10 @@ namespace WallstopStudios.UnityHelpers.Tests
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor;
     using WallstopStudios.UnityHelpers.Editor.Utils;
+    using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Core.TestUtils;
+    using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
 
     [TestFixture]
@@ -27,6 +29,12 @@ namespace WallstopStudios.UnityHelpers.Tests
     public sealed class PersistentDirectorySettingsMigrationTests : CommonTestBase
     {
         private const string WallstopRoot = "Assets/Resources/Wallstop Studios";
+        private const string SourceFolder = "Assets/Resources/DirectorySettingsSources";
+        private const string CustomFolder = "Assets/Resources/Custom/Path";
+        private const string SharedDirectory = "Assets/Shared";
+        private const long EarlyUse = 100;
+        private const long MiddleUse = 200;
+        private const long LateUse = 300;
 
         private static readonly string[] FixtureOwnedCleanupFolders =
         {
@@ -48,6 +56,7 @@ namespace WallstopStudios.UnityHelpers.Tests
             WallstopRoot + "/Empty1",
             WallstopRoot + "/Empty2",
             WallstopRoot + "/Empty3",
+            SourceFolder,
         };
 
         private static readonly string[] FixtureOwnedParentFolders =
@@ -58,6 +67,7 @@ namespace WallstopStudios.UnityHelpers.Tests
 
         private readonly List<string> _createdAssets = new();
         private readonly List<string> _createdFolders = new();
+        private EditorAssetFileScope _existingAssets;
         private bool _previousEditorUiSuppress;
 
         private static IEnumerable<int> RootCleanupInvocationCounts()
@@ -65,6 +75,119 @@ namespace WallstopStudios.UnityHelpers.Tests
             yield return 1;
             yield return 5;
             yield return 25;
+        }
+
+        /// <summary>Lists sources merged into settings with two uses, the last at <see cref="EarlyUse"/>.</summary>
+        private static IEnumerable<TestCaseData> SurvivingSources()
+        {
+            yield return Sources("UsedAfterTheTarget", 5, (3, MiddleUse));
+            yield return Sources("UsedBeforeTheTarget", 5, (3, EarlyUse - 1));
+            yield return Sources("UnknownLastUse", 5, (3, 0));
+            yield return Sources("NoUses", 2, (0, MiddleUse));
+            yield return Sources("TwoIndependentFiles", 9, (3, MiddleUse), (4, LateUse));
+            yield return Sources("CopyOfTheTarget", 2, (2, EarlyUse));
+            yield return Sources("AlreadyMergedByAnOlderVersion", 2, (1, EarlyUse));
+            yield return Sources("CopyOfTheTargetAfterAnother", 5, (3, MiddleUse), (2, EarlyUse));
+            yield return Sources("CopyOfTheTargetBeforeAnother", 5, (2, EarlyUse), (3, MiddleUse));
+            yield return Sources("TwoCopies", 5, (3, MiddleUse), (3, MiddleUse));
+            yield return Sources(
+                "TwoCopiesAroundAnother",
+                9,
+                (3, MiddleUse),
+                (4, LateUse),
+                (3, MiddleUse)
+            );
+            yield return Sources("CountAtTheLimit", int.MaxValue, (int.MaxValue, MiddleUse));
+        }
+
+        private static TestCaseData Sources(
+            string name,
+            int expectedCount,
+            params (int count, long lastUse)[] sources
+        )
+        {
+            return new TestCaseData(sources, expectedCount).SetName(
+                nameof(SurvivingSourcesAreCountedOnce) + "." + name
+            );
+        }
+
+        private static string[] FindAssetsThisFixtureDeletes()
+        {
+            HashSet<string> paths = new(StringComparer.OrdinalIgnoreCase)
+            {
+                PersistentDirectorySettings.TargetAssetPath,
+            };
+            foreach (
+                string guid in AssetDatabase.FindAssets("t:" + nameof(PersistentDirectorySettings))
+            )
+            {
+                paths.Add(AssetDatabase.GUIDToAssetPath(guid));
+            }
+            foreach (string folder in new[] { WallstopRoot, SourceFolder, CustomFolder })
+            {
+                if (!AssetDatabase.IsValidFolder(folder))
+                {
+                    continue;
+                }
+                foreach (string guid in AssetDatabase.FindAssets(string.Empty, new[] { folder }))
+                {
+                    paths.Add(AssetDatabase.GUIDToAssetPath(guid));
+                }
+            }
+            paths.RemoveWhere(path =>
+                !path.StartsWith("Assets/", StringComparison.OrdinalIgnoreCase)
+                || AssetDatabase.IsValidFolder(path)
+            );
+            string[] result = new string[paths.Count];
+            paths.CopyTo(result);
+            return result;
+        }
+
+        private static PersistentDirectorySettings LoadSettings(string path)
+        {
+            return AssetDatabase.LoadAssetAtPath<PersistentDirectorySettings>(path);
+        }
+
+        /// <summary>Drops the loaded settings, so only what was saved survives, as after a restart.</summary>
+        private static void ReloadFromDisk(string path)
+        {
+            Resources.UnloadAsset(LoadSettings(path));
+            AssetDatabase.ImportAsset(
+                path,
+                ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport
+            );
+        }
+
+        private static DirectoryUsageData FindUse(
+            PersistentDirectorySettings settings,
+            string directory
+        )
+        {
+            foreach (DirectoryUsageData usage in settings.GetPaths("Tool", "Context"))
+            {
+                if (string.Equals(usage.path, directory, StringComparison.Ordinal))
+                {
+                    return usage;
+                }
+            }
+            return null;
+        }
+
+        private static int CountUses(string directory)
+        {
+            DirectoryUsageData usage = FindUse(
+                LoadSettings(PersistentDirectorySettings.TargetAssetPath),
+                directory
+            );
+            Assert.IsTrue(usage != null, directory);
+            return usage.count;
+        }
+
+        private static void SetUse(PersistentDirectorySettings settings, int count, long lastUse)
+        {
+            DirectoryUsageData usage = FindUse(settings, SharedDirectory);
+            usage.count = count;
+            usage.lastUsedTicks = lastUse;
         }
 
         private static void EnsureFolderExists(string folderPath)
@@ -381,9 +504,31 @@ namespace WallstopStudios.UnityHelpers.Tests
             );
         }
 
+        [OneTimeSetUp]
+        public void CaptureExistingAssets()
+        {
+            _existingAssets = new EditorAssetFileScope(FindAssetsThisFixtureDeletes());
+        }
+
+        public override void OneTimeTearDown()
+        {
+            try
+            {
+                base.OneTimeTearDown();
+            }
+            finally
+            {
+                _existingAssets?.Dispose();
+                ScriptableObjectSingleton<PersistentDirectorySettings>.ClearInstance();
+                ScriptableObjectSingleton<AttributeMetadataCache>.ClearInstance();
+                AssetPostprocessorDeferralTestAccess.Flush();
+            }
+        }
+
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            AssetDeleteDenialProcessor.DeniedPaths.Clear();
             _previousEditorUiSuppress = EditorUi.Suppress;
             EditorUi.Suppress = true;
             yield return CleanupAllPersistentDirectorySettingsAssets();
@@ -392,6 +537,7 @@ namespace WallstopStudios.UnityHelpers.Tests
         [UnityTearDown]
         public override IEnumerator UnityTearDown()
         {
+            AssetDeleteDenialProcessor.DeniedPaths.Clear();
             yield return base.UnityTearDown();
             yield return CleanupAllPersistentDirectorySettingsAssets();
             foreach (string path in _createdAssets)
@@ -590,7 +736,8 @@ namespace WallstopStudios.UnityHelpers.Tests
             );
             CreateSettingsAsset(
                 PersistentDirectorySettings.LegacyFolder,
-                PersistentDirectorySettings.LegacyAssetPath
+                PersistentDirectorySettings.LegacyAssetPath,
+                lastUse: MiddleUse
             );
             _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
             string targetName = target.name;
@@ -628,6 +775,294 @@ namespace WallstopStudios.UnityHelpers.Tests
             StringAssert.Contains("count: 2", File.ReadAllText(targetPath));
         }
 
+        [TestCaseSource(nameof(SurvivingSources))]
+        public void SurvivingSourcesAreCountedOnce(
+            (int count, long lastUse)[] sources,
+            int expectedCount
+        )
+        {
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            CreateSettingsAsset(PersistentDirectorySettings.TargetFolder, targetPath, 2);
+            for (int i = 0; i < sources.Length; ++i)
+            {
+                string sourcePath = $"{SourceFolder}/Source{i}.asset";
+                CreateSettingsAsset(SourceFolder, sourcePath, sources[i].count, sources[i].lastUse);
+                AssetDeleteDenialProcessor.DeniedPaths.Add(sourcePath);
+            }
+
+            PersistentDirectorySettings target = PersistentDirectorySettings.RunMigration();
+
+            Assert.AreEqual(expectedCount, CountUses(SharedDirectory));
+            SetUse(target, 1000, DateTime.UtcNow.Ticks);
+            EditorUtility.SetDirty(target);
+            Assert.IsTrue(ScopedAssetSave.TrySave(target, out string error), error);
+            byte[] savedTarget = File.ReadAllBytes(targetPath);
+            DateTime savedAt = File.GetLastWriteTimeUtc(targetPath);
+            for (int restart = 0; restart < 3; ++restart)
+            {
+                ReloadFromDisk(targetPath);
+
+                target = PersistentDirectorySettings.RunMigration();
+
+                Assert.AreEqual(1000, CountUses(SharedDirectory));
+                Assert.IsFalse(EditorUtility.IsDirty(target));
+                CollectionAssert.AreEqual(savedTarget, File.ReadAllBytes(targetPath));
+                Assert.AreEqual(savedAt, File.GetLastWriteTimeUtc(targetPath));
+            }
+
+            AssetDeleteDenialProcessor.DeniedPaths.Clear();
+            PersistentDirectorySettings.RunMigration();
+
+            Assert.AreEqual(1000, CountUses(SharedDirectory));
+            CollectionAssert.AreEqual(savedTarget, File.ReadAllBytes(targetPath));
+            for (int i = 0; i < sources.Length; ++i)
+            {
+                Assert.IsFalse(File.Exists($"{SourceFolder}/Source{i}.asset"));
+            }
+        }
+
+        [TestCase(5, LateUse, 2, TestName = "ChangedSourceAddsOnlyNewUses.HigherCount")]
+        [TestCase(3, LateUse, 1, TestName = "ChangedSourceAddsOnlyNewUses.LaterUseSameCount")]
+        [TestCase(1, LateUse, 1, TestName = "ChangedSourceAddsOnlyNewUses.LaterUseLowerCount")]
+        [TestCase(1, EarlyUse, 0, TestName = "ChangedSourceAddsOnlyNewUses.RevertedToOlderState")]
+        public void ChangedSourceAddsOnlyNewUses(int count, long lastUse, int expectedNewUses)
+        {
+            const string newDirectory = "Assets/New";
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            string sourcePath = PersistentDirectorySettings.LegacyAssetPath;
+            CreateSettingsAsset(PersistentDirectorySettings.TargetFolder, targetPath, 2);
+            PersistentDirectorySettings source = CreateSettingsAsset(
+                PersistentDirectorySettings.LegacyFolder,
+                sourcePath,
+                3,
+                MiddleUse
+            );
+            _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            AssetDeleteDenialProcessor.DeniedPaths.Add(sourcePath);
+            PersistentDirectorySettings
+                .RunMigration()
+                .RecordPath("Tool", "Context", SharedDirectory);
+            Assert.AreEqual(6, CountUses(SharedDirectory));
+
+            SetUse(source, count, lastUse);
+            source.RecordPath("Tool", "Context", newDirectory);
+            for (int restart = 0; restart < 2; ++restart)
+            {
+                ReloadFromDisk(targetPath);
+                PersistentDirectorySettings.RunMigration();
+                Assert.AreEqual(6 + expectedNewUses, CountUses(SharedDirectory));
+                Assert.AreEqual(1, CountUses(newDirectory));
+            }
+
+            SetUse(source, 3, MiddleUse);
+            EditorUtility.SetDirty(source);
+            Assert.IsTrue(ScopedAssetSave.TrySave(source, out string error), error);
+            PersistentDirectorySettings.RunMigration();
+
+            Assert.AreEqual(6 + expectedNewUses, CountUses(SharedDirectory));
+            Assert.AreEqual(1, CountUses(newDirectory));
+        }
+
+        [Test]
+        public void SourceRestoredAfterDeletionIsNotCountedAgain()
+        {
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            string sourcePath = PersistentDirectorySettings.LegacyAssetPath;
+            CreateSettingsAsset(PersistentDirectorySettings.TargetFolder, targetPath, 2);
+            CreateSettingsAsset(PersistentDirectorySettings.LegacyFolder, sourcePath, 3, MiddleUse);
+            _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            string sourceGuid = AssetDatabase.AssetPathToGUID(sourcePath);
+            byte[] sourceFile = File.ReadAllBytes(sourcePath);
+            byte[] sourceMeta = File.ReadAllBytes(sourcePath + ".meta");
+            PersistentDirectorySettings
+                .RunMigration()
+                .RecordPath("Tool", "Context", SharedDirectory);
+            Assert.IsFalse(File.Exists(sourcePath));
+
+            EnsureFolderExists(PersistentDirectorySettings.LegacyFolder);
+            File.WriteAllBytes(sourcePath, sourceFile);
+            File.WriteAllBytes(sourcePath + ".meta", sourceMeta);
+            AssetDatabase.ImportAsset(sourcePath, ImportAssetOptions.ForceSynchronousImport);
+            Assert.AreEqual(sourceGuid, AssetDatabase.AssetPathToGUID(sourcePath));
+            ReloadFromDisk(targetPath);
+            PersistentDirectorySettings.RunMigration();
+
+            Assert.AreEqual(6, CountUses(SharedDirectory));
+            Assert.IsFalse(File.Exists(sourcePath));
+        }
+
+        [Test]
+        public void RepeatedRecordsForOneSourceUseTheHighestAndNewest(
+            [Values] bool highestFirst,
+            [Values] bool sameCount
+        )
+        {
+            const string recordsField = "  _mergedSources:\n";
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            string sourcePath = SourceFolder + "/M.asset";
+            CreateSettingsAsset(PersistentDirectorySettings.TargetFolder, targetPath, 2);
+            PersistentDirectorySettings source = CreateSettingsAsset(
+                SourceFolder,
+                sourcePath,
+                3,
+                MiddleUse
+            );
+            AssetDeleteDenialProcessor.DeniedPaths.Add(sourcePath);
+            PersistentDirectorySettings.RunMigration();
+            string lower = File.ReadAllText(targetPath);
+            SetUse(source, sameCount ? 3 : 5, LateUse);
+            EditorUtility.SetDirty(source);
+            Assert.IsTrue(ScopedAssetSave.TrySave(source, out string error), error);
+            PersistentDirectorySettings.RunMigration();
+            string higher = File.ReadAllText(targetPath);
+            StringAssert.Contains(recordsField, lower);
+            StringAssert.Contains(recordsField, higher);
+            int start =
+                higher.IndexOf(recordsField, StringComparison.Ordinal) + recordsField.Length;
+            string lowerRecords = lower.Substring(
+                lower.IndexOf(recordsField, StringComparison.Ordinal) + recordsField.Length
+            );
+            string higherRecords = higher.Substring(start);
+
+            File.WriteAllText(
+                targetPath,
+                higher.Substring(0, start)
+                    + (highestFirst ? higherRecords + lowerRecords : lowerRecords + higherRecords)
+            );
+            ReloadFromDisk(targetPath);
+
+            // A later last use with the same count is one new use.
+            int expected = sameCount ? 6 : 7;
+            Assert.AreEqual(expected, CountUses(SharedDirectory));
+            PersistentDirectorySettings.RunMigration();
+            Assert.AreEqual(expected, CountUses(SharedDirectory));
+        }
+
+        [Test]
+        public void RepeatedEntriesInOneSourceAreAllCountedOnce()
+        {
+            const string repeatedDirectory = "Assets/Repeated";
+            string sourcePath = PersistentDirectorySettings.LegacyAssetPath;
+            CreateSettingsAsset(
+                PersistentDirectorySettings.TargetFolder,
+                PersistentDirectorySettings.TargetAssetPath,
+                2
+            );
+            PersistentDirectorySettings source = CreateSettingsAsset(
+                PersistentDirectorySettings.LegacyFolder,
+                sourcePath,
+                3,
+                MiddleUse
+            );
+            _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            source.RecordPath("Tool", "Context", repeatedDirectory);
+            string saved = File.ReadAllText(sourcePath);
+            StringAssert.Contains(repeatedDirectory, saved);
+            File.WriteAllText(sourcePath, saved.Replace(repeatedDirectory, SharedDirectory));
+            ReloadFromDisk(sourcePath);
+            AssetDeleteDenialProcessor.DeniedPaths.Add(sourcePath);
+
+            for (int load = 0; load < 2; ++load)
+            {
+                PersistentDirectorySettings.RunMigration();
+                Assert.AreEqual(6, CountUses(SharedDirectory));
+            }
+        }
+
+        [Test]
+        public void SettingsSavedWithoutMergeRecordsKeepTheirHistory()
+        {
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            CreateSettingsAsset(PersistentDirectorySettings.TargetFolder, targetPath, 2);
+            string saved = File.ReadAllText(targetPath);
+            string older = Regex.Replace(
+                saved,
+                @"^ *_mergedSources: \[\]\r?\n",
+                string.Empty,
+                RegexOptions.Multiline
+            );
+            Assert.AreNotEqual(saved, older);
+            File.WriteAllText(targetPath, older);
+            ReloadFromDisk(targetPath);
+            CreateSettingsAsset(
+                PersistentDirectorySettings.LegacyFolder,
+                PersistentDirectorySettings.LegacyAssetPath,
+                3,
+                MiddleUse
+            );
+            _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            Assert.AreEqual(2, CountUses(SharedDirectory));
+
+            PersistentDirectorySettings.RunMigration();
+            ReloadFromDisk(targetPath);
+
+            Assert.AreEqual(5, CountUses(SharedDirectory));
+        }
+
+        [Test]
+        public void MergeRecordsStayBounded()
+        {
+            const int mergeCount = PersistentDirectorySettings.MaxMissingSourceRecords + 4;
+            string targetPath = PersistentDirectorySettings.TargetAssetPath;
+            string keptPath = PersistentDirectorySettings.LegacyAssetPath;
+            CreateSettingsAsset(PersistentDirectorySettings.TargetFolder, targetPath, 2);
+            CreateSettingsAsset(PersistentDirectorySettings.LegacyFolder, keptPath, 3, MiddleUse);
+            _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            AssetDeleteDenialProcessor.DeniedPaths.Add(keptPath);
+
+            for (int i = 0; i < mergeCount; ++i)
+            {
+                string sourcePath = $"{SourceFolder}/Source{i}.asset";
+                CreateSettingsAsset(SourceFolder, sourcePath, 1, LateUse + i);
+                PersistentDirectorySettings.RunMigration();
+                Assert.IsFalse(File.Exists(sourcePath));
+                Assert.AreEqual(6 + i, CountUses(SharedDirectory));
+            }
+
+            // The kept file and the last merged file existed during the last merge.
+            Assert.AreEqual(
+                PersistentDirectorySettings.MaxMissingSourceRecords + 2,
+                Regex.Matches(File.ReadAllText(targetPath), "sourceGuid:").Count
+            );
+        }
+
+        [Test]
+        public void KeptSourceIsReportedOncePerSession()
+        {
+            string sourcePath = PersistentDirectorySettings.LegacyAssetPath;
+            CreateSettingsAsset(
+                PersistentDirectorySettings.TargetFolder,
+                PersistentDirectorySettings.TargetAssetPath,
+                2
+            );
+            CreateSettingsAsset(PersistentDirectorySettings.LegacyFolder, sourcePath, 3, MiddleUse);
+            _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
+            AssetDeleteDenialProcessor.DeniedPaths.Add(sourcePath);
+            int reports = 0;
+            Application.LogCallback countReports = (message, _, type) =>
+            {
+                if (type == LogType.Warning && message.Contains($"'{sourcePath}'"))
+                {
+                    ++reports;
+                }
+            };
+            Application.logMessageReceived += countReports;
+            try
+            {
+                for (int load = 0; load < 3; ++load)
+                {
+                    PersistentDirectorySettings.RunMigration();
+                }
+            }
+            finally
+            {
+                Application.logMessageReceived -= countReports;
+            }
+
+            Assert.IsTrue(File.Exists(sourcePath));
+            Assert.AreEqual(1, reports);
+        }
+
         [Test]
         public void RecordedPathIsWrittenAlone()
         {
@@ -655,10 +1090,9 @@ namespace WallstopStudios.UnityHelpers.Tests
             EnsureFolderExists(PersistentDirectorySettings.LegacyFolder);
             _createdFolders.Add(PersistentDirectorySettings.LegacyFolder);
 
-            string customFolder = "Assets/Resources/Custom/Path";
-            EnsureFolderExists(customFolder);
-            _createdFolders.Add(customFolder);
-            string customAssetPath = customFolder + "/PersistentDirectorySettings.asset";
+            EnsureFolderExists(CustomFolder);
+            _createdFolders.Add(CustomFolder);
+            string customAssetPath = CustomFolder + "/PersistentDirectorySettings.asset";
             yield return null;
 
             PersistentDirectorySettings first = Track(
@@ -828,7 +1262,7 @@ namespace WallstopStudios.UnityHelpers.Tests
             other.RecordPath("ToolA", "Context1", "Assets/A2");
             yield return null;
 
-            PersistentDirectorySettings.MergeSettings(target, other);
+            PersistentDirectorySettings.MergeSettings(target, other, "other", null);
             yield return null;
 
             DirectoryUsageData[] pathsA1 = target.GetPaths("ToolA", "Context1");
@@ -848,9 +1282,11 @@ namespace WallstopStudios.UnityHelpers.Tests
             target.RecordPath("Tool", "Ctx", "Assets/Path");
             yield return null;
 
-            PersistentDirectorySettings.MergeSettings(target, null);
-            PersistentDirectorySettings.MergeSettings(null, target);
-            PersistentDirectorySettings.MergeSettings(target, target);
+            Assert.IsFalse(PersistentDirectorySettings.MergeSettings(target, null, "other", null));
+            Assert.IsFalse(PersistentDirectorySettings.MergeSettings(null, target, "other", null));
+            Assert.IsFalse(
+                PersistentDirectorySettings.MergeSettings(target, target, "other", null)
+            );
             yield return null;
 
             DirectoryUsageData[] paths = target.GetPaths("Tool", "Ctx");
@@ -873,7 +1309,7 @@ namespace WallstopStudios.UnityHelpers.Tests
             other.RecordPath("Tool", "Ctx", "Assets/Shared");
             yield return null;
 
-            PersistentDirectorySettings.MergeSettings(target, other);
+            PersistentDirectorySettings.MergeSettings(target, other, "other", null);
             yield return null;
 
             DirectoryUsageData[] paths = target.GetPaths("Tool", "Ctx");
@@ -1627,12 +2063,18 @@ namespace WallstopStudios.UnityHelpers.Tests
             }
         }
 
-        private PersistentDirectorySettings CreateSettingsAsset(string folder, string path)
+        private PersistentDirectorySettings CreateSettingsAsset(
+            string folder,
+            string path,
+            int count = 1,
+            long lastUse = EarlyUse
+        )
         {
             EnsureFolderExists(folder);
             PersistentDirectorySettings settings =
                 ScriptableObject.CreateInstance<PersistentDirectorySettings>(); // UNH-SUPPRESS: Asset becomes persistent via CreateAsset below
-            settings.RecordPath("Tool", "Context", "Assets/Shared");
+            settings.RecordPath("Tool", "Context", SharedDirectory);
+            SetUse(settings, count, lastUse);
             AssetDatabase.CreateAsset(settings, path);
             _createdAssets.Add(path);
             return settings;

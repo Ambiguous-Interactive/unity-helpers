@@ -23,7 +23,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix sprite reference replacement, also used by the sprite sheet extractor and cropper, skipping sprites in lists, nested types, animation clips and events. Scenes are not rewritten. Prefabs with missing scripts and read-only objects are skipped and reported ([#1669](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1669)).
 - Fix sprite atlas generation, automatic settings and cache updates, and sprite and animation tools saving unrelated unsaved assets. Failed atlas saves are now reported, and the animation copier now includes unsaved edits to the source clip ([#1658](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1658)).
+- Fix folder usage counts growing on every editor load when an old `PersistentDirectorySettings` file could not be deleted. An old file that stays is now added once, and later loads add only its new uses ([#1670](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1670)).
 - Fix sets and dictionaries losing random generator keys with different cached draws, PCG streams or generator types ([#1616](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1616)).
 - Restore the `UnityHelpers.Compatibility.props` source import for projects that use enum flags, collection partitions and attributed properties ([#1610](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1610)).
 - Fix random generators and snapshots losing their position in XML saves with `DataContractSerializer`. Reading an old empty element now throws `SerializationException` ([#1605](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1605)).

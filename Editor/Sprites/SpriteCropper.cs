@@ -798,6 +798,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 this.LogWarn($"Reference replacement cancelled by user.");
             }
+            if (0 < result.SkippedScenes)
+            {
+                this.LogWarn(
+                    $"Scenes skipped: {result.SkippedScenes}. They can still use the original sprites, so check them before you delete anything."
+                );
+            }
+
             this.Log(
                 $"Reference replacement complete. Modified assets: {result.ModifiedAssets}. Matched references: {result.MatchedReferences}."
             );

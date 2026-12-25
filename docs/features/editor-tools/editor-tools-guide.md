@@ -224,8 +224,9 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
 - Only `Sprite Import Mode: Single` textures are cropped. Multi-sprite sheets are reported and
   skipped — run [Sprite Sheet Extractor](#sprite-sheet-extractor) first if you need them split.
 - There is no undo, so commit before you run it.
-- The collapsed **Danger Zone** at the bottom rewrites `.prefab`, `.unity`, `.asset`, `.mat`,
-  `.anim` and `.overrideController` files to point at the `Cropped_*` sprites. It makes you tick "I
+- The collapsed **Danger Zone** at the bottom rewrites `.prefab`, `.asset`, `.mat`, `.anim` and
+  `.overrideController` files to point at the `Cropped_*` sprites. Scenes are not rewritten; the
+  console says how many were skipped, so check them before you delete a source. It makes you tick "I
   understand the risks and want to proceed." first, and it is the one action here you cannot walk
   back without version control.
 
@@ -993,9 +994,26 @@ and an error for an invalid or timed-out regex. Folder paths accept forward or b
 
 `SpriteSheetReferenceReplacementAPI.Run` accepts an explicit map from source sprites to extracted
 sprites and explicit asset paths. It previews matching references by default; pass
-`applyChanges: true` to write them. The window uses this API after its Danger Zone confirmation.
-Unity records object changes for Undo, but saved asset edits should still be protected by version
-control.
+`applyChanges: true` to write them. Sprites in lists, nested types, animation clip keyframes and
+animation event parameters are included. A prefab variant or nested prefab that only inherits a
+sprite is left alone; pass the prefab that sets the sprite, and the others follow it. Scenes are not
+rewritten; `SkippedScenes` counts them. The other assets still finish when `Errors` reports one of
+these references, which stays as it was:
+
+- in a read-only file, or in an object marked as not editable
+- inherited by a variant or nested prefab from a prefab outside the run or the Assets folder
+- in a prefab with a missing script or a missing `[SerializeReference]` type
+- in a prefab that is open in Prefab Mode
+- in an animation clip with a missing keyframe or event reference
+- in other data that Unity cannot load, when the file is saved as text
+
+Changes start after the whole scan, so canceling it changes nothing.
+
+Only `.prefab`, `.asset`, `.mat`, `.anim` and `.overrideController` files are scanned. Other files
+that can refer to a sprite, such as `.controller`, `.playable` and `.spriteLib`, are not reported.
+
+The window uses this API after its Danger Zone confirmation. Unity records object changes for Undo,
+but saved asset edits should still be protected by version control.
 
 <!-- doc-sample: compiles-editor -->
 
@@ -2390,15 +2408,15 @@ Reimport and generated-file side effects are not a transaction and cannot be ful
 Most of these tools only change import settings, which Unity records as an undo step and which you
 can revert by reverting the `.meta` file. These are the ones that write real files:
 
-| Tool                                              | Effect                                                                         |
-| ------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [Image Blur Tool](#image-blur-tool)               | Writes new files; restores temporary source import-setting changes             |
-| [Sprite Cropper](#sprite-cropper)                 | Writes PNGs; overwrites sources when **Overwrite Originals** is on             |
-| [Texture Resizer](#texture-resizer)               | Overwrites source PNGs unless **Output Folder** is set                         |
-| [Sprite Sheet Extractor](#sprite-sheet-extractor) | Writes new PNGs; the Danger Zone rewrites referencing assets                   |
-| [Sprite Cropper](#sprite-cropper) Danger Zone     | Rewrites `.prefab`, `.unity`, `.asset`, `.mat`, `.anim`, `.overrideController` |
-| [Animation Copier](#animation-copier)             | Copies and (in Cleanup) deletes `.anim` assets                                 |
-| [Prefab Checker](#prefab-checker)                 | Read-only unless you enable auto-fix and click **Fix Missing Scripts**         |
+| Tool                                              | Effect                                                                 |
+| ------------------------------------------------- | ---------------------------------------------------------------------- |
+| [Image Blur Tool](#image-blur-tool)               | Writes new files; restores temporary source import-setting changes     |
+| [Sprite Cropper](#sprite-cropper)                 | Writes PNGs; overwrites sources when **Overwrite Originals** is on     |
+| [Texture Resizer](#texture-resizer)               | Overwrites source PNGs unless **Output Folder** is set                 |
+| [Sprite Sheet Extractor](#sprite-sheet-extractor) | Writes new PNGs; the Danger Zone rewrites referencing assets           |
+| [Sprite Cropper](#sprite-cropper) Danger Zone     | Rewrites `.prefab`, `.asset`, `.mat`, `.anim`, `.overrideController`   |
+| [Animation Copier](#animation-copier)             | Copies and (in Cleanup) deletes `.anim` assets                         |
+| [Prefab Checker](#prefab-checker)                 | Read-only unless you enable auto-fix and click **Fix Missing Scripts** |
 
 Everything else — [Texture Settings Applier](#texture-settings-applier),
 [Sprite Settings Applier](#sprite-settings-applier),
