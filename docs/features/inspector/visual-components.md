@@ -621,7 +621,8 @@ does not bind material or generate vertices. Set **Shape** in the Inspector or a
 ### EnhancedImage
 
 - **Don't mix with Image**: EnhancedImage replaces Unity's Image, don't use both
-- **Material cleanup** is automatic but test in edit mode transitions
+- **Material cleanup** is automatic once the image's GameObject has been active. Unity sends no
+  `OnDestroy` to an image that was never active, so call `ReleaseResources()` to free its material copy
 - **HDR requires post-processing**: Ensure Bloom is enabled in your camera's post-processing
 
 ---

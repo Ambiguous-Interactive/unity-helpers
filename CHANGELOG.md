@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix `AuthoredAssetYaml` field reads missing Unity keys that contain spaces, such as `near clip plane`, and reading text inside list block scalars and wrapped quoted values as fields ([#1614](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1614)).
 - Fix `AuthoredAssetYaml.EnumerateAuthoredAssets` repeating files, or running without end, when a linked folder leads back to one of its parents ([#1612](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1612)).
 - Fix `MonoScriptIndex` lookups throwing when they run off Unity's main thread. They now return `false` ([#1627](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1627)).
-- Fix `LayeredImage` leaving its composed textures in memory. Call its new `Dispose()` when you no longer need it. The Sprite Animation Editor now frees its previews ([guide](./docs/features/inspector/visual-components.md#releasing-an-image), [#1667](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1667)).
+- Fix `LayeredImage` leaving its composed textures in memory. Call its new `Dispose()` when you no longer need it. The Sprite Animation Editor now frees its previews, and `EnhancedImage.ReleaseResources()` frees the material of an image that was never active ([guide](./docs/features/inspector/visual-components.md#releasing-an-image), [#1667](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1667)).
 
 ### Changed
 

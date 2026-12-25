@@ -3,8 +3,10 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Visuals
 {
+    using System.Collections;
     using NUnit.Framework;
     using UnityEngine;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Visuals.UGUI;
@@ -1385,6 +1387,74 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
                 materialColor.Approximately(hdrColor),
                 $"Material color {materialColor} should match HdrColor {hdrColor}"
             );
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseResourcesFreesTheMaterialOfAnImageThatWasNeverActive()
+        {
+            Shader shader = Shader.Find("UI/Default");
+            Assert.IsTrue(shader != null, "Expected UI/Default shader to be available for tests.");
+            Material baseMaterial = Track(new Material(shader));
+            GameObject owner = Track(new GameObject("Inactive EnhancedImage Owner"));
+            owner.SetActive(false);
+            EnhancedImage image = owner.AddComponent<EnhancedImage>();
+            image.material = baseMaterial;
+            image.HdrColor = new Color(2f, 1f, 0.5f, 1f);
+            Material instance = Track(image._cachedMaterialInstance);
+            Assert.IsTrue(instance != null);
+
+            owner.Destroy();
+            yield return WaitUntilDestroyed(owner);
+            Assert.IsTrue(image == null);
+            Assert.IsTrue(instance != null, "Control: Unity sends no OnDestroy to this image.");
+
+            image.ReleaseResources();
+            image.ReleaseResources();
+            yield return WaitUntilDestroyed(instance);
+
+            Assert.IsTrue(instance == null);
+            Assert.IsTrue(baseMaterial != null);
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseResourcesShowsTheAssignedMaterialUntilTheNextRefresh()
+        {
+            EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
+            image.HdrColor = new Color(2f, 1f, 0.5f, 1f);
+            Material released = Track(image._cachedMaterialInstance);
+            Assert.AreSame(released, image.material);
+
+            image.ReleaseResources();
+
+            Assert.AreSame(baseMaterial, image.material);
+            yield return WaitUntilDestroyed(released);
+            Assert.IsTrue(released == null);
+            Assert.IsTrue(baseMaterial != null);
+
+            image.HdrColor = Color.green;
+
+            Material redrawn = Track(image._cachedMaterialInstance);
+            Assert.IsTrue(redrawn != null);
+            Assert.AreNotSame(baseMaterial, redrawn);
+            Assert.AreSame(redrawn, image.material);
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseResourcesKeepsAMaterialAssignedAfterTheLastRefresh()
+        {
+            EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
+            image.UpdateMaterialInstance();
+            Material released = Track(image._cachedMaterialInstance);
+            Material callerMaterial = Track(new Material(baseMaterial));
+            image.material = callerMaterial;
+
+            image.ReleaseResources();
+            image.ReleaseResources();
+            yield return WaitUntilDestroyed(released);
+
+            Assert.IsTrue(released == null);
+            Assert.IsTrue(callerMaterial != null);
+            Assert.AreSame(callerMaterial, image.material);
         }
 
         private EnhancedImage CreateEnhancedImage(out Material baseMaterial)

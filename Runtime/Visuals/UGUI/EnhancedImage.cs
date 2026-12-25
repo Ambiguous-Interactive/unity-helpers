@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
     using UnityEngine;
     using UnityEngine.Serialization;
     using UnityEngine.UI;
+    using WallstopStudios.UnityHelpers.Core.Helper;
 
     /// <summary>
     /// Extends Unity's <see cref="Image"/> with per-instance material instancing, HDR color support, and optional shape mask textures.
@@ -122,6 +123,31 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
         [SerializeField]
         [HideInInspector]
         internal Material _baseMaterial;
+
+        /// <summary>Destroys the material copy this image created. The next refresh creates a new one.</summary>
+        /// <remarks>
+        /// Call this for an image on a GameObject that was never active, where Unity does not send OnDestroy. It is safe
+        /// to repeat, and to call after the GameObject is destroyed. The image shows the material you assigned until its
+        /// next refresh.
+        /// </remarks>
+        public void ReleaseResources()
+        {
+            Material instance = _cachedMaterialInstance;
+            if (instance == null)
+            {
+                return;
+            }
+
+            Material baseMaterial = _baseMaterial;
+            _cachedMaterialInstance = null;
+            _baseMaterial = null;
+            if (this != null && ReferenceEquals(material, instance))
+            {
+                material = baseMaterial;
+            }
+
+            instance.SmartDestroy();
+        }
 
         /// <inheritdoc/>
         protected override void Start()
