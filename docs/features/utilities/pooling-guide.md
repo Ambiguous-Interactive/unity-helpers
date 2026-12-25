@@ -392,11 +392,14 @@ PoolPurgeSettings.PurgeOnSceneUnload = true;     // SceneManager.sceneUnloaded
 
 Every rental records the pool's concurrent-rental count so purging can size the pool from how it is
 actually used. Those samples go into a fixed ring of 66 time buckets, 64 of which cover `RollingWindowSeconds`
-and two of which are the margin that makes expiry late rather than early, allocated once when the
-pool is constructed: recording is O(1), never allocates, and costs the same
-2 KB whether a pool is rented twice or ten million times. Peak and average are exact over the
-samples still inside the window; a sample leaves the window up to two bucket durations late, never
-early, so a shorter `RollingWindowSeconds` also buys finer expiry.
+and two of which are the margin that makes expiry late rather than early. The first rent allocates
+the ring, so a pool nobody rents from does not pay for it. After that, recording is O(1), never
+allocates, and costs the same 2 KB whether a pool is rented twice or ten million times. To pay at a
+load screen instead, construct the pool with a `preWarmCount` above zero, or rent from it once and
+return the item.
+
+Peak and average are exact over the samples still inside the window; a sample leaves the window up to
+two bucket durations late, never early, so a shorter `RollingWindowSeconds` also buys finer expiry.
 
 ### Retention Model
 

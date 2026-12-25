@@ -324,6 +324,39 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
         }
 
         [Test]
+        public void OnlyTheFirstSampleAllocatesTheRing()
+        {
+            const int ringBytes = 66 * 32;
+            ThreadAllocationCounter.IgnoreWhenUnavailable();
+            RollingHighWaterMark hwm = new RollingHighWaterMark(10f);
+            float time = 1f;
+            float reported = 0f;
+            Action read = () =>
+            {
+                time += 100f;
+                reported += hwm.GetPeak(time) + hwm.GetAverage(time) + hwm.Peak + hwm.SampleCount;
+                hwm.Clear();
+                hwm.WindowSeconds = hwm.WindowSeconds == 10f ? 20f : 10f;
+                reported += hwm.GetPeak(time + 1f);
+            };
+
+            long readBytes = ThreadAllocationCounter.MinimumAllocatedBytes(read);
+            long before = ThreadAllocationCounter.Read();
+            hwm.Record(time, 7);
+            long firstBytes = ThreadAllocationCounter.Read() - before;
+            long laterBytes = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+                hwm.Record(time, 3)
+            );
+
+            Assert.AreEqual(0, readBytes);
+            Assert.AreEqual(0f, reported);
+            Assert.GreaterOrEqual(firstBytes, ringBytes);
+            Assert.AreEqual(0, laterBytes);
+            Assert.AreEqual(7, hwm.GetPeak(time));
+            Assert.AreEqual(1 + ThreadAllocationCounter.MinimumSampleCount, hwm.SampleCount);
+        }
+
+        [Test]
         public void RecordingDoesNotAllocateOnceConstructed()
         {
             AllocationProbe.IgnoreWhenUnmeasurable();
