@@ -26,6 +26,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
     {
         private const string Root = "Assets/Temp/TextureResizerWizardTests";
         private const string OutRoot = "Assets/Temp/TextureResizerWizardTests/Out";
+
+        // A 4x4 RGBA PNG with 16 bits per channel, which Unity's own PNG encoder does not write.
+        private const string SixteenBitPng =
+            "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEEAYAAAD5YUI9AAAAPUlEQVR42iXKQREAIAwDQTRgAQuxEAuxUAu4L3Tuk83j1tax0n2MCrpwbSkEOEuAP5g7ASrowh/kEqCCLnws3jnBEeuY1QAAAABJRU5ErkJggg==";
+
         private const string PackageTexturePath =
             "Packages/com.wallstop-studios.unity-helpers/docs/images/editor-tools/texture-resizer.png";
 
@@ -565,7 +570,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
-        public void ResizesInPlaceAndKeepsTheGammaOfTheFile()
+        public void SixteenBitPngIsOnlyResizedIntoAnOutputFolder()
+        {
+            string path = Path.Combine(Root, "deep.png").SanitizePath();
+            byte[] originalBytes = System.Convert.FromBase64String(SixteenBitPng);
+            File.WriteAllBytes(RelToFull(path), originalBytes);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            TrackAssetPath(path);
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Assert.IsTrue(imported != null);
+            Regex refused = new($"{Regex.Escape(path)}.*was not overwritten.*16 bits");
+
+            LogAssert.Expect(LogType.Error, refused);
+            Assert.IsFalse(DoubleSize(imported, null, true));
+            LogAssert.Expect(LogType.Error, refused);
+            Assert.IsFalse(DoubleSize(imported, null, false));
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(RelToFull(path)));
+
+            LogAssert.Expect(LogType.Warning, new Regex($"{Regex.Escape(path)}.*16 bits"));
+            Assert.IsTrue(DoubleSize(imported, OutRoot, false));
+            string output = Path.Combine(OutRoot, "deep.png").SanitizePath();
+            Assert.IsTrue(File.Exists(RelToFull(output)));
+            TrackAssetPath(output);
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(RelToFull(path)));
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ResizesInPlaceAndKeepsTheGammaOfTheFile(bool legacyDecoding)
         {
             const int HeaderEnd = 33;
             byte[] gamma =
@@ -587,7 +619,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 0x96,
                 0x5F,
             };
-            string path = Path.Combine(Root, "gamma.png").SanitizePath();
+            string path = Path.Combine(Root, $"gamma{legacyDecoding}.png").SanitizePath();
             Color32[] source = CreatePatternPng(path, 8, 8, 255);
             List<byte> withGamma = new(File.ReadAllBytes(RelToFull(path)));
             withGamma.InsertRange(HeaderEnd, gamma);
@@ -595,7 +627,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
 
             Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-            Assert.IsTrue(DoubleSize(imported, null, false));
+            bool previousDecoding = ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior;
+            try
+            {
+                ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior = legacyDecoding;
+                Assert.IsTrue(DoubleSize(imported, null, false));
+                Assert.AreEqual(
+                    legacyDecoding,
+                    ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior
+                );
+            }
+            finally
+            {
+                ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior = previousDecoding;
+            }
 
             byte[] resized = File.ReadAllBytes(RelToFull(path));
             CollectionAssert.AreEqual(

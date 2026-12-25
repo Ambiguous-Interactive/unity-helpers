@@ -27,8 +27,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// </summary>
         /// <remarks>
         /// Sizes and pixels come from the PNG files, so import size limits and compression do not reduce the
-        /// result. A dry run leaves textures, importers, and files unchanged. A real run writes PNG files,
-        /// which Unity Undo cannot fully reverse. A failed or canceled run may leave earlier textures resized.
+        /// result. A 16-bit PNG is not overwritten, because the result has 8 bits per channel. A dry run leaves
+        /// textures, importers, and files unchanged. A real run writes PNG files, which Unity Undo cannot fully
+        /// reverse. A failed or canceled run may leave earlier textures resized.
         /// </remarks>
         /// <param name="selectedTextures">Textures to resize directly.</param>
         /// <param name="sourceFolderAssetPaths">Asset folders to scan; null or empty entries are skipped.</param>
@@ -400,6 +401,40 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 continue;
                             }
 
+                            string finalAssetPath = assetPath;
+                            if (outputDirAssetPath != null)
+                            {
+                                string fileName = Path.GetFileName(assetPath);
+                                finalAssetPath = Path.Combine(outputDirAssetPath, fileName)
+                                    .SanitizePath();
+                            }
+
+                            if (
+                                SourceImageFile.HasSixteenBitChannels(
+                                    sourceBytes ?? SourceImageFile.ReadHeader(assetPath)
+                                )
+                            )
+                            {
+                                if (
+                                    string.Equals(
+                                        finalAssetPath,
+                                        assetPath,
+                                        StringComparison.OrdinalIgnoreCase
+                                    )
+                                )
+                                {
+                                    ++errors;
+                                    Debug.LogError(
+                                        $"'{assetPath}' was not overwritten: {SourceImageFile.SixteenBitLoss}. Use an output folder instead."
+                                    );
+                                    continue;
+                                }
+
+                                Debug.LogWarning(
+                                    $"'{assetPath}' is resized with less color depth: {SourceImageFile.SixteenBitLoss}."
+                                );
+                            }
+
                             if (dryRun)
                             {
                                 Debug.Log(
@@ -431,14 +466,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 ++errors;
                                 Debug.LogError($"Failed to encode resized texture {texture.name}.");
                                 continue;
-                            }
-
-                            string finalAssetPath = assetPath;
-                            if (outputDirAssetPath != null)
-                            {
-                                string fileName = Path.GetFileName(assetPath);
-                                finalAssetPath = Path.Combine(outputDirAssetPath, fileName)
-                                    .SanitizePath();
                             }
 
                             string fullDest = ToFullPath(finalAssetPath);

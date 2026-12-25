@@ -171,7 +171,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// </summary>
         /// <remarks>
         /// PNG and JPEG sources are cropped from the file, so import size limits and compression do not reduce
-        /// the result. Other formats are read through their importer, and are not overwritten when it loses data.
+        /// the result. Other formats are read through their importer. A source is not overwritten when its import
+        /// loses data, or when it can hold more than one 8-bit image: 16-bit PNG, PSD, GIF, TIFF and similar files.
         /// </remarks>
         public static CropResult Crop(string assetPath, CropOptions options)
         {
@@ -213,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
 
                 sourceWasReadable = sourceImporter.isReadable;
-                if (!sourceWasReadable)
+                if (!sourceWasReadable && !CanCropSourceFile(assetPath, sourceImporter))
                 {
                     sourceImporter.isReadable = true;
                     sourceImporter.SaveAndReimport();
@@ -539,6 +540,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 {
                     return new CropResult(CropStatus.SkippedNoChange, null, null);
                 }
+                if (options.OverwriteOriginals)
+                {
+                    string fileLoss = SourceImageFile.DescribeOverwriteLoss(assetPath, sourceBytes);
+                    if (fileLoss != null)
+                    {
+                        return new CropResult(
+                            CropStatus.FatalError,
+                            null,
+                            $"'{assetPath}' was not overwritten: {fileLoss}. Write a separate file instead."
+                        );
+                    }
+                }
+                else if (SourceImageFile.HasSixteenBitChannels(sourceBytes))
+                {
+                    warning =
+                        $"'{assetPath}' was cropped with less color depth: {SourceImageFile.SixteenBitLoss}.";
+                }
                 if (importLosesPixels)
                 {
                     const string LossyImport =
@@ -740,16 +758,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return DurableFile.TryWriteAllBytes(path, bytes, out error);
         }
 
-        private static bool CanCropSourceFile(string assetPath, TextureImporter importer)
+        /// <summary>Whether a sprite is cropped from its file, so its importer does not have to be readable.</summary>
+        internal static bool CanCropSourceFile(string assetPath, TextureImporter importer)
         {
             return SourceImageFile.CanDecode(assetPath)
-                && (
-                    importer.alphaSource == TextureImporterAlphaSource.FromInput
-                    || (
-                        importer.alphaSource == TextureImporterAlphaSource.None
-                        && !importer.DoesSourceTextureHaveAlpha()
-                    )
-                );
+                && SourceImageFile.ImportsSourceAlpha(importer);
         }
 
         private static string AppendWarning(string existing, string additional)

@@ -301,15 +301,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 return;
             }
 
-            if (!importer.isReadable)
+            bool wasReadable = importer.isReadable;
+            originalReadable.TryAdd(assetPath, wasReadable);
+            if (!wasReadable && !SpriteCropperAPI.CanCropSourceFile(assetPath, importer))
             {
-                originalReadable.TryAdd(assetPath, false);
                 importer.isReadable = true;
                 importer.SaveAndReimport();
-            }
-            else
-            {
-                originalReadable.TryAdd(assetPath, true);
             }
         }
 
@@ -439,6 +436,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
 
                     int totalSuccessfullyProcessed = 0;
+                    int totalFailed = 0;
 
                     if (!canceled)
                     {
@@ -467,7 +465,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 TextureImporter newImporter = ProcessSprite(
                                     file,
                                     out ProcessOutcome outcome,
-                                    originalReadable
+                                    originalReadable,
+                                    willRetry: true
                                 );
                                 switch (outcome)
                                 {
@@ -486,13 +485,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                         break;
                                     case ProcessOutcome.FatalError:
                                         // Log already handled inside ProcessSprite; skip
+                                        ++totalFailed;
                                         break;
                                 }
                             }
-                            foreach (TextureImporter newImporter in newImporters)
-                            {
-                                newImporter.SaveAndReimport();
-                            }
+                            SaveOutputs(newImporters, originalReadable);
                         }
                     }
 
@@ -506,51 +503,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 TextureImporter newImporter = ProcessSprite(
                                     file,
                                     out ProcessOutcome outcome,
-                                    originalReadable
+                                    originalReadable,
+                                    willRetry: false
                                 );
                                 if (outcome == ProcessOutcome.Success && newImporter != null)
                                 {
                                     ++totalSuccessfullyProcessed;
                                     newImporters.Add(newImporter);
                                 }
-                            }
-                            foreach (TextureImporter newImporter in newImporters)
-                            {
-                                newImporter.SaveAndReimport();
-                            }
-                        }
-                    }
-
-                    if (0 < originalReadable.Count && !_overwriteOriginals)
-                    {
-                        using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: true))
-                        {
-                            foreach ((string path, bool wasReadable) in originalReadable)
-                            {
-                                try
+                                else if (outcome != ProcessOutcome.SkippedNoChange)
                                 {
-                                    if (
-                                        AssetImporter.GetAtPath(path) is TextureImporter
-                                        {
-                                            textureType: TextureImporterType.Sprite
-                                        } srcImporter
-                                    )
-                                    {
-                                        if (srcImporter.isReadable != wasReadable)
-                                        {
-                                            srcImporter.isReadable = wasReadable;
-                                            srcImporter.SaveAndReimport();
-                                        }
-                                    }
-                                }
-                                catch (Exception e)
-                                {
-                                    this.LogError(
-                                        $"Failed to restore readability for '{path}'.",
-                                        e
-                                    );
+                                    ++totalFailed;
                                 }
                             }
+                            SaveOutputs(newImporters, originalReadable);
                         }
                     }
 
@@ -560,9 +526,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     }
                     else
                     {
-                        int skipped = _filesToProcess.Count - totalSuccessfullyProcessed;
+                        int skipped =
+                            _filesToProcess.Count - totalSuccessfullyProcessed - totalFailed;
                         this.Log(
-                            $"{totalSuccessfullyProcessed} sprites processed successfully. Skipped: {skipped}"
+                            $"{totalSuccessfullyProcessed} sprites processed successfully. Skipped: {skipped}. Failed: {totalFailed}"
                         );
                     }
                 }
@@ -575,7 +542,64 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
                 finally
                 {
-                    Utils.EditorUi.ClearProgress();
+                    try
+                    {
+                        RestoreReadability(originalReadable);
+                    }
+                    finally
+                    {
+                        Utils.EditorUi.ClearProgress();
+                    }
+                }
+            }
+        }
+
+        // An overwritten source got its own readability, so it needs no restore once its settings are saved.
+        private void SaveOutputs(
+            List<TextureImporter> outputs,
+            Dictionary<string, bool> originalReadable
+        )
+        {
+            foreach (TextureImporter output in outputs)
+            {
+                output.SaveAndReimport();
+                if (_overwriteOriginals)
+                {
+                    originalReadable.Remove(output.assetPath);
+                }
+            }
+        }
+
+        private void RestoreReadability(Dictionary<string, bool> originalReadable)
+        {
+            if (originalReadable.Count == 0)
+            {
+                return;
+            }
+
+            using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: true))
+            {
+                foreach ((string path, bool wasReadable) in originalReadable)
+                {
+                    try
+                    {
+                        if (
+                            AssetImporter.GetAtPath(path)
+                                is TextureImporter
+                                {
+                                    textureType: TextureImporterType.Sprite
+                                } importer
+                            && importer.isReadable != wasReadable
+                        )
+                        {
+                            importer.isReadable = wasReadable;
+                            importer.SaveAndReimport();
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        this.LogError($"Failed to restore readability for '{path}'.", e);
+                    }
                 }
             }
         }
@@ -813,7 +837,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         private TextureImporter ProcessSprite(
             string assetPath,
             out ProcessOutcome outcome,
-            Dictionary<string, bool> originalReadable
+            Dictionary<string, bool> originalReadable,
+            bool willRetry
         )
         {
             string outputFolder = null;
@@ -852,7 +877,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
             if (!string.IsNullOrWhiteSpace(result.Error))
             {
-                this.LogWarn($"{result.Error}");
+                if (willRetry && result.Status == SpriteCropperAPI.CropStatus.RetryableError)
+                {
+                    this.LogWarn($"{result.Error}");
+                }
+                else
+                {
+                    this.LogError($"{result.Error}");
+                }
             }
             outcome = (ProcessOutcome)result.Status;
             return result.OutputImporter;

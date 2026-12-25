@@ -184,7 +184,8 @@ output beyond the source import size limit, the output limit grows to fit the ne
 that is already larger than its limit keeps that limit.
 
 PNG and JPEG sources are cropped from the file itself, and padding counts file pixels. A sprite that
-imports at a smaller **Max Size** or compressed therefore keeps its full resolution and exact colors.
+imports at a smaller **Max Size** or compressed therefore keeps its full resolution. The result has 8
+bits per channel, and a color profile in the file is not copied to it.
 Large sprites scan alpha in parallel to keep batch cropping responsive.
 
 1. Drop `Assets/Sprites/Characters` into **Input directories**.
@@ -229,6 +230,11 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
   are read through their importer. **Overwrite Originals** leaves such a file alone and reports an error
   when the import shrinks it, compresses it or replaces its alpha. A separate `Cropped_*` file is still
   written, with a warning.
+- **Overwrite Originals** never replaces a PSD, GIF or TIFF file, because a PNG cannot keep its layers
+  or frames, or a 16-bit PNG, because the result has 8 bits per channel. Turn the setting off to write a
+  separate file.
+- A sprite that is refused or cannot be read is logged as an error and counted as failed, not skipped.
+  Its file and import settings stay as they were.
 - Only `Sprite Import Mode: Single` textures are cropped. Multi-sprite sheets are reported and
   skipped — run [Sprite Sheet Extractor](#sprite-sheet-extractor) first if you need them split.
 - There is no undo, so commit before you run it.
@@ -597,6 +603,9 @@ textures resized.
 - Sizes and pixels come from the PNG file, not from the imported texture. A smaller **Max Size**,
   compression, or a **Texture Type** that converts pixels does not reduce the result. Import settings
   stay as they are, so raise **Max Size** yourself if the larger file should also import larger.
+- The result has 8 bits per channel, and a color profile in the file is not copied to it. A 16-bit PNG is
+  therefore not overwritten and reported as an error; with an **Output Folder** it is resized with a
+  warning.
 - With **Output Folder** empty this **overwrites the originals in place** and there is no undo. Set
   **Output Folder** to write copies instead.
 - Invalid sizing settings and output-name collisions are rejected before any source, importer, or

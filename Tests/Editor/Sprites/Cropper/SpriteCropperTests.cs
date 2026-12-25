@@ -6,9 +6,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
 #if UNITY_EDITOR
     using System.Collections.Generic;
     using System.IO;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.AssetProcessors;
     using WallstopStudios.UnityHelpers.Editor.Sprites;
@@ -23,6 +25,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
     {
         private const string Root = "Assets/Temp/SpriteCropperTests";
 
+        // A 4x4 RGBA PNG with 16 bits per channel, which Unity's own PNG encoder does not write.
+        private const string SixteenBitPng =
+            "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAEEAYAAAD5YUI9AAAAPUlEQVR42iXKQREAIAwDQTRgAQuxEAuxUAu4L3Tuk83j1tax0n2MCrpwbSkEOEuAP5g7ASrowh/kEqCCLnws3jnBEeuY1QAAAABJRU5ErkJggg==";
+
         private static string RelToFull(string rel)
         {
             return Path.Combine(
@@ -33,6 +39,46 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                     rel
                 )
                 .SanitizePath();
+        }
+
+        // A flat RGB document: a header, three empty sections and uncompressed channels.
+        private static byte[] CreatePsd(int size)
+        {
+            const int HeaderLength = 26;
+            const int EmptySectionsLength = 14;
+            const int Channels = 3;
+            byte[] psd = new byte[HeaderLength + EmptySectionsLength + (Channels * size * size)];
+            psd[0] = (byte)'8';
+            psd[1] = (byte)'B';
+            psd[2] = (byte)'P';
+            psd[3] = (byte)'S';
+            psd[5] = 1;
+            psd[13] = Channels;
+            psd[17] = (byte)size;
+            psd[21] = (byte)size;
+            psd[23] = 8;
+            psd[25] = 3;
+            int length = psd.Length;
+            for (int i = HeaderLength + EmptySectionsLength; i < length; ++i)
+            {
+                psd[i] = (byte)i;
+            }
+            return psd;
+        }
+
+        private static TextureImporter ImportAsSprite(
+            string path,
+            TextureImporterCompression compression
+        )
+        {
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.textureCompression = compression;
+            importer.isReadable = false;
+            importer.SaveAndReimport();
+            return importer;
         }
 
         [SetUp]
@@ -336,6 +382,146 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void RefusedOverwriteLeavesTheFileAndItsImporterAlone(
+            [Values("layers.psd", "deep.png", "lossy.tga")] string name,
+            [Values] bool fromWindow
+        )
+        {
+            string path = $"{Root}/{(fromWindow ? "window" : "api")}-{name}";
+            WriteRefusedFile(path);
+            byte[] originalBytes = File.ReadAllBytes(RelToFull(path));
+            string originalMeta = File.ReadAllText(RelToFull(path) + ".meta");
+
+            if (fromWindow)
+            {
+                SpriteCropper window = Track(ScriptableObject.CreateInstance<SpriteCropper>());
+                window._overwriteOriginals = true;
+                window._filesToProcess = new List<string> { path };
+                LogAssert.Expect(
+                    LogType.Error,
+                    new Regex($"{Regex.Escape(path)}.*was not overwritten")
+                );
+                LogAssert.Expect(
+                    LogType.Log,
+                    new Regex(@"\b0 sprites processed successfully\. Skipped: 0\. Failed: 1\b")
+                );
+                window.ProcessFoundSprites();
+            }
+            else
+            {
+                SpriteCropperAPI.CropResult result = SpriteCropperAPI.Crop(
+                    path,
+                    new SpriteCropperAPI.CropOptions { OverwriteOriginals = true }
+                );
+                Assert.That(result.Status, Is.EqualTo(SpriteCropperAPI.CropStatus.FatalError));
+                Assert.That(result.Error, Does.Contain(path).And.Contain("was not overwritten"));
+            }
+
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(RelToFull(path)));
+            Assert.That(File.ReadAllText(RelToFull(path) + ".meta"), Is.EqualTo(originalMeta));
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            Assert.IsFalse(importer.isReadable);
+        }
+
+        [Test]
+        public void WindowRestoresReadabilityOfAFileItSkipsInOverwriteMode()
+        {
+            string path = $"{Root}/tight.tga";
+            _ = WritePattern(path, 16, 0, true);
+            ImportAsSprite(path, TextureImporterCompression.Uncompressed);
+            SpriteCropper window = Track(ScriptableObject.CreateInstance<SpriteCropper>());
+            window._overwriteOriginals = true;
+            window._onlyNecessary = true;
+            window._filesToProcess = new List<string> { path };
+            LogAssert.Expect(
+                LogType.Log,
+                new Regex(@"\b0 sprites processed successfully\. Skipped: 1\. Failed: 0\b")
+            );
+
+            window.ProcessFoundSprites();
+
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            Assert.IsFalse(importer.isReadable);
+        }
+
+        [Test]
+        public void FailedDecodeLeavesTheFileAndItsImporterAlone()
+        {
+            string path = $"{Root}/damaged.png";
+            _ = WritePattern(path, 16, 4, false);
+            ImportAsSprite(path, TextureImporterCompression.Uncompressed);
+            byte[] validBytes = File.ReadAllBytes(RelToFull(path));
+            string originalMeta = File.ReadAllText(RelToFull(path) + ".meta");
+            byte[] damagedBytes = { 1, 2, 3 };
+            File.WriteAllBytes(RelToFull(path), damagedBytes);
+            try
+            {
+                SpriteCropperAPI.CropResult result = SpriteCropperAPI.Crop(
+                    path,
+                    new SpriteCropperAPI.CropOptions { OverwriteOriginals = true }
+                );
+
+                Assert.That(result.Status, Is.EqualTo(SpriteCropperAPI.CropStatus.RetryableError));
+                Assert.That(result.Error, Does.Contain(path));
+                CollectionAssert.AreEqual(damagedBytes, File.ReadAllBytes(RelToFull(path)));
+                Assert.That(File.ReadAllText(RelToFull(path) + ".meta"), Is.EqualTo(originalMeta));
+            }
+            finally
+            {
+                // A later refresh would log an import error for the damaged file.
+                File.WriteAllBytes(RelToFull(path), validBytes);
+            }
+        }
+
+        [Test]
+        public void SixteenBitPngIsCroppedToASeparateFileWithAWarning()
+        {
+            string path = $"{Root}/separate-deep.png";
+            WriteRefusedFile(path);
+            byte[] originalBytes = File.ReadAllBytes(RelToFull(path));
+
+            SpriteCropperAPI.CropResult result = SpriteCropperAPI.Crop(
+                path,
+                new SpriteCropperAPI.CropOptions()
+            );
+
+            Assert.That(
+                result.Status,
+                Is.EqualTo(SpriteCropperAPI.CropStatus.Success),
+                result.Error
+            );
+            TrackAssetPath(result.OutputPath);
+            Assert.That(result.Warning, Does.Contain("16 bits"));
+            CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(RelToFull(path)));
+        }
+
+        [Test]
+        public void OpaqueFileWithoutAlphaSourceIsImportedWithoutLoss()
+        {
+            string path = $"{Root}/opaque.tga";
+            EnsureFolder(Root);
+            Texture2D opaque = Track(new Texture2D(16, 16, TextureFormat.RGB24, false));
+            File.WriteAllBytes(RelToFull(path), opaque.EncodeToTGA());
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            TrackAssetPath(path);
+            TextureImporter importer = ImportAsSprite(
+                path,
+                TextureImporterCompression.Uncompressed
+            );
+            importer.alphaSource = TextureImporterAlphaSource.None;
+            importer.SaveAndReimport();
+
+            Assert.IsTrue(
+                SourceImageFile.IsImportedWithoutLoss(
+                    importer,
+                    AssetDatabase.LoadAssetAtPath<Texture2D>(path)
+                )
+            );
+        }
+
+        [Test]
         public void WritesToOutputDirectoryWhenNotOverwriting()
         {
             string inputDirectory = Path.Combine(
@@ -406,6 +592,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.That(overwriteReplacement.ModifiedAssets, Is.Zero);
             Assert.That(overwriteReplacement.MatchedReferences, Is.Zero);
             Assert.That(overwriteReplacement.Errors, Has.Count.EqualTo(1));
+        }
+
+        private void WriteRefusedFile(string path)
+        {
+            const int Size = 16;
+            EnsureFolder(Root);
+            TextureImporterCompression compression = TextureImporterCompression.Uncompressed;
+            switch (Path.GetExtension(path))
+            {
+                case ".tga":
+                    _ = WritePattern(path, Size, 4, true);
+                    compression = TextureImporterCompression.Compressed;
+                    break;
+                case ".psd":
+                    File.WriteAllBytes(RelToFull(path), CreatePsd(Size));
+                    break;
+                default:
+                    File.WriteAllBytes(
+                        RelToFull(path),
+                        System.Convert.FromBase64String(SixteenBitPng)
+                    );
+                    break;
+            }
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            TrackAssetPath(path);
+            _ = ImportAsSprite(path, compression);
         }
 
         private Color32[] WritePattern(string relPath, int size, int margin, bool targa)

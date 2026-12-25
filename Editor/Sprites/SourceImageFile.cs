@@ -15,6 +15,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     /// </summary>
     internal static class SourceImageFile
     {
+        internal const string SixteenBitLoss =
+            "the file stores 16 bits per channel, and the result has 8";
+
+        private const int PngBitDepthOffset = 24;
         private const int PngSignatureLength = 8;
         private const int PngChunkOverhead = 12;
         private const int PngHeaderEnd = PngSignatureLength + PngChunkOverhead + 13;
@@ -32,6 +36,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         };
 
         private static readonly string[] DecodableExtensions = { ".png", ".jpg", ".jpeg" };
+
+        // Files of these types hold one image with at most 8 bits per channel, except for some PNG files.
+        private static readonly string[] ReplaceableExtensions =
+        {
+            ".png",
+            ".jpg",
+            ".jpeg",
+            ".tga",
+            ".bmp",
+        };
 
         /// <summary>Whether Unity can decode this kind of file without its importer.</summary>
         internal static bool CanDecode(string assetPath)
@@ -52,7 +66,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             {
                 byte[] bytes = File.ReadAllBytes(ToPhysicalPath(assetPath));
                 decoded = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (ImageConversion.LoadImage(decoded, bytes, false))
+                bool loaded;
+                bool legacyGamma = ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior;
+                ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior = false;
+                try
+                {
+                    loaded = ImageConversion.LoadImage(decoded, bytes, false);
+                }
+                finally
+                {
+                    ImageConversion.EnableLegacyPngGammaRuntimeLoadBehavior = legacyGamma;
+                }
+                if (loaded)
                 {
                     texture = decoded;
                     encoded = bytes;
@@ -76,11 +101,55 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             return false;
         }
 
+        /// <summary>Whether the importer uses the alpha in the file, or the file has none to ignore.</summary>
+        internal static bool ImportsSourceAlpha(TextureImporter importer)
+        {
+            return importer.alphaSource == TextureImporterAlphaSource.FromInput
+                || (
+                    importer.alphaSource == TextureImporterAlphaSource.None
+                    && !importer.DoesSourceTextureHaveAlpha()
+                );
+        }
+
+        /// <summary>Explains what is lost when an 8-bit PNG of one image replaces a file, or returns null.</summary>
+        internal static string DescribeOverwriteLoss(string assetPath, byte[] encoded)
+        {
+            if (!SpriteFileExtensions.HasAny(assetPath, ReplaceableExtensions))
+            {
+                return $"a {Path.GetExtension(assetPath)} file can hold layers, frames or color data that a PNG cannot keep";
+            }
+            return HasSixteenBitChannels(encoded) ? SixteenBitLoss : null;
+        }
+
+        /// <summary>Whether a PNG stores more than Unity's 8-bit PNG encoder can write back.</summary>
+        internal static bool HasSixteenBitChannels(byte[] encoded)
+        {
+            return HasPngHeader(encoded) && encoded[PngBitDepthOffset] == 16;
+        }
+
+        /// <summary>Reads only the start of an image file, enough for <see cref="HasSixteenBitChannels"/>.</summary>
+        internal static byte[] ReadHeader(string assetPath)
+        {
+            byte[] header = new byte[PngHeaderEnd];
+            using FileStream stream = File.OpenRead(ToPhysicalPath(assetPath));
+            int offset = 0;
+            while (offset < PngHeaderEnd)
+            {
+                int read = stream.Read(header, offset, PngHeaderEnd - offset);
+                if (read <= 0)
+                {
+                    break;
+                }
+                offset += read;
+            }
+            return header;
+        }
+
         /// <summary>Whether an imported texture still holds every pixel and channel of its source file.</summary>
         internal static bool IsImportedWithoutLoss(TextureImporter importer, Texture2D imported)
         {
             importer.GetSourceTextureWidthAndHeight(out int width, out int height);
-            return importer.alphaSource == TextureImporterAlphaSource.FromInput
+            return ImportsSourceAlpha(importer)
                 && imported.width == width
                 && imported.height == height
                 && imported.format
