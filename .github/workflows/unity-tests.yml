@@ -160,6 +160,9 @@ jobs:
       - name: Checkout
         id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
           persist-credentials: false
 
@@ -325,6 +328,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -696,6 +702,8 @@ jobs:
         id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
           GIT_CONFIG_GLOBAL: ${{ runner.temp }}/uh-gitconfig
         with:
           persist-credentials: false
@@ -1949,6 +1957,8 @@ jobs:
         id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
           GIT_CONFIG_GLOBAL: ${{ runner.temp }}/uh-gitconfig
         with:
           persist-credentials: false
@@ -2529,6 +2539,8 @@ jobs:
         id: checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         env:
+          GIT_HTTP_LOW_SPEED_LIMIT: "1000"
+          GIT_HTTP_LOW_SPEED_TIME: "30"
           GIT_CONFIG_GLOBAL: ${{ runner.temp }}/uh-gitconfig
         with:
           persist-credentials: false
