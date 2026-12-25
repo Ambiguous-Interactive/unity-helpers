@@ -139,9 +139,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <remarks>
         /// This is a no-op while sampling is not running. The first call after
         /// <see cref="Start"/> only sets the wall-clock baseline, so every wall sample is the time
-        /// between two successive calls. Profiler counters lag four frames, so the first four
-        /// samples read no counter series and the first counter values would belong to frames
-        /// before the window.
+        /// between two successive calls. Unity documents a delay of four frames for these counters,
+        /// so the first four samples read no counter series and the first counter values would
+        /// belong to frames before the window.
         /// </remarks>
         public void Sample()
         {
@@ -152,7 +152,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <param name="sample">The interval since the previous call, or <see langword="default"/> when sampling is not running.</param>
         /// <returns><see langword="true"/> while sampling is running, also after the report's storage is full.</returns>
         /// <remarks>
-        /// Call this once per frame in place of <see cref="Sample"/>. The first interval of a window
+        /// Call this once per frame, as early in the frame as possible, in place of
+        /// <see cref="Sample"/>. The first interval of a window
         /// starts at <see cref="Start"/>; the report leaves it out, as it does for
         /// <see cref="Sample"/>. Both calls end the current interval, so a window can mix them.
         /// </remarks>

@@ -8,8 +8,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
     /// <summary>One interval read by <see cref="FrameBenchmark.TrySample"/>, with the delayed profiler counters that arrived in it.</summary>
     /// <remarks>
-    /// The counters describe the earlier interval <see cref="CounterIndex"/>, not this one. A
-    /// counter is <see langword="null"/> when Unity supplied no new positive value for it.
+    /// The counters describe the frame in which the earlier interval <see cref="CounterIndex"/>
+    /// started, not this one. A counter is <see langword="null"/> when Unity supplied no new
+    /// positive value for it, or when the value was collected before the window.
     /// </remarks>
     public readonly struct FrameBenchmarkSample : IEquatable<FrameBenchmarkSample>
     {
@@ -39,19 +40,24 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Gets the length of this interval in seconds.</summary>
         public double Seconds => StopwatchTimestamp.ToSeconds(EndTimestamp - StartTimestamp);
 
-        /// <summary>Gets the index of the interval the counters belong to, or <see langword="null"/> while they would belong to a frame before the window.</summary>
+        /// <summary>Gets the index of the interval that started in the frame the counters measure, or <see langword="null"/> for the first four intervals; work in that frame before the call is in the previous interval's <see cref="Seconds"/>.</summary>
+        /// <remarks>
+        /// Unity measures a frame from its start, but an interval runs from one call to the next.
+        /// Call <see cref="FrameBenchmark.TrySample"/> as early in the frame as possible, so that
+        /// little work, such as <c>FixedUpdate</c>, comes before it.
+        /// </remarks>
         public long? CounterIndex =>
             FrameBenchmark.CounterDelayFrames <= Index
                 ? Index - FrameBenchmark.CounterDelayFrames
                 : (long?)null;
 
-        /// <summary>Gets the main thread time of interval <see cref="CounterIndex"/> in seconds, or <see langword="null"/> when there is no new value.</summary>
+        /// <summary>Gets the main thread time in seconds of the frame in which interval <see cref="CounterIndex"/> started, or <see langword="null"/> when there is no new value from the window.</summary>
         public double? MainThreadSeconds { get; }
 
-        /// <summary>Gets the render thread time of interval <see cref="CounterIndex"/> in seconds, or <see langword="null"/> when there is no new value.</summary>
+        /// <summary>Gets the render thread time in seconds of the frame in which interval <see cref="CounterIndex"/> started, or <see langword="null"/> when there is no new value from the window.</summary>
         public double? RenderThreadSeconds { get; }
 
-        /// <summary>Gets the GPU time of interval <see cref="CounterIndex"/> in seconds, or <see langword="null"/> when there is no new value.</summary>
+        /// <summary>Gets the GPU time in seconds of the frame in which interval <see cref="CounterIndex"/> started, or <see langword="null"/> when there is no new value from the window.</summary>
         public double? GpuSeconds { get; }
 
         internal FrameBenchmarkSample(
