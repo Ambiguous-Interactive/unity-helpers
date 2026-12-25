@@ -27,7 +27,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
         private const string EveryScript = "t:MonoScript";
 
         // Other threads may read cached results while the main thread fills or clears them.
-        private static readonly ConcurrentDictionary<Type, string> TypeToGuid = new();
+        internal static readonly ConcurrentDictionary<Type, string> TypeToGuid = new();
         private static readonly ConcurrentDictionary<string, Type> GuidToType = new();
         private static volatile bool _fullIndexBuilt;
 
@@ -224,17 +224,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
             _fullIndexBuilt = true;
         }
 
-        private static void Remember<TKey, TValue>(
-            ConcurrentDictionary<TKey, TValue> cache,
-            TKey key,
-            TValue value
-        )
-        {
-            // concurrent-overwrite: a script that was found replaces an earlier "not found".
-            cache[key] = value;
-        }
-
-        private static void CacheScriptsNamedAfter(
+        internal static void CacheScriptsNamedAfter(
             IReadOnlyCollection<Type> types,
             IReadOnlyList<string> searchFolders
         )
@@ -308,6 +298,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation
                     pendingNames[boundName] = count - 1;
                 }
             }
+        }
+
+        private static void Remember<TKey, TValue>(
+            ConcurrentDictionary<TKey, TValue> cache,
+            TKey key,
+            TValue value
+        )
+        {
+            // concurrent-overwrite: a script that was found replaces an earlier "not found".
+            cache[key] = value;
         }
 
         private static string[] FindScriptsUnder(IReadOnlyList<string> searchFolders)

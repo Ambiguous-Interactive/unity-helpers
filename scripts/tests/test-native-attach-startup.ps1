@@ -111,9 +111,12 @@ try {
                 try { $null = Invoke-NativeAttachCapture -CaptureScript $source -EditorPath (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-File', $program, $script:boundarySignal, $emit) -DebuggerPath 'protocol output stand-in' -PrivateDirectory $private -ArtifactsPath $casePath -Seconds $seconds -Record $record -AfterStartup:(-not $shutdown) -AfterShutdown:$shutdown }
                 catch { $errorText = $_.Exception.Message }
                 # Retry only a worker that was still starting and then stopped cleanly when asked. A worker that failed, before or during cleanup, is a result.
+                # So is a target that was launched and never confirmed to have exited.
                 $attach = $record.Cases[0].Attach
+                $target = $record.Cases[0].TargetProcess
                 if ($errorText -cne 'Direct worker exited or timed out before its identity receipt.' -or -not $attach.CleanupRequested -or
-                    $attach.WorkerState -cne 'Completed' -or @($attach.WorkerErrors).Count -ne 0) { break }
+                    $attach.WorkerState -cne 'Completed' -or @($attach.WorkerErrors).Count -ne 0 -or
+                    ($null -ne $target['Pid'] -and -not $target['Reaped'])) { break }
                 Write-Host "Worker for $scenario was not ready within $seconds seconds."
             }
             $case = $record.Cases[0]

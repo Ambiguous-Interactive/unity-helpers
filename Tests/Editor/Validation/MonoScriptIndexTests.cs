@@ -182,7 +182,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
 
         /// <remarks>
         /// Unity refuses asset database searches off the main thread, so a lookup that finds a script
-        /// there made none. The cold lookup is the control that proves the refusal.
+        /// there made none. The public lookup hides the refusal, so the search step and the remembered
+        /// "not found" are also checked directly. The cold lookup is the control that proves the refusal.
         /// </remarks>
         [Test]
         public void ARepeatedBatchDoesNotQueryTheAssetDatabase()
@@ -200,10 +201,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
 
             Assert.That(LookUpOffTheMainThread(types, warm), Is.False);
             CollectionAssert.AreEquivalent(expected, warm);
+            Assert.That(SearchOffTheMainThread(types), Is.Null);
+            Assert.That(
+                MonoScriptIndex.TypeToGuid.TryGetValue(typeof(NotAScriptType), out string missing),
+                Is.True
+            );
+            Assert.That(missing, Is.Null);
 
             MonoScriptIndex.ClearCaches();
             Assert.That(LookUpOffTheMainThread(types, warm), Is.False);
             Assert.That(warm, Is.Empty);
+            Assert.That(SearchOffTheMainThread(types), Is.Not.Null);
         }
 
         [Test]
@@ -309,6 +317,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             );
             Assert.That(exception, Is.Null);
             return complete;
+        }
+
+        private Exception SearchOffTheMainThread(Type[] types)
+        {
+            string[] folders = { _validationFolder };
+            return RunOffTheMainThread(() =>
+                MonoScriptIndex.CacheScriptsNamedAfter(types, folders)
+            );
         }
 
         private sealed class NotAScriptType { }
