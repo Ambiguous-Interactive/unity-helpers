@@ -11,6 +11,8 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
     using System.Reflection;
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Editor.Core.Helper;
 
     /// <summary>
     /// Provides shared condition evaluation logic for WShowIf attribute drawers.
@@ -31,7 +33,11 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
             | BindingFlags.NonPublic
             | BindingFlags.FlattenHierarchy;
 
+        private const int MaxConditionsCacheSize = 2000;
+
         private static readonly Dictionary<Type, MethodInfo> CompareToMethodCache = new();
+
+        private static readonly Dictionary<MemberInfo, WShowIfAttribute[]> ConditionsCache = new();
 
         /// <summary>
         /// Tries to evaluate the condition and determine whether the property should be shown.
@@ -552,6 +558,43 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Gets every <see cref="WShowIfAttribute"/> on a member, all of which must hold for it to show.
+        /// </summary>
+        /// <param name="member">The member that the inspector draws.</param>
+        /// <returns>The shared, cached conditions; empty when there are none.</returns>
+        internal static WShowIfAttribute[] GetConditions(MemberInfo member)
+        {
+            if (member == null)
+            {
+                return Array.Empty<WShowIfAttribute>();
+            }
+
+            if (
+                !EditorCacheHelper.TryGetFromBoundedLRUCache(
+                    ConditionsCache,
+                    member,
+                    out WShowIfAttribute[] conditions
+                )
+            )
+            {
+                conditions = member.GetAllAttributesSafe<WShowIfAttribute>();
+                EditorCacheHelper.AddToBoundedCache(
+                    ConditionsCache,
+                    member,
+                    conditions,
+                    MaxConditionsCacheSize
+                );
+            }
+
+            return conditions;
+        }
+
+        internal static void ClearCache()
+        {
+            ConditionsCache.Clear();
         }
 
         /// <summary>

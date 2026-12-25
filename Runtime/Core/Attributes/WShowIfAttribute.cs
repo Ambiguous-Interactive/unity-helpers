@@ -81,8 +81,8 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     /// optionally pass explicit expected values for equality checks.
     /// </para>
     /// <para>
-    /// When multiple conditions are required, stack the attribute instance per rule or combine it with other inspector helpers such as
-    /// <see cref="WGroupAttribute"/> to keep complex editors manageable.
+    /// Stack several attributes on one field to require all of them: the field shows only when every condition holds. For an
+    /// "any of" rule, point one attribute at a property that combines the conditions.
     /// </para>
     /// </remarks>
     /// <example>
@@ -115,7 +115,7 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     // Explicit targets prevent Unity-version drift and include serialized properties.
     [AttributeUsage(
         AttributeTargets.Field | AttributeTargets.Property,
-        AllowMultiple = false,
+        AllowMultiple = true,
         Inherited = true
     )]
     public sealed class WShowIfAttribute : PropertyAttribute

@@ -1361,6 +1361,60 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.CustomDrawers
             );
         }
 
+        [Test]
+        public void StackedConditionsMustAllHold([Values] bool first, [Values] bool second)
+        {
+            OdinShowIfStackedTarget target = CreateScriptableObject<OdinShowIfStackedTarget>();
+            target.first = first;
+            target.second = second;
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(OdinShowIfStackedTarget),
+                "parent." + nameof(OdinShowIfStackedTarget.dependentField)
+            );
+
+            Assert.That(conditions.Length, Is.EqualTo(2));
+            foreach (WShowIfAttribute own in conditions)
+            {
+                Assert.That(
+                    WShowIfOdinDrawer.ShouldShow(target, own, conditions),
+                    Is.EqualTo(first && second)
+                );
+            }
+        }
+
+        [Test]
+        public void ConditionsOnAPrivateFieldOfABaseClassAreFound([Values] bool second)
+        {
+            OdinShowIfPrivateBaseTarget target =
+                CreateScriptableObject<OdinShowIfPrivateBaseTarget>();
+            target.first = true;
+            target.second = second;
+
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(OdinShowIfPrivateBaseTarget),
+                OdinShowIfPrivateBase.HiddenField
+            );
+
+            Assert.That(conditions.Length, Is.EqualTo(2));
+            Assert.That(
+                WShowIfOdinDrawer.ShouldShow(target, conditions[0], conditions),
+                Is.EqualTo(second)
+            );
+        }
+
+        [Test]
+        public void ASingleConditionUsesTheAttributeOfTheDrawer([Values] bool condition)
+        {
+            OdinShowIfBoolTarget target = CreateScriptableObject<OdinShowIfBoolTarget>();
+            target.boolCondition = condition;
+            WShowIfAttribute own = new(nameof(OdinShowIfBoolTarget.boolCondition));
+
+            Assert.That(
+                WShowIfOdinDrawer.ShouldShow(target, own, Array.Empty<WShowIfAttribute>()),
+                Is.EqualTo(condition)
+            );
+        }
+
         private (bool success, bool shouldShow) EvaluateCondition(
             ScriptableObject target,
             string conditionField,

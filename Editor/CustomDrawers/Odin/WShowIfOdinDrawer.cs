@@ -26,6 +26,8 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
     {
         private static readonly Dictionary<(Type, string), MemberInfo> MemberCache = new();
 
+        private WShowIfAttribute[] _conditions;
+
         /// <summary>
         /// Clears all cached state. Called during domain reload via
         /// <see cref="Internal.EditorCacheManager.ClearAllCaches"/>.
@@ -57,6 +59,56 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             }
 
             return GetMemberValue(memberInfo, parent);
+        }
+
+        /// <summary>
+        /// Gets every condition on the member that an Odin property path ends in.
+        /// </summary>
+        internal static WShowIfAttribute[] GetConditions(Type parentType, string propertyPath)
+        {
+            if (parentType == null || string.IsNullOrWhiteSpace(propertyPath))
+            {
+                return Array.Empty<WShowIfAttribute>();
+            }
+
+            string memberName = propertyPath.Substring(propertyPath.LastIndexOf('.') + 1);
+            return ShowIfConditionEvaluator.GetConditions(ResolveMember(parentType, memberName));
+        }
+
+        /// <summary>
+        /// Whether the property shows: all of its conditions hold, or the drawer's own if it is alone.
+        /// </summary>
+        internal static bool ShouldShow(
+            object parentValue,
+            WShowIfAttribute own,
+            WShowIfAttribute[] conditions
+        )
+        {
+            // A drawer between two conditions can end the chain, so each drawer checks them all.
+            if (conditions.Length < 2)
+            {
+                return Holds(parentValue, own);
+            }
+
+            foreach (WShowIfAttribute condition in conditions)
+            {
+                if (!Holds(parentValue, condition))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool Holds(object parentValue, WShowIfAttribute condition)
+        {
+            object conditionValue = GetConditionValue(parentValue, condition.conditionField);
+            return !ShowIfConditionEvaluator.TryEvaluateCondition(
+                    conditionValue,
+                    condition,
+                    out bool shouldShow
+                ) || shouldShow;
         }
 
         private static MemberInfo ResolveMember(Type type, string memberName)
@@ -95,10 +147,18 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             string backingFieldName = SerializedMemberNames.BackingFieldFor(memberName);
             if (!string.Equals(backingFieldName, memberName, StringComparison.Ordinal))
             {
-                return type.GetField(backingFieldName, ShowIfConditionEvaluator.MemberBindingFlags);
+                field = type.GetField(
+                    backingFieldName,
+                    ShowIfConditionEvaluator.MemberBindingFlags
+                );
+                if (field != null)
+                {
+                    return field;
+                }
             }
 
-            return null;
+            // Reflection does not return the private members of a base class for the derived type.
+            return type.BaseType == null ? null : ResolveMember(type.BaseType, memberName);
         }
 
         private static object GetMemberValue(MemberInfo memberInfo, object target)
@@ -137,20 +197,8 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return;
             }
 
-            object conditionValue = GetConditionValue(parentValue, showIf.conditionField);
-            if (
-                !ShowIfConditionEvaluator.TryEvaluateCondition(
-                    conditionValue,
-                    showIf,
-                    out bool shouldShow
-                )
-            )
-            {
-                CallNextDrawer(label);
-                return;
-            }
-
-            if (shouldShow)
+            _conditions ??= GetConditions(parentValue.GetType(), Property.Path);
+            if (ShouldShow(parentValue, showIf, _conditions))
             {
                 CallNextDrawer(label);
             }

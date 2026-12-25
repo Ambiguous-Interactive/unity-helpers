@@ -288,6 +288,8 @@ public string menuText;
 
 ### Stacking Conditions
 
+<!-- doc-sample: compiles -->
+
 ```csharp
 public bool isEnabled;
 public int level;
@@ -295,10 +297,12 @@ public int level;
 // Both conditions must be true (AND logic)
 [WShowIf(nameof(isEnabled))]
 [WShowIf(nameof(level), WShowIfComparison.GreaterThan, 5)]
-public Ability advancedFeature;
+public float advancedDamage;
 ```
 
-**Note:** Multiple `[WShowIf]` attributes create AND logic (all must be true).
+**Note:** The field shows only when every `[WShowIf]` on it allows that (AND logic). For OR logic, name
+one property that combines the conditions, as in
+[Multiple Conditions Not Working](#multiple-conditions-not-working).
 
 ---
 
@@ -377,6 +381,8 @@ public int weaponDamage = 10;  // User may not realize they need to assign prefa
 ---
 
 ### 3. Avoid Deep Nesting
+
+<!-- doc-sample: compiles -->
 
 ```csharp
 // ✅ GOOD: Flat conditions
@@ -473,6 +479,8 @@ public class Weapon : MonoBehaviour
 ---
 
 ### Example 2: AI Configuration
+
+<!-- doc-sample: compiles -->
 
 ```csharp
 using UnityEngine;
@@ -602,7 +610,7 @@ public class GraphicsSettings : MonoBehaviour
 **Solutions:**
 
 1. Check field name spelling in `conditionField` parameter
-2. Verify condition field is `public` (private fields not supported)
+2. Look in the Console for an error that names the condition (see [Condition Field Not Found](#condition-field-not-found))
 3. Test with `inverse: true` to see if logic is inverted
 4. Use `WShowIfComparison.Equal` explicitly instead of relying on default
 
@@ -610,14 +618,14 @@ public class GraphicsSettings : MonoBehaviour
 
 ### Condition Field Not Found
 
-**Problem:** Error: "Could not find field/property 'X'"
+**Problem:** Error: "Failed to resolve conditional member 'X' on Y while evaluating 'X'."
 
 **Solutions:**
 
 1. Ensure the condition field exists and is spelled correctly
-2. Make condition field `public` (not `private` or `protected`)
-3. For properties, ensure they have a public getter
-4. For methods, ensure they're public and parameterless
+2. A condition may be `private`. A private property or method of a base class is not found: make it `protected`
+3. For properties, ensure they have a getter
+4. For methods, ensure they take no parameters and return a value
 
 ---
 
@@ -625,9 +633,9 @@ public class GraphicsSettings : MonoBehaviour
 
 **Problem:** Stacking `[WShowIf]` doesn't work as expected
 
-**Current Behavior:** Multiple attributes create AND logic (all must be true)
+**Behavior:** Stacked attributes create AND logic (all must be true)
 
-**Workaround for OR logic:** Use a helper property
+**For OR logic:** Use a helper property
 
 <!-- doc-sample: compiles -->
 

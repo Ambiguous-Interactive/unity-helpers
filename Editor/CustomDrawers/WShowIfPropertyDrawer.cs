@@ -89,7 +89,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         private static int _lastConditionCacheFrame = -1;
 
         /// <summary>
-        /// Checks whether a property with [WShowIf] attribute should be visible.
+        /// Checks whether every [WShowIf] condition on a property allows it to be visible.
         /// This method should be called by custom editors before drawing properties
         /// to properly handle conditional visibility for arrays/lists.
         /// </summary>
@@ -102,13 +102,11 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return true;
             }
 
-            WShowIfAttribute showIfAttribute = GetShowIfAttribute(property);
-            if (showIfAttribute == null)
-            {
-                return true;
-            }
-
-            return EvaluateShowCondition(property, showIfAttribute);
+            _ = property.GetEnclosingObject(out FieldInfo fieldInfo);
+            return EvaluateShowConditions(
+                property,
+                ShowIfConditionEvaluator.GetConditions(fieldInfo)
+            );
         }
 
         /// <summary>
@@ -121,18 +119,24 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             ConditionPropertyCache.Clear();
             FieldInfoCache.Clear();
             MemberInfoCache.Clear();
+            ShowIfConditionEvaluator.ClearCache();
             _lastConditionCacheFrame = -1;
         }
 
-        private static WShowIfAttribute GetShowIfAttribute(SerializedProperty property)
+        private static bool EvaluateShowConditions(
+            SerializedProperty property,
+            WShowIfAttribute[] conditions
+        )
         {
-            object enclosingObject = property.GetEnclosingObject(out FieldInfo fieldInfo);
-            if (fieldInfo == null)
+            foreach (WShowIfAttribute condition in conditions)
             {
-                return null;
+                if (!EvaluateShowCondition(property, condition))
+                {
+                    return false;
+                }
             }
 
-            return fieldInfo.GetCustomAttribute<WShowIfAttribute>();
+            return true;
         }
 
         private static bool EvaluateShowCondition(
@@ -812,52 +816,20 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return true;
             }
 
-            WShowIfAttribute showIf = ResolveAttribute();
-            if (showIf == null)
+            // A drawer between two conditions, such as Range, ends the chain, so each drawer checks them all.
+            WShowIfAttribute[] conditions = ShowIfConditionEvaluator.GetConditions(fieldInfo);
+            if (1 < conditions.Length)
             {
-                return true;
+                return EvaluateShowConditions(property, conditions);
             }
 
-            if (
-                TryGetConditionProperty(
-                    property,
-                    showIf.conditionField,
-                    out SerializedProperty conditionProperty
-                )
-            )
-            {
-                if (TryEvaluateCondition(conditionProperty, showIf, out bool serializedResult))
-                {
-                    return serializedResult;
-                }
-
-                return true;
-            }
-
-            object enclosingObject = property.GetEnclosingObject(out _);
-            if (enclosingObject == null)
-            {
-                return true;
-            }
-
-            Type ownerType = enclosingObject.GetType();
-            Func<object, object> accessor = GetAccessor(ownerType, showIf.conditionField);
-            object fieldValue = accessor(enclosingObject);
-            return !ShowIfConditionEvaluator.TryEvaluateCondition(
-                    fieldValue,
-                    showIf,
-                    out bool reflectedResult
-                ) || reflectedResult;
+            return attribute is not WShowIfAttribute showIf
+                || EvaluateShowCondition(property, showIf);
         }
 
         private bool ShouldShowInternal(SerializedProperty property)
         {
             return ShouldShow(property);
-        }
-
-        private WShowIfAttribute ResolveAttribute()
-        {
-            return attribute as WShowIfAttribute;
         }
 
         private readonly struct MemberAccessor
