@@ -71,6 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix JSON readers rejecting UTF-8 files that start with a byte order mark, which some text editors add ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
 - Fix `BinarySerialize` throwing for `Deque<T>` and `CyclicBuffer<T>` ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
 - Fix `Serializer.Serialize` throwing raw framework exceptions instead of `SerializationFailureException` ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix `Deque<T>.TrimExcess` keeping all its memory when the deque holds 16 or more items ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
 
 ### Changed
 

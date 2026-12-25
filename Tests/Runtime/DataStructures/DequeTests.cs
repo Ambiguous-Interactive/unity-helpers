@@ -497,6 +497,44 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         }
 
         [Test]
+        public void TrimExcessMatchesTheCountAndKeepsTheDequeUsable(
+            [Values(16, 17, 50, 89)] int count,
+            [Values(0, 1, 40, 99)] int offset
+        )
+        {
+            Deque<int> deque = new(100);
+            for (int index = 0; index < offset; ++index)
+            {
+                deque.PushBack(-1);
+                Assert.IsTrue(deque.TryPopFront(out _));
+            }
+
+            List<int> expected = new();
+            for (int index = 0; index < count; ++index)
+            {
+                deque.PushBack(index);
+                expected.Add(index);
+            }
+
+            deque.TrimExcess();
+            Assert.AreEqual(count, deque.Capacity);
+            CollectionAssert.AreEqual(expected, deque);
+
+            Assert.IsTrue(deque.TryPopFront(out int first));
+            Assert.AreEqual(0, first);
+            deque.PushBack(count);
+            expected.RemoveAt(0);
+            expected.Add(count);
+            CollectionAssert.AreEqual(expected, deque);
+
+            deque.PushFront(-5);
+            deque.PushBack(-6);
+            expected.Insert(0, -5);
+            expected.Add(-6);
+            CollectionAssert.AreEqual(expected, deque);
+        }
+
+        [Test]
         public void TrimExcessDoesNotReduceBelowDefaultCapacity()
         {
             Deque<int> deque = new(100);

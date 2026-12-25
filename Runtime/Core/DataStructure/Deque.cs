@@ -565,7 +565,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
 
         private void Resize(int newCapacity)
         {
-            if (newCapacity <= _count)
+            if (newCapacity < _count)
             {
                 return;
             }
@@ -587,7 +587,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
 
             _items = newItems;
             _head = 0;
-            _tail = _count;
+            _tail = _count < newCapacity ? _count : 0;
         }
 
         IEnumerator<T> IEnumerable<T>.GetEnumerator()
