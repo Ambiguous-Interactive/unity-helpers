@@ -148,6 +148,7 @@ namespace WallstopStudios.UnityHelpers.Enum.Generator.Tests
             object[] parameters = new object[arguments.Length + 1];
             parameters[0] = assembly.GetType("Fixture.EWEnumHelpers", throwOnError: true);
             arguments.CopyTo(parameters, 1);
+            // Reflection is unavoidable: Compile emits the enum at run time, so typed code cannot name it.
             typeof(EnumNameParityTests)
                 .GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)
                 .MakeGenericMethod(assembly.GetType("Fixture.E", throwOnError: true))

@@ -151,6 +151,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
         private enum SmallAliases
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             Key0 = 1,
             Key1 = 1,
@@ -160,6 +161,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
         private enum WideAliases
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             Key0 = 1,
             Key1 = 1,
@@ -171,6 +173,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SmallAliasFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             Key0 = 1,
             Key1 = 1,
@@ -182,6 +185,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum WideAliasFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             Key0 = 1,
             Key1 = 1,
@@ -192,6 +196,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SmallZeroAliasFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             No = 0,
             A = 1,
@@ -201,6 +206,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum WideZeroAliasFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             No = 0,
             A = 1,
@@ -213,6 +219,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Low = -2,
             Minus = -1,
             Negative = -1,
+
+            [Obsolete("Reserved zero value.")]
             None = 0,
             One = 1,
         }
@@ -220,6 +228,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SignedAliasFlags : long
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             One = 1,
             Lowest = long.MinValue,
@@ -230,6 +239,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum UnsignedAliasFlags : ulong
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             One = 1,
             High = 1UL << 63,
@@ -248,6 +258,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
         private enum RenamedValue
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             OldName = 1,
 
@@ -257,6 +268,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
         private enum WideRenamedValue
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             OldName = 1,
 
@@ -269,6 +281,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum RenamedFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName(null)]
@@ -283,6 +296,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum WideRenamedFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
             OldName = 1,
 
@@ -296,6 +310,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum SmallLabelFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("Go")]
@@ -310,6 +325,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         [Flags]
         private enum WideLabelFlags
         {
+            [Obsolete("Reserved zero value.")]
             None = 0,
 
             [EnumDisplayName("Go")]
