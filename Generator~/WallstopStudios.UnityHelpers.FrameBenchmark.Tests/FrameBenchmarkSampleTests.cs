@@ -1,0 +1,395 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Tests.Helper
+{
+    using System;
+    using System.Collections.Generic;
+    using System.Linq;
+    using NUnit.Framework;
+    using Unity.Profiling;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Tests.Core;
+
+    [TestFixture]
+    [NonParallelizable]
+    public sealed class FrameBenchmarkSampleTests
+    {
+        private const string MainThread = "CPU Main Thread Frame Time";
+        private const string RenderThread = "CPU Render Thread Frame Time";
+        private const string Gpu = "GPU Frame Time";
+        private const long TicksPerMillisecond = Stopwatch.Frequency / 1000;
+        private const double Tolerance = 1e-12;
+
+        private static readonly long[] IssueFrames = { 130, 12, 8, 12, 16, 32, 8, 14, 200 };
+
+        private int _liveBefore;
+
+        private static void EndFrame(long wallMilliseconds, long counterMilliseconds)
+        {
+            Stopwatch.Now += wallMilliseconds * TicksPerMillisecond;
+            ProfilerRecorder.Collect(MainThread, counterMilliseconds * 1000000);
+        }
+
+        private static List<FrameBenchmarkSample> ReadIssueFrames(FrameBenchmark benchmark)
+        {
+            List<FrameBenchmarkSample> samples = new();
+            foreach (long frame in IssueFrames)
+            {
+                EndFrame(frame, samples.Count + 1);
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                samples.Add(sample);
+            }
+            return samples;
+        }
+
+        [SetUp]
+        public void SetUp()
+        {
+            Stopwatch.Now = 5000000;
+            _liveBefore = ProfilerRecorder.LiveCount;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            ProfilerRecorder.AbsentCounters.Clear();
+            Assert.That(ProfilerRecorder.LiveCount, Is.EqualTo(_liveBefore), "A recorder leaked.");
+        }
+
+        // The numbers are what version 3.8.0 returned for these frames, as listed in issue #1629.
+        [TestCase(9, false, 8, 5, 7d, 200d)]
+        [TestCase(9, true, 9, 6, 6.5d, 200d)]
+        [TestCase(4, false, 4, 4, 6.5d, 16d)]
+        [TestCase(4, true, 4, 4, 5.5d, 130d)]
+        public void SampleKeepsTheReleasedNumbers(
+            int capacity,
+            bool sampleAtStart,
+            int wallCount,
+            int mainThreadCount,
+            double mainThreadMean,
+            double longestWall
+        )
+        {
+            using FrameBenchmark benchmark = new(capacity);
+            benchmark.Start();
+            if (sampleAtStart)
+            {
+                benchmark.Sample();
+            }
+            for (int index = 0; index < IssueFrames.Length; ++index)
+            {
+                EndFrame(IssueFrames[index], index + 1);
+                benchmark.Sample();
+            }
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(wallCount));
+            Assert.That(
+                report.Wall.LongestSeconds,
+                Is.EqualTo(longestWall / 1000d).Within(Tolerance)
+            );
+            Assert.That(report.MainThread.Count, Is.EqualTo(mainThreadCount));
+            Assert.That(
+                report.MainThread.MeanSeconds,
+                Is.EqualTo(mainThreadMean / 1000d).Within(Tolerance)
+            );
+        }
+
+        [TestCase(1)]
+        [TestCase(4)]
+        [TestCase(9)]
+        public void TrySampleReturnsEveryIntervalAndJoinsTheDelayedCounters(int capacity)
+        {
+            using FrameBenchmark benchmark = new(capacity);
+            benchmark.Start();
+            long expectedStart = Stopwatch.Now;
+            List<FrameBenchmarkSample> samples = ReadIssueFrames(benchmark);
+            for (int index = 0; index < IssueFrames.Length; ++index)
+            {
+                FrameBenchmarkSample sample = samples[index];
+                Assert.That(sample.Index, Is.EqualTo(index));
+                Assert.That(sample.StartTimestamp, Is.EqualTo(expectedStart));
+                expectedStart += IssueFrames[index] * TicksPerMillisecond;
+                Assert.That(sample.EndTimestamp, Is.EqualTo(expectedStart));
+                Assert.That(
+                    sample.Seconds,
+                    Is.EqualTo(IssueFrames[index] / 1000d).Within(Tolerance)
+                );
+            }
+            long?[] noCounters = { null, null, null, null };
+            Assert.That(
+                samples.Select(sample => sample.CounterIndex),
+                Is.EqualTo(noCounters.Concat(new long?[] { 0, 1, 2, 3, 4 }))
+            );
+            Assert.That(
+                samples.Select(sample => sample.MainThreadSeconds),
+                Is.EqualTo(
+                    new double?[] { null, null, null, null, 0.005d, 0.006d, 0.007d, 0.008d, 0.009d }
+                )
+            );
+            Assert.That(
+                samples
+                    .OrderByDescending(sample => sample.Seconds)
+                    .Take(2)
+                    .Select(sample => sample.Index),
+                Is.EqualTo(new long[] { 8, 0 })
+            );
+        }
+
+        [Test]
+        public void EveryCounterKeepsItsOwnValue()
+        {
+            using FrameBenchmark benchmark = new();
+            benchmark.Start();
+            FrameBenchmarkSample sample = default;
+            for (int index = 0; index < 5; ++index)
+            {
+                EndFrame(16, 5);
+                ProfilerRecorder.Collect(RenderThread, 6000000);
+                ProfilerRecorder.Collect(Gpu, 7000000);
+                Assert.IsTrue(benchmark.TrySample(out sample));
+            }
+            Assert.That(sample.MainThreadSeconds, Is.EqualTo(0.005d));
+            Assert.That(sample.RenderThreadSeconds, Is.EqualTo(0.006d));
+            Assert.That(sample.GpuSeconds, Is.EqualTo(0.007d));
+        }
+
+        [Test]
+        public void CallsBuildTheSameReportInAnyMix([Values(1, 4, 5, 64)] int capacity)
+        {
+            FrameBenchmarkReport[] reports = new FrameBenchmarkReport[3];
+            for (int mix = 0; mix < reports.Length; ++mix)
+            {
+                using FrameBenchmark benchmark = new(capacity);
+                benchmark.Start();
+                for (int index = 0; index < 23; ++index)
+                {
+                    EndFrame(index * 37 % 11, index * 53 % 17);
+                    if (mix == 0 || (mix == 2 && index % 3 != 0))
+                    {
+                        benchmark.Sample();
+                        continue;
+                    }
+                    Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                    Assert.That(sample.Index, Is.EqualTo(index));
+                }
+                Assert.IsTrue(benchmark.TryStop(out reports[mix]));
+            }
+            Assert.That(reports[1], Is.EqualTo(reports[0]));
+            Assert.That(reports[2], Is.EqualTo(reports[0]));
+        }
+
+        [Test]
+        public void SampleEndsTheIntervalThatTrySampleContinuesFrom()
+        {
+            using FrameBenchmark benchmark = new();
+            benchmark.Start();
+            for (int index = 0; index < 5; ++index)
+            {
+                EndFrame(16, index + 1);
+                benchmark.Sample();
+            }
+            long sampled = Stopwatch.Now;
+            Stopwatch.Now += TicksPerMillisecond;
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sameFrame));
+            Assert.That(sameFrame.Index, Is.EqualTo(5));
+            Assert.That(sameFrame.StartTimestamp, Is.EqualTo(sampled));
+            Assert.That(sameFrame.MainThreadSeconds, Is.Null, "Sample already read this value.");
+            EndFrame(16, 6);
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample nextFrame));
+            Assert.That(nextFrame.MainThreadSeconds, Is.EqualTo(0.006d));
+        }
+
+        [Test]
+        public void EachCollectedValueIsReportedOnce([Range(1, 20)] int capacity)
+        {
+            using FrameBenchmark benchmark = new(capacity);
+            benchmark.Start();
+            for (int index = 0; index < 100; ++index)
+            {
+                EndFrame(16, index + 1);
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                Assert.That(
+                    sample.MainThreadSeconds,
+                    Is.EqualTo(index < 4 ? (double?)null : (index + 1) / 1000d)
+                );
+            }
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample repeated));
+            Assert.That(repeated.Index, Is.EqualTo(100));
+            Assert.That(repeated.Seconds, Is.Zero);
+            Assert.That(repeated.MainThreadSeconds, Is.Null);
+            EndFrame(16, 100);
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample equalValue));
+            Assert.That(equalValue.MainThreadSeconds, Is.EqualTo(0.1d));
+        }
+
+        [Test]
+        public void CallInTheStartFrameReportsNoValueFromBeforeTheWindow()
+        {
+            using FrameBenchmark benchmark = new();
+            benchmark.Start();
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample startFrame));
+            Assert.That(startFrame.Seconds, Is.Zero);
+            List<FrameBenchmarkSample> samples = ReadIssueFrames(benchmark);
+            Assert.That(samples[3].Index, Is.EqualTo(4));
+            Assert.That(samples[3].MainThreadSeconds, Is.Null, "The value predates Start.");
+            Assert.That(samples[4].CounterIndex, Is.EqualTo(1));
+            Assert.That(samples[4].MainThreadSeconds, Is.EqualTo(0.005d));
+        }
+
+        // Sixteen collected values fill the smallest recorder, so its position is back at zero.
+        [TestCase(5)]
+        [TestCase(16)]
+        public void FirstCounterOfEachWindowIsNew(int collectedFrames)
+        {
+            using FrameBenchmark benchmark = new(1);
+            for (int window = 0; window < 2; ++window)
+            {
+                benchmark.Start();
+                for (int frame = 5; frame < collectedFrames; ++frame)
+                {
+                    EndFrame(16, 1);
+                }
+                FrameBenchmarkSample sample = default;
+                for (int index = 0; index < 5; ++index)
+                {
+                    EndFrame(16, index + 1);
+                    Assert.IsTrue(benchmark.TrySample(out sample));
+                }
+                Assert.That(sample.MainThreadSeconds, Is.EqualTo(0.005d));
+            }
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RestartBeginsANewWindow(bool stopFirst)
+        {
+            using FrameBenchmark benchmark = new(4);
+            benchmark.Start();
+            ReadIssueFrames(benchmark);
+            if (stopFirst)
+            {
+                Assert.IsTrue(benchmark.TryStop(out _));
+            }
+            Stopwatch.Now += TicksPerMillisecond;
+            benchmark.Start();
+            Assert.That(ProfilerRecorder.LiveCount, Is.EqualTo(_liveBefore + 3));
+            long started = Stopwatch.Now;
+            List<FrameBenchmarkSample> samples = ReadIssueFrames(benchmark);
+            Assert.That(samples[0].Index, Is.Zero);
+            Assert.That(samples[0].StartTimestamp, Is.EqualTo(started));
+            Assert.That(
+                samples.Take(4).Select(sample => sample.MainThreadSeconds),
+                Is.All.Null,
+                "A value from before the restart was reported."
+            );
+            Assert.That(samples[4].CounterIndex, Is.Zero);
+            Assert.That(samples[4].MainThreadSeconds, Is.EqualTo(0.005d));
+        }
+
+        [Test]
+        public void NotRunningReturnsFalseAndTheDefaultSample()
+        {
+            FrameBenchmark benchmark = new();
+            Assert.IsFalse(benchmark.TrySample(out FrameBenchmarkSample beforeStart));
+            Assert.That(beforeStart, Is.EqualTo(default(FrameBenchmarkSample)));
+            benchmark.Start();
+            Assert.IsTrue(benchmark.TrySample(out _));
+            benchmark.TryStop(out _);
+            Assert.IsFalse(benchmark.TrySample(out FrameBenchmarkSample stopped));
+            Assert.That(stopped, Is.EqualTo(default(FrameBenchmarkSample)));
+            benchmark.Start();
+            benchmark.Dispose();
+            Assert.IsFalse(benchmark.TrySample(out FrameBenchmarkSample disposed));
+            Assert.That(disposed, Is.EqualTo(default(FrameBenchmarkSample)));
+            Assert.That(disposed.CounterIndex, Is.Null);
+        }
+
+        [TestCase(1, false)]
+        [TestCase(2, true)]
+        [TestCase(4, true)]
+        public void WindowShorterThanTheDelayHasNoCounters(int frames, bool reported)
+        {
+            using FrameBenchmark benchmark = new();
+            benchmark.Start();
+            for (int index = 0; index < frames; ++index)
+            {
+                EndFrame(16, 5);
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                Assert.That(sample.Seconds, Is.EqualTo(0.016d).Within(Tolerance));
+                Assert.That(sample.CounterIndex, Is.Null);
+                Assert.That(sample.MainThreadSeconds, Is.Null);
+            }
+            Assert.That(benchmark.TryStop(out FrameBenchmarkReport report), Is.EqualTo(reported));
+            Assert.That(report.Wall.Count, Is.EqualTo(frames - 1));
+            Assert.That(report.MainThread.Count, Is.Zero);
+        }
+
+        [Test]
+        public void AbsentAndEmptyCountersHaveNoValue()
+        {
+            ProfilerRecorder.AbsentCounters.Add(Gpu);
+            using FrameBenchmark benchmark = new();
+            benchmark.Start();
+            for (int index = 0; index < 9; ++index)
+            {
+                EndFrame(16, 0);
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                Assert.That(sample.CounterIndex, Is.EqualTo(index < 4 ? (long?)null : index - 4));
+                Assert.That(sample.MainThreadSeconds, Is.Null, "A zero counter has no value.");
+                Assert.That(sample.RenderThreadSeconds, Is.Null, "Nothing was collected.");
+                Assert.That(sample.GpuSeconds, Is.Null, "The counter does not exist.");
+            }
+        }
+
+        [Test]
+        public void SamplesCompareEveryMember()
+        {
+            using FrameBenchmark benchmark = new();
+            HashSet<FrameBenchmarkSample> distinct = new();
+            foreach (long milliseconds in new long[] { 5, 6 })
+            {
+                foreach (string counter in new[] { MainThread, RenderThread, Gpu })
+                {
+                    Stopwatch.Now = 0;
+                    benchmark.Start();
+                    FrameBenchmarkSample sample = default;
+                    for (int index = 0; index < 5; ++index)
+                    {
+                        Stopwatch.Now += TicksPerMillisecond;
+                        ProfilerRecorder.Collect(counter, milliseconds * 1000000);
+                        Assert.IsTrue(benchmark.TrySample(out sample));
+                    }
+                    FrameBenchmarkSample copy = sample;
+                    Assert.IsTrue(sample == copy);
+                    Assert.IsFalse(sample != copy);
+                    Assert.IsTrue(sample.Equals((object)copy));
+                    Assert.IsFalse(sample.Equals(null));
+                    Assert.That(copy.GetHashCode(), Is.EqualTo(sample.GetHashCode()));
+                    Assert.IsTrue(distinct.Add(sample), "Samples with other values were equal.");
+                }
+            }
+        }
+
+        [Test]
+        public void SamplingDoesNotAllocate()
+        {
+            using FrameBenchmark benchmark = new(4);
+            benchmark.Start();
+            long total = 0;
+            Action body = () =>
+            {
+                for (int index = 0; index < 100; ++index)
+                {
+                    Stopwatch.Now += TicksPerMillisecond;
+                    if (benchmark.TrySample(out FrameBenchmarkSample sample))
+                    {
+                        total += sample.Index;
+                    }
+                }
+            };
+            Assert.That(ThreadAllocationCounter.MinimumAllocatedBytes(body), Is.Zero);
+            Assert.That(total, Is.GreaterThan(400));
+        }
+    }
+}

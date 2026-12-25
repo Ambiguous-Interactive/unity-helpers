@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `GetDistinctFlags` to visit each declared flag value in a mask once when several enum members share a value ([#1649](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1649)).
 - Add `GlobalPoolRegistry.AutomaticMaintenanceEnabled` to turn off the automatic pool maintenance pass, and make `RunMaintenance` public so you can choose when a pass runs ([guide](./docs/features/utilities/pooling-guide.md#choose-when-maintenance-runs), [#1607](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1607)).
 - Add `FileOperationQueue` to run every file operation in order for each path, with a result for each request and a timed wait ([guide](./docs/features/utilities/helper-utilities.md#keep-every-file-operation-in-order), [#1626](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1626)).
+- Add `FrameBenchmark.TrySample` to read each frame's interval and its delayed profiler counters as they arrive, from the first frame and after the report's storage is full ([guide](./docs/features/utilities/frame-benchmark.md#read-each-frame-as-it-happens), [#1629](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1629)).
 
 ### Fixed
 

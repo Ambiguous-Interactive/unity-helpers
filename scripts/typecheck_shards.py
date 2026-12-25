@@ -1,7 +1,7 @@
 """Run one independent type-check shard from a stable command registry.
 
 `npm run typecheck:unity` remains the local aggregate. CI splits its commands,
-plus the three standalone Unity-free test suites that used to follow it, across
+plus the standalone Unity-free test suites that used to follow it, across
 independent GitHub-hosted jobs. Every command stays in the registry below, runs
 sequentially inside its shard, and fails the shard when it fails.
 """
@@ -63,6 +63,7 @@ SHARDS: tuple[Shard, ...] = (
             "test:enumeration",
             "test:stable-assets",
             "test:intmap",
+            "test:frame-benchmark",
         ),
     ),
 )

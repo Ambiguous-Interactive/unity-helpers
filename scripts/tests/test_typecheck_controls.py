@@ -339,7 +339,12 @@ EXPECTED_UNITY_COMMANDS = (
     "lint:doc-samples:reuse-checks",
     "typecheck:unity:odin-bases-disabled",
 )
-STANDALONE_TEST_COMMANDS = ("test:enumeration", "test:stable-assets", "test:intmap")
+STANDALONE_TEST_COMMANDS = (
+    "test:enumeration",
+    "test:stable-assets",
+    "test:intmap",
+    "test:frame-benchmark",
+)
 
 
 def package_scripts() -> dict[str, object]:

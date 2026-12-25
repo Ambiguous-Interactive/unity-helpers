@@ -354,7 +354,7 @@ jobs:
         uses: ./.github/actions/setup-python-tools
 
       # Separate checkouts keep control-injected build outputs away from ordinary builds.
-      # Every command that `npm run typecheck:unity` used to chain, plus the three
+      # Every command that `npm run typecheck:unity` used to chain, plus the
       # standalone test commands that followed it, still runs exactly once. The typed
       # registry in scripts/typecheck_shards.py decides which shard owns each command,
       # so the workflow carries no shell command strings to drift or inject.

@@ -5,9 +5,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
     using System.Collections;
+    using System.Diagnostics;
+    using System.Threading;
     using NUnit.Framework;
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Tests.TestUtils;
 
     // UNH-SUPPRESS UNH008: FrameBenchmark is the sampler under test, not a performance benchmark fixture.
     [TestFixture]
@@ -201,6 +204,103 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.IsTrue(stopped);
             Assert.IsFalse(benchmark.Running);
             Assert.That(report.Wall.Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void TrySampleReturnsDefaultWhenNotRunning()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark();
+            Assert.IsFalse(benchmark.TrySample(out FrameBenchmarkSample beforeStart));
+            Assert.IsTrue(beforeStart == default(FrameBenchmarkSample));
+            benchmark.Start();
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample _));
+            benchmark.Dispose();
+            Assert.IsFalse(benchmark.TrySample(out FrameBenchmarkSample disposed));
+            Assert.IsTrue(disposed == default(FrameBenchmarkSample));
+        }
+
+        [Test]
+        public void TrySampleReturnsContiguousIntervalsPastCapacity()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark(2);
+            long beforeStart = Stopwatch.GetTimestamp();
+            benchmark.Start();
+            long previousEnd = Stopwatch.GetTimestamp();
+            for (int index = 0; index < 9; ++index)
+            {
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                Assert.That(sample.Index, Is.EqualTo(index));
+                if (index == 0)
+                {
+                    Assert.That(sample.StartTimestamp, Is.InRange(beforeStart, previousEnd));
+                }
+                else
+                {
+                    Assert.That(sample.StartTimestamp, Is.EqualTo(previousEnd));
+                }
+                previousEnd = sample.EndTimestamp;
+                Assert.That(previousEnd, Is.GreaterThanOrEqualTo(sample.StartTimestamp));
+                Assert.That(
+                    sample.Seconds,
+                    Is.EqualTo(StopwatchTimestamp.ToSeconds(previousEnd - sample.StartTimestamp))
+                );
+                Assert.That(sample.CounterIndex.HasValue, Is.EqualTo(4 <= index));
+            }
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(2));
+        }
+
+        [Test]
+        public void TrySampleDoesNotAllocate()
+        {
+            using FrameBenchmark benchmark = new FrameBenchmark(4);
+            benchmark.Start();
+            GCAssert.DoesNotAllocate(() => benchmark.TrySample(out FrameBenchmarkSample _));
+        }
+
+        [UnityTest]
+        public IEnumerator DelayedMainThreadTimeJoinsTheSlowFrame()
+        {
+            const int slowIndex = 8;
+            const double slowSeconds = 0.1d;
+            using FrameBenchmark benchmark = new FrameBenchmark(1);
+            double slowInterval = 0d;
+            double joinedMainThread = 0d;
+            double longestMainThread = 0d;
+            long longestIndex = -1;
+            benchmark.Start();
+            for (int index = 0; index < 20; ++index)
+            {
+                yield return null;
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                if (sample.Index == slowIndex)
+                {
+                    slowInterval = sample.Seconds;
+                }
+                if (sample.CounterIndex == slowIndex)
+                {
+                    joinedMainThread = sample.MainThreadSeconds.GetValueOrDefault();
+                }
+                if (longestMainThread < sample.MainThreadSeconds)
+                {
+                    longestMainThread = sample.MainThreadSeconds.Value;
+                    longestIndex = sample.CounterIndex.Value;
+                }
+                if (sample.Index + 1 == slowIndex)
+                {
+                    Thread.Sleep(TimeSpan.FromSeconds(slowSeconds * 5d));
+                }
+            }
+            Assert.That(slowInterval, Is.GreaterThan(slowSeconds));
+            if (longestIndex < 0)
+            {
+                Assert.Ignore("Unity supplied no main thread frame times in this environment.");
+            }
+            Assert.That(
+                joinedMainThread,
+                Is.GreaterThan(slowSeconds),
+                $"The longest main thread time, {longestMainThread}s, was joined to interval {longestIndex}, not {slowIndex}."
+            );
         }
 
         [UnityTest]

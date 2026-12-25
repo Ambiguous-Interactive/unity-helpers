@@ -1,0 +1,46 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>disable</Nullable>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.cs" />
+    <Compile Include="../../Runtime/Core/Helper/FrameBenchmark*.cs" />
+    <Compile Include="../../Runtime/Core/Helper/FrameTimeSummary.cs" Link="FrameTimeSummary.cs" />
+    <Compile
+      Include="../../Runtime/Core/Helper/StopwatchTimestamp.cs"
+      Link="StopwatchTimestamp.cs"
+    />
+    <Compile
+      Include="../../Runtime/Core/Helper/ReferenceIdentityComparer.cs"
+      Link="ReferenceIdentityComparer.cs"
+    />
+    <Compile Include="../../Runtime/Utils/BufferAction.cs" Link="BufferAction.cs" />
+    <Compile Include="../../Runtime/Utils/BufferFunc.cs" Link="BufferFunc.cs" />
+    <Compile Include="../../Runtime/Utils/DisposalLease.cs" Link="DisposalLease.cs" />
+    <Compile Include="../../Runtime/Utils/PooledArray.cs" Link="PooledArray.cs" />
+    <Compile
+      Include="../../Runtime/Utils/PooledArrayClearPolicy.cs"
+      Link="PooledArrayClearPolicy.cs"
+    />
+    <Compile Include="../../Runtime/Utils/SystemArrayPool.cs" Link="SystemArrayPool.cs" />
+    <Compile
+      Include="../../Tests/Core/ThreadAllocationCounter.cs"
+      Link="ThreadAllocationCounter.cs"
+    />
+    <Compile
+      Include="../WallstopStudios.UnityHelpers.Proto.Generator.Tests/ObjectsHashCodeStub.cs"
+      Link="ObjectsHashCodeStub.cs"
+    />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageReference Include="NUnit" Version="3.14.0" />
+    <PackageReference Include="NUnit3TestAdapter" Version="6.3.1" />
+  </ItemGroup>
+</Project>
