@@ -414,14 +414,7 @@ namespace WallstopStudios.UnityHelpers.Visuals.UIToolkit
         {
             if (!UnityMainThreadGuard.IsMainThread)
             {
-                // Without a Unity context the post runs on another worker thread, which must not post again.
-                _ = UnityMainThreadGuard.TryPostToMainThread(() =>
-                {
-                    if (UnityMainThreadGuard.IsMainThread)
-                    {
-                        Dispose();
-                    }
-                });
+                UnityMainThreadGuard.RunOnMainThread(Dispose);
                 return;
             }
 

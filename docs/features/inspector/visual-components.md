@@ -102,7 +102,8 @@ line.ReleaseResources();
 Object.DestroyImmediate(host);
 ```
 
-`ReleaseResources()` is safe to repeat, and still works after the GameObject is destroyed. It keeps
+You can call `ReleaseResources()` from any thread, more than once, and after the GameObject is
+destroyed. The main thread does the work, so a call from another thread returns before that. It keeps
 the sprite, its texture and any mesh or material you assigned to the filter or renderer yourself.
 A later refresh creates a new mesh and material and assigns them. An enabled line refreshes after
 its next change or animation frame, so disable it first if it should stay released. In play mode,
@@ -623,7 +624,7 @@ does not bind material or generate vertices. Set **Shape** in the Inspector or a
 
 - **Don't mix with Image**: EnhancedImage replaces Unity's Image, don't use both
 - **Material cleanup** is automatic once the image's GameObject has been active. Unity sends no
-  `OnDestroy` to an image that was never active, so call `ReleaseResources()` on the main thread to free
+  `OnDestroy` to an image that was never active, so call `ReleaseResources()` to free
   its material copy. To use the image again, set `HdrColor`
 - **HDR requires post-processing**: Ensure Bloom is enabled in your camera's post-processing
 

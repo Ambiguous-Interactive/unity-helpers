@@ -124,17 +124,29 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
         [HideInInspector]
         internal Material _baseMaterial;
 
+        /// <summary>
+        /// The last copy an image created. Serialized so a clone can tell its template's copy from an assigned material.
+        /// </summary>
+        [SerializeField]
+        [HideInInspector]
+        internal Material _lastMaterialCopy;
+
         /// <summary>Destroys the material copy this image created. Setting <see cref="HdrColor"/> creates a new one.</summary>
         /// <remarks>
         /// Call this for an image on a GameObject that was never active, where Unity does not send OnDestroy. It is safe
-        /// to repeat, and to call after the GameObject is destroyed. Until you set <see cref="HdrColor"/>, the image shows
-        /// the material you assigned, without the HDR color and shape mask. Do not keep using a material you read from
+        /// to repeat, and to call after the GameObject is destroyed. A call from another thread returns at once, and the
+        /// main thread releases the copy soon after. Until you set <see cref="HdrColor"/>, the image shows the material
+        /// you assigned, without the HDR color and shape mask. Do not keep using a material you read from
         /// <see cref="Image.material"/>, because it can be the destroyed copy.
         /// </remarks>
-        /// <exception cref="System.InvalidOperationException">Called off the main thread. Nothing is released.</exception>
         public void ReleaseResources()
         {
-            UnityMainThreadGuard.EnsureMainThread();
+            if (!UnityMainThreadGuard.IsMainThread)
+            {
+                UnityMainThreadGuard.RunOnMainThread(ReleaseResources);
+                return;
+            }
+
             Material instance = _cachedMaterialInstance;
             if (instance == null)
             {
@@ -219,11 +231,7 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
             {
                 baseMaterial = currentMaterial;
                 // A new clone still shows its template's copy. Keep the assigned material, which outlives that copy.
-                bool isTemplateCopy =
-                    hasValidBaseMaterial
-                    && cachedInstanceIsInvalid
-                    && currentMaterial.hideFlags == HideFlags.HideAndDontSave;
-                if (!isTemplateCopy)
+                if (!hasValidBaseMaterial || currentMaterial != _lastMaterialCopy)
                 {
                     _baseMaterial = baseMaterial;
                 }
@@ -245,6 +253,7 @@ namespace WallstopStudios.UnityHelpers.Visuals.UGUI
                 _cachedMaterialInstance = new Material(baseMaterial);
                 // Keep session instances out of serialized scenes and prefabs.
                 _cachedMaterialInstance.hideFlags = HideFlags.HideAndDontSave;
+                _lastMaterialCopy = _cachedMaterialInstance;
             }
 
             Texture spriteTexture = mainTexture;

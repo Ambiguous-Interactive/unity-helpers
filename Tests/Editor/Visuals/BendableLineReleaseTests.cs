@@ -4,10 +4,13 @@
 namespace WallstopStudios.UnityHelpers.Tests.Editor.Visuals
 {
     using System;
+    using System.Collections;
     using System.Collections.Generic;
+    using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Visuals;
     using Object = UnityEngine.Object;
@@ -77,6 +80,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Visuals
                 Assert.IsTrue(material == null);
             }
             Assert.AreEqual(meshesBefore, CountLineMeshes());
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseOffTheMainThreadReleasesOnTheMainThread()
+        {
+            BendableLine line = CreateLine(active: false);
+            Assert.IsTrue(line.TryRefresh());
+            Mesh mesh = Track(MeshOf(line));
+            Material material = Track(MaterialOf(line));
+
+            Exception failure = Task.Run(() =>
+                {
+                    try
+                    {
+                        line.ReleaseResources();
+                        return null;
+                    }
+                    catch (Exception exception)
+                    {
+                        return exception;
+                    }
+                })
+                .GetAwaiter()
+                .GetResult();
+
+            Assert.IsTrue(failure == null, $"Unexpected {failure}");
+            Assert.IsTrue(mesh != null, "The main thread has not run yet.");
+            yield return WaitUntilDestroyed(mesh);
+            Assert.IsTrue(mesh == null);
+            Assert.IsTrue(material == null);
         }
 
         [TestCase(true)]

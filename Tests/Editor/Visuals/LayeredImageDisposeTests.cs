@@ -214,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Visuals
                 .GetAwaiter()
                 .GetResult();
 
-            Assert.IsNull(failure);
+            Assert.IsTrue(failure == null, $"Unexpected {failure}");
             Assert.AreEqual(3, CountAlive(composed));
 
             yield return WaitUntilDestroyed(composed[0]);

@@ -1521,12 +1521,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
             Assert.IsTrue(redrawn.GetColor("_Color").Approximately(Color.green));
         }
 
-        [Test]
-        public void ReleaseResourcesOffTheMainThreadThrowsAndKeepsTheCopy()
+        [UnityTest]
+        public IEnumerator HiddenMaterialAssignedAfterTheCopyIsGoneIsRestoredByRelease()
         {
-            EnhancedImage image = CreateEnhancedImage(out _);
-            image.UpdateMaterialInstance();
+            EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
+            yield return null;
+            Object.DestroyImmediate(image._cachedMaterialInstance); // UNH-SUPPRESS: The lost copy is the subject.
+            Material callerMaterial = Track(new Material(baseMaterial));
+            callerMaterial.hideFlags = HideFlags.HideAndDontSave;
+            image.material = callerMaterial;
+            image.HdrColor = Color.green;
+            Material copy = Track(image._cachedMaterialInstance);
+            Assert.AreNotSame(callerMaterial, copy);
+
+            image.ReleaseResources();
+            yield return WaitUntilDestroyed(copy);
+
+            Assert.IsTrue(callerMaterial != null);
+            Assert.AreSame(callerMaterial, image.material);
+        }
+
+        [UnityTest]
+        public IEnumerator ReleaseResourcesOffTheMainThreadReleasesOnTheMainThread()
+        {
+            EnhancedImage image = CreateEnhancedImage(out Material baseMaterial);
+            // Unity sends Start on the next frame, and Start creates a copy of its own.
+            yield return null;
             Material instance = Track(image._cachedMaterialInstance);
+            Assert.IsTrue(instance != null);
 
             Exception failure = Task.Run(() =>
                 {
@@ -1543,9 +1565,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
                 .GetAwaiter()
                 .GetResult();
 
-            Assert.IsInstanceOf<InvalidOperationException>(failure);
-            Assert.AreSame(instance, image._cachedMaterialInstance);
-            Assert.IsTrue(instance != null);
+            Assert.IsTrue(failure == null, $"Unexpected {failure}");
+            Assert.IsTrue(instance != null, "The main thread has not run yet.");
+            yield return WaitUntilDestroyed(instance);
+            Assert.IsTrue(instance == null);
+            Assert.AreSame(baseMaterial, image.material);
         }
 
         private EnhancedImage CreateEnhancedImage(out Material baseMaterial)

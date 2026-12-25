@@ -476,12 +476,19 @@ namespace WallstopStudios.UnityHelpers.Visuals
         /// <summary>Destroys the mesh and material this line created. The next refresh creates new ones.</summary>
         /// <remarks>
         /// Call this for a line refreshed in edit mode or on a GameObject that was never active, where Unity does not
-        /// send OnDestroy. It is safe to repeat, and to call after the GameObject is destroyed. The sprite, its texture
-        /// and any mesh or material assigned by other code are kept. An enabled line refreshes again after its next
-        /// change or animation frame. Disable it first to keep it released; that also resets Progress to zero.
+        /// send OnDestroy. It is safe to repeat, and to call after the GameObject is destroyed. A call from another
+        /// thread returns at once, and the main thread does the work soon after. The sprite, its texture and any mesh or
+        /// material assigned by other code are kept. An enabled line refreshes again after its next change or animation
+        /// frame. Disable it first to keep it released; that also resets Progress to zero.
         /// </remarks>
         public void ReleaseResources()
         {
+            if (!UnityMainThreadGuard.IsMainThread)
+            {
+                UnityMainThreadGuard.RunOnMainThread(ReleaseResources);
+                return;
+            }
+
             if (_mesh != null)
             {
                 if (_filter != null && _filter.sharedMesh == _mesh)
