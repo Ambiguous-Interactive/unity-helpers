@@ -114,8 +114,8 @@ Version 3.4.0 changed the field numbers of `CyclicBuffer<T>` and `SparseSet` whe
 root of a protobuf save. Both layouts load, and new saves use the current one. Versions 3.4.0 to
 3.8.0 read the older layout wrong, so load such a file with a later version and save it again.
 
-A save in the older layout that was cut short, or whose item count does not match its items, is
-refused instead of loading with missing items.
+A save in the older layout whose item count does not match its items is refused. A save that was cut
+short cannot always be recognized, so it can load with missing items.
 
 ### Protobuf equality and hashing
 
@@ -364,9 +364,14 @@ reason keeps its exact text, including padding and line breaks. `InputDescriptor
 metadata and is not trimmed or treated as human-facing reason text. Legacy binary restoration
 preserves a stored reason rather than rewriting historical diagnostic content.
 
-`Serializer.Serialize` reports a value it cannot write as a `SerializationFailureException` in every
-format, with the original exception in `InnerException`. The direct writers, such as `JsonSerialize`,
-`ProtoSerialize` and `BinarySerialize`, can still pass on the exception of the underlying library.
+Every `Deserialize` method and `Serializer.Serialize` report a failure as a
+`SerializationFailureException`, with the original exception in `InnerException`. These methods can
+also pass on the original exception:
+
+- The direct writers `JsonSerialize`, `JsonSerializeFast`, `JsonStringify`, `ProtoSerialize` and
+  `BinarySerialize`, for a value that the underlying library or your own callback refuses.
+- `WriteToJsonFile` and `WriteToJsonFileAsync`, for the same reason or for a file system error.
+- `ReadFromJsonFile` and `ReadFromJsonFileAsync`, for a file system error such as a missing file.
 
 JSON readers skip one UTF-8 byte order mark at the start of a file or byte array.
 
@@ -479,6 +484,10 @@ Mark your own data the same way. Put `[JsonIgnore(Condition = JsonIgnoreConditio
 read-only property and `[JsonInclude]` on a field. A custom generator that derives from
 `AbstractRandom` needs the first attribute on its `InternalState` override. `SerializableValueTuple`
 stores its values in fields, so use the normal options for it.
+
+A property marked this way is written even when it is null and `DefaultIgnoreCondition` would skip
+it. The geometry types need the Unity converters. The FastPOCO options and a plain
+`JsonSerializerOptions` do not have them, so writing any of these types except `Parabola` throws.
 
 Fast saves that 3.8.0 and earlier wrote for these types hold no data, so they load as default values.
 The missing values cannot be recovered. `Parabola` still refuses such a save.

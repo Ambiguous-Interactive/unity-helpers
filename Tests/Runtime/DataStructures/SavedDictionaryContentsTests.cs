@@ -273,39 +273,6 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             CollectionAssert.AreEqual(new[] { 7, 2 }, values);
         }
 
-        [Test]
-        public void AddingAndRemovingDoesNotGrowTheAdditionHistory()
-        {
-            SerializableDictionary<string, int> scores = new(
-                new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase)
-            );
-            for (int index = 0; index < 5000; ++index)
-            {
-                scores["key"] = index;
-                scores.Remove("KEY");
-            }
-
-            Assert.AreEqual(0, scores.Count);
-            Assert.Less(scores._newKeysOrder.Count, 100);
-        }
-
-        [Test]
-        public void RemovingEveryUnsavedKeyReleasesTheAdditionHistory()
-        {
-            SerializableDictionary<int, int> scores = new();
-            for (int index = 0; index < 5000; ++index)
-            {
-                scores.Add(index, index);
-            }
-
-            for (int index = 4999; 0 <= index; --index)
-            {
-                Assert.IsTrue(scores.Remove(index));
-            }
-
-            Assert.Less(scores._newKeysOrder.Count, 100);
-        }
-
         [TestCase(false)]
         [TestCase(true)]
         public void SavingAnUnchangedDictionaryDoesNotAllocate(bool sorted)

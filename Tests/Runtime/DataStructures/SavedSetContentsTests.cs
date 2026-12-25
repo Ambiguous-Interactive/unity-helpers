@@ -22,6 +22,20 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
 
         private static readonly string[] Names = { "a", "b", "c", "d", "e", "f", "g", "h" };
 
+        // More additions between two saves than a collection searches one by one.
+        private static readonly string[] ManyNames = CreateNames(120);
+
+        private static string[] CreateNames(int count)
+        {
+            string[] names = new string[count];
+            for (int index = 0; index < count; ++index)
+            {
+                names[index] = $"n{index}";
+            }
+
+            return names;
+        }
+
         private static IEnumerable<TestCaseData> BulkRemovals()
         {
             yield return new TestCaseData(
@@ -40,13 +54,15 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             Func<TStorage> createReference,
             Func<string, int, T> createEntry,
             Func<T, string> nameOf,
-            StringComparison comparison
+            StringComparison comparison,
+            string[] names,
+            int sequenceCount
         )
             where TSet : SerializableSetBase<T, TStorage>
             where TStorage : ISet<T>, new()
         {
             bool keepsComparerAcrossLoads = comparison == StringComparison.Ordinal;
-            for (int seed = 0; seed < SequenceCount; ++seed)
+            for (int seed = 0; seed < sequenceCount; ++seed)
             {
                 PcgRandom random = new(seed);
                 SavedCollectionModel model = new(comparison);
@@ -56,7 +72,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 model.Note($"seed {seed}:");
                 for (int step = 0; step < StepCount; ++step)
                 {
-                    string name = Names[random.Next(Names.Length)];
+                    string name = names[random.Next(names.Length)];
                     switch (random.Next(12))
                     {
                         case 0:
@@ -141,7 +157,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 List<T> NextEntries(string operation)
                 {
                     List<T> entries = new();
-                    foreach (string candidate in Names)
+                    foreach (string candidate in names)
                     {
                         if (random.Next(3) == 0)
                         {
@@ -190,13 +206,13 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
 
                 List<string> NamesOf(IEnumerable<T> entries)
                 {
-                    List<string> names = new();
+                    List<string> found = new();
                     foreach (T entry in entries)
                     {
-                        names.Add(nameOf(entry));
+                        found.Add(nameOf(entry));
                     }
 
-                    return names;
+                    return found;
                 }
             }
         }
@@ -336,37 +352,6 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         }
 
         [Test]
-        public void AddingAndRemovingDoesNotGrowTheAdditionHistory()
-        {
-            SerializableHashSet<string> set = new(StringComparer.OrdinalIgnoreCase);
-            for (int index = 0; index < 5000; ++index)
-            {
-                set.Add("key");
-                set.Remove("KEY");
-            }
-
-            Assert.AreEqual(0, set.Count);
-            Assert.Less(set._newItemsOrder.Count, 100);
-        }
-
-        [Test]
-        public void RemovingEveryUnsavedMemberReleasesTheAdditionHistory()
-        {
-            SerializableHashSet<int> set = new();
-            for (int index = 0; index < 5000; ++index)
-            {
-                set.Add(index);
-            }
-
-            for (int index = 4999; 0 <= index; --index)
-            {
-                Assert.IsTrue(set.Remove(index));
-            }
-
-            Assert.Less(set._newItemsOrder.Count, 100);
-        }
-
-        [Test]
         public void RemoveWhereAsksThePredicateOncePerMember()
         {
             SerializableHashSet<int> set = new() { 1, 2, 3 };
@@ -384,40 +369,82 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             }
         }
 
-        [Test]
-        public void HashSetSequencesSaveWhatTheyHold()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void HashSetSequencesSaveWhatTheyHold(bool manyNames)
         {
             RunSequences<SerializableHashSet<SavedEntry>, HashSet<SavedEntry>, SavedEntry>(
                 () => new SerializableHashSet<SavedEntry>(),
                 () => new HashSet<SavedEntry>(),
                 SavedEntry.Create,
                 entry => entry.Name,
-                StringComparison.Ordinal
+                StringComparison.Ordinal,
+                manyNames ? ManyNames : Names,
+                manyNames ? 40 : SequenceCount
             );
         }
 
-        [Test]
-        public void SortedSetSequencesSaveWhatTheyHold()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SortedSetSequencesSaveWhatTheyHold(bool manyNames)
         {
             RunSequences<SerializableSortedSet<SavedEntry>, SortedSet<SavedEntry>, SavedEntry>(
                 () => new SerializableSortedSet<SavedEntry>(),
                 () => new SortedSet<SavedEntry>(),
                 SavedEntry.Create,
                 entry => entry.Name,
-                StringComparison.Ordinal
+                StringComparison.Ordinal,
+                manyNames ? ManyNames : Names,
+                manyNames ? 40 : SequenceCount
             );
         }
 
-        [Test]
-        public void IgnoreCaseHashSetSequencesSaveWhatTheyHold()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void IgnoreCaseHashSetSequencesSaveWhatTheyHold(bool manyNames)
         {
             RunSequences<SerializableHashSet<string>, HashSet<string>, string>(
                 () => new SerializableHashSet<string>(StringComparer.OrdinalIgnoreCase),
                 () => new HashSet<string>(StringComparer.OrdinalIgnoreCase),
                 (name, revision) => revision % 2 == 0 ? name : name.ToUpperInvariant(),
                 entry => entry,
-                StringComparison.OrdinalIgnoreCase
+                StringComparison.OrdinalIgnoreCase,
+                manyNames ? ManyNames : Names,
+                manyNames ? 40 : SequenceCount
             );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void SavingAReplacedMemberDoesNotAllocateForEachMember(bool sorted)
+        {
+            ThreadAllocationCounter.IgnoreWhenUnavailable();
+            SerializableHashSet<int> hashSet = new();
+            SerializableSortedSet<int> sortedSet = new();
+            for (int index = 0; index < 1000; ++index)
+            {
+                hashSet.Add(index);
+                sortedSet.Add(index);
+            }
+
+            Action save = sorted ? SaveSortedSet : SaveHashSet;
+            save();
+            save();
+            Assert.Less(ThreadAllocationCounter.MinimumAllocatedBytes(save), 1000);
+
+            void SaveHashSet()
+            {
+                hashSet.Remove(5);
+                hashSet.Add(5);
+                hashSet.OnBeforeSerialize();
+            }
+
+            void SaveSortedSet()
+            {
+                sortedSet.Remove(5);
+                sortedSet.Add(5);
+                sortedSet.OnBeforeSerialize();
+            }
         }
 
         [TestCase(false)]

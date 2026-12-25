@@ -156,6 +156,10 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         [NonSerialized]
         protected internal bool _hasDuplicatesOrNulls;
 
+        // Takes over from _newItemsOrder when a removal would have to search a long list.
+        [NonSerialized]
+        private AdditionIndex<T> _additionIndex;
+
         /// <summary>
         /// Initializes an empty set. Required for protobuf deserialization.
         /// </summary>
@@ -285,7 +289,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
             _set.IntersectWith(other);
 
-            _newItemsOrder?.Clear();
+            ClearAdditions();
             MarkSerializationCacheDirty();
         }
 
@@ -309,7 +313,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
             _set.ExceptWith(other);
 
-            _newItemsOrder?.Clear();
+            ClearAdditions();
             MarkSerializationCacheDirty();
         }
 
@@ -334,7 +338,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
             _set.SymmetricExceptWith(other);
 
-            _newItemsOrder?.Clear();
+            ClearAdditions();
             MarkSerializationCacheDirty();
         }
 
@@ -445,13 +449,13 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         /// </example>
         public void Clear()
         {
+            ClearAdditions();
             if (_set.Count == 0)
             {
                 return;
             }
 
             _set.Clear();
-            _newItemsOrder?.Clear();
             MarkSerializationCacheDirty();
         }
 
@@ -638,7 +642,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             if (removed)
             {
                 MarkSerializationCacheDirty();
-                DropStaleAdditions();
+                ForgetRemovedItem(item);
             }
 
             return removed;
@@ -666,7 +670,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             if (0 < removed)
             {
                 MarkSerializationCacheDirty();
-                DropStaleAdditions();
+                ForgetRemovedItems();
             }
 
             return removed;
@@ -720,7 +724,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             int count = _set.Count;
             _items = new T[count];
             _set.CopyTo(_items, 0);
-            _newItemsOrder?.Clear();
+            ClearAdditions();
             _preserveSerializedEntries = true;
             _itemsDirty = false;
         }
@@ -804,25 +808,94 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         /// </summary>
         private void TrackNewItem(T item)
         {
-            _newItemsOrder ??= new List<T>();
-            _newItemsOrder.Add(item);
-        }
-
-        private void DropStaleAdditions()
-        {
-            if (!SavedEntryOrder.HasStaleAdditions(_newItemsOrder, _set.Count))
+            // The first save uses the order of the set itself.
+            if (_items == null)
             {
                 return;
             }
 
-            using PooledResource<List<T>> liveLease = Buffers<T>.List.Get(out List<T> live);
-            CopyLiveItemsTo(live);
-            SavedEntryOrder.DropStaleAdditions(
-                live,
-                LiveEquality(),
-                LiveOrdering(),
-                _newItemsOrder
-            );
+            if (_additionIndex is { IsActive: true })
+            {
+                _additionIndex.Add(item);
+                return;
+            }
+
+            _newItemsOrder ??= new List<T>();
+            _newItemsOrder.Add(item);
+        }
+
+        private void ForgetRemovedItem(T item)
+        {
+            if (_set.Count == 0)
+            {
+                ClearAdditions();
+                return;
+            }
+
+            if (_additionIndex is { IsActive: true })
+            {
+                _additionIndex.Remove(item);
+                return;
+            }
+
+            if (_newItemsOrder == null)
+            {
+                return;
+            }
+
+            IEqualityComparer<T> equality = LiveEquality();
+            IComparer<T> ordering = LiveOrdering();
+            if (AdditionIndex<T>.TryRemoveRecent(_newItemsOrder, item, equality, ordering))
+            {
+                return;
+            }
+
+            _additionIndex ??= new AdditionIndex<T>();
+            _additionIndex.MoveFrom(_newItemsOrder, equality, ordering);
+            _additionIndex.Remove(item);
+        }
+
+        private void ForgetRemovedItems()
+        {
+            if (_set.Count == 0)
+            {
+                ClearAdditions();
+                return;
+            }
+
+            ListAdditions();
+            if (_newItemsOrder == null)
+            {
+                return;
+            }
+
+            int count = _newItemsOrder.Count;
+            int kept = 0;
+            for (int index = 0; index < count; ++index)
+            {
+                T item = _newItemsOrder[index];
+                if (_set.Contains(item))
+                {
+                    _newItemsOrder[kept] = item;
+                    ++kept;
+                }
+            }
+
+            _newItemsOrder.RemoveRange(kept, count - kept);
+        }
+
+        private void ListAdditions()
+        {
+            if (_additionIndex is { IsActive: true })
+            {
+                _additionIndex.MoveTo(_newItemsOrder);
+            }
+        }
+
+        private void ClearAdditions()
+        {
+            _newItemsOrder?.Clear();
+            _additionIndex?.Clear();
         }
 
         private IEqualityComparer<T> LiveEquality()
@@ -893,6 +966,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             using PooledResource<List<T>> liveLease = Buffers<T>.List.Get(out List<T> live);
             using PooledResource<List<int>> orderLease = Buffers<int>.List.Get(out List<int> order);
             CopyLiveItemsTo(live);
+            ListAdditions();
             bool sameMembers = SavedEntryOrder.Resolve(
                 live,
                 LiveEquality(),
@@ -910,11 +984,12 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             }
 
             _items = items;
-            _newItemsOrder?.Clear();
+            ClearAdditions();
         }
 
         private void OnAfterDeserializeInternal(bool suppressWarnings)
         {
+            ClearAdditions();
             if (_items == null)
             {
                 _preserveSerializedEntries = false;
@@ -951,8 +1026,6 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             // Preserve Inspector order across reloads; only runtime mutations invalidate it.
             _preserveSerializedEntries = true;
             _itemsDirty = false;
-
-            _newItemsOrder?.Clear();
 
             _hasDuplicatesOrNulls = hasDuplicates || encounteredNullReference;
         }
@@ -1193,6 +1266,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             if (removed)
             {
                 MarkSerializationCacheDirty();
+                ForgetRemovedItem(converted);
             }
 
             return removed;
@@ -1205,6 +1279,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
                 return;
             }
 
+            ClearAdditions();
             _set.Clear();
             _items = null;
             _preserveSerializedEntries = false;
@@ -1233,6 +1308,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             bool preserveSerializedEntries
         )
         {
+            ClearAdditions();
             if (values == null || values.Length == 0)
             {
                 _items = null;

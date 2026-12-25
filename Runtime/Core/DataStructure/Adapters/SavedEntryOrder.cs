@@ -15,8 +15,6 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
     /// </remarks>
     internal static class SavedEntryOrder
     {
-        private const int AdditionHistorySlack = 32;
-
         /// <summary>
         /// Writes positions in <paramref name="live"/> to <paramref name="order"/>, in save order.
         /// </summary>
@@ -24,7 +22,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         /// <param name="equality">The equality of the collection, for a hashed collection.</param>
         /// <param name="ordering">The ordering of the collection, or null for a hashed collection.</param>
         /// <param name="saved">The entries of the previous save.</param>
-        /// <param name="added">The tracked additions, which may be null or hold removed entries.</param>
+        /// <param name="added">The tracked additions, oldest first, which may be null.</param>
         /// <param name="order">Receives one position for each live entry.</param>
         /// <returns><c>true</c> when the previous save already holds exactly the live entries.</returns>
         internal static bool Resolve<T>(
@@ -87,42 +85,11 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         }
 
         /// <summary>
-        /// Reports whether removed entries make up enough of the history to pay for a cleanup.
+        /// Tests for null without boxing a value type, which Mono does in debug builds.
         /// </summary>
-        internal static bool HasStaleAdditions<T>(List<T> added, int liveCount)
+        internal static bool IsNull<T>(T item)
         {
-            return added != null && liveCount + AdditionHistorySlack < added.Count / 2;
-        }
-
-        /// <summary>
-        /// Reduces the history to the newest addition of each live entry.
-        /// </summary>
-        internal static void DropStaleAdditions<T>(
-            List<T> live,
-            IEqualityComparer<T> equality,
-            IComparer<T> ordering,
-            List<T> added
-        )
-        {
-            using PooledResource<Dictionary<T, int>> positionsLease = DictionaryBuffer<T, int>
-                .GetDictionaryPool(equality)
-                .Get(out Dictionary<T, int> hashed);
-            using PooledArray<bool> placedLease = SystemArrayPool<bool>.Get(
-                live.Count,
-                clearArray: true,
-                out bool[] placed
-            );
-            using PooledResource<List<int>> additionsLease = Buffers<int>.List.Get(
-                out List<int> additions
-            );
-            int nullPosition = IndexLive(live, ordering, hashed);
-
-            CollectAdditions(live, ordering, hashed, nullPosition, added, placed, additions);
-            added.Clear();
-            for (int index = additions.Count - 1; 0 <= index; --index)
-            {
-                added.Add(live[additions[index]]);
-            }
+            return default(T) is null && item is null;
         }
 
         private static void CollectAdditions<T>(
@@ -162,7 +129,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             for (int position = 0; position < liveCount; ++position)
             {
                 T item = live[position];
-                if (item is null)
+                if (IsNull(item))
                 {
                     nullPosition = position;
                 }
@@ -183,7 +150,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             int nullPosition
         )
         {
-            if (item is null)
+            if (IsNull(item))
             {
                 return nullPosition;
             }

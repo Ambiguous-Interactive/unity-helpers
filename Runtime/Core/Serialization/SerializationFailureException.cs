@@ -75,12 +75,18 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     /// </summary>
     /// <remarks>
     /// <para>
-    /// All public <see cref="Serializer"/> entry points are contractually allowed to throw exactly one
-    /// exception type: <see cref="SerializationFailureException"/> (or one of its sealed subclasses).
-    /// Framework exceptions (<c>ProtoBuf.ProtoException</c>, <c>System.Text.Json.JsonException</c>,
-    /// <c>ArgumentNullException</c>, etc.) are wrapped at the format boundary and exposed as
+    /// Every <c>Deserialize</c> method of <see cref="Serializer"/> and <c>Serializer.Serialize</c> report
+    /// a failure as this type or one of its sealed subclasses. Framework exceptions
+    /// (<c>ProtoBuf.ProtoException</c>, <c>System.Text.Json.JsonException</c>, etc.) are exposed as
     /// <see cref="Exception.InnerException"/>. Callers that want flow-control rather than throwing should
     /// use the matching <c>TryXxx</c> overloads.
+    /// </para>
+    /// <para>
+    /// Other methods can also pass on the original exception. The direct writers <c>JsonSerialize</c>,
+    /// <c>JsonSerializeFast</c>, <c>JsonStringify</c>, <c>ProtoSerialize</c> and <c>BinarySerialize</c> do so
+    /// for a value that the underlying library or a callback refuses. <c>WriteToJsonFile</c> and
+    /// <c>WriteToJsonFileAsync</c> do so for the same reason or for a file system error, and
+    /// <c>ReadFromJsonFile</c> and <c>ReadFromJsonFileAsync</c> for a file system error.
     /// </para>
     /// <para>
     /// Designed for zero allocation on the happy path: the <see cref="Message"/> property is composed
