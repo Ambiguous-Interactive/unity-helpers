@@ -42,14 +42,26 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             IComparer<T> ordering
         )
         {
+            bool removesNull = SavedEntryOrder.IsNull(item);
             int count = added.Count;
             int oldest = Math.Max(0, count - SearchLimit);
             for (int index = count - 1; oldest <= index; --index)
             {
-                bool found =
-                    ordering == null
-                        ? equality.Equals(added[index], item)
-                        : ordering.Compare(added[index], item) == 0;
+                T candidate = added[index];
+                bool found;
+                // A hash set never compares null with another entry, so a comparer may refuse null.
+                if (removesNull || SavedEntryOrder.IsNull(candidate))
+                {
+                    found = removesNull && SavedEntryOrder.IsNull(candidate);
+                }
+                else
+                {
+                    found =
+                        ordering == null
+                            ? equality.Equals(candidate, item)
+                            : ordering.Compare(candidate, item) == 0;
+                }
+
                 if (found)
                 {
                     added.RemoveAt(index);
@@ -161,6 +173,42 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             if (count == 0 && _nullPosition == NotAdded)
             {
                 Clear();
+            }
+        }
+
+        /// <summary>
+        /// Removes every addition that the collection no longer holds.
+        /// </summary>
+        /// <remarks>
+        /// Null can stay: it keeps nothing alive, a save ignores it, and a comparer may refuse it.
+        /// </remarks>
+        internal void RemoveMissing(ISet<T> live)
+        {
+            using PooledResource<List<T>> missingLease = Buffers<T>.List.Get(out List<T> missing);
+            if (_hashed != null)
+            {
+                foreach (KeyValuePair<T, long> entry in _hashed)
+                {
+                    if (!live.Contains(entry.Key))
+                    {
+                        missing.Add(entry.Key);
+                    }
+                }
+            }
+            else
+            {
+                foreach (KeyValuePair<T, long> entry in _sorted)
+                {
+                    if (!live.Contains(entry.Key))
+                    {
+                        missing.Add(entry.Key);
+                    }
+                }
+            }
+
+            foreach (T item in missing)
+            {
+                Remove(item);
             }
         }
 

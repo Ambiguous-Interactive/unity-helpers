@@ -863,7 +863,12 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
                 return;
             }
 
-            ListAdditions();
+            if (_additionIndex is { IsActive: true })
+            {
+                _additionIndex.RemoveMissing(_set);
+                return;
+            }
+
             if (_newItemsOrder == null)
             {
                 return;
@@ -874,7 +879,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             for (int index = 0; index < count; ++index)
             {
                 T item = _newItemsOrder[index];
-                if (_set.Contains(item))
+                // An old null does no harm here, and a comparer may refuse null.
+                if (SavedEntryOrder.IsNull(item) || _set.Contains(item))
                 {
                     _newItemsOrder[kept] = item;
                     ++kept;
@@ -949,7 +955,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
             foreach (T item in _items)
             {
-                if (!_set.Contains(item))
+                // The full comparison finds null without the comparer, which may refuse it.
+                if (SavedEntryOrder.IsNull(item) || !_set.Contains(item))
                 {
                     return false;
                 }

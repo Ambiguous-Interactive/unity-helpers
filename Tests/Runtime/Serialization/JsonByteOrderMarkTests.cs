@@ -47,7 +47,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         private static void Verify(SerializableDictionary<string, int> restored)
         {
             Assert.AreEqual(1, restored.Count);
-            Assert.AreEqual(3, restored["ada"]);
+            Assert.IsTrue(restored.TryGetValue("ada", out int score));
+            Assert.AreEqual(3, score);
         }
 
         [SetUp]

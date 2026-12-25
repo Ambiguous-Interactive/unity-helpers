@@ -68,18 +68,28 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             return kind == SavedCollectionKind.HashSet || kind == SavedCollectionKind.SortedSet;
         }
 
+        private static SavedEntry CreateEntry(int id)
+        {
+            return SavedEntry.Create(id.ToString("D5"), id);
+        }
+
+        private static int IdOf(SavedEntry entry)
+        {
+            return int.Parse(entry.Name);
+        }
+
         private static object Create(SavedCollectionKind kind, int savedCount)
         {
             object collection = kind switch
             {
-                SavedCollectionKind.HashSet => new SerializableHashSet<Entry>(),
-                SavedCollectionKind.SortedSet => new SerializableSortedSet<Entry>(),
-                SavedCollectionKind.Dictionary => new SerializableDictionary<Entry, int>(),
-                _ => new SerializableSortedDictionary<Entry, int>(),
+                SavedCollectionKind.HashSet => new SerializableHashSet<SavedEntry>(),
+                SavedCollectionKind.SortedSet => new SerializableSortedSet<SavedEntry>(),
+                SavedCollectionKind.Dictionary => new SerializableDictionary<SavedEntry, int>(),
+                _ => new SerializableSortedDictionary<SavedEntry, int>(),
             };
             for (int id = 0; id < savedCount; ++id)
             {
-                Add(collection, new Entry(id));
+                Add(collection, CreateEntry(id));
             }
 
             if (0 <= savedCount)
@@ -90,39 +100,39 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             return collection;
         }
 
-        private static void Add(object collection, Entry entry)
+        private static void Add(object collection, SavedEntry entry)
         {
-            if (collection is ISet<Entry> set)
+            if (collection is ISet<SavedEntry> set)
             {
                 Assert.IsTrue(set.Add(entry));
                 return;
             }
 
-            ((IDictionary<Entry, int>)collection).Add(entry, entry.Id);
+            ((IDictionary<SavedEntry, int>)collection).Add(entry, IdOf(entry));
         }
 
-        private static void Remove(object collection, Entry entry)
+        private static void Remove(object collection, SavedEntry entry)
         {
-            bool removed = collection is ISet<Entry> set
+            bool removed = collection is ISet<SavedEntry> set
                 ? set.Remove(entry)
-                : ((IDictionary<Entry, int>)collection).Remove(entry);
+                : ((IDictionary<SavedEntry, int>)collection).Remove(entry);
             Assert.IsTrue(removed);
         }
 
         private static List<int> SavedIds(object collection)
         {
             ((ISerializationCallbackReceiver)collection).OnBeforeSerialize();
-            Entry[] entries = collection switch
+            SavedEntry[] entries = collection switch
             {
-                SerializableHashSet<Entry> set => set.SerializedItems,
-                SerializableSortedSet<Entry> set => set.SerializedItems,
-                SerializableDictionary<Entry, int> dictionary => dictionary.SerializedKeys,
-                _ => ((SerializableSortedDictionary<Entry, int>)collection).SerializedKeys,
+                SerializableHashSet<SavedEntry> set => set.SerializedItems,
+                SerializableSortedSet<SavedEntry> set => set.SerializedItems,
+                SerializableDictionary<SavedEntry, int> dictionary => dictionary.SerializedKeys,
+                _ => ((SerializableSortedDictionary<SavedEntry, int>)collection).SerializedKeys,
             };
             List<int> ids = new();
-            foreach (Entry entry in entries)
+            foreach (SavedEntry entry in entries)
             {
-                ids.Add(entry.Id);
+                ids.Add(IdOf(entry));
             }
 
             return ids;
@@ -136,15 +146,15 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             List<int> keptIds
         )
         {
-            List<Entry> entries = new();
+            List<SavedEntry> entries = new();
             for (int index = 0; index < AddedCount; ++index)
             {
                 // Descending ids, so that the order of addition differs from the sorted order.
-                Entry entry = new(10_000 - index);
+                SavedEntry entry = CreateEntry(10_000 - index);
                 Add(collection, entry);
                 if (0 < keptInterval && index % keptInterval == 0)
                 {
-                    keptIds.Add(entry.Id);
+                    keptIds.Add(IdOf(entry));
                 }
                 else
                 {
@@ -162,29 +172,29 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                     RemovalOrder.Scattered => index * 7 % removedCount,
                     _ => index,
                 };
-                Entry entry = entries[position];
+                SavedEntry entry = entries[position];
                 removed.Add(new WeakReference(entry));
                 if (order != RemovalOrder.Together)
                 {
-                    Remove(collection, new Entry(entry.Id));
+                    Remove(collection, CreateEntry(IdOf(entry)));
                 }
             }
 
             if (order == RemovalOrder.Together)
             {
                 HashSet<int> removedIds = new();
-                foreach (Entry entry in entries)
+                foreach (SavedEntry entry in entries)
                 {
-                    removedIds.Add(entry.Id);
+                    removedIds.Add(IdOf(entry));
                 }
 
                 int count = collection switch
                 {
-                    SerializableHashSet<Entry> set => set.RemoveWhere(entry =>
-                        removedIds.Contains(entry.Id)
+                    SerializableHashSet<SavedEntry> set => set.RemoveWhere(entry =>
+                        removedIds.Contains(IdOf(entry))
                     ),
-                    SerializableSortedSet<Entry> set => set.RemoveWhere(entry =>
-                        removedIds.Contains(entry.Id)
+                    SerializableSortedSet<SavedEntry> set => set.RemoveWhere(entry =>
+                        removedIds.Contains(IdOf(entry))
                     ),
                     _ => 0,
                 };
@@ -201,7 +211,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             List<WeakReference> added = new();
             for (int index = 0; index < 100; ++index)
             {
-                Entry entry = new(1000 + index);
+                SavedEntry entry = CreateEntry(1000 + index);
                 Add(collection, entry);
                 added.Add(new WeakReference(entry));
             }
@@ -333,6 +343,124 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             }
         }
 
+        [Test]
+        public void ANullMemberDoesNotReachAComparerThatRefusesIt([Values(2, 100)] int othersCount)
+        {
+            SerializableHashSet<SavedEntry> quests = new(new NameOnlyComparer());
+            quests.OnBeforeSerialize();
+            quests.Add(CreateEntry(0));
+            quests.Add(null);
+            for (int id = 1; id <= othersCount; ++id)
+            {
+                quests.Add(CreateEntry(id));
+            }
+
+            Assert.IsTrue(quests.Remove(CreateEntry(0)));
+            Assert.AreEqual(1, quests.RemoveWhere(entry => entry != null && IdOf(entry) == 1));
+
+            quests.OnBeforeSerialize();
+            quests.OnBeforeSerialize();
+            SavedEntry[] saved = quests.SerializedItems;
+            Assert.AreEqual(othersCount, saved.Length);
+            Assert.IsTrue(saved[0] == null);
+            Assert.AreEqual(2, IdOf(saved[1]));
+            Assert.AreEqual(othersCount, IdOf(saved[othersCount - 1]));
+        }
+
+        [Test]
+        public void ANullMemberThatReturnsIsSavedLast(
+            [Values(false, true)] bool sorted,
+            [Values(3, 100)] int othersCount
+        )
+        {
+            SerializableHashSet<string> hashSet = new();
+            SerializableSortedSet<string> sortedSet = new();
+            ISet<string> set = sorted ? sortedSet : hashSet;
+            ISerializationCallbackReceiver receiver = sorted ? sortedSet : hashSet;
+            receiver.OnBeforeSerialize();
+            set.Add(null);
+            List<string> expected = new();
+            for (int index = 0; index < othersCount; ++index)
+            {
+                string name = (othersCount - index).ToString("D3");
+                set.Add(name);
+                expected.Add(name);
+            }
+
+            Assert.IsTrue(set.Remove(expected[0]));
+            expected.RemoveAt(0);
+            int removed = sorted
+                ? sortedSet.RemoveWhere(name => name == null)
+                : hashSet.RemoveWhere(name => name == null);
+            Assert.AreEqual(1, removed);
+            Assert.IsTrue(set.Add(null));
+            expected.Add(null);
+
+            receiver.OnBeforeSerialize();
+            CollectionAssert.AreEqual(
+                expected,
+                sorted ? sortedSet.SerializedItems : hashSet.SerializedItems
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void MixedRemovalsKeepTheOrderOfTheOthers(bool sorted)
+        {
+            object collection = Create(
+                sorted ? SavedCollectionKind.SortedSet : SavedCollectionKind.HashSet,
+                savedCount: 0
+            );
+            List<int> expected = new();
+            for (int index = 0; index < 400; ++index)
+            {
+                Add(collection, CreateEntry(1000 - index));
+                expected.Add(1000 - index);
+            }
+
+            for (int pass = 0; pass < 100; ++pass)
+            {
+                int single = expected[pass];
+                Remove(collection, CreateEntry(single));
+                expected.RemoveAt(pass);
+                int other = expected[expected.Count / 2];
+                Predicate<SavedEntry> isOther = entry => IdOf(entry) == other;
+                int removed = collection is SerializableHashSet<SavedEntry> hashSet
+                    ? hashSet.RemoveWhere(isOther)
+                    : ((SerializableSortedSet<SavedEntry>)collection).RemoveWhere(isOther);
+                Assert.AreEqual(1, removed);
+                expected.Remove(other);
+            }
+
+            CollectionAssert.AreEqual(expected, SavedIds(collection));
+        }
+
+        [Test]
+        public void MixedRemovalsDoNotRebuildTheAdditionHistory()
+        {
+            const int count = 1000;
+            const int passes = 20;
+            NameOnlyComparer comparer = new();
+            SerializableHashSet<SavedEntry> set = new(comparer);
+            set.OnBeforeSerialize();
+            for (int id = 0; id < count; ++id)
+            {
+                set.Add(CreateEntry(id));
+            }
+
+            Assert.IsTrue(set.Remove(CreateEntry(0)));
+            int before = comparer.HashCount;
+            for (int pass = 1; pass <= passes; ++pass)
+            {
+                int other = count - pass;
+                Assert.IsTrue(set.Remove(CreateEntry(pass)));
+                Assert.AreEqual(1, set.RemoveWhere(entry => IdOf(entry) == other));
+            }
+
+            // One pass looks up each addition in the set once; a rebuild would hash them all again.
+            Assert.Less(comparer.HashCount - before, passes * count * 3 / 2);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void ANullMemberKeepsItsPlaceAmongManyAdditions(bool sorted)
@@ -364,36 +492,6 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 new[] { "99", null, "100" },
                 sorted ? sortedSet.SerializedItems : hashSet.SerializedItems
             );
-        }
-
-        private sealed class Entry : IEquatable<Entry>, IComparable<Entry>
-        {
-            public int Id { get; }
-
-            public Entry(int id)
-            {
-                Id = id;
-            }
-
-            public bool Equals(Entry other)
-            {
-                return other != null && Id == other.Id;
-            }
-
-            public override bool Equals(object obj)
-            {
-                return Equals(obj as Entry);
-            }
-
-            public override int GetHashCode()
-            {
-                return Id;
-            }
-
-            public int CompareTo(Entry other)
-            {
-                return other == null ? 1 : Id.CompareTo(other.Id);
-            }
         }
     }
 }
