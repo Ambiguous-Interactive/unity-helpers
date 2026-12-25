@@ -82,6 +82,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             IComparable<RomuDuo>
     {
         public static RomuDuo Instance => ThreadLocalRandom<RomuDuo>.Instance;
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState => BuildState(_x, _y);
 
         [DataMember(IsRequired = true)]

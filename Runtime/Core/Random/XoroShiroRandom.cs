@@ -89,6 +89,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     {
         public static XoroShiroRandom Instance => ThreadLocalRandom<XoroShiroRandom>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState => BuildState(_s0, _s1);
 
         [DataMember(IsRequired = true)]

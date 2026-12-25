@@ -167,6 +167,11 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         private const int GuidByteCount = 16;
         private const int MaxDoubleBitAttempts = 1 << 20;
 
+        /// <summary>The complete state needed to resume the sequence.</summary>
+        /// <remarks>
+        /// Fast JSON skips read-only properties. Put <c>[JsonIgnore(Condition = JsonIgnoreCondition.Never)]</c>
+        /// on the override in your own generator so that fast JSON saves its state.
+        /// </remarks>
         public abstract RandomState InternalState { get; }
 
         // Mono can round a decimal Gaussian to a neighboring double when reading XML.

@@ -108,6 +108,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public static Sfc64Random Instance => ThreadLocalRandom<Sfc64Random>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState
         {
             get

@@ -97,6 +97,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public static Xoshiro128StarStar Instance => ThreadLocalRandom<Xoshiro128StarStar>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState =>
             BuildState(((ulong)_s0 << UintBitCount) | _s1, ((ulong)_s2 << UintBitCount) | _s3);
 

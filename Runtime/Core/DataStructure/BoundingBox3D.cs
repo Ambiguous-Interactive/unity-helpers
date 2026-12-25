@@ -52,7 +52,10 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
 
         public bool IsEmpty => max.x <= min.x || max.y <= min.y || max.z <= min.z;
 
+        [JsonInclude]
         public readonly Vector3 min;
+
+        [JsonInclude]
         public readonly Vector3 max;
 
         /// <summary>

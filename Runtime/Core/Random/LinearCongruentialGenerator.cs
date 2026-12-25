@@ -74,6 +74,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         public static LinearCongruentialGenerator Instance =>
             ThreadLocalRandom<LinearCongruentialGenerator>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState => BuildState(_state);
 
         [DataMember(IsRequired = true)]

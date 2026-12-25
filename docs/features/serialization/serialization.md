@@ -459,8 +459,23 @@ int length = Serializer.JsonSerializeFast(networkMessage, ref buffer);
 | Comments allowed      | ✅            | ❌       |
 | Trailing commas       | ✅            | ❌       |
 | Include fields        | ✅            | ❌       |
+| Read-only properties  | ✅            | ❌       |
 | Reference handling    | Safe          | Disabled |
 | Unity type converters | ✅            | ✅       |
+
+### Read-Only Data in Fast Mode
+
+Fast mode writes only properties that have both a getter and a setter. Random number generators,
+`RandomState`, `Attribute`, `AttributeModification` and the geometry types (`BoundingBox3D`, `Circle`,
+`Sphere`, `Line2D`, `Line3D`, `Parabola`) mark their data, so it is saved in fast mode too.
+
+Mark your own data the same way. Put `[JsonIgnore(Condition = JsonIgnoreCondition.Never)]` on a
+read-only property and `[JsonInclude]` on a field. A custom generator that derives from
+`AbstractRandom` needs the first attribute on its `InternalState` override. `SerializableValueTuple`
+stores its values in fields, so use the normal options for it.
+
+Fast saves that 3.8.0 and earlier wrote for these types hold no data, so they load as default values.
+The missing values cannot be recovered. `Parabola` still refuses such a save.
 
 ### Creating Custom Options
 

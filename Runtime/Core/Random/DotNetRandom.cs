@@ -119,6 +119,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         private static readonly bool SnapshotSupported =
             SeedArrayField != null && InextField != null && InextpField != null;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState =>
             BuildState(
                 unchecked((ulong)_seed),

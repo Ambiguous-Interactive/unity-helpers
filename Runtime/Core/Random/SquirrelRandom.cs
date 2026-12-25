@@ -85,6 +85,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public static readonly SquirrelRandom Instance = ThreadLocalRandom<SquirrelRandom>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState => BuildState(_position);
 
         [DataMember(IsRequired = true)]

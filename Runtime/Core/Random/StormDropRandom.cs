@@ -89,6 +89,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public static StormDropRandom Instance => ThreadLocalRandom<StormDropRandom>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState
         {
             get

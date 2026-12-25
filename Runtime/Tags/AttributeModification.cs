@@ -92,6 +92,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         [ProtoMember(1)]
 #endif
         [WProtoMember(1)]
+        [JsonInclude]
         public string attribute;
 
         /// <summary>
@@ -101,6 +102,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         [ProtoMember(2)]
 #endif
         [WProtoMember(2)]
+        [JsonInclude]
         public ModificationAction action;
 
         /// <summary>
@@ -113,6 +115,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         [ProtoMember(3)]
 #endif
         [WProtoMember(3)]
+        [JsonInclude]
         public float value;
 
         [JsonConstructor]

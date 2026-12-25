@@ -100,6 +100,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         private static readonly uint[] Table = BuildTable();
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState => BuildState((ulong)_index);
 
         [DataMember(IsRequired = true)]

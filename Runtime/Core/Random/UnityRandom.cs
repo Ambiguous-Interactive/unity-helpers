@@ -95,6 +95,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         /// <summary>
         /// Captures the shared engine position and this object's cached samples.
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState
         {
             get

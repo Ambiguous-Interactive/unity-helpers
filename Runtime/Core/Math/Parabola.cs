@@ -62,6 +62,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(1)]
 #endif
+        [JsonInclude]
         public readonly float Length;
 
         /// <summary>
@@ -71,6 +72,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(2)]
 #endif
+        [JsonInclude]
         public readonly float A;
 
         /// <summary>
@@ -80,6 +82,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(3)]
 #endif
+        [JsonInclude]
         public readonly float B;
 
         /// <summary>
@@ -89,6 +92,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
 #if !WALLSTOP_PROTO_ONLY
         [ProtoMember(4)]
 #endif
+        [JsonInclude]
         public readonly float MaxHeight;
 
         /// <summary>

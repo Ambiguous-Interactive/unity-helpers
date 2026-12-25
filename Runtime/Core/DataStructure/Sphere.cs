@@ -38,7 +38,10 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             return !left.Equals(right);
         }
 
+        [JsonInclude]
         public readonly Vector3 center;
+
+        [JsonInclude]
         public readonly float radius;
         private readonly float _radiusSquared;
 

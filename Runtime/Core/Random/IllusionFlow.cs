@@ -96,6 +96,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public static IllusionFlow Instance => ThreadLocalRandom<IllusionFlow>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState
         {
             get
