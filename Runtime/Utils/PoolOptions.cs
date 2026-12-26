@@ -151,7 +151,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <summary>
         /// Optional function to provide the current time for idle tracking.
         /// If null, uses a Stopwatch-based provider (safe during static initialization).
-        /// Useful for testing or custom time sources.
+        /// A non-finite sample reuses this pool's last finite reading, or zero before the first one.
         /// </summary>
         public Func<float> TimeProvider { get; set; }
 

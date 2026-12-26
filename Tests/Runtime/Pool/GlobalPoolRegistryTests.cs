@@ -579,6 +579,40 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             }
         }
 
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [TestCase(float.NegativeInfinity)]
+        public void InvalidClockSamplesKeepTheLastFiniteTimeAndAllowPurging(float invalid)
+        {
+            _currentTime = invalid;
+            using WallstopGenericPool<object> pool = new(
+                () => new object(),
+                preWarmCount: 1,
+                options: new PoolOptions<object>
+                {
+                    TimeProvider = TestTimeProvider,
+                    Triggers = PurgeTrigger.Explicit,
+                    UseIntelligentPurging = false,
+                    MinRetainCount = 1,
+                }
+            );
+
+            using (pool.Get()) { }
+            Assert.AreEqual(0f, pool.LastAccessTime);
+            _currentTime = 8f;
+            using (pool.Get()) { }
+            _currentTime = invalid;
+            using (pool.Get()) { }
+            Assert.AreEqual(8f, pool.LastAccessTime);
+            Assert.AreEqual(0, pool.Purge());
+            Assert.AreEqual(0, pool.Purge());
+            Assert.AreEqual(1, pool.CurrentPooledCount);
+
+            _currentTime = 15f;
+            using (pool.Get()) { }
+            Assert.AreEqual(15f, pool.LastAccessTime);
+        }
+
         [Test]
         public void SequentialRentsAcceptACustomClockReset()
         {

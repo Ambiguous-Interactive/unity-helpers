@@ -1223,6 +1223,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         private readonly Action<T> _onRelease;
         private readonly Action<T> _onDispose;
         private readonly Func<float> _timeProvider;
+        private float _lastValidClockSample;
         private readonly PoolUsageTracker _usageTracker;
 
         private readonly List<PooledEntry> _pool = new();
@@ -1422,8 +1423,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 TryPeriodicPurge(currentTime);
             }
 
-            // A callback may have rented from this pool since we sampled the clock.
-            // Allow a custom clock to reset between independent rents.
+            // Only reconcile overlapping rents so custom clocks can reset between rents.
             if (rentsBeforeSample != _rentCount && currentTime < _lastAccessTime)
             {
                 currentTime = _lastAccessTime;
@@ -2092,7 +2092,9 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private float ReadClock()
         {
-            return _timeProvider == null ? GlobalPoolRegistry.ElapsedSeconds : _timeProvider();
+            return _timeProvider == null
+                ? GlobalPoolRegistry.ElapsedSeconds
+                : GlobalPoolRegistry.ReadCustomClock(_timeProvider, ref _lastValidClockSample);
         }
 
         private Action<T> GetUntrackedReturnAction()
@@ -2335,6 +2337,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         private readonly Action<T> _onRelease;
         private readonly Action<T> _onDispose;
         private readonly Func<float> _timeProvider;
+        private float _lastValidClockSample;
         private readonly object _lock = new();
         private readonly PoolUsageTracker _usageTracker;
         private Action<T, PurgeReason> _onPurge;
@@ -3220,7 +3223,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 while (true)
                 {
                     float current = Volatile.Read(ref _lastAutoPurgeTime);
-                    if (currentTime <= current)
+                    if (!(current < currentTime))
                     {
                         break;
                     }
@@ -3262,8 +3265,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             lock (_lock)
             {
-                // A callback or another thread can publish a later sample before we enter.
-                // Only reconcile overlapping rents so custom clocks can still reset.
+                // Only reconcile overlapping rents so custom clocks can reset between rents.
                 if (rentsBeforeSample != _rentCount && currentTime < _lastAccessTime)
                 {
                     currentTime = _lastAccessTime;
@@ -3306,7 +3308,9 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private float ReadClock()
         {
-            return _timeProvider == null ? GlobalPoolRegistry.ElapsedSeconds : _timeProvider();
+            return _timeProvider == null
+                ? GlobalPoolRegistry.ElapsedSeconds
+                : GlobalPoolRegistry.ReadCustomClock(_timeProvider, ref _lastValidClockSample);
         }
 
         private Action<T> GetUntrackedReturnAction()

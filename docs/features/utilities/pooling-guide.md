@@ -648,7 +648,7 @@ if (0 < purged)
 
 When the global budget is exceeded, the registry evicts items from the least recently used pools first. By default, every item type uses the same clock to record its last rent. When two rents overlap, including a rent from a purge callback, the pool keeps the later timestamp even if the older request finishes last.
 
-If you supply a custom `TimeProvider`, use the same time origin and units (seconds) across pools so the registry can compare their access times. The provider can reset between independent rents.
+If you supply a custom `TimeProvider`, use the same time origin and units (seconds) across pools so the registry can compare their access times. The provider can reset between independent rents. If it returns `NaN` or infinity, the pool uses its last finite reading, or zero until the first finite reading.
 
 ### Comparer-Keyed Pools
 

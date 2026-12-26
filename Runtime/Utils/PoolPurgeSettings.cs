@@ -2021,6 +2021,19 @@ namespace WallstopStudios.UnityHelpers.Utils
             TryEnforceBudgetIfNeeded();
         }
 
+        internal static float ReadCustomClock(Func<float> provider, ref float lastValidSample)
+        {
+            // A NaN timestamp would prevent the purge clock from ever comparing equal.
+            float sample = provider();
+            if (!global::WallstopStudios.UnityHelpers.Core.Helper.WallMath.IsFinite(sample))
+            {
+                return Volatile.Read(ref lastValidSample);
+            }
+
+            Volatile.Write(ref lastValidSample, sample);
+            return sample;
+        }
+
         private static void RemoveRegistrationAt(int index)
         {
             PoolRegistration removed = RegisteredPools[index];
