@@ -1972,6 +1972,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             );
 
             List<Vector2> hullWithEdges = samples.BuildConvexHull(includeColinearPoints: true);
+            HashSet<Vector2> missing = new(samples);
+            missing.ExceptWith(hullWithEdges);
+            Assert.That(missing, Is.Empty, "Every sample lies on an edge, except for rounding.");
             AssertHullContainsEdgeSamplesAfterInverseRotation(
                 hullWithEdges,
                 cos,

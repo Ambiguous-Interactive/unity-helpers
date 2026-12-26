@@ -1121,6 +1121,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void ConvexHullKeepsARoundedPositionWhereALongEdgeCrossesAnAxis(
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            // The coordinates near the axis are small, but the edge is as inexact there as at its ends.
+            Vector2[] positions =
+            {
+                new(-1000.5f, 0.001f),
+                new(-0.5f, 0f),
+                new(0.5f, 0.0005f),
+                new(1.5f, 0f),
+                new(1000.5f, 0.001f),
+                new(0.5f, 1000f),
+            };
+
+            List<Vector2> hull = positions.BuildConvexHull(includeColinearPoints: true, algorithm);
+
+            Assert.That(hull, Is.EquivalentTo(positions));
+        }
+
+        [Test]
         public void ConcaveHullKnnDoesNotRunBackOverItself()
         {
             Vector2[] positions = { new(1, 0), new(0, 0), new(3, 1), new(0, 2), new(0, 3) };

@@ -405,11 +405,17 @@ namespace WallstopStudios.UnityHelpers.Core.Math
 
             double sumX = 0d;
             double sumY = 0d;
+            double largest = 0d;
             foreach (int corner in corners)
             {
-                sumX += positions[corner].x;
-                sumY += positions[corner].y;
+                Vector2 position = positions[corner];
+                sumX += position.x;
+                sumY += position.y;
+                largest = Math.Max(largest, LargestCoordinate(position));
             }
+
+            /* Rounding is as large near an axis as at the ends of the edge, so all positions get the same limit. */
+            double limit = tolerance == 0d ? 0d : tolerance * largest;
 
             int cornerCount = corners.Count;
             (double x, double y) center = (sumX / cornerCount, sumY / cornerCount);
@@ -422,7 +428,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
                         corners,
                         center,
                         positions[i],
-                        tolerance,
+                        limit,
                         out int edge,
                         out double distance
                     )
@@ -462,7 +468,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             List<int> corners,
             (double x, double y) center,
             Vector2 position,
-            double tolerance,
+            double limit,
             out int edge,
             out double distance
         )
@@ -517,7 +523,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
                 Vector2 from = positions[corners[index]];
                 Vector2 to = positions[corners[index == cornerCount - 1 ? 0 : index + 1]];
                 return IsBetween(from, to, position, out foundDistance)
-                    && IsOnLine(from, to, position, tolerance);
+                    && IsNearLine(from, to, position, limit);
             }
         }
 
@@ -536,21 +542,33 @@ namespace WallstopStudios.UnityHelpers.Core.Math
 
         private static bool IsOnLine(Vector2 from, Vector2 to, Vector2 position, double tolerance)
         {
-            double cross = Cross(from, to, position, out double rounding);
             if (tolerance == 0d)
+            {
+                return IsNearLine(from, to, position, 0d);
+            }
+
+            double largest = Math.Max(
+                Math.Max(LargestCoordinate(from), LargestCoordinate(to)),
+                LargestCoordinate(position)
+            );
+            return IsNearLine(from, to, position, tolerance * largest);
+        }
+
+        private static bool IsNearLine(Vector2 from, Vector2 to, Vector2 position, double limit)
+        {
+            double cross = Cross(from, to, position, out double rounding);
+            if (limit == 0d)
             {
                 return Math.Abs(cross) <= rounding;
             }
 
-            double largest = Math.Max(
-                Math.Max(
-                    Math.Max(Math.Abs(from.x), Math.Abs(from.y)),
-                    Math.Max(Math.Abs(to.x), Math.Abs(to.y))
-                ),
-                Math.Max(Math.Abs(position.x), Math.Abs(position.y))
-            );
             double length = Math.Sqrt(DistanceSquared(from, to));
-            return Math.Abs(cross) <= rounding + tolerance * largest * length;
+            return Math.Abs(cross) <= rounding + limit * length;
+        }
+
+        private static double LargestCoordinate(Vector2 position)
+        {
+            return Math.Max(Math.Abs(position.x), Math.Abs(position.y));
         }
 
         /* 1 when position is left of the line, -1 when it is right of it, 0 when it is on it. */
