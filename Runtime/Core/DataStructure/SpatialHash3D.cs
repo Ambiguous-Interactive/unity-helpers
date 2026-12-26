@@ -368,7 +368,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             long cellRadius = SpatialQueryMath.CellRadiusFor(radius, _cellSize);
             FastVector3Int centerCell = GetCell(position);
             float radiusSquared = radius * radius;
-            bool exactComparison = exactDistance && SpatialQueryMath.SquareSaturates(radius);
+            bool exactComparison = exactDistance && SpatialQueryMath.NeedsDoublePrecision(radius);
             double exactRadiusSquared = (double)radius * radius;
             long span = SpatialQueryMath.SpanForRadius(cellRadius);
 

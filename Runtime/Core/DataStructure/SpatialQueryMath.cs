@@ -120,20 +120,21 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         }
 
         /// <summary>
-        /// True when squaring a finite value saturates float. Above roughly 1.8446744e19 the
-        /// square is positive infinity, and so is the squared distance to anything further out, so
-        /// the <c>rangeSquared &lt; distanceSquared</c> filter every range query applies compares
-        /// two infinities and admits an element it should reject.
+        /// A finite radius can square to infinity, zero or a subnormal float. Compare in
+        /// double in those cases. Even a zero radius needs this check because a nonzero
+        /// distance can also square to zero.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool SquareSaturates(float value)
+        internal static bool NeedsDoublePrecision(float radius)
         {
-            return float.IsFinite(value) && float.IsPositiveInfinity(value * value);
+            const float SmallestNormal = 1.17549435e-38f;
+            float squared = radius * radius;
+            return squared < SmallestNormal
+                || (float.IsPositiveInfinity(squared) && float.IsFinite(radius));
         }
 
         /// <summary>
-        /// Squared distance between two points, in double. Double never saturates for float
-        /// inputs, so this separates the pair that <see cref="SquareSaturates"/> reports on.
+        /// Squared distance between two points. Double preserves the range of squared float inputs.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static double DistanceSquared(Vector2 left, Vector2 right)

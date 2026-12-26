@@ -325,8 +325,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             float minimumRangeSquared = minimumRange * minimumRange;
             Sphere minimumSphere = hasMinimumRange ? new Sphere(position, minimumRange) : default;
             bool exactComparison =
-                SpatialQueryMath.SquareSaturates(range)
-                || (hasMinimumRange && SpatialQueryMath.SquareSaturates(minimumRange));
+                SpatialQueryMath.NeedsDoublePrecision(range)
+                || (hasMinimumRange && SpatialQueryMath.NeedsDoublePrecision(minimumRange));
             double exactRangeSquared = (double)range * range;
             double exactMinimumRangeSquared = (double)minimumRange * minimumRange;
 
