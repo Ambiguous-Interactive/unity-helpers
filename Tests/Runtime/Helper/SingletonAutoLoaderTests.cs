@@ -315,16 +315,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreSame(sceneCopy, AutoRuntimeSingleton.Instance);
         }
 
-        /* A scene activates all of its objects before the first one awakes. */
+        /*
+            Unity loads the objects of the first scene before the last startup phase, and activates all of them
+            before the first one awakes.
+        */
         [UnityTest]
         public IEnumerator ObjectThatAwakesBeforeTheSceneCopyGetsTheCopy(
-            [Values(false, true)] bool isCopyFirst
+            [Values(false, true)] bool isCopyFirst,
+            [Values(false, true)] bool usesTryGetInstance
         )
         {
-            RunStartup(reverseOrder: false, CreateRuntimeEntry<AutoRuntimeSingleton>());
-            Assert.IsTrue(AutoRuntimeSingleton.TryGetInstance(out AutoRuntimeSingleton startup));
-            Track(startup.gameObject);
-
             GameObject scene = Track(new GameObject("Scene"));
             scene.SetActive(false);
             GameObject copyOwner = Track(new GameObject("Scene copy"));
@@ -334,6 +334,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             AutoRuntimeSingleton sceneCopy = copyOwner.AddComponent<AutoRuntimeSingleton>();
             AutoRuntimeSingletonListener listener =
                 listenerOwner.AddComponent<AutoRuntimeSingletonListener>();
+            listener.usesTryGetInstance = usesTryGetInstance;
+
+            RunStartup(reverseOrder: false, CreateRuntimeEntry<AutoRuntimeSingleton>());
+            Assert.IsTrue(AutoRuntimeSingleton.TryGetInstance(out AutoRuntimeSingleton startup));
+            Track(startup.gameObject);
+            Assert.AreNotSame(sceneCopy, startup);
             scene.SetActive(true);
             RunStartupMethods(RuntimeInitializeLoadType.AfterSceneLoad, reverseOrder: false);
 

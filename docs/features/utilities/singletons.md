@@ -25,7 +25,7 @@ This package includes two lightweight, production‑ready singleton helpers that
 - If the first scene contains an active copy of a `RuntimeSingleton<T>`, that copy becomes `Instance`, also for objects that awake before it, and the instance that was created before the scene loaded is destroyed. Values authored in the first scene therefore win.
 - A copy that awakes later, for example in the second scene, is destroyed as a duplicate. In 3.8.0 it stayed if nothing had read `Instance` before.
 - `HasInstance` is already `true` while the first scene loads.
-- Do not keep a reference to an auto-loaded `RuntimeSingleton<T>` from before the first scene if that scene has a copy; read `Instance` again.
+- Do not keep a reference to an auto-loaded `RuntimeSingleton<T>` from before the first scene if that scene has a copy or creates one while it awakes; read `Instance` again.
 - Prefer auto-loading only for global services/data that every scene requires; optional or level-specific systems should still call `Instance` manually.
 - Example:
 

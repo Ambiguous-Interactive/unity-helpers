@@ -236,7 +236,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
-        /// Returns the assigned live instance without searching or creating one.
+        /// Returns the assigned live instance without searching or creating one. Only while the first scene
+        /// loads, it uses the copy in that scene, as <see cref="Instance"/> does.
         /// </summary>
         /// <param name="instance">The assigned instance, or null when absent or pending destruction.</param>
         /// <returns>Whether an assigned instance is available.</returns>
@@ -245,6 +246,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             T cached = _instance;
             if (cached != null && !cached._isPendingDestruction)
             {
+                if (RuntimeSingletonRegistry.IsFirstSceneLoading)
+                {
+                    UseCopyOfFirstScene();
+                    cached = _instance;
+                }
+
                 instance = cached;
                 return true;
             }
@@ -351,15 +358,25 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return;
             }
 
-            _isFirstSceneSearched = true;
-            foreach (T copy in UnityObjectExtensions.FindObjectsOfTypeShim<T>(false))
+            // The objects of the scene are inactive until Unity activates them all, before the first one awakes.
+            bool hasInactiveCopy = false;
+            foreach (T copy in UnityObjectExtensions.FindObjectsOfTypeShim<T>(true))
             {
-                if (copy != null && !copy._isPendingDestruction && !IsReplacedByFirstScene(copy))
+                if (copy == null || copy._isPendingDestruction || IsReplacedByFirstScene(copy))
+                {
+                    continue;
+                }
+
+                if (copy.gameObject.activeInHierarchy)
                 {
                     ReplaceStartupInstance(copy, initializeCount: 0);
                     return;
                 }
+
+                hasInactiveCopy = true;
             }
+
+            _isFirstSceneSearched = !hasInactiveCopy;
         }
 
         private static void ReplaceStartupInstance(T copy, long initializeCount)

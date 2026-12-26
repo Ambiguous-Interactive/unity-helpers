@@ -7,11 +7,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 
     internal sealed class AutoRuntimeSingletonListener : MonoBehaviour
     {
+        public bool usesTryGetInstance;
         public AutoRuntimeSingleton found;
 
         private void Awake()
         {
-            found = AutoRuntimeSingleton.Instance;
+            if (!usesTryGetInstance)
+            {
+                found = AutoRuntimeSingleton.Instance;
+            }
+            else if (AutoRuntimeSingleton.TryGetInstance(out AutoRuntimeSingleton instance))
+            {
+                found = instance;
+            }
         }
     }
 }
