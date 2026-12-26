@@ -161,7 +161,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             unchecked
             {
                 // Normalize here too because default structs bypass constructors and would remain at the zero fixed point.
-                ulong increment = NormalizeIncrement(_increment);
+                ulong increment = _increment | 1UL;
                 ulong oldState = _state;
                 _state = oldState * 6364136223846793005UL + increment;
                 uint xorShifted = (uint)(((oldState >> 18) ^ oldState) >> 27);
