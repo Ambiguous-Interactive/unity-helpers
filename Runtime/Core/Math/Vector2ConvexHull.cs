@@ -12,7 +12,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
     /// Finds the convex hull of 2D positions and returns it as indices into those positions.
     /// </summary>
     /// <remarks>
-    /// The corners come from the sign of a cross product that is exact for whole numbers. For other numbers, a
+    /// The corners come from the sign of a cross product that is exact for whole numbers up to 2^24. Otherwise, a
     /// position that is closer to its finished edge than about one millionth of the largest coordinate counts as
     /// part of that edge. This covers rotated and rounded input, but it can also leave out a real corner of a
     /// small shape that is far away from the origin.
