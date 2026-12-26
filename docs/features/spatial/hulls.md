@@ -110,7 +110,7 @@ Import the `Spatial Structures - 2D and 3D` sample from Package Manager to get a
 - Opt into boundary retention by passing `includeColinearPoints: true` to `BuildConvexHull` (gridless) or its grid-aware overloads.
 - Concave hulls inherit the pruned convex frontier; enabling collinear inclusion widens the seed set and can improve fidelity for dense edge sampling.
 - Dense collinear samples collapse to the true corners deterministically for both grid-aware and gridless hulls.
-- Whole-number positions are compared exactly, wherever they are. With fractions, a position counts as part of an edge when it is closer to it than about one millionth of the largest coordinate of the edge and the position, which covers rotated and rounded input. A small shape far away from the origin can therefore lose corners: at a coordinate of 100,000 the limit is 0.1. Build the hull near the origin and move it afterwards if that matters.
+- Whole-number positions are compared exactly while each coordinate is between -16,777,216 and 16,777,216. Farther out, a corner that is almost straight can count as part of an edge. With fractions, a position counts as part of an edge when it is closer to it than about one millionth of the largest coordinate of the edge and the position, which covers rotated and rounded input. A small shape far away from the origin can therefore lose corners: at a coordinate of 100,000 the limit is 0.1. Build the hull near the origin and move it afterwards if that matters.
 
 ```csharp
 List<FastVector3Int> cornersOnly = gridPoints.BuildConvexHull(grid, includeColinearPoints: false);

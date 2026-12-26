@@ -48,6 +48,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
         protected override bool SupportsSorting => true;
 
+        private protected override bool HasOwnStorage => Set is StorageSet;
+
 #if !WALLSTOP_PROTO_ONLY
         static SerializableSortedSet()
         {

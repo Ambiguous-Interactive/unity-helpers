@@ -336,6 +336,54 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             return Serializer.ProtoDeserialize<TSet>(Serializer.ProtoSerialize(set));
         }
 
+        private static void VerifySaveDuringASave<TStorage>(
+            SerializableSetBase<int, TStorage> set,
+            CallbackEqualityComparer comparer
+        )
+            where TStorage : ISet<int>, new()
+        {
+            set.UnionWith(new[] { 1, 2, 3 });
+            set.OnBeforeSerialize();
+            comparer.onEquals = RemoveAndSave;
+            set.OnBeforeSerialize();
+            Assert.IsTrue(comparer.onEquals == null);
+            CollectionAssert.AreEqual(new[] { 1, 3 }, set.SerializedItems);
+
+            comparer.onEquals = ClearAndSave;
+            set.OnBeforeSerialize();
+            Assert.IsTrue(comparer.onEquals == null);
+            CollectionAssert.IsEmpty(set.SerializedItems);
+
+            void RemoveAndSave(int _)
+            {
+                comparer.onEquals = null;
+                set.Remove(2);
+                set.OnBeforeSerialize();
+            }
+
+            void ClearAndSave(int _)
+            {
+                comparer.onEquals = null;
+                set.Clear();
+                set.OnBeforeSerialize();
+            }
+        }
+
+        private static void VerifyOwnEnumerator<TStorage>(TStorage storage)
+            where TStorage : ISet<int>, new()
+        {
+            SharedStorageSet<TStorage, int> set = new(storage) { _items = new[] { 2 } };
+            set.OnAfterDeserialize();
+            storage.UnionWith(new[] { 1, 3, 4 });
+            set.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { 2, 4, 3, 1 }, set.SerializedItems);
+
+            set.Remove(4);
+            set.Add(5);
+            set.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { 2, 3, 1, 5 }, set.SerializedItems);
+        }
+
         [TestCaseSource(nameof(BulkRemovals))]
         public void HashSetKeepsMembersAddedBeforeABulkRemoval(Action<ISet<string>> removeMap)
         {
@@ -422,21 +470,18 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         public void SetSavesItsMembersAfterAComparerSavedDuringASave()
         {
             CallbackEqualityComparer comparer = new();
-            SerializableHashSet<int> set = new(comparer) { 1, 2, 3 };
-            set.OnBeforeSerialize();
-            comparer.onEquals = RemoveAndSave;
+            VerifySaveDuringASave(new SerializableHashSet<int>(comparer), comparer);
+            VerifySaveDuringASave(
+                new SharedStorageSet<SortedSet<int>, int>(new SortedSet<int>(comparer)),
+                comparer
+            );
+        }
 
-            set.OnBeforeSerialize();
-            Assert.IsTrue(comparer.onEquals == null);
-            set.OnBeforeSerialize();
-            CollectionAssert.AreEqual(new[] { 1, 3 }, set.SerializedItems);
-
-            void RemoveAndSave(int _)
-            {
-                comparer.onEquals = null;
-                set.Remove(2);
-                set.OnBeforeSerialize();
-            }
+        [Test]
+        public void SetSavesAStorageInTheOrderOfItsOwnEnumerator()
+        {
+            VerifyOwnEnumerator(new ReversedHashSet());
+            VerifyOwnEnumerator(new ReversedSortedSet());
         }
 
         [Test]

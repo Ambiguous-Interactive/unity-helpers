@@ -788,6 +788,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Math
         }
 
         [Test]
+        public void ClosestPointsOfNearlyParallelSegmentsMeetAtTheirCrossing()
+        {
+            Line3D line = new(Vector3.zero, new Vector3(1_000_000_000f, 0f, 0f));
+            Line3D other = new(new Vector3(0f, 200f, 0f), new Vector3(1_000_000_000f, -200f, 0f));
+
+            Assert.IsTrue(
+                line.TryGetClosestPoints(other, out Vector3 closest, out Vector3 otherClosest)
+            );
+            Vector3 crossing = new(500_000_000f, 0f, 0f);
+            Assert.AreEqual(0f, Vector3.Distance(crossing, closest), 64f);
+            Assert.AreEqual(0f, Vector3.Distance(closest, otherClosest), 1e-4f);
+            Assert.AreEqual(0f, line.DistanceToLine(other), 1e-4f);
+        }
+
+        [Test]
         public void ClosestPointsMatchASearchAlongBothSegments()
         {
             PcgRandom random = new(1692);

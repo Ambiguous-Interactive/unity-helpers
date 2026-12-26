@@ -180,6 +180,10 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         [NonSerialized]
         protected internal bool _hasDuplicatesOrNulls;
 
+        // Counts finished saves, so that a save notices one that a comparer made in the meantime.
+        [NonSerialized]
+        private int _finishedSaves;
+
         protected SerializableSortedDictionaryBase()
         {
             _dictionary = new SortedDictionary<TKey, TValue>();
@@ -898,6 +902,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             int count = _dictionary.Count;
             _keys = new TKey[count];
             _values = new TValueCache[count];
+            ++_finishedSaves;
 
             int index = 0;
             foreach (KeyValuePair<TKey, TValue> pair in _dictionary)
@@ -916,6 +921,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         /// </summary>
         private void SyncSerializedArraysPreservingOrder()
         {
+            int finishedSaves = _finishedSaves;
             TKey[] savedKeys = _keys;
             TValueCache[] savedValues = _values;
             int count = _dictionary.Count;
@@ -946,6 +952,13 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
                 order
             );
 
+            if (finishedSaves != _finishedSaves)
+            {
+                // A comparer saved this dictionary, and that save has the newer entries.
+                return;
+            }
+
+            ++_finishedSaves;
             TKey[] keys = sameKeys ? savedKeys : new TKey[count];
             TValueCache[] values = sameKeys ? savedValues : new TValueCache[count];
             // SetValue can read the key at the same position.

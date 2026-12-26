@@ -7,7 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
     using System.Collections.Generic;
 
     /// <summary>Runs a callback at each comparison, as a comparer with side effects can.</summary>
-    internal sealed class CallbackEqualityComparer : IEqualityComparer<int>
+    internal sealed class CallbackEqualityComparer : IEqualityComparer<int>, IComparer<int>
     {
         public Action<int> onEquals;
 
@@ -16,6 +16,13 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         {
             onEquals?.Invoke(left);
             return left == right;
+        }
+
+        /// <inheritdoc />
+        public int Compare(int left, int right)
+        {
+            onEquals?.Invoke(left);
+            return left.CompareTo(right);
         }
 
         /// <inheritdoc />

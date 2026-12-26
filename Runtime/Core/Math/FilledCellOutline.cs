@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Core.Math
 {
+    using System;
     using System.Collections.Generic;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Utils;
@@ -105,6 +106,10 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             bool startsFromTheLeft = cellCount <= LargestAreaFromTheLeft;
             /* Cells minus sides plus full 2x2 squares is the number of areas minus the number of holes. */
             long areasMinusHoles = cellCount;
+            int left = int.MaxValue;
+            int right = int.MinValue;
+            int bottom = int.MaxValue;
+            int top = int.MinValue;
             foreach (FastVector3Int cell in cells.Keys)
             {
                 bool isEarlier = startsFromTheLeft
@@ -116,16 +121,28 @@ namespace WallstopStudios.UnityHelpers.Core.Math
                     hasStart = true;
                 }
 
-                FastVector3Int right = Step(cell, 0);
-                bool hasRight = cells.ContainsKey(right);
+                left = Math.Min(left, cell.x);
+                right = Math.Max(right, cell.x);
+                bottom = Math.Min(bottom, cell.y);
+                top = Math.Max(top, cell.y);
+                FastVector3Int rightCell = Step(cell, 0);
+                bool hasRight = cells.ContainsKey(rightCell);
                 bool hasUpper = cells.ContainsKey(Step(cell, 1));
                 areasMinusHoles -= hasRight ? 1 : 0;
                 areasMinusHoles -= hasUpper ? 1 : 0;
                 areasMinusHoles +=
-                    hasRight && hasUpper && cells.ContainsKey(Step(right, 1)) ? 1 : 0;
+                    hasRight && hasUpper && cells.ContainsKey(Step(rightCell, 1)) ? 1 : 0;
             }
 
-            if (areasMinusHoles != 1)
+            /*
+               One area is at most as wide and as high as its number of cells. A larger extent also covers the
+               steps that wrap around, which only reach a cell when there are cells at both integer limits.
+            */
+            if (
+                areasMinusHoles != 1
+                || cellCount <= (long)right - left
+                || cellCount <= (long)top - bottom
+            )
             {
                 start = default;
                 return false;

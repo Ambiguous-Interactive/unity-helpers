@@ -421,14 +421,22 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             double c = x1 * x + y1 * y + z1 * z;
             double e = x2 * x2 + y2 * y2 + z2 * z2;
             double f = x2 * x + y2 * y + z2 * z;
-            double denominator = a * e - b * b;
+            /* The length of the cross product keeps the digits that a * e - b * b loses for a small angle. */
+            double crossX = y1 * z2 - z1 * y2;
+            double crossY = z1 * x2 - x1 * z2;
+            double crossZ = x1 * y2 - y1 * x2;
+            double denominator = crossX * crossX + crossY * crossY + crossZ * crossZ;
             bool isParallel = denominator <= ParallelTolerance * a * e;
 
             /*
                The best point on this segment for the whole other line, then the best point on the other segment
                for that one. When the other segment ends before it, that end decides the point on this segment.
             */
-            double s = isParallel ? 0d : Clamp01((b * f - c * e) / denominator);
+            double numerator =
+                crossX * (y2 * z - z2 * y)
+                + crossY * (z2 * x - x2 * z)
+                + crossZ * (x2 * y - y2 * x);
+            double s = isParallel ? 0d : Clamp01(numerator / denominator);
             double t = e == 0d ? 0d : (b * s + f) / e;
             if (t < 0d || 1d < t || e == 0d)
             {

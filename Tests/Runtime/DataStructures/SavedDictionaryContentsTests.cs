@@ -286,6 +286,58 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             CollectionAssert.AreEqual(new[] { "b=2", "c=3", "d=4" }, savedValues());
         }
 
+        private static void VerifySaveDuringASave<TDictionary>(
+            TDictionary scores,
+            CallbackEqualityComparer comparer,
+            Func<int[]> keys,
+            Func<int[]> values
+        )
+            where TDictionary : IDictionary<int, int>, ISerializationCallbackReceiver
+        {
+            scores[1] = 10;
+            scores[2] = 20;
+            scores[3] = 30;
+            scores.OnBeforeSerialize();
+            comparer.onEquals = ReplaceAndSave;
+            scores.OnBeforeSerialize();
+            Assert.IsTrue(comparer.onEquals == null);
+            CollectionAssert.AreEqual(new[] { 1, 2, 3 }, keys());
+            CollectionAssert.AreEqual(new[] { 10, 20, 31 }, values());
+
+            comparer.onEquals = RemoveAndSave;
+            scores.OnBeforeSerialize();
+            Assert.IsTrue(comparer.onEquals == null);
+            CollectionAssert.AreEqual(new[] { 1, 3 }, keys());
+            CollectionAssert.AreEqual(new[] { 10, 31 }, values());
+
+            comparer.onEquals = ClearAndSave;
+            scores.OnBeforeSerialize();
+            Assert.IsTrue(comparer.onEquals == null);
+            CollectionAssert.IsEmpty(keys());
+            CollectionAssert.IsEmpty(values());
+
+            void ReplaceAndSave(int _)
+            {
+                comparer.onEquals = null;
+                scores[3] = 31;
+                scores.OnBeforeSerialize();
+            }
+
+            void RemoveAndSave(int _)
+            {
+                comparer.onEquals = null;
+                scores.Remove(2);
+                scores.OnBeforeSerialize();
+            }
+
+            void ClearAndSave(int _)
+            {
+                comparer.onEquals = null;
+                scores.Clear();
+                scores.OnBeforeSerialize();
+            }
+        }
+
         private static void VerifySavedPairs(string[] expected, SavedEntry[] keys, int[] values)
         {
             List<string> saved = new();
@@ -339,29 +391,22 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         public void DictionarySavesItsEntriesAfterAComparerSavedDuringASave()
         {
             CallbackEqualityComparer comparer = new();
-            SerializableDictionary<int, int> scores = new(
-                new Dictionary<int, int>(comparer)
-                {
-                    [1] = 10,
-                    [2] = 20,
-                    [3] = 30,
-                }
+            SerializableDictionary<int, int> hashed = new(new Dictionary<int, int>(comparer));
+            VerifySaveDuringASave(
+                hashed,
+                comparer,
+                () => hashed.SerializedKeys,
+                () => hashed.SerializedValues
             );
-            scores.OnBeforeSerialize();
-            comparer.onEquals = RemoveAndSave;
-
-            scores.OnBeforeSerialize();
-            Assert.IsTrue(comparer.onEquals == null);
-            scores.OnBeforeSerialize();
-            CollectionAssert.AreEqual(new[] { 1, 3 }, scores.SerializedKeys);
-            CollectionAssert.AreEqual(new[] { 10, 30 }, scores.SerializedValues);
-
-            void RemoveAndSave(int _)
-            {
-                comparer.onEquals = null;
-                scores.Remove(2);
-                scores.OnBeforeSerialize();
-            }
+            SerializableSortedDictionary<int, int> sorted = new(
+                new SortedDictionary<int, int>(comparer)
+            );
+            VerifySaveDuringASave(
+                sorted,
+                comparer,
+                () => sorted.SerializedKeys,
+                () => sorted.SerializedValues
+            );
         }
 
         [Test]
