@@ -14,13 +14,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public bool WasRootInAwake { get; private set; }
 
         [SerializeField]
-        internal GameObject SignalBeforeSelfDestruction;
+        internal GameObject signalBeforeSelfDestruction;
 
         private void Awake()
         {
-            if (SignalBeforeSelfDestruction != null)
+            if (signalBeforeSelfDestruction != null)
             {
-                SignalBeforeSelfDestruction.SetActive(false);
+                signalBeforeSelfDestruction.SetActive(false);
                 // This fixture exercises the loss of the clone before Instantiate can return.
                 DestroyImmediate(gameObject);
                 return;

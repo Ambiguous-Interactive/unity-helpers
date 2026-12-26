@@ -192,7 +192,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             GameObject template = NewGameObject(nameof(template));
             GameObject signal = NewGameObject(nameof(signal));
             SceneOwnershipProbe original = template.AddComponent<SceneOwnershipProbe>();
-            original.SignalBeforeSelfDestruction = signal;
+            original.signalBeforeSelfDestruction = signal;
 
             GameObject result = template;
             Assert.IsFalse(destination.TryInstantiateIn(template, out result));
