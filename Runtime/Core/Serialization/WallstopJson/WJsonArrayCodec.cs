@@ -9,12 +9,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     internal sealed class WJsonArrayCodec<T> : WJsonCodec<T[]>
     {
         private readonly WJsonCodec<T> _element;
-        private readonly int _maxDepth;
 
-        internal WJsonArrayCodec(WJsonCodec<T> element, int maxDepth)
+        internal WJsonArrayCodec(WJsonCodec<T> element)
         {
             _element = element;
-            _maxDepth = maxDepth;
+            ContainerDepth = element.ContainerDepth + 1;
         }
 
         /// <inheritdoc />
@@ -61,7 +60,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 return;
             }
 
-            WJsonCodecs.EnsureDepth(writer, _maxDepth);
             writer.WriteStartArray();
             foreach (T element in value)
             {

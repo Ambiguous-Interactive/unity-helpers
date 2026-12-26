@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
     public sealed partial class WJsonContractProbe
     {
         internal static Action<string> Setter { get; set; }
+        internal static Action Constructed { get; set; }
 
         /// <summary>Written before the probed member.</summary>
         public int Before { get; set; } = 1;
@@ -23,8 +24,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
         }
 
         /// <summary>Written after the probed member.</summary>
-        public int After { get; set; } = 2;
+        public double After { get; set; } = 2;
 
         internal Func<string> Getter { get; set; }
+
+        /// <summary>Records construction before the first setter runs.</summary>
+        public WJsonContractProbe()
+        {
+            Constructed?.Invoke();
+        }
     }
 }

@@ -11,8 +11,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     /// Reads and writes one JSON value of type <typeparamref name="T"/> without reflection.
     /// </summary>
     /// <remarks>
-    /// When a codec declines a payload, <c>Serializer</c> starts again with System.Text.Json.
-    /// Exceptions from constructors and accessors propagate without a retry.
+    /// After the codec starts reading or writing a value, failures propagate without a retry.
     /// </remarks>
     /// <typeparam name="T">The type of the value.</typeparam>
     [EditorBrowsable(EditorBrowsableState.Never)]

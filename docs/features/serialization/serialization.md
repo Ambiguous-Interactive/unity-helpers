@@ -524,9 +524,10 @@ generated code instead of reflection. You get the same JSON and the same values,
 you can add or remove the attribute without touching a save file. A type or an option that generated
 code cannot match keeps using reflection.
 
-Use constructors and accessors without side effects. If one throws, the operation fails without retrying that member. An exception from user code may lack the JSON path added by reflection. If the
-codec encounters malformed JSON or a value it cannot write, reflection starts from the beginning
-and can call earlier accessors again.
+Once generated code starts a read or write, it reports failures without running constructors,
+getters or setters again. A decode failure still raises `SerializationFailureException`. For malformed
+input the inner `JsonException` reports a byte offset and retains the reader error. Its message can
+differ from the path that reflection supplies.
 
 <!-- doc-sample: compiles -->
 
@@ -565,7 +566,7 @@ Generated code serves every `Serializer` call that has the type at the root of t
 A list of saves at the root, or a direct call to `JsonSerializer`, still uses reflection. See the
 [measurements](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/json-codegen-performance.md) for the gain to expect.
 
-**Members that work:**
+#### Members that work
 
 - `bool`, `char`, `string`, every integer type, `float`, `double`, `decimal`, `byte[]`, enums, `Guid`,
   `DateTime`, `DateTimeOffset` and `TimeSpan`.
@@ -595,11 +596,19 @@ It answers `false`, and calls use reflection, when the options need something th
 not do, such as a `DefaultIgnoreCondition`, `IgnoreNullValues`, `ReferenceHandler.Preserve`,
 `UnmappedMemberHandling.Disallow`, `WriteAsString` numbers, a custom naming policy, a custom `TypeInfoResolver`, or a converter or encoder of your own.
 
-When it answers `true`, reflection still serves these calls:
+When it answers `true`, the usual reflection path can still handle these calls.
 
 - The first two calls with options of your own. Keep the instance and reuse it.
 - Calls with a ninth options instance of your own while eight others are in use.
+- Writes whose contract and collection nesting can reach `MaxDepth`. The serializer chooses the writer before reading any members.
 - `JsonStringify` and `WriteToJsonFile` with your own `IndentCharacter`, `IndentSize` or `NewLine`.
+
+If System.Text.Json disables default reflection, generated code binds supported caller options on
+the first call. Mutable settings are checked again on each call. Unserved types, unsupported
+settings and converters that ask System.Text.Json for more metadata still need that metadata.
+
+`JsonSerialize` keeps the compact UTF-8 format and default escaping of its buffer writer. Use
+`JsonStringify` for text with your chosen indentation and encoder.
 
 <a id="protobuf-examples"></a>
 
@@ -2140,8 +2149,8 @@ does not rewrite a manifest with entries that the compiled assembly lacks, for e
 or with text that is not an entry, for example a merge conflict marker. It logs an error instead: repair the
 file if needed, let Unity compile it, then assign again. A merge can also leave two entries with one number,
 or two numbers for one subtype, and then the assembly does not compile (`WPROTO042`). Remove the entry
-whose number is in no shipped build or save, let Unity compile, then assign again to give its subtype a new
-number. Three rules make add / remove / re-add safe, and the tool enforces all three:
+whose number is in no shipped build or save. For editor-visible subtypes, let Unity compile and assign
+again. For player-only subtypes, put an unused number directly in `[WProtoSubtype(typeof(Base), tag)]`. Three rules make add / remove / re-add safe, and the tool enforces all three:
 
 - **A number is never reassigned.** An entry already in the file keeps its number even when a smaller
   one is free.
@@ -2171,9 +2180,10 @@ range.
 
 **After a merge, two entries can hold the same number.** The build then stops with `WPROTO042`, and
 the tool cannot help yet, because it reads the entries from the last assembly that compiled. Remove the
-entry whose number has not shipped, let Unity compile, then run **Tools > Wallstop Studios > Unity
-Helpers > Assign WallstopProto Subtype Tags** to give that type a new number. Never change a number
-that has already shipped.
+entry whose number has not shipped. If the subtype compiles in the editor, let Unity compile, then
+run **Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**. For a player-only
+declaration such as one inside `#if !UNITY_EDITOR`, supply an unused number in
+`[WProtoSubtype(typeof(Base), tag)]`. Never change a number that has already shipped.
 
 Manifest ownership lookup refuses null, empty, and whitespace-only directory inputs. It preserves
 literal spaces in nonblank folder names and ignores blank assembly-definition paths.

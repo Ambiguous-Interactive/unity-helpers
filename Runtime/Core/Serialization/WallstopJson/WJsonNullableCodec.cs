@@ -13,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         internal WJsonNullableCodec(WJsonCodec<T> element)
         {
             _element = element;
+            ContainerDepth = element.ContainerDepth;
         }
 
         /// <inheritdoc />

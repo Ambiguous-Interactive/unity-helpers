@@ -559,7 +559,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <remarks>
         /// <c>true</c> does not promise that each call uses generated code. Reflection still serves the first
         /// two calls with options of your own, a ninth options instance while eight others are in use, and
-        /// <c>JsonStringify</c> and <c>WriteToJsonFile</c> with your own indentation. Made for tests and
+        /// writes near the depth limit or with custom indentation. With reflection disabled,
+        /// supported caller options bind immediately, without caching mutable settings. Made for tests and
         /// startup checks: every call works the answer out again.
         /// </remarks>
         public static bool IsJsonGenerated<T>(JsonSerializerOptions options = null)
@@ -3871,10 +3872,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                         {
                             return;
                         }
-
-                        // A declined write may have flushed part of the document.
-                        buffer.Clear();
-                        writer.Reset(buffer);
                     }
                 }
 

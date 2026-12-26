@@ -694,8 +694,14 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             Assert.AreEqual(DiagnosticSeverity.Error, match.Severity, label);
             StringAssert.Contains(mustSay, match.GetMessage(), label);
             StringAssert.Contains(
-                "After a merge, remove the entry whose number has not shipped, let Unity compile, "
-                    + "then run Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags.",
+                "After a merge, remove only an unshipped entry. For a subtype that compiles in the editor, "
+                    + "let Unity compile, then run Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags.",
+                match.GetMessage(),
+                label
+            );
+            StringAssert.Contains(
+                "For a player-only subtype, write an unused number in [WProtoSubtype(typeof(Base), tag)]. "
+                    + "Never change a number that has already shipped.",
                 match.GetMessage(),
                 label
             );

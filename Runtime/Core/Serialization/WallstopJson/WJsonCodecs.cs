@@ -16,9 +16,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     /// Decides whether generated code may serve a call, and runs it.
     /// </summary>
     /// <remarks>
-    /// Each method that answers <c>false</c> leaves the call to System.Text.Json, which starts again
-    /// from the first byte. Generated code therefore never has to reproduce an error: it only has to
-    /// be right when it answers <c>true</c>.
+    /// A refusal hands the call to System.Text.Json before any user code has run. Once decoding
+    /// or encoding has started, retrying could repeat side effects or save a different value.
     /// </remarks>
     internal static class WJsonCodecs
     {
@@ -48,17 +47,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             return new NotSupportedException("Generated JSON code does not serve this value.");
         }
 
-        /// <summary>
-        /// Refuses to open an object or array whose content System.Text.Json might find too deep.
-        /// </summary>
-        internal static void EnsureDepth(Utf8JsonWriter writer, int maxDepth)
-        {
-            if (maxDepth <= writer.CurrentDepth + 1)
-            {
-                throw Declined();
-            }
-        }
-
         internal static bool TryRead<T>(
             ReadOnlySpan<byte> utf8Json,
             Type type,
@@ -66,7 +54,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             out T value
         )
         {
-            if (TryGetCodec(type, options, out WJsonCodec codec))
+            if (CanReadAs<T>(type) && TryGetCodec(type, options, out WJsonCodec codec))
             {
                 return TryRead(utf8Json, codec, options, out value);
             }
@@ -82,41 +70,49 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             out T value
         )
         {
+            JsonReaderOptions readerOptions = new()
+            {
+                AllowTrailingCommas = options.AllowTrailingCommas,
+                CommentHandling = options.ReadCommentHandling,
+                MaxDepth = WJsonCodecContext.EffectiveMaxDepth(options),
+            };
+            Utf8JsonReader reader = new(utf8Json, readerOptions);
             try
             {
-                JsonReaderOptions readerOptions = new()
+                if (!reader.Read())
                 {
-                    AllowTrailingCommas = options.AllowTrailingCommas,
-                    CommentHandling = options.ReadCommentHandling,
-                    MaxDepth = WJsonCodecContext.EffectiveMaxDepth(options),
-                };
-                Utf8JsonReader reader = new(utf8Json, readerOptions);
+                    throw new JsonException("Expected a JSON value.");
+                }
+
+                value = codec is WJsonCodec<T> typed
+                    ? typed.Read(ref reader, options)
+                    : (T)codec.ReadObject(ref reader, options);
                 if (reader.Read())
                 {
-                    T read = codec is WJsonCodec<T> typed
-                        ? typed.Read(ref reader, options)
-                        : (T)codec.ReadObject(ref reader, options);
-
-                    // Reading on rejects anything that follows the value.
-                    if (!reader.Read())
-                    {
-                        value = read;
-                        return true;
-                    }
+                    throw new JsonException("Unexpected content after the JSON value.");
                 }
+
+                return true;
             }
             catch (AccessException error)
             {
                 ExceptionDispatchInfo.Capture(error.InnerException).Throw();
                 throw;
             }
-            catch (Exception)
+            catch (Exception error)
+                when (error
+                        is JsonException
+                            or FormatException
+                            or InvalidOperationException
+                            or NotSupportedException
+                )
             {
-                // System.Text.Json reads the payload again and reports what is wrong with it.
+                // Match the serializer's public exception type, retaining the precise reader error.
+                throw new JsonException(
+                    $"Invalid JSON at byte {reader.TokenStartIndex}. {error.Message}",
+                    error
+                );
             }
-
-            value = default;
-            return false;
         }
 
         /// <summary>
@@ -129,7 +125,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             out T value
         )
         {
-            if (!TryGetCodec(type, options, out WJsonCodec codec))
+            if (!CanReadAs<T>(type) || !TryGetCodec(type, options, out WJsonCodec codec))
             {
                 value = default;
                 return false;
@@ -176,6 +172,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             JsonSerializerOptions options
         )
         {
+            // System.Text.Json's depth boundary depends on the values at that level.
+            // Delegate before touching the object if its shape could reach that boundary.
+            if (WJsonCodecContext.EffectiveMaxDepth(options) <= codec.ContainerDepth)
+            {
+                return false;
+            }
+
             try
             {
                 codec.WriteObject(writer, value, options);
@@ -187,11 +190,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 ExceptionDispatchInfo.Capture(error.InnerException).Throw();
                 throw;
             }
-            catch (Exception)
-            {
-                // System.Text.Json writes the value again and reports what is wrong with it.
-                return false;
-            }
         }
 
         internal static bool TryGetCodec(
@@ -200,16 +198,21 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             out WJsonCodec codec
         )
         {
-            if (
-                !WJsonCodecRegistry.Contains(type)
-                || !WJsonOptionsPlan.TryFind(options, out WJsonOptionsPlan plan)
-            )
+            if (!WJsonCodecRegistry.Contains(type))
             {
                 codec = null;
                 return false;
             }
 
-            return plan.TryGetCodec(type, options, out codec);
+            if (WJsonOptionsPlan.TryFind(options, out WJsonOptionsPlan plan))
+            {
+                return plan.TryGetCodec(type, options, out codec);
+            }
+
+            // Normally reflection handles cold or mutable options. Without that fallback,
+            // bind for this call only so later option changes cannot leave a stale codec.
+            codec = JsonSerializer.IsReflectionEnabledByDefault ? null : Build(type, options);
+            return codec != null;
         }
 
         /// <summary>
@@ -254,6 +257,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             return WJsonCodecRegistry.Contains(type) && Build(type, options) != null;
         }
 
+        private static bool CanReadAs<T>(Type type)
+        {
+            return type == typeof(T) || typeof(T).IsAssignableFrom(type);
+        }
+
         private static bool Supports(JsonSerializerOptions options)
         {
             const JsonNumberHandling SupportedNumbers =
@@ -261,8 +269,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 | JsonNumberHandling.AllowNamedFloatingPointLiterals;
 
             ReferenceHandler references = options.ReferenceHandler;
-            return JsonSerializer.IsReflectionEnabledByDefault
-                && UsesDefaultMetadata(options.TypeInfoResolver)
+            return UsesDefaultMetadata(options.TypeInfoResolver)
                 && UsesStableNames(options.PropertyNamingPolicy)
                 && UsesKnownConverters(options)
                 && (references == null || references == ReferenceHandler.IgnoreCycles)

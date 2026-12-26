@@ -4,8 +4,10 @@
 namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 {
     using System;
+    using System.Collections.Concurrent;
     using System.Collections.Generic;
     using System.Text.Json;
+    using System.Text.Json.Serialization;
     using System.Text.Json.Serialization.Metadata;
 
     /// <summary>
@@ -61,11 +63,50 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         /// <summary>
         /// Reads a number that is not a number token, such as <c>"12"</c> or <c>"NaN"</c>.
         /// </summary>
-        private static T ReadText<T>(ref Utf8JsonReader reader, JsonSerializerOptions options)
+        private static T ReadText<T>(
+            ref Utf8JsonReader reader,
+            JsonSerializerOptions options,
+            JsonConverter<T> converter
+        )
         {
             return reader.TokenType == JsonTokenType.String
-                ? JsonSerializer.Deserialize<T>(ref reader, options)
+                ? JsonSerializer.Deserialize(
+                    ref reader,
+                    Number<T>.Info(options.NumberHandling, converter)
+                )
                 : throw WJsonCodecs.Declined();
+        }
+
+        // Quoted numbers and non-finite floats use the same built-in number handling as
+        // System.Text.Json. Supply the closed metadata explicitly for reflection-free players.
+        private static class Number<T>
+        {
+            // The options gate allows only two flags, so at most four entries per numeric type.
+            private static readonly ConcurrentDictionary<
+                JsonNumberHandling,
+                JsonTypeInfo<T>
+            > Profiles = new();
+
+            internal static JsonTypeInfo<T> Info(
+                JsonNumberHandling handling,
+                JsonConverter<T> converter
+            )
+            {
+                if (Profiles.TryGetValue(handling, out JsonTypeInfo<T> known))
+                {
+                    return known;
+                }
+
+                JsonSerializerOptions options = new()
+                {
+                    NumberHandling = handling,
+                    TypeInfoResolver = JsonTypeInfoResolver.Combine(),
+                };
+                return Profiles.GetOrAdd(
+                    handling,
+                    JsonMetadataServices.CreateValueInfo<T>(options, converter)
+                );
+            }
         }
 
         private sealed class BooleanCodec : WJsonCodec<bool>
@@ -108,7 +149,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetByte()
-                    : ReadText<byte>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.ByteConverter);
             }
 
             public override void Write(
@@ -127,7 +168,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetSByte()
-                    : ReadText<sbyte>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.SByteConverter);
             }
 
             public override void Write(
@@ -146,7 +187,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetInt16()
-                    : ReadText<short>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.Int16Converter);
             }
 
             public override void Write(
@@ -165,7 +206,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetUInt16()
-                    : ReadText<ushort>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.UInt16Converter);
             }
 
             public override void Write(
@@ -184,7 +225,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetInt32()
-                    : ReadText<int>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.Int32Converter);
             }
 
             public override void Write(
@@ -203,7 +244,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetUInt32()
-                    : ReadText<uint>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.UInt32Converter);
             }
 
             public override void Write(
@@ -222,7 +263,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetInt64()
-                    : ReadText<long>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.Int64Converter);
             }
 
             public override void Write(
@@ -241,7 +282,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetUInt64()
-                    : ReadText<ulong>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.UInt64Converter);
             }
 
             public override void Write(
@@ -260,7 +301,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetDecimal()
-                    : ReadText<decimal>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.DecimalConverter);
             }
 
             public override void Write(
@@ -279,7 +320,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetSingle()
-                    : ReadText<float>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.SingleConverter);
             }
 
             public override void Write(
@@ -290,7 +331,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 if (float.IsNaN(value) || float.IsInfinity(value))
                 {
-                    JsonSerializer.Serialize(writer, value, options);
+                    JsonSerializer.Serialize(
+                        writer,
+                        value,
+                        Number<float>.Info(
+                            options.NumberHandling,
+                            JsonMetadataServices.SingleConverter
+                        )
+                    );
                     return;
                 }
 
@@ -304,7 +352,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 return reader.TokenType == JsonTokenType.Number
                     ? reader.GetDouble()
-                    : ReadText<double>(ref reader, options);
+                    : ReadText(ref reader, options, JsonMetadataServices.DoubleConverter);
             }
 
             public override void Write(
@@ -315,7 +363,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 if (double.IsNaN(value) || double.IsInfinity(value))
                 {
-                    JsonSerializer.Serialize(writer, value, options);
+                    JsonSerializer.Serialize(
+                        writer,
+                        value,
+                        Number<double>.Info(
+                            options.NumberHandling,
+                            JsonMetadataServices.DoubleConverter
+                        )
+                    );
                     return;
                 }
 

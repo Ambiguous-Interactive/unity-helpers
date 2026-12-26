@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     [EditorBrowsable(EditorBrowsableState.Never)]
     public enum WJsonMemberTraits
     {
+        // None represents an empty set of flags, so it remains available without an obsolete warning.
         /// <summary>A property that can be read and written.</summary>
         None = 0,
 

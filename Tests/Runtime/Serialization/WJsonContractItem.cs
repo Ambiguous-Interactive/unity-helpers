@@ -8,7 +8,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 
     /// <summary>A struct that other contracts hold.</summary>
     [WJsonContract]
-    public partial struct WJsonContractItem
+    public partial struct WJsonContractItem : IEquatable<WJsonContractItem>
     {
         /// <summary>A property.</summary>
         public WJsonContractKind Kind { get; set; }
@@ -18,5 +18,23 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 
         /// <summary>A field.</summary>
         public int Count;
+
+        /// <inheritdoc />
+        public bool Equals(WJsonContractItem other)
+        {
+            return Kind == other.Kind && Expires == other.Expires && Count.Equals(other.Count);
+        }
+
+        /// <inheritdoc />
+        public override bool Equals(object obj)
+        {
+            return obj is WJsonContractItem other && Equals(other);
+        }
+
+        /// <inheritdoc />
+        public override int GetHashCode()
+        {
+            return HashCode.Combine(Kind, Expires, Count);
+        }
     }
 }

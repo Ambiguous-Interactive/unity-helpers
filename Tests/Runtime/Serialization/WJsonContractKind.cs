@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
     public enum WJsonContractKind
     {
         /// <summary>The default.</summary>
+        [System.Obsolete("Choose a specific WJsonContractKind value.")]
         None = 0,
 
         /// <summary>A plain value.</summary>

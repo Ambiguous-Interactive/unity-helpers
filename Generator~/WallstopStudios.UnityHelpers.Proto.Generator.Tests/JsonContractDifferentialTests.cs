@@ -14,9 +14,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     /// Compares generated JSON code with System.Text.Json's reflection path.
     /// </summary>
     /// <remarks>
-    /// Generated code may always answer "not this way", because the reflection path then decides. What
-    /// it may never do is answer with something else than the reflection path does. Each test also
-    /// counts how often generated code answered, so that refusing everything cannot pass.
+    /// Compare the values, bytes and failures, and count how often generated code answers.
+    /// A shape too close to the write depth limit must decline before any getter runs.
     /// </remarks>
     [TestFixture]
     public sealed class JsonContractDifferentialTests
@@ -100,7 +99,28 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         )
         {
             Exception error = Reference(payload, type, options, out object expected);
-            bool answered = WJsonCodecs.TryRead(payload, codec, options, out object actual);
+            object actual;
+            bool answered;
+            try
+            {
+                answered = WJsonCodecs.TryRead(payload, codec, options, out actual);
+            }
+            catch (Exception generated)
+            {
+                Assert.IsTrue(
+                    error != null,
+                    "{0}: {1}\n{2}",
+                    context,
+                    generated,
+                    Encoding.UTF8.GetString(payload)
+                );
+                Assert.AreEqual(error.GetType(), generated.GetType(), "{0}: {1}", context, error);
+                if (!(error is JsonException))
+                {
+                    Assert.AreEqual(error.Message, generated.Message, context);
+                }
+                return;
+            }
             if (error != null)
             {
                 Assert.IsFalse(
@@ -134,6 +154,26 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 context,
                 Encoding.UTF8.GetString(payload)
             );
+        }
+
+        [Test]
+        public void ReadOracleComparesThrowingSetters()
+        {
+            JsonSerializerOptions options = new JsonSerializerOptions();
+            WJsonCodec codec = WJsonCodecs.Build(typeof(JsonOrdered), options);
+            int valid = 0;
+            int served = 0;
+            AssertSameRead(
+                Encoding.UTF8.GetBytes("{\"B\":13}"),
+                typeof(JsonOrdered),
+                options,
+                codec,
+                nameof(JsonOrdered),
+                ref valid,
+                ref served
+            );
+            Assert.AreEqual(0, valid);
+            Assert.AreEqual(0, served);
         }
 
         [Test]
@@ -194,6 +234,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 object value = JsonGraph.Fill(Activator.CreateInstance(type), random);
                 bool asText = random.Next(2) == 0;
                 byte[] expected = null;
+                Exception failure = null;
                 try
                 {
                     expected = Write(options, asText, writer =>
@@ -202,16 +243,27 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                         return true;
                     });
                 }
-                catch (Exception)
+                catch (Exception error)
                 {
+                    failure = error;
                     options.MakeReadOnly(populateMissingResolver: true);
                 }
 
                 WJsonCodec codec = WJsonCodecs.Build(type, options);
                 Assert.IsTrue(codec != null, "round {0}: no codec", round);
-                byte[] actual = Write(options, asText, writer =>
-                    WJsonCodecs.TryWrite(writer, value, codec, options)
-                );
+                byte[] actual;
+                try
+                {
+                    actual = Write(options, asText, writer =>
+                        WJsonCodecs.TryWrite(writer, value, codec, options)
+                    );
+                }
+                catch (Exception error)
+                {
+                    Assert.IsTrue(failure != null, "round {0}: {1}", round, error);
+                    Assert.AreEqual(failure.GetType(), error.GetType(), "round {0}", round);
+                    continue;
+                }
                 if (expected == null)
                 {
                     Assert.IsTrue(actual == null, "round {0}: reflection refuses the value", round);

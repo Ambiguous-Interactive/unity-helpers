@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     public enum JsonMood
     {
         /// <summary>The default.</summary>
+        [System.Obsolete("Choose a specific JsonMood value.")]
         None = 0,
 
         /// <summary>A plain name.</summary>

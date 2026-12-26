@@ -13,6 +13,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     [EditorBrowsable(EditorBrowsableState.Never)]
     public abstract class WJsonCodec
     {
+        // Upper bound on the number of nested contract and collection containers.
+        internal int ContainerDepth { get; set; }
+
         private protected WJsonCodec() { }
 
         internal abstract object ReadObject(

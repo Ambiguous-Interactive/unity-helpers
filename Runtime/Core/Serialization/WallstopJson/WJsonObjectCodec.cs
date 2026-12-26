@@ -31,7 +31,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         private int[] _writeOrder = Array.Empty<int>();
         private bool _ignoreCase;
         private bool _asciiNames;
-        private int _maxDepth;
 
         /// <summary>Marks a user exception so the caller cannot retry a failed accessor.</summary>
         protected static Exception AccessFailed(Exception error)
@@ -176,7 +175,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 return;
             }
 
-            WJsonCodecs.EnsureDepth(writer, _maxDepth);
             writer.WriteStartObject();
             foreach (int member in _writeOrder)
             {
@@ -229,7 +227,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             _readable = new bool[count];
             _ignoreCase = options.PropertyNameCaseInsensitive;
             _asciiNames = true;
-            _maxDepth = context.MaxDepth;
 
             for (int index = 0; index < count; ++index)
             {
@@ -297,8 +294,19 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 }
             }
 
-            // Decoding also rejects the escapes and bytes that System.Text.Json would reject.
-            string text = reader.GetString();
+            string text;
+            try
+            {
+                text = reader.GetString();
+            }
+            catch (InvalidOperationException error)
+                when (error.InnerException is DecoderFallbackException)
+            {
+                // System.Text.Json replaces invalid UTF-8 in property names with U+FFFD.
+                // Bind rejects names containing that character, so this name cannot match.
+                return NoMember;
+            }
+
             StringComparison comparison = _ignoreCase
                 ? StringComparison.OrdinalIgnoreCase
                 : StringComparison.Ordinal;

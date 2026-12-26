@@ -12,8 +12,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     /// Asks for generated JSON code, so <c>Serializer</c> reads and writes this type faster.
     /// </summary>
     /// <remarks>
-    /// The JSON and the values stay the same as without the attribute. When JSON is broken or a value
-    /// cannot be written, constructors and accessors can run twice. The type and every type that
+    /// The JSON and the values stay the same as without the attribute. An error ends the operation
+    /// without repeating constructors or accessors. The type and every type that
     /// contains it must be <c>partial</c>. When the generator cannot reproduce a member it reports
     /// <c>WJSON001</c> with the reason, and the type keeps using reflection.
     /// </remarks>

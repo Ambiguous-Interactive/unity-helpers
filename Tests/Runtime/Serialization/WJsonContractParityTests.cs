@@ -4,7 +4,9 @@
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 {
     using System;
+    using System.Buffers;
     using System.Text;
+    using System.Text.Encodings.Web;
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using NUnit.Framework;
@@ -44,6 +46,33 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
                 JsonSerializer.Serialize(save, Serializer.CreateFastJsonOptions()),
                 WJsonContractSamples.FastJson
             );
+        }
+
+        [Test]
+        public void CachedOptionsPreserveEachWritersEscapingAndLayout()
+        {
+            WJsonContractProbe probe = new WJsonContractProbe { Getter = () => "<&+" };
+            JsonSerializerOptions options = Serializer.CreatePrettyJsonOptions();
+            options.Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping;
+            Assert.IsTrue(Serializer.IsJsonGenerated<WJsonContractProbe>(options));
+
+            // The buffer overload has always supplied a compact writer with the default encoder.
+            ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
+            using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer))
+            {
+                JsonSerializer.Serialize(writer, probe, options);
+            }
+
+            string expectedBuffer = Text(buffer.WrittenSpan.ToArray());
+            string expectedText = JsonSerializer.Serialize(probe, options);
+            StringAssert.Contains(@"\u003C", expectedBuffer);
+            StringAssert.Contains("<&+", expectedText);
+            const int CallsThroughWarmCache = 3;
+            for (int i = 0; i < CallsThroughWarmCache; ++i)
+            {
+                Assert.AreEqual(expectedBuffer, Text(Serializer.JsonSerialize(probe, options)));
+                Assert.AreEqual(expectedText, Serializer.JsonStringify(probe, options));
+            }
         }
 
         [Test]
@@ -167,8 +196,39 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             );
 
             Assert.AreEqual(expected.GetType(), actual.InnerException.GetType());
-            Assert.AreEqual(expected.Message, actual.InnerException.Message);
+            StringAssert.Contains("byte ", actual.InnerException.Message);
+            Assert.IsTrue(actual.InnerException.InnerException != null);
             Assert.IsFalse(Serializer.TryJsonDeserialize(json, out WJsonContractSave _));
+        }
+
+        [Test]
+        public void FailedWritesDoNotRepeatEarlierGetters([Values] bool buffer)
+        {
+            JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
+            int gets = 0;
+            WJsonContractProbe probe = new WJsonContractProbe
+            {
+                Getter = () =>
+                {
+                    ++gets;
+                    return "v";
+                },
+                After = double.NaN,
+            };
+            const int CallsThroughWarmCache = 4;
+            for (int i = 0; i < CallsThroughWarmCache; ++i)
+            {
+                if (buffer)
+                {
+                    Assert.Catch<ArgumentException>(() => Serializer.JsonSerialize(probe, options));
+                }
+                else
+                {
+                    Assert.Catch<ArgumentException>(() => Serializer.JsonStringify(probe, options));
+                }
+
+                Assert.AreEqual(i + 1, gets);
+            }
         }
 
         [Test]

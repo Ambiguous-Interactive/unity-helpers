@@ -25,14 +25,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 
         internal JsonSerializerOptions Options { get; }
 
-        internal int MaxDepth { get; }
+        private int _memberDepth;
 
         private readonly Dictionary<Type, WJsonCodec> _contracts = new();
 
         internal WJsonCodecContext(JsonSerializerOptions options)
         {
             Options = options;
-            MaxDepth = EffectiveMaxDepth(options);
         }
 
         internal static int EffectiveMaxDepth(JsonSerializerOptions options)
@@ -59,9 +58,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 // This direct call also makes IL2CPP compile the converter that the other cases create.
                 null => JsonMetadataServices.GetEnumConverter<T>(Options),
+                // GetConverter requires metadata even for an enum claimed by a known factory.
                 JsonStringEnumConverter
                 or JsonStringEnumConverter<T>
-                or JsonNumberEnumConverter<T> => Options.GetConverter(typeof(T)),
+                or JsonNumberEnumConverter<T> => ((JsonConverterFactory)claimer).CreateConverter(
+                    typeof(T),
+                    Options
+                ),
                 _ => null,
             };
 
@@ -84,7 +87,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         public WJsonCodec<T> Contract<T>()
         {
             return Contract(typeof(T)) is WJsonCodec<T> typed
-                ? typed
+                ? RememberDepth(typed)
                 : throw WJsonCodecs.Declined();
         }
 
@@ -100,14 +103,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         public WJsonCodec<T[]> Array<T>(WJsonCodec<T> element)
         {
             RequireUnclaimed(typeof(T[]));
-            return new WJsonArrayCodec<T>(element, MaxDepth);
+            return RememberDepth(new WJsonArrayCodec<T>(element));
         }
 
         /// <summary>The codec of a list.</summary>
         public WJsonCodec<List<T>> List<T>(WJsonCodec<T> element)
         {
             RequireUnclaimed(typeof(List<T>));
-            return new WJsonListCodec<T>(element, MaxDepth);
+            return RememberDepth(new WJsonListCodec<T>(element));
         }
 
         internal WJsonCodec Contract(Type type)
@@ -123,9 +126,19 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 throw WJsonCodecs.Declined();
             }
 
+            int parentDepth = _memberDepth;
+            _memberDepth = 0;
             codec.Bind(this);
+            codec.ContainerDepth = _memberDepth + 1;
+            _memberDepth = parentDepth;
             _contracts[type] = codec;
             return codec;
+        }
+
+        private WJsonCodec<T> RememberDepth<T>(WJsonCodec<T> member)
+        {
+            _memberDepth = Math.Max(_memberDepth, member.ContainerDepth);
+            return member;
         }
 
         private void RequireUnclaimed(Type type)

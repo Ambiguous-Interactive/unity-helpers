@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 {
+    using System;
     using System.Text;
     using System.Text.Json;
     using NUnit.Framework;
@@ -30,6 +31,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
         public void ForgetTheSetter()
         {
             WJsonContractProbe.Setter = null;
+            WJsonContractProbe.Constructed = null;
         }
 
         [Test]
@@ -152,6 +154,66 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             Assert.AreEqual(WJsonContractKind.Frost, read.Kind);
             Assert.AreEqual(4, read.Count);
             Assert.IsFalse(read.Expires.HasValue);
+        }
+
+        [TestCase("{\"Value\":\"v\",\"After\":[]}")]
+        [TestCase("{\"Value\":\"v\",")]
+        [TestCase("{\"Value\":\"v\"}{}")]
+        public void MalformedInputDoesNotReplayCompletedAccessors(string json)
+        {
+            int created = 0;
+            int assigned = 0;
+            WJsonContractProbe.Constructed = () => ++created;
+            WJsonContractProbe.Setter = _ => ++assigned;
+
+            Assert.IsFalse(Serializer.TryJsonDeserialize(json, out WJsonContractProbe _));
+            Assert.AreEqual(1, created);
+            Assert.AreEqual(1, assigned);
+            Assert.IsFalse(
+                Serializer.TryJsonDeserialize(
+                    Encoding.UTF8.GetBytes(json),
+                    out WJsonContractProbe _
+                )
+            );
+            Assert.AreEqual(2, created);
+            Assert.AreEqual(2, assigned);
+        }
+
+        [Test]
+        public void QuotedNumbersUseTheGeneratedContractsNumberHandling()
+        {
+            const string Json = "{\"Level\":\"12\",\"Health\":\"-Infinity\"}";
+            WJsonContractSave save = Serializer.JsonDeserialize<WJsonContractSave>(Json);
+
+            Assert.AreEqual(12, save.Level);
+            Assert.IsTrue(float.IsNegativeInfinity(save.Health));
+            StringAssert.Contains("\"Health\":\"-Infinity\"", Serializer.JsonStringify(save));
+            Assert.IsFalse(
+                Serializer.TryJsonDeserialize(
+                    Json,
+                    out WJsonContractSave _,
+                    null,
+                    SerializerEncoding.FastJsonOptions
+                )
+            );
+        }
+
+        [Test]
+        public void InvalidNumberDoesNotRepeatAnEarlierGetter()
+        {
+            int gets = 0;
+            WJsonContractProbe probe = new WJsonContractProbe
+            {
+                Getter = () =>
+                {
+                    ++gets;
+                    return "v";
+                },
+                After = double.NaN,
+            };
+
+            Assert.Catch<ArgumentException>(() => Serializer.JsonSerializeFast(probe));
+            Assert.AreEqual(1, gets);
         }
 
         [Test]

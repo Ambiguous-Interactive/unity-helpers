@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     [Flags]
     public enum JsonRights : ulong
     {
+        // None represents an empty set of flags, so it remains available without an obsolete warning.
         /// <summary>Nothing.</summary>
         None = 0,
 
