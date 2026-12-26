@@ -553,6 +553,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void GetComplementKeepsTheAlphaOfTheSource()
+        {
+            PcgRandom random = new(1692);
+            for (int i = 0; i < 200; ++i)
+            {
+                Color source = new(
+                    random.NextFloat(),
+                    random.NextFloat(),
+                    random.NextFloat(),
+                    random.NextFloat()
+                );
+
+                Assert.AreEqual(source.a, source.GetComplement().a);
+                Assert.AreEqual(source.a, source.GetComplement(random, 0.1f).a);
+            }
+        }
+
+        [Test]
         public void GetComplementAdjustsGrayShades()
         {
             Color complement = new Color(0.12f, 0.13f, 0.11f).GetComplement();

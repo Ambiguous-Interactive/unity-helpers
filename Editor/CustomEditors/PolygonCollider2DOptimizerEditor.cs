@@ -16,29 +16,35 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomEditors
         public override void OnInspectorGUI()
         {
             serializedObject.Update();
+            EditorGUI.BeginChangeCheck();
             EditorGUILayout.PropertyField(_tolerance);
-
-            if (GUILayout.Button("Optimize"))
+            bool toleranceChanged = EditorGUI.EndChangeCheck();
+            if (GUILayout.Button("Optimize") || toleranceChanged)
             {
-                PolygonCollider2DOptimizer optimizer = target as PolygonCollider2DOptimizer;
-                if (optimizer != null)
-                {
-                    PolygonCollider2D collider = optimizer.GetComponent<PolygonCollider2D>();
-                    if (collider != null)
-                    {
-                        Undo.RecordObject(collider, "Optimize Polygon Collider");
-                    }
-                    Undo.RecordObject(optimizer, "Optimize Polygon Collider");
-                    optimizer.Refresh();
-                    EditorUtility.SetDirty(optimizer);
-                    if (collider != null)
-                    {
-                        EditorUtility.SetDirty(collider);
-                    }
-                }
+                ApplyInspectorProperties();
+            }
+        }
+
+        internal void ApplyInspectorProperties()
+        {
+            PolygonCollider2DOptimizer optimizer = target as PolygonCollider2DOptimizer;
+            if (optimizer == null)
+            {
+                return;
             }
 
-            serializedObject.ApplyModifiedProperties();
+            bool hasCollider = optimizer.TryGetComponent(out PolygonCollider2D collider);
+            Object[] changedObjects = hasCollider
+                ? new Object[] { optimizer, collider }
+                : new Object[] { optimizer };
+            Undo.RegisterCompleteObjectUndo(changedObjects, "Optimize Polygon Collider");
+            serializedObject.ApplyModifiedPropertiesWithoutUndo();
+            optimizer.Refresh();
+            foreach (Object changedObject in changedObjects)
+            {
+                EditorUtility.SetDirty(changedObject);
+                PrefabUtility.RecordPrefabInstancePropertyModifications(changedObject);
+            }
         }
 
         private void OnEnable()

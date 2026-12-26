@@ -648,6 +648,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             Color.RGBToHSV(inputColor, out float h, out float s, out float v);
             h = h < 0.5f ? h + 0.5f : h - 0.5f;
             Color result = Color.HSVToRGB(h, s, v);
+            result.a = source.a;
             return result;
 
             static float GetRandomScale(IRandom rng, float component)

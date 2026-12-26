@@ -176,19 +176,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             bool includeColinearPoints
         )
         {
-            int count = points?.Count ?? 0;
-            List<Vector2> hullBuffer = new(count);
-            List<int> scratchIndices = new(count);
-            float[] scratchDistances = new float[Math.Max(1, count)];
-            bool[] membership = new bool[Math.Max(1, count)];
-
             return UnityExtensions.BuildConvexHullJarvisFallback(
                 points,
-                hullBuffer,
-                includeColinearPoints,
-                scratchIndices,
-                scratchDistances,
-                membership
+                new List<Vector2>(),
+                includeColinearPoints
             );
         }
 
@@ -200,9 +191,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         {
             int count = points?.Count ?? 0;
             List<FastVector3Int> hullBuffer = new(count);
-            List<int> scratchIndices = new(count);
-            float[] scratchDistances = new float[Math.Max(1, count)];
-            bool[] membership = new bool[Math.Max(1, count)];
             Vector2[] worldPositions = new Vector2[count];
             for (int i = 0; i < count; ++i)
             {
@@ -213,10 +201,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 points,
                 worldPositions,
                 hullBuffer,
-                includeColinearPoints,
-                scratchIndices,
-                scratchDistances,
-                membership
+                includeColinearPoints
             );
         }
 

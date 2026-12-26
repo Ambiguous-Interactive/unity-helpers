@@ -118,10 +118,10 @@ namespace WallstopStudios.UnityHelpers.Core.Math
         /// Checks if this line segment intersects with another line segment.
         /// </summary>
         /// <param name="other">The other line segment to test.</param>
-        /// <returns>True if the segments intersect, false otherwise.</returns>
+        /// <returns>True if the segments cross or touch, also at an end point. False otherwise.</returns>
         public bool Intersects(Line2D other)
         {
-            return UnityExtensions.Intersects(from, to, other.from, other.to);
+            return UnityExtensions.HasCommonPoint(from, to, other.from, other.to);
         }
 
         /// <summary>

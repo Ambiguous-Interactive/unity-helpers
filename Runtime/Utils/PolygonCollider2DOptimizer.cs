@@ -16,19 +16,97 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// Polygon collider optimizer. Removes points from the collider polygon with
     /// the given reduction Tolerance
     /// </summary>
+    /// <remarks>
+    /// The component keeps the paths it simplified, so a smaller tolerance brings detail back. When the
+    /// collider was edited since then, the edited paths replace the kept ones.
+    /// </remarks>
     [AddComponentMenu("Wallstop Studios/Unity Helpers/Polygon Collider Optimizer")]
     [RequireComponent(typeof(PolygonCollider2D))]
     public sealed class PolygonCollider2DOptimizer : MonoBehaviour
     {
         public double tolerance;
 
+        [SerializeField]
+        internal List<PolygonColliderPath> _originalPaths = new();
+
+        /* What the collider looked like after the last run. Empty in data saved by older versions. */
+        [SerializeField]
+        internal List<PolygonColliderPath> _appliedPaths = new();
+
         [SiblingComponent]
 #pragma warning disable CS0649
         private PolygonCollider2D _collider;
 #pragma warning restore CS0649
 
-        [SerializeField]
-        private List<Path> _originalPaths = new();
+#if UNITY_EDITOR
+        /*
+            Undo restores the lists above, but not always the collider paths that were written with them.
+            The last two results are kept outside of Undo, so that such a collider is not taken for an edit.
+        */
+        [NonSerialized]
+        private List<PolygonColliderPath> _latestOriginalPaths;
+
+        [NonSerialized]
+        private List<PolygonColliderPath> _latestAppliedPaths;
+
+        [NonSerialized]
+        private List<PolygonColliderPath> _previousOriginalPaths;
+
+        [NonSerialized]
+        private List<PolygonColliderPath> _previousAppliedPaths;
+#endif
+
+        private static List<PolygonColliderPath> Copy(List<PolygonColliderPath> paths)
+        {
+            List<PolygonColliderPath> copy = new(paths.Count);
+            foreach (PolygonColliderPath path in paths)
+            {
+                copy.Add(new PolygonColliderPath(path.points));
+            }
+
+            return copy;
+        }
+
+        private static bool IsSamePath(IReadOnlyList<Vector2> current, List<Vector2> expected)
+        {
+            int count = CountWithoutClosingPoint(current);
+            if (count != CountWithoutClosingPoint(expected))
+            {
+                return false;
+            }
+
+            for (int index = 0; index < count; ++index)
+            {
+                if (current[index] != expected[index])
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool IsReducedPath(IReadOnlyList<Vector2> current, List<Vector2> original)
+        {
+            int count = CountWithoutClosingPoint(current);
+            int matched = 0;
+            foreach (Vector2 point in original)
+            {
+                if (matched < count && current[matched] == point)
+                {
+                    ++matched;
+                }
+            }
+
+            return matched == count && (0 < count || original.Count == 0);
+        }
+
+        /* Older versions stored the first point again at the end of a path. */
+        private static int CountWithoutClosingPoint(IReadOnlyList<Vector2> points)
+        {
+            int count = points.Count;
+            return 1 < count && points[0] == points[count - 1] ? count - 1 : count;
+        }
 
         public void Refresh()
         {
@@ -42,62 +120,172 @@ namespace WallstopStudios.UnityHelpers.Utils
                 this.AssignRelationalComponents();
             }
 
-            // Keep original paths so repeated optimization does not accumulate simplification errors.
-            if (_originalPaths.Count == 0)
+            if (_collider == null)
             {
-                for (int i = 0; i < _collider.pathCount; ++i)
-                {
-                    Vector2[] current = _collider.GetPath(i);
-                    List<Vector2> points = new(current);
-                    // Unity may omit a duplicated closing point; preserve the authored closed-loop shape.
-                    if (0 < points.Count)
-                    {
-                        Vector2 first = points[0];
-                        Vector2 last = points[^1];
-                        if (first != last)
-                        {
-                            points.Add(first);
-                        }
-                    }
-                    Path path = new(points);
-                    _originalPaths.Add(path);
-                }
-            }
-
-            if (tolerance <= 0)
-            {
-                for (int i = 0; i < _originalPaths.Count; ++i)
-                {
-                    _collider.SetPath(i, _originalPaths[i].points);
-                }
                 return;
             }
 
-            for (int i = 0; i < _originalPaths.Count; ++i)
+            bool changed = false;
+            List<PolygonColliderPath> originalPaths = FindOriginalPaths() ?? ReadColliderPaths();
+            if (!ReferenceEquals(originalPaths, _originalPaths))
             {
-                List<Vector2> path = _originalPaths[i].points;
-                List<Vector2> updatedPath = LineHelper.SimplifyPrecise(path, tolerance);
-                _collider.SetPath(i, updatedPath);
-            }
 #if UNITY_EDITOR
-            if (!Application.isPlaying)
+                _previousOriginalPaths = _originalPaths;
+                _previousAppliedPaths = _appliedPaths;
+#endif
+                _originalPaths = Copy(originalPaths);
+                changed = true;
+            }
+
+            ApplyOriginalPaths();
+            if (!ColliderHasPaths(_appliedPaths))
+            {
+                _appliedPaths = ReadColliderPaths();
+                changed = true;
+            }
+
+#if UNITY_EDITOR
+            if (changed || _latestOriginalPaths == null)
+            {
+                _latestOriginalPaths = Copy(_originalPaths);
+                _latestAppliedPaths = Copy(_appliedPaths);
+            }
+
+            if (changed && !Application.isPlaying)
             {
                 EditorUtility.SetDirty(this);
             }
 #endif
         }
 
-        [Serializable]
-        private sealed class Path
+        private void ApplyOriginalPaths()
         {
-            public List<Vector2> points = new();
-
-            public Path() { }
-
-            public Path(IEnumerable<Vector2> points)
+            using PooledResource<List<Vector2>> outputLease = Buffers<Vector2>.List.Get(
+                out List<Vector2> output
+            );
+            int index = 0;
+            foreach (PolygonColliderPath path in _originalPaths)
             {
-                this.points.AddRange(points);
+                List<Vector2> points =
+                    0 < tolerance
+                        ? LineHelper.SimplifyPrecise(path.points, tolerance, output)
+                        : path.points;
+                if (!IsSamePath(_collider.GetPath(index), points))
+                {
+                    _collider.SetPath(index, points);
+                }
+
+                ++index;
             }
+        }
+
+        /* Null means that the collider was edited after the last run, or that this is the first run. */
+        private List<PolygonColliderPath> FindOriginalPaths()
+        {
+            if (ColliderShowsResult(_originalPaths, _appliedPaths))
+            {
+                return _originalPaths;
+            }
+
+#if UNITY_EDITOR
+            if (ColliderShowsResult(_latestOriginalPaths, _latestAppliedPaths))
+            {
+                return _latestOriginalPaths;
+            }
+
+            if (ColliderShowsResult(_previousOriginalPaths, _previousAppliedPaths))
+            {
+                return _previousOriginalPaths;
+            }
+
+            /*
+                An instance can override this component and still take the collider from its prefab. The
+                collider then shows the prefab's result.
+            */
+            PolygonCollider2DOptimizer source = PrefabUtility.GetCorrespondingObjectFromSource(
+                this
+            );
+            while (source != null)
+            {
+                if (ColliderShowsResult(source._originalPaths, source._appliedPaths))
+                {
+                    return source._originalPaths;
+                }
+
+                source = PrefabUtility.GetCorrespondingObjectFromSource(source);
+            }
+#endif
+
+            return null;
+        }
+
+        private bool ColliderShowsResult(
+            List<PolygonColliderPath> originalPaths,
+            List<PolygonColliderPath> appliedPaths
+        )
+        {
+            if (originalPaths == null || originalPaths.Count == 0)
+            {
+                return false;
+            }
+
+            return 0 < appliedPaths.Count
+                ? ColliderHasPaths(appliedPaths)
+                : ColliderHasReducedPaths(originalPaths);
+        }
+
+        private bool ColliderHasPaths(List<PolygonColliderPath> paths)
+        {
+            if (_collider.pathCount != paths.Count)
+            {
+                return false;
+            }
+
+            int index = 0;
+            foreach (PolygonColliderPath path in paths)
+            {
+                if (!IsSamePath(_collider.GetPath(index++), path.points))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /*
+            Data saved by older versions does not say which tolerance made the collider's paths, so any
+            path that only leaves out original points counts as a result.
+        */
+        private bool ColliderHasReducedPaths(List<PolygonColliderPath> originalPaths)
+        {
+            if (_collider.pathCount != originalPaths.Count)
+            {
+                return false;
+            }
+
+            int index = 0;
+            foreach (PolygonColliderPath path in originalPaths)
+            {
+                if (!IsReducedPath(_collider.GetPath(index++), path.points))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private List<PolygonColliderPath> ReadColliderPaths()
+        {
+            int pathCount = _collider.pathCount;
+            List<PolygonColliderPath> paths = new(pathCount);
+            for (int index = 0; index < pathCount; ++index)
+            {
+                paths.Add(new PolygonColliderPath(_collider.GetPath(index)));
+            }
+
+            return paths;
         }
     }
 }

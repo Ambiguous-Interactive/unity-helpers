@@ -1660,13 +1660,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
-        public void BuffersGetWaitForSecondsRealTimeReturnsCachedInstance()
+        public void BuffersGetWaitForSecondsRealTimeReturnsAnOwnInstance()
         {
             const float seconds = 2.5f;
             UnityEngine.WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(seconds);
             UnityEngine.WaitForSecondsRealtime second = Buffers.GetWaitForSecondsRealTime(seconds);
 
-            Assert.AreSame(first, second);
+            Assert.AreNotSame(first, second);
         }
 
         [Test]

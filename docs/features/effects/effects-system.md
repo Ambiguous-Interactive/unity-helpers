@@ -92,7 +92,7 @@ This guide explains the concepts, how they work together, authoring patterns, re
 ## Concepts
 
 - `Attribute`: A dynamic numeric value with a base and a calculated current value. Current value applies all active modifications.
-- `AttributeModification`: Declarative change to an `Attribute`. Actions: Addition, Multiplication, Override. Applied in that order.
+- `AttributeModification`: Declarative change to an `Attribute`. Actions: Addition, Multiplication, Override. Applied in that order. When several overrides are active, the one that was applied last wins.
 - `AttributeEffect`: ScriptableObject asset bundling modifications, tags, cosmetic data, duration policy, periodic tick schedules, and optional runtime behaviours.
 - `EffectHandle`: Opaque identifier for a specific application instance (for Duration/Infinite effects). Used to remove one stack.
 - `AttributesComponent`: Base MonoBehaviour exposing modifiable `Attribute` fields (e.g., Health, Speed) on your character.
@@ -1005,6 +1005,21 @@ processing at an unchanged clock does not create new due ticks; an overdue sched
 consume its backlog, bounded to 32 ticks per definition per pass. Ticks include the exact scheduled
 boundary, and moving the finite clock backward leaves the phase unchanged. Intervals below 0.01
 seconds use that minimum; negative initial delays use zero.
+
+The number of ticks does not depend on the frame rate. When a Duration effect ends, every tick that was
+due before the end runs first, without the limit of 32. Later ticks never run, also when the frame ends
+long after the effect.
+
+A tick at the end runs only when it is the last one that `maxTicks` allows. A higher `maxTicks` is only
+a safety limit and adds no tick. For example, a duration of 5 with an interval of 1, all in seconds:
+
+- `initialDelay` 0 without `maxTicks` gives 5 ticks: at 0, 1, 2, 3 and 4.
+- `initialDelay` 1 without `maxTicks` gives 4 ticks: at 1, 2, 3 and 4.
+- `initialDelay` 1 with `maxTicks` 5 gives 5 ticks: at 1, 2, 3, 4 and 5.
+- `initialDelay` 1 with `maxTicks` 100 gives 4 ticks: at 1, 2, 3 and 4.
+
+"At the end" includes a tick that is due just before it: by less than a frame at 60 FPS and less than 5% of
+the interval. So an interval of 0.333 gives 3 ticks in a duration of 1, as an interval of a third does.
 
 Refreshing or reapplying an existing handle preserves its periodic phase and tick count. Removing
 it and applying a fresh handle starts a new schedule. Initial delay and interval are captured when

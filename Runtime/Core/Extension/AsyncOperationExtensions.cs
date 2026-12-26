@@ -10,6 +10,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using System.Runtime.CompilerServices;
     using System.Threading.Tasks;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>
     /// Extension methods for Unity AsyncOperation and Task/ValueTask/IEnumerator interoperability.
@@ -483,23 +485,15 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <returns>A Task that completes when the coroutine finishes.</returns>
         /// <remarks>
         /// <para>Null handling: Throws ArgumentNullException if coroutine is null.</para>
-        /// <para>Thread safety: Coroutine must be iterated on the thread where it's executed. Typically requires Unity main thread.</para>
-        /// <para>Performance: O(n) where n is the number of iterations. Yields control between iterations.</para>
-        /// <para>Allocations: Allocates async state machine.</para>
-        /// <para>Edge cases: Does not use Unity's StartCoroutine - manually iterates the enumerator. Task.Yield() returns control to caller between iterations.</para>
+        /// <para>Play mode on the main thread: Waits for yielded values as StartCoroutine does. Nested enumerators run to their end, and custom yield instructions, WaitForSeconds, AsyncOperation and Coroutine objects are waited for. Any other value, and a wait that has ended already, continues on the next frame. A WaitForSeconds takes its full time and does not end while Time.timeScale is 0.</para>
+        /// <para>Edit mode and other threads: Yielded values are ignored. Each one only returns control once through Task.Yield().</para>
+        /// <para>Exceptions: An exception in the coroutine or a nested one faults the task, and OperationCanceledException cancels it. The task is also canceled if the helper object that waits for Unity's yield instructions is destroyed.</para>
+        /// <para>Allocations: Allocates an async state machine, one more for each nested enumerator, and a coroutine for each Unity yield instruction.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when coroutine is null.</exception>
-        public static async Task AsTask(this IEnumerator coroutine)
+        public static Task AsTask(this IEnumerator coroutine)
         {
-            if (coroutine == null)
-            {
-                throw new ArgumentNullException(nameof(coroutine));
-            }
-
-            while (coroutine.MoveNext())
-            {
-                await Task.Yield();
-            }
+            return RunCoroutine(coroutine);
         }
 
         /// <summary>
@@ -509,13 +503,19 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <returns>A ValueTask that completes when the coroutine finishes.</returns>
         /// <remarks>
         /// <para>Null handling: Throws ArgumentNullException if coroutine is null.</para>
-        /// <para>Thread safety: Coroutine must be iterated on the thread where it's executed. Typically requires Unity main thread.</para>
-        /// <para>Performance: O(n) where n is the number of iterations. Yields control between iterations.</para>
-        /// <para>Allocations: Allocates async state machine.</para>
-        /// <para>Edge cases: Does not use Unity's StartCoroutine - manually iterates the enumerator. Task.Yield() returns control to caller between iterations.</para>
+        /// <para>Play mode on the main thread: Waits for yielded values as StartCoroutine does. Nested enumerators run to their end, and custom yield instructions, WaitForSeconds, AsyncOperation and Coroutine objects are waited for. Any other value, and a wait that has ended already, continues on the next frame. A WaitForSeconds takes its full time and does not end while Time.timeScale is 0.</para>
+        /// <para>Edit mode and other threads: Yielded values are ignored. Each one only returns control once through Task.Yield().</para>
+        /// <para>Exceptions: An exception in the coroutine or a nested one faults the task, and OperationCanceledException cancels it. The task is also canceled if the helper object that waits for Unity's yield instructions is destroyed.</para>
+        /// <para>Allocations: Allocates an async state machine, one more for each nested enumerator, and a coroutine for each Unity yield instruction.</para>
         /// </remarks>
         /// <exception cref="ArgumentNullException">Thrown when coroutine is null.</exception>
-        public static async ValueTask AsValueTask(this IEnumerator coroutine)
+        public static ValueTask AsValueTask(this IEnumerator coroutine)
+        {
+            Task task = RunCoroutine(coroutine);
+            return new ValueTask(task);
+        }
+
+        private static async Task RunCoroutine(IEnumerator coroutine)
         {
             if (coroutine == null)
             {
@@ -524,8 +524,39 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
             while (coroutine.MoveNext())
             {
-                await Task.Yield();
+                bool canWait = UnityMainThreadGuard.IsMainThread && Application.isPlaying;
+                object yielded = canWait ? coroutine.Current : null;
+                switch (yielded)
+                {
+                    case IEnumerator nested:
+                    {
+                        await TakeAFrame(RunCoroutine(nested));
+                        break;
+                    }
+                    case YieldInstruction instruction:
+                    {
+                        await TakeAFrame(CoroutineTaskRunner.WaitFor(instruction));
+                        break;
+                    }
+                    default:
+                    {
+                        await Task.Yield();
+                        break;
+                    }
+                }
             }
+        }
+
+        /* A loop around a wait that ends at once, such as WaitWhile, would never give the frame back otherwise. */
+        private static async Task TakeAFrame(Task wait)
+        {
+            if (wait.IsCompletedSuccessfully)
+            {
+                await Task.Yield();
+                return;
+            }
+
+            await wait;
         }
 
         /// <summary>

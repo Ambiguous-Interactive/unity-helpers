@@ -1700,8 +1700,14 @@ button that simplifies the outline in place.
 
 Raise **Tolerance** until the silhouette starts to visibly change, then back off one step. `0.1`–`0.5`
 is the usual working range; above `2.0` you are trading shape for point count. Set **Tolerance** to
-`0` and click **Optimize** to restore the original outline — the component keeps it. **Optimize** is
-also recorded as an `Optimize Polygon Collider` undo step.
+`0` to restore the original outline — the component keeps it.
+
+You can edit the collider again at any time. The edited outline, with its added or removed points and
+paths, then becomes the outline that the component keeps and simplifies. The component picks up the
+edit when you click **Optimize**, change **Tolerance** or load the scene.
+
+A changed **Tolerance** and **Optimize** are each recorded as an `Optimize Polygon Collider` undo step
+that also restores the collider.
 
 See [PolygonCollider2DOptimizer](../inspector/utility-components.md#polygoncollider2doptimizer) for
 the component.

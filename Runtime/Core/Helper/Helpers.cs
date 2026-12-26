@@ -443,7 +443,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <param name="projectileSpeed">Projectile speed (units/second).</param>
         /// <param name="predictiveFiring">If false, returns current target position.</param>
         /// <param name="targetVelocity">Estimated target linear velocity.</param>
-        /// <returns>World position to aim at. Falls back to current target position if prediction fails.</returns>
+        /// <returns>
+        /// Where the projectile meets the target first. The current target position when the projectile can never
+        /// reach the target, for example because the target moves away faster.
+        /// </returns>
         /// <example>
         /// <code>
         /// // Aim turret with predictive lead
@@ -471,46 +474,46 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return target;
             }
 
-            float a =
-                targetVelocity.x * targetVelocity.x
-                + targetVelocity.y * targetVelocity.y
-                - projectileSpeed * projectileSpeed;
-
-            float b =
-                2
-                * (
-                    targetVelocity.x * (target.x - launchLocation.x)
-                    + targetVelocity.y * (target.y - launchLocation.y)
-                );
-
-            float c =
-                (target.x - launchLocation.x) * (target.x - launchLocation.x)
-                + (target.y - launchLocation.y) * (target.y - launchLocation.y);
-
-            float disc = b * b - 4 * a * c;
-            if (disc < 0)
+            /* The hit time t solves |offset + targetVelocity * t| = projectileSpeed * t. */
+            double offsetX = (double)target.x - launchLocation.x;
+            double offsetY = (double)target.y - launchLocation.y;
+            double velocityX = targetVelocity.x;
+            double velocityY = targetVelocity.y;
+            double a =
+                velocityX * velocityX
+                + velocityY * velocityY
+                - (double)projectileSpeed * projectileSpeed;
+            double halfB = velocityX * offsetX + velocityY * offsetY;
+            double c = offsetX * offsetX + offsetY * offsetY;
+            double discriminant = halfB * halfB - a * c;
+            if (discriminant < 0d)
             {
                 return target;
             }
 
-            float t1 = (-1 * b + Mathf.Sqrt(disc)) / (2 * a);
-            float t2 = (-1 * b - Mathf.Sqrt(disc)) / (2 * a);
-            float t = Mathf.Max(t1, t2);
+            /* This form of the two solutions also works when both speeds are equal, where a is zero. */
+            double root = Math.Sqrt(discriminant);
+            double q = halfB < 0d ? root - halfB : -root - halfB;
+            double hitTime = double.PositiveInfinity;
+            KeepEarlierHit(q / a);
+            KeepEarlierHit(c / q);
 
-            float aimX = target.x + targetVelocity.x * t;
-            float aimY = target.y + targetVelocity.y * t;
-
-            if (float.IsNaN(aimX) || float.IsNaN(aimY))
-            {
-                return target;
-            }
-
-            if (float.IsInfinity(aimX) || float.IsInfinity(aimY))
+            float aimX = (float)(target.x + velocityX * hitTime);
+            float aimY = (float)(target.y + velocityY * hitTime);
+            if (!float.IsFinite(aimX) || !float.IsFinite(aimY))
             {
                 return target;
             }
 
             return new Vector2(aimX, aimY);
+
+            void KeepEarlierHit(double time)
+            {
+                if (0d <= time && time < hitTime)
+                {
+                    hitTime = time;
+                }
+            }
         }
 
         /// <summary>

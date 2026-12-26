@@ -244,6 +244,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        [Timeout(10_000)]
+        public void InfiniteEndsWhenTheListBecomesEmpty([Values(true, false)] bool isReadOnlyList)
+        {
+            PcgRandom random = new(1692);
+            for (int round = 0; round < 50; ++round)
+            {
+                List<int> values = Enumerable.Range(0, random.Next(1, 8)).ToList();
+                int valueCount = values.Count;
+                IEnumerable<int> source = isReadOnlyList ? values : new ListWithoutReadOnly(values);
+                using IEnumerator<int> infinite = source.Infinite().GetEnumerator();
+                int steps = random.Next(1, 20);
+                for (int i = 0; i < steps; ++i)
+                {
+                    Assert.IsTrue(infinite.MoveNext());
+                    Assert.AreEqual(i % valueCount, infinite.Current);
+                }
+
+                values.Clear();
+
+                Assert.IsFalse(infinite.MoveNext());
+            }
+        }
+
+        [Test]
         public void InfiniteBufferedSequenceSupportsMultipleEnumerations()
         {
             IEnumerable<int> infinite = StreamingSequence().Infinite();
@@ -680,6 +704,80 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             enumerator.Dispose();
             Assert.AreEqual(0, second.resource.Count);
             yield break;
+        }
+
+        /* An IList that is not an IReadOnlyList, unlike the lists of .NET. */
+        private sealed class ListWithoutReadOnly : IList<int>
+        {
+            public int Count => _values.Count;
+
+            public bool IsReadOnly => false;
+
+            public int this[int index]
+            {
+                get => _values[index];
+                set => _values[index] = value;
+            }
+
+            private readonly List<int> _values;
+
+            public ListWithoutReadOnly(List<int> values)
+            {
+                _values = values;
+            }
+
+            public void Add(int item)
+            {
+                _values.Add(item);
+            }
+
+            public void Clear()
+            {
+                _values.Clear();
+            }
+
+            public bool Contains(int item)
+            {
+                return _values.Contains(item);
+            }
+
+            public void CopyTo(int[] array, int arrayIndex)
+            {
+                _values.CopyTo(array, arrayIndex);
+            }
+
+            public IEnumerator<int> GetEnumerator()
+            {
+                foreach (int value in _values)
+                {
+                    yield return value;
+                }
+            }
+
+            public int IndexOf(int item)
+            {
+                return _values.IndexOf(item);
+            }
+
+            public void Insert(int index, int item)
+            {
+                _values.Insert(index, item);
+            }
+
+            public bool Remove(int item)
+            {
+                return _values.Remove(item);
+            }
+
+            public void RemoveAt(int index)
+            {
+                _values.RemoveAt(index);
+            }
+
+            IEnumerator IEnumerable.GetEnumerator()
+            {
+                return GetEnumerator();
+            }
         }
     }
 }

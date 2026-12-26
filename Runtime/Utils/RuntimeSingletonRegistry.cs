@@ -21,6 +21,15 @@ namespace WallstopStudios.UnityHelpers.Utils
     {
         internal static bool IsClearingInstances => _isClearingInstances;
 
+        /* Tells instances of this play session from older ones, which can exist without a domain reload. */
+        internal static int PlaySession { get; private set; } = 1;
+
+        /* From the start of play mode until Unity begins to load the first scene. */
+        internal static bool IsStartingUp { get; private set; }
+
+        /* From then on until the objects of the first scene are awake. */
+        internal static bool IsFirstSceneLoading { get; private set; }
+
         internal static bool _isApplicationQuitting;
 
         private static readonly Dictionary<Type, RuntimeSingletonRegistration> _registrations =
@@ -51,11 +60,12 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
-        /// Registers cache-reset and destructive-clear actions for a singleton type.
+        /// Registers cache-reset, session-start and destructive-clear actions for a singleton type.
         /// </summary>
         internal static void Register(
             Type type,
             Action resetCacheAction,
+            Action startPlaySessionAction,
             Action clearAction,
             Func<UnityEngine.Object> getCachedInstance,
             Func<UnityEngine.Object[]> findLiveInstances
@@ -64,6 +74,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             if (
                 type == null
                 || resetCacheAction == null
+                || startPlaySessionAction == null
                 || clearAction == null
                 || getCachedInstance == null
                 || findLiveInstances == null
@@ -77,6 +88,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 _registrations[type] = new RuntimeSingletonRegistration(
                     type,
                     resetCacheAction,
+                    startPlaySessionAction,
                     clearAction,
                     getCachedInstance,
                     findLiveInstances
@@ -84,7 +96,51 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        /// <summary>
+        /// Forgets the instances of an earlier play session. Instances of this session stay.
+        /// </summary>
+        /// <remarks>
+        /// SingletonAutoLoader calls this before it loads anything. An own
+        /// <see cref="RuntimeInitializeOnLoadMethodAttribute"/> could run after the first loaders, because
+        /// Unity does not define an order inside a load type.
+        /// </remarks>
+        internal static void StartPlaySession()
+        {
+            OnSubsystemRegistration();
+            IsStartingUp = true;
+            IsFirstSceneLoading = false;
+            foreach (RuntimeSingletonRegistration registration in GetRegistrationsSnapshot())
+            {
+                try
+                {
+                    registration.startPlaySessionAction.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogException(ex);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Lets copies in the first scene replace the instances that exist so far.
+        /// </summary>
+        internal static void BeginFirstSceneLoad()
+        {
+            IsStartingUp = false;
+            IsFirstSceneLoading = true;
+        }
+
+        internal static void EndFirstSceneLoad()
+        {
+            IsFirstSceneLoading = false;
+        }
+
+        internal static void EndPlaySession()
+        {
+            ++PlaySession;
+        }
+
         internal static void OnSubsystemRegistration()
         {
             _isApplicationQuitting = false;
@@ -97,13 +153,6 @@ namespace WallstopStudios.UnityHelpers.Utils
         internal static void OnApplicationQuitting()
         {
             _isApplicationQuitting = true;
-        }
-
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-        private static void OnBeforeSceneLoad()
-        {
-            _isApplicationQuitting = false;
-            ResetAllRegisteredCaches();
         }
 
         private static void SubscribeToLifecycleEvents()
@@ -134,6 +183,11 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 _isApplicationQuitting = false;
                 _isEditorQuitting = false;
+            }
+
+            if (state == PlayModeStateChange.EnteredEditMode)
+            {
+                EndPlaySession();
             }
         }
 #endif
@@ -230,6 +284,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             internal readonly Type type;
             internal readonly Action resetCacheAction;
+            internal readonly Action startPlaySessionAction;
             internal readonly Action clearAction;
             internal readonly Func<UnityEngine.Object> getCachedInstance;
             internal readonly Func<UnityEngine.Object[]> findLiveInstances;
@@ -237,6 +292,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             internal RuntimeSingletonRegistration(
                 Type type,
                 Action resetCacheAction,
+                Action startPlaySessionAction,
                 Action clearAction,
                 Func<UnityEngine.Object> getCachedInstance,
                 Func<UnityEngine.Object[]> findLiveInstances
@@ -244,6 +300,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 this.type = type;
                 this.resetCacheAction = resetCacheAction;
+                this.startPlaySessionAction = startPlaySessionAction;
                 this.clearAction = clearAction;
                 this.getCachedInstance = getCachedInstance;
                 this.findLiveInstances = findLiveInstances;

@@ -25,6 +25,9 @@ namespace WallstopStudios.UnityHelpers.Core.Math
     [WProtoContract]
     public readonly partial struct Line3D : IEquatable<Line3D>
     {
+        /* The squared sine of the angle below which float rounding decides the direction. */
+        private const double ParallelTolerance = 1e-13d;
+
         /// <summary>
         /// Equality operator.
         /// </summary>
@@ -102,6 +105,16 @@ namespace WallstopStudios.UnityHelpers.Core.Math
         {
             this.from = from;
             this.to = to;
+        }
+
+        private static double Clamp01(double value)
+        {
+            if (value < 0d)
+            {
+                return 0d;
+            }
+
+            return 1d < value ? 1d : value;
         }
 
         private static Vector3 ClampToBounds(Vector3 p, BoundingBox3D bounds)
@@ -393,31 +406,47 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             out Vector3 otherClosest
         )
         {
-            Vector3 d1 = Direction;
-            Vector3 d2 = other.Direction;
-            Vector3 r = from - other.from;
+            double x1 = (double)to.x - from.x;
+            double y1 = (double)to.y - from.y;
+            double z1 = (double)to.z - from.z;
+            double x2 = (double)other.to.x - other.from.x;
+            double y2 = (double)other.to.y - other.from.y;
+            double z2 = (double)other.to.z - other.from.z;
+            double x = (double)from.x - other.from.x;
+            double y = (double)from.y - other.from.y;
+            double z = (double)from.z - other.from.z;
 
-            float a = Vector3.Dot(d1, d1);
-            float b = Vector3.Dot(d1, d2);
-            float c = Vector3.Dot(d1, r);
-            float e = Vector3.Dot(d2, d2);
-            float f = Vector3.Dot(d2, r);
+            double a = x1 * x1 + y1 * y1 + z1 * z1;
+            double b = x1 * x2 + y1 * y2 + z1 * z2;
+            double c = x1 * x + y1 * y + z1 * z;
+            double e = x2 * x2 + y2 * y2 + z2 * z2;
+            double f = x2 * x + y2 * y + z2 * z;
+            double denominator = a * e - b * b;
+            bool isParallel = denominator <= ParallelTolerance * a * e;
 
-            float denom = a * e - b * b;
-
-            if (Mathf.Approximately(denom, 0))
+            /*
+               The best point on this segment for the whole other line, then the best point on the other segment
+               for that one. When the other segment ends before it, that end decides the point on this segment.
+            */
+            double s = isParallel ? 0d : Clamp01((b * f - c * e) / denominator);
+            double t = e == 0d ? 0d : (b * s + f) / e;
+            if (t < 0d || 1d < t || e == 0d)
             {
-                thisClosest = from;
-                otherClosest = other.ClosestPointOnLine(from);
-                return false;
+                t = Clamp01(t);
+                s = a == 0d ? 0d : Clamp01((b * t - c) / a);
             }
 
-            float s = Mathf.Clamp01((b * f - c * e) / denom);
-            float t = Mathf.Clamp01((a * f - b * c) / denom);
-
-            thisClosest = from + s * d1;
-            otherClosest = other.from + t * d2;
-            return true;
+            thisClosest = new Vector3(
+                (float)(from.x + s * x1),
+                (float)(from.y + s * y1),
+                (float)(from.z + s * z1)
+            );
+            otherClosest = new Vector3(
+                (float)(other.from.x + t * x2),
+                (float)(other.from.y + t * y2),
+                (float)(other.from.z + t * z2)
+            );
+            return !isParallel;
         }
 
         private bool TryClipSegmentAABB(BoundingBox3D bounds, out float tEnter, out float tExit)

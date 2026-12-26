@@ -14,6 +14,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using DataStructure.Adapters;
     using UnityEngine;
     using Utils;
+    using WallstopStudios.UnityHelpers.Core.Math;
 
     /// <summary>
     /// Concave hull diagnostics, repair helpers, and shared geometry utilities.
@@ -81,6 +82,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return Math.Round(cos, 4);
         }
 
+        /// <summary>
+        /// Reports whether a position is inside of a polygon. A position on an edge can count as either.
+        /// </summary>
         public static bool IsPositionInside(List<Vector2> hull, Vector2 position)
         {
             bool isPositionInside = false;
@@ -88,27 +92,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             for (int i = 0; i < hullCount; ++i)
             {
                 Vector2 oldVector = hull[i];
-                int nextIndex = (i + 1) % hull.Count;
+                int nextIndex = (i + 1) % hullCount;
                 Vector2 newVector = hull[nextIndex];
-
-                Vector2 lhs;
-                Vector2 rhs;
-                if (oldVector.x < newVector.x)
-                {
-                    lhs = oldVector;
-                    rhs = newVector;
-                }
-                else
-                {
-                    lhs = newVector;
-                    rhs = oldVector;
-                }
-
-                if (
-                    (newVector.x < position.x) == (position.x <= oldVector.x)
-                    && (position.y - (long)lhs.y) * (rhs.x - lhs.x)
-                        < (rhs.y - (long)lhs.y) * (position.x - lhs.x)
-                )
+                if (IsEdgeAbove(oldVector, newVector, position))
                 {
                     isPositionInside = !isPositionInside;
                 }
@@ -129,25 +115,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 Vector2 oldVector = grid.CellToWorld(hull[i]);
                 int nextIndex = (i + 1) % hull.Count;
                 Vector2 newVector = grid.CellToWorld(hull[nextIndex]);
-
-                Vector2 lhs;
-                Vector2 rhs;
-                if (oldVector.x < newVector.x)
-                {
-                    lhs = oldVector;
-                    rhs = newVector;
-                }
-                else
-                {
-                    lhs = newVector;
-                    rhs = oldVector;
-                }
-
-                if (
-                    newVector.x < position.x == position.x <= oldVector.x
-                    && (position.y - (long)lhs.y) * (rhs.x - lhs.x)
-                        < (rhs.y - (long)lhs.y) * (position.x - lhs.x)
-                )
+                if (IsEdgeAbove(oldVector, newVector, position))
                 {
                     isPositionInside = !isPositionInside;
                 }
@@ -156,6 +124,10 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return isPositionInside;
         }
 
+        /// <summary>
+        /// Reports whether two segments cross or touch. Segments that share an end point, such as the edges of a
+        /// polygon, do not count.
+        /// </summary>
         public static bool Intersects(
             Vector2 lhsFrom,
             Vector2 lhsTo,
@@ -168,37 +140,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return false;
             }
 
-            OrientationType orientation1 = Orientation(lhsFrom, lhsTo, rhsFrom);
-            OrientationType orientation2 = Orientation(lhsFrom, lhsTo, rhsTo);
-            OrientationType orientation3 = Orientation(rhsFrom, rhsTo, lhsFrom);
-            OrientationType orientation4 = Orientation(rhsFrom, rhsTo, lhsTo);
-
-            if (orientation1 != orientation2 && orientation3 != orientation4)
-            {
-                return true;
-            }
-
-            if (orientation1 == OrientationType.Colinear && LiesOnSegment(lhsFrom, rhsFrom, lhsTo))
-            {
-                return true;
-            }
-
-            if (orientation2 == OrientationType.Colinear && LiesOnSegment(lhsFrom, rhsTo, lhsTo))
-            {
-                return true;
-            }
-
-            if (orientation3 == OrientationType.Colinear && LiesOnSegment(rhsFrom, lhsFrom, rhsTo))
-            {
-                return true;
-            }
-
-            if (orientation4 == OrientationType.Colinear && LiesOnSegment(rhsFrom, lhsTo, rhsTo))
-            {
-                return true;
-            }
-
-            return false;
+            return HasCommonPoint(lhsFrom, lhsTo, rhsFrom, rhsTo);
         }
 
         public static bool LiesOnSegment(Vector2 p, Vector2 q, Vector2 r)
@@ -235,9 +177,80 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return rotatedVector;
         }
 
+        /// <summary>
+        /// Reports whether two segments have a point in common. Unlike <see cref="Intersects"/>, a shared end
+        /// point counts.
+        /// </summary>
+        internal static bool HasCommonPoint(
+            Vector2 lhsFrom,
+            Vector2 lhsTo,
+            Vector2 rhsFrom,
+            Vector2 rhsTo
+        )
+        {
+            OrientationType orientation1 = Orientation(lhsFrom, lhsTo, rhsFrom);
+            OrientationType orientation2 = Orientation(lhsFrom, lhsTo, rhsTo);
+            OrientationType orientation3 = Orientation(rhsFrom, rhsTo, lhsFrom);
+            OrientationType orientation4 = Orientation(rhsFrom, rhsTo, lhsTo);
+
+            if (orientation1 != orientation2 && orientation3 != orientation4)
+            {
+                return true;
+            }
+
+            if (orientation1 == OrientationType.Colinear && LiesOnSegment(lhsFrom, rhsFrom, lhsTo))
+            {
+                return true;
+            }
+
+            if (orientation2 == OrientationType.Colinear && LiesOnSegment(lhsFrom, rhsTo, lhsTo))
+            {
+                return true;
+            }
+
+            if (orientation3 == OrientationType.Colinear && LiesOnSegment(rhsFrom, lhsFrom, rhsTo))
+            {
+                return true;
+            }
+
+            if (orientation4 == OrientationType.Colinear && LiesOnSegment(rhsFrom, lhsTo, rhsTo))
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        /* Whether a ray upwards from the position crosses the edge. The left end does not belong to the edge. */
+        private static bool IsEdgeAbove(Vector2 from, Vector2 to, Vector2 position)
+        {
+            Vector2 left = from.x < to.x ? from : to;
+            Vector2 right = from.x < to.x ? to : from;
+            return (to.x < position.x) == (position.x <= from.x)
+                && ((double)position.y - left.y) * ((double)right.x - left.x)
+                    < ((double)right.y - left.y) * ((double)position.x - left.x);
+        }
+
         private static bool ShouldRepairConcaveCorners(float angleThreshold)
         {
             return ConcaveCornerRepairThresholdDegrees <= angleThreshold;
+        }
+
+        /* A filled area of cells has one exact outline, so it needs neither the strategy nor the repair. */
+        private static bool TryTraceFilledArea(
+            List<FastVector3Int> points,
+            ConcaveHullOptions options,
+            List<FastVector3Int> outline
+        )
+        {
+            ConcaveHullStrategy strategy = options.Strategy;
+            bool isOutlineWanted =
+                strategy == ConcaveHullStrategy.Knn
+                || (
+                    strategy == ConcaveHullStrategy.EdgeSplit
+                    && ShouldRepairConcaveCorners(options.AngleThreshold)
+                );
+            return isOutlineWanted && FilledCellOutline.TryTrace(points, outline);
         }
 
         private static void MaybeRepairConcaveCorners(

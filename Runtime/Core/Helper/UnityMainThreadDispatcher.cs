@@ -327,6 +327,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>
         /// Enqueues an action to be executed on the main thread during the next Update.
         /// </summary>
+        /// <remarks>
+        /// Actions run in the order in which they were queued. One that is queued by a running action waits for the Update after that.
+        /// </remarks>
         /// <example>
         /// <code>
         /// Task.Run(async () =>
@@ -760,8 +763,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         private void Update()
         {
-            while (TryDequeueQueuedAction(out QueuedAction queued))
+            /* Actions that are queued during this drain wait for the next one, so that it always ends. */
+            int remaining = _actions.Count;
+            while (0 < remaining && TryDequeueQueuedAction(out QueuedAction queued))
             {
+                --remaining;
                 ExecuteQueuedAction(queued);
             }
         }

@@ -13,34 +13,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
     internal sealed class WaitInstructionCacheScope : IDisposable
     {
         private readonly WaitInstructionCacheSnapshot<WaitForSeconds> _waitForSecondsSnapshot;
-        private readonly WaitInstructionCacheSnapshot<WaitForSecondsRealtime> _waitForSecondsRealtimeSnapshot;
         private readonly float _quantizationStepSnapshot;
         private readonly int _maxDistinctEntriesSnapshot;
         private readonly bool _useLruSnapshot;
         private readonly int _waitForSecondsLimitHitsSnapshot;
-        private readonly int _waitForSecondsRealtimeLimitHitsSnapshot;
         private readonly int _waitForSecondsEvictionsSnapshot;
-        private readonly int _waitForSecondsRealtimeEvictionsSnapshot;
         private bool _disposed;
 
         internal WaitInstructionCacheScope()
         {
             _waitForSecondsSnapshot = SnapshotCache(Buffers.WaitForSeconds, WaitForSecondsOrder);
-            _waitForSecondsRealtimeSnapshot = SnapshotCache(
-                Buffers.WaitForSecondsRealtime,
-                WaitForSecondsRealtimeOrder
-            );
             _quantizationStepSnapshot = WaitInstructionQuantizationStepSeconds;
             _maxDistinctEntriesSnapshot = WaitInstructionMaxDistinctEntries;
             _useLruSnapshot = WaitInstructionUseLruEviction;
             _waitForSecondsLimitHitsSnapshot = Volatile.Read(ref _waitForSecondsLimitHits);
-            _waitForSecondsRealtimeLimitHitsSnapshot = Volatile.Read(
-                ref _waitForSecondsRealtimeLimitHits
-            );
             _waitForSecondsEvictionsSnapshot = Volatile.Read(ref _waitForSecondsEvictions);
-            _waitForSecondsRealtimeEvictionsSnapshot = Volatile.Read(
-                ref _waitForSecondsRealtimeEvictions
-            );
 
             Reset();
         }
@@ -52,9 +39,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             {
 #endif
                 Buffers.WaitForSeconds.Clear();
-                Buffers.WaitForSecondsRealtime.Clear();
                 WaitForSecondsOrder.Clear();
-                WaitForSecondsRealtimeOrder.Clear();
 #if !SINGLE_THREADED
             }
 #endif
@@ -62,9 +47,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             WaitInstructionMaxDistinctEntries = WaitInstructionDefaultMaxDistinctEntries;
             WaitInstructionUseLruEviction = false;
             Volatile.Write(ref _waitForSecondsLimitHits, 0);
-            Volatile.Write(ref _waitForSecondsRealtimeLimitHits, 0);
             Volatile.Write(ref _waitForSecondsEvictions, 0);
-            Volatile.Write(ref _waitForSecondsRealtimeEvictions, 0);
         }
 
         private static WaitInstructionCacheSnapshot<TInstruction> SnapshotCache<TInstruction>(
@@ -143,22 +126,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             WaitInstructionMaxDistinctEntries = _maxDistinctEntriesSnapshot;
             WaitInstructionUseLruEviction = _useLruSnapshot;
             Volatile.Write(ref _waitForSecondsLimitHits, _waitForSecondsLimitHitsSnapshot);
-            Volatile.Write(
-                ref _waitForSecondsRealtimeLimitHits,
-                _waitForSecondsRealtimeLimitHitsSnapshot
-            );
             Volatile.Write(ref _waitForSecondsEvictions, _waitForSecondsEvictionsSnapshot);
-            Volatile.Write(
-                ref _waitForSecondsRealtimeEvictions,
-                _waitForSecondsRealtimeEvictionsSnapshot
-            );
 
             RestoreCache(Buffers.WaitForSeconds, WaitForSecondsOrder, _waitForSecondsSnapshot);
-            RestoreCache(
-                Buffers.WaitForSecondsRealtime,
-                WaitForSecondsRealtimeOrder,
-                _waitForSecondsRealtimeSnapshot
-            );
         }
 
         private readonly struct WaitInstructionCacheSnapshot<TInstruction>

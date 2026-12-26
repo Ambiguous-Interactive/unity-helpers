@@ -51,6 +51,9 @@ public class BackgroundProcessor
 }
 ```
 
+Actions run in the order in which they were queued. When a running action queues another one, that one
+runs in the following `Update`, so an action can queue itself again to run once per frame.
+
 Resolve `UnityMainThreadDispatcher.Instance` on the main thread, such as in a bootstrap component's
 `Start`, and pass the reference to worker code. Reading `Instance` on a worker thread throws
 `InvalidOperationException` when auto-creation is enabled and no dispatcher is cached yet.

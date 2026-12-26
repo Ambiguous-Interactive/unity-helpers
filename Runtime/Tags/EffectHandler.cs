@@ -798,7 +798,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                         while (
                             consumedTicksThisUpdate < MaxPeriodicCatchUpTicksPerUpdate
                             && _activeEffectsById.ContainsKey(handleId)
-                            && runtimeState.TryConsumeTick(currentTime)
+                            && TryConsumePeriodicTick(handleId, runtimeState, currentTime)
                         )
                         {
                             ++consumedTicksThisUpdate;
@@ -846,7 +846,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             return consumedTicks;
         }
 
-        internal void ProcessEffectExpirations(float currentTime)
+        internal void ProcessEffectExpirations(float currentTime, float deltaTime = 0f)
         {
             if (_effectExpirations == null || _effectExpirations.Count <= 0)
             {
@@ -886,8 +886,19 @@ namespace WallstopStudios.UnityHelpers.Tags
                     {
                         teardownFailure = RecordFailure(
                             teardownFailure,
-                            RemoveEffectCore(expired.handle)
+                            RunLastPeriodicTicks(expired.handle, timing, currentTime, deltaTime)
                         );
+                        // A last tick can refresh the duration.
+                        if (
+                            _effectExpirations.TryGetValue(expired.handle.id, out timing)
+                            && HasExpired(timing, currentTime)
+                        )
+                        {
+                            teardownFailure = RecordFailure(
+                                teardownFailure,
+                                RemoveEffectCore(expired.handle)
+                            );
+                        }
                     }
                 }
 #pragma warning restore WUH013
@@ -1256,12 +1267,13 @@ namespace WallstopStudios.UnityHelpers.Tags
             PooledResource<List<CosmeticEffectData>> cosmeticLease
         )
         {
-            if (hasInstances)
-            {
-                return RemoveInstancedCosmeticEffects(cosmeticLease.resource);
-            }
-
-            return hasAppliedCosmetics ? RemoveTemplateCosmeticEffects(handle) : null;
+            Exception firstFailure = hasInstances
+                ? RemoveInstancedCosmeticEffects(cosmeticLease.resource)
+                : null;
+            Exception templateFailure = hasAppliedCosmetics
+                ? RemoveTemplateCosmeticEffects(handle)
+                : null;
+            return RecordFailure(firstFailure, templateFailure);
         }
 
         private Exception RunEffectRemovedEvent(EffectHandle handle)
@@ -1512,6 +1524,94 @@ namespace WallstopStudios.UnityHelpers.Tags
             {
                 EndTraversal();
             }
+        }
+
+        private bool TryConsumePeriodicTick(
+            long handleId,
+            PeriodicEffectRuntimeState runtimeState,
+            float currentTime
+        )
+        {
+            if (!runtimeState.IsNextTickDue(currentTime))
+            {
+                return false;
+            }
+
+            // Read again for each tick, because a callback can refresh the duration.
+            if (
+                _effectExpirations != null
+                && _effectExpirations.TryGetValue(
+                    handleId,
+                    out (float startTime, float duration) timing
+                )
+                && float.IsFinite(timing.startTime)
+                && float.IsFinite(timing.duration)
+                && float.IsFinite(currentTime)
+                && !runtimeState.IsNextTickWithin(timing.startTime, timing.duration)
+            )
+            {
+                return false;
+            }
+
+            runtimeState.ConsumeTick();
+            return true;
+        }
+
+        // Runs what was due before the effect ended. No later pass can catch up, so the limit per pass does not apply.
+        private Exception RunLastPeriodicTicks(
+            EffectHandle handle,
+            (float startTime, float duration) timing,
+            float currentTime,
+            float deltaTime
+        )
+        {
+            long handleId = handle.id;
+            if (
+                _periodicEffectStates == null
+                || !_periodicEffectStates.TryGetValue(
+                    handleId,
+                    out PooledResource<List<PeriodicEffectRuntimeState>> runtimesLease
+                )
+            )
+            {
+                return null;
+            }
+
+            if (!float.IsFinite(timing.startTime) || !float.IsFinite(timing.duration))
+            {
+                return null;
+            }
+
+            Exception firstFailure = null;
+            ++_traversalDepth;
+            try
+            {
+                foreach (PeriodicEffectRuntimeState runtimeState in runtimesLease.resource)
+                {
+                    while (
+                        _activeEffectsById.ContainsKey(handleId)
+                        && !runtimeState.IsComplete
+                        && runtimeState.IsNextTickWithin(timing.startTime, timing.duration)
+                    )
+                    {
+                        runtimeState.ConsumeTick();
+                        try
+                        {
+                            ApplyPeriodicTick(handle, runtimeState, currentTime, deltaTime);
+                        }
+                        catch (Exception tickFailure)
+                        {
+                            firstFailure = RecordFailure(firstFailure, tickFailure);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                EndTraversal();
+            }
+
+            return firstFailure;
         }
 
         private void ApplyPeriodicTick(
@@ -1947,7 +2047,7 @@ namespace WallstopStudios.UnityHelpers.Tags
 
         private void ProcessEffectExpirations()
         {
-            ProcessEffectExpirations(Time.time);
+            ProcessEffectExpirations(Time.time, Time.deltaTime);
         }
 
         private void ProcessBehaviorTicks()

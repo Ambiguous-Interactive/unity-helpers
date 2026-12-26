@@ -43,6 +43,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
 
         public static void ReturnToEditMode()
         {
+            RuntimeSingletonRegistry.EndPlaySession();
             RuntimeSingletonRegistry._isApplicationQuitting = false;
 #if UNITY_EDITOR
             RuntimeSingletonRegistry._isEditorQuitting = false;

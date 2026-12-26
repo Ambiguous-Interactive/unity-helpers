@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using DataStructure.Adapters;
     using UnityEngine;
     using Utils;
+    using WallstopStudios.UnityHelpers.Core.Math;
 
     /// <summary>
     /// KNN-based concave hull builders for Vector2 and FastVector3Int grids.
@@ -159,10 +160,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         dataSet,
                         worldPositions,
                         hull,
-                        includeColinearPoints: false,
-                        neighborIndices,
-                        neighborDistances,
-                        availability
+                        includeColinearPoints: false
                     );
                 }
 
@@ -255,8 +253,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
                 if (success)
                 {
-                    PruneColinearOnHull(hull);
-                    return hull;
+                    Vector2ConvexHull.RemoveStraightCorners(hull, removeSpikes: true);
+                    /* Only positions on one line leave no area, and their hull is the two ends. */
+                    return 2 < hull.Count
+                        ? hull
+                        : input.BuildConvexHull(includeColinearPoints: false);
                 }
 
                 if (maximumNearestNeighbors <= attemptNearestNeighbors)
@@ -264,33 +265,12 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     return BuildConvexHullJarvisFallback(
                         dataSet,
                         hull,
-                        includeColinearPoints: false,
-                        neighborIndices,
-                        neighborDistances,
-                        availability
+                        includeColinearPoints: false
                     );
                 }
 
                 ++attemptNearestNeighbors;
             }
-        }
-
-        private static void SortByDistanceAscending(List<Vector2> points, Vector2 origin)
-        {
-            int count = points.Count;
-            if (count <= 1)
-            {
-                return;
-            }
-            using PooledArray<float> distancesResource = SystemArrayPool<float>.Get(
-                count,
-                out float[] distances
-            );
-            for (int i = 0; i < count; ++i)
-            {
-                distances[i] = (points[i] - origin).sqrMagnitude;
-            }
-            SelectionSort(points, distances, count);
         }
 
         private static void SortByRightHandTurn(
@@ -314,56 +294,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 angles[i] = -AngleDifference(previousAngle, candidateAngle);
             }
             SelectionSort(points, angles, count);
-        }
-
-        private static void SortByDistanceAscending(
-            List<Vector3Int> points,
-            Grid grid,
-            Vector2 origin
-        )
-        {
-            int count = points.Count;
-            if (count <= 1)
-            {
-                return;
-            }
-
-            using PooledArray<float> distancesResource = SystemArrayPool<float>.Get(
-                count,
-                out float[] distances
-            );
-            for (int i = 0; i < count; ++i)
-            {
-                Vector2 worldPosition = grid.CellToWorld(points[i]);
-                distances[i] = (worldPosition - origin).sqrMagnitude;
-            }
-
-            SelectionSort(points, distances, count);
-        }
-
-        private static void SortByDistanceAscending(
-            List<FastVector3Int> points,
-            Grid grid,
-            Vector2 origin
-        )
-        {
-            int count = points.Count;
-            if (count <= 1)
-            {
-                return;
-            }
-
-            using PooledArray<float> distancesResource = SystemArrayPool<float>.Get(
-                count,
-                out float[] distances
-            );
-            for (int i = 0; i < count; ++i)
-            {
-                Vector2 worldPosition = grid.CellToWorld(points[i]);
-                distances[i] = (worldPosition - origin).sqrMagnitude;
-            }
-
-            SelectionSort(points, distances, count);
         }
 
         private static void SortByRightHandTurn(

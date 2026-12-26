@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Math
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Core.Math;
+    using WallstopStudios.UnityHelpers.Core.Random;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -800,6 +801,67 @@ namespace WallstopStudios.UnityHelpers.Tests.Math
             float distanceToCenter = Vector2.Distance(closestPointOnLine, circle.center);
             float expected = distanceToCenter - circle.radius;
             Assert.AreEqual(expected, line.DistanceToCircle(circle), 0.01f);
+        }
+
+        [TestCase(0f, 0f, 1f, 0f, 1f, 0f, 1f, 1f, true)]
+        [TestCase(0f, 0f, 1f, 0f, 1f, 1f, 0f, 0f, true)]
+        [TestCase(0f, 0f, 1f, 0f, 1f, 0f, 2f, 0f, true)]
+        [TestCase(0f, 0f, 2f, 0f, 1f, 0f, 1f, 3f, true)]
+        [TestCase(0f, 0f, 1f, 0f, 0f, 0f, 1f, 0f, true)]
+        [TestCase(1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, true)]
+        [TestCase(0f, 0f, 1f, 0f, 1.5f, 0f, 2f, 0f, false)]
+        [TestCase(0f, 0f, 1f, 0f, 1f, 0.5f, 1f, 1f, false)]
+        public void IntersectsCountsTouchingSegments(
+            float fromX,
+            float fromY,
+            float toX,
+            float toY,
+            float otherFromX,
+            float otherFromY,
+            float otherToX,
+            float otherToY,
+            bool expected
+        )
+        {
+            Line2D line = new(new Vector2(fromX, fromY), new Vector2(toX, toY));
+            Line2D other = new(
+                new Vector2(otherFromX, otherFromY),
+                new Vector2(otherToX, otherToY)
+            );
+
+            Assert.AreEqual(expected, line.Intersects(other));
+            Assert.AreEqual(expected, other.Intersects(line));
+        }
+
+        [Test]
+        public void IntersectsAgreesWithTheIntersectionPointAndTheDistance()
+        {
+            PcgRandom random = new(1692);
+            for (int round = 0; round < 3_000; ++round)
+            {
+                Line2D line = new(NextCell(), NextCell());
+                Line2D other = new(NextCell(), NextCell());
+
+                bool actual = line.Intersects(other);
+
+                Vector2 direction = line.to - line.from;
+                Vector2 otherDirection = other.to - other.from;
+                bool isParallel =
+                    direction.x * otherDirection.y - direction.y * otherDirection.x == 0f;
+                // Parallel segments have a common point only where an end lies on the other segment.
+                bool expected = isParallel
+                    ? line.Contains(other.from)
+                        || line.Contains(other.to)
+                        || other.Contains(line.from)
+                        || other.Contains(line.to)
+                    : line.TryGetIntersectionPoint(other, out _);
+                Assert.AreEqual(expected, actual, $"round {round}: {line} and {other}");
+            }
+
+            Vector2 NextCell()
+            {
+                return new Vector2(random.Next(-4, 5), random.Next(-4, 5));
+            }
         }
     }
 }

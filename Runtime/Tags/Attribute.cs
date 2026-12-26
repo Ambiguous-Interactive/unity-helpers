@@ -9,7 +9,6 @@ namespace WallstopStudios.UnityHelpers.Tags
     using System.Globalization;
     using System.Runtime.CompilerServices;
     using System.Text.Json.Serialization;
-    using Core.Extension;
     using UnityEngine;
 
     /// <summary>
@@ -85,8 +84,11 @@ namespace WallstopStudios.UnityHelpers.Tags
 
         private float _calculatedFromBaseValue;
 
-        private readonly Dictionary<EffectHandle, List<AttributeModification>> _modifications =
-            new();
+        // In application order, because the last override wins.
+        private readonly List<(
+            EffectHandle handle,
+            AttributeModification modification
+        )> _modifications = new();
 
         /// <summary>
         /// Initializes a new instance of the <see cref="Attribute"/> class with a base value of 0.
@@ -326,7 +328,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
             else
             {
-                _modifications.GetOrAdd(handle.Value).Add(attributeModification);
+                _modifications.Add((handle.Value, attributeModification));
             }
 
             CalculateCurrentValue();
@@ -339,13 +341,28 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <returns><c>true</c> if modifications were found and removed; otherwise, <c>false</c>.</returns>
         public bool RemoveAttributeModification(EffectHandle handle)
         {
-            bool removed = _modifications.Remove(handle);
-            if (removed)
+            int count = _modifications.Count;
+            int kept = 0;
+            for (int index = 0; index < count; ++index)
             {
-                CalculateCurrentValue();
+                (EffectHandle handle, AttributeModification modification) entry = _modifications[
+                    index
+                ];
+                if (!entry.handle.Equals(handle))
+                {
+                    _modifications[kept] = entry;
+                    ++kept;
+                }
             }
 
-            return removed;
+            if (kept == count)
+            {
+                return false;
+            }
+
+            _modifications.RemoveRange(kept, count - kept);
+            CalculateCurrentValue();
+            return true;
         }
 
         /// <summary>
@@ -483,32 +500,26 @@ namespace WallstopStudios.UnityHelpers.Tags
         {
             bool hasMultiplication = false;
             bool hasOverride = false;
-            foreach (
-                KeyValuePair<EffectHandle, List<AttributeModification>> entry in _modifications
-            )
+            foreach ((_, AttributeModification modification) in _modifications)
             {
-                List<AttributeModification> modifications = entry.Value;
-                foreach (AttributeModification modification in modifications)
+                ModificationAction modificationAction = modification.action;
+                if (modificationAction == action)
                 {
-                    ModificationAction modificationAction = modification.action;
-                    if (modificationAction == action)
-                    {
-                        ApplyAttributeModification(modification, ref value);
-                        continue;
-                    }
+                    ApplyAttributeModification(modification, ref value);
+                    continue;
+                }
 
-                    switch (modificationAction)
+                switch (modificationAction)
+                {
+                    case ModificationAction.Multiplication:
                     {
-                        case ModificationAction.Multiplication:
-                        {
-                            hasMultiplication = true;
-                            break;
-                        }
-                        case ModificationAction.Override:
-                        {
-                            hasOverride = true;
-                            break;
-                        }
+                        hasMultiplication = true;
+                        break;
+                    }
+                    case ModificationAction.Override:
+                    {
+                        hasOverride = true;
+                        break;
                     }
                 }
             }

@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using Helper;
     using UnityEngine;
     using Utils;
+    using WallstopStudios.UnityHelpers.Core.Math;
 #if UNITY_EDITOR
 #endif
 
@@ -36,150 +37,62 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         internal static List<Vector2> BuildConvexHullJarvisFallback(
             List<Vector2> points,
             List<Vector2> hull,
-            bool includeColinearPoints,
-            List<int> scratchIndices,
-            float[] scratchDistances,
-            bool[] membershipFlags
+            bool includeColinearPoints
         )
         {
             hull ??= new List<Vector2>();
             hull.Clear();
-            int pointCount = points?.Count ?? 0;
-            if (pointCount == 0 || points == null)
+            if (points == null || points.Count == 0)
             {
                 return hull;
             }
 
-            if (pointCount <= 2)
+            using PooledResource<List<Vector2>> uniquePointsResource = Buffers<Vector2>.List.Get(
+                out List<Vector2> uniquePoints
+            );
+            using PooledResource<HashSet<Vector2>> seenResource = Buffers<Vector2>.HashSet.Get(
+                out HashSet<Vector2> seen
+            );
+            int lowestIndex = 0;
+            foreach (Vector2 point in points)
             {
-                hull.AddRange(points);
-                return hull;
+                if (!seen.Add(point))
+                {
+                    continue;
+                }
+
+                uniquePoints.Add(point);
+                Vector2 lowest = uniquePoints[lowestIndex];
+                if (point.y < lowest.y || (point.y == lowest.y && point.x < lowest.x))
+                {
+                    lowestIndex = uniquePoints.Count - 1;
+                }
             }
 
-            ResetBooleanFlags(membershipFlags, pointCount);
-
-            int startIndex = FindLowestPointIndex(points);
-            if (startIndex < 0)
+            int uniqueCount = uniquePoints.Count;
+            using PooledArray<Vector2> positionsResource = SystemArrayPool<Vector2>.Get(
+                uniqueCount,
+                out Vector2[] positions
+            );
+            uniquePoints.CopyTo(positions);
+            using PooledResource<List<int>> hullIndicesResource = Buffers<int>.List.Get(
+                out List<int> hullIndices
+            );
+            Vector2ConvexHull.BuildJarvis(
+                positions,
+                uniqueCount,
+                lowestIndex,
+                includeColinearPoints,
+                hullIndices
+            );
+            foreach (int index in hullIndices)
             {
-                hull.AddRange(points);
-                return hull;
+                hull.Add(positions[index]);
             }
 
-            int currentIndex = startIndex;
-            int guard = 0;
-            int guardMax = Math.Max(8, pointCount * 8);
-
-            do
+            if (!includeColinearPoints)
             {
-                Vector2 current = points[currentIndex];
-                hull.Add(current);
-                if (membershipFlags != null && currentIndex < membershipFlags.Length)
-                {
-                    membershipFlags[currentIndex] = true;
-                }
-                if (!includeColinearPoints)
-                {
-                    TrimTailColinear(hull);
-                }
-
-                int candidateIndex = -1;
-                for (int i = 0; i < pointCount; ++i)
-                {
-                    if (i == currentIndex)
-                    {
-                        continue;
-                    }
-
-                    candidateIndex = i;
-                    break;
-                }
-
-                if (candidateIndex < 0)
-                {
-                    break;
-                }
-
-                for (int i = 0; i < pointCount; ++i)
-                {
-                    if (i == currentIndex || i == candidateIndex)
-                    {
-                        continue;
-                    }
-
-                    Vector2 candidate = points[candidateIndex];
-                    Vector2 point = points[i];
-                    float relation = Geometry.IsAPointLeftOfVectorOrOnTheLine(
-                        current,
-                        candidate,
-                        point
-                    );
-                    if (ConvexHullRelationEpsilon < relation)
-                    {
-                        candidateIndex = i;
-                        continue;
-                    }
-
-                    if (Mathf.Abs(relation) <= ConvexHullRelationEpsilon)
-                    {
-                        float candidateDistance = (candidate - current).sqrMagnitude;
-                        float pointDistance = (point - current).sqrMagnitude;
-                        if (candidateDistance < pointDistance)
-                        {
-                            candidateIndex = i;
-                        }
-                    }
-                }
-
-                if (includeColinearPoints && scratchIndices != null)
-                {
-                    scratchIndices.Clear();
-                    for (int i = 0; i < pointCount; ++i)
-                    {
-                        if (i == currentIndex || i == candidateIndex)
-                        {
-                            continue;
-                        }
-
-                        float relation = Geometry.IsAPointLeftOfVectorOrOnTheLine(
-                            current,
-                            points[candidateIndex],
-                            points[i]
-                        );
-                        if (Mathf.Abs(relation) <= ConvexHullRelationEpsilon)
-                        {
-                            scratchIndices.Add(i);
-                        }
-                    }
-
-                    SortIndicesByDistance(points, current, scratchIndices, scratchDistances);
-                    if (0 < scratchIndices.Count)
-                    {
-                        foreach (int index in scratchIndices)
-                        {
-                            if (membershipFlags != null && membershipFlags[index])
-                            {
-                                continue;
-                            }
-
-                            hull.Add(points[index]);
-                            if (membershipFlags != null && index < membershipFlags.Length)
-                            {
-                                membershipFlags[index] = true;
-                            }
-                        }
-                    }
-                }
-
-                currentIndex = candidateIndex;
-                if (guardMax < ++guard)
-                {
-                    break;
-                }
-            } while (currentIndex != startIndex);
-
-            if (!includeColinearPoints && 2 < hull.Count)
-            {
-                PruneColinearOnHull(hull);
+                Vector2ConvexHull.RemoveStraightCorners(hull);
             }
 
             return hull;
@@ -189,10 +102,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             List<FastVector3Int> points,
             Vector2[] worldPositions,
             List<FastVector3Int> hull,
-            bool includeColinearPoints,
-            List<int> scratchIndices,
-            float[] scratchDistances,
-            bool[] membershipFlags
+            bool includeColinearPoints
         )
         {
             hull ??= new List<FastVector3Int>();
@@ -203,171 +113,40 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return hull;
             }
 
-            if (pointCount <= 2)
+            using PooledResource<List<Vector2>> positionsResource = Buffers<Vector2>.List.Get(
+                out List<Vector2> positions
+            );
+            using PooledResource<Dictionary<Vector2, FastVector3Int>> mappingResource =
+                DictionaryBuffer<Vector2, FastVector3Int>.Dictionary.Get(
+                    out Dictionary<Vector2, FastVector3Int> mapping
+                );
+            for (int i = 0; i < pointCount; ++i)
             {
-                hull.AddRange(points);
-                return hull;
+                Vector2 position = worldPositions[i];
+                positions.Add(position);
+                mapping.TryAdd(position, points[i]);
             }
 
-            ResetBooleanFlags(membershipFlags, pointCount);
-
-            int startIndex = FindLowestWorldPositionIndex(worldPositions, pointCount);
-            if (startIndex < 0)
+            using PooledResource<List<Vector2>> worldHullResource = Buffers<Vector2>.List.Get(
+                out List<Vector2> worldHull
+            );
+            BuildConvexHullJarvisFallback(positions, worldHull, includeColinearPoints);
+            foreach (Vector2 position in worldHull)
             {
-                hull.AddRange(points);
-                return hull;
-            }
-
-            int currentIndex = startIndex;
-            int guard = 0;
-            int guardMax = Math.Max(8, pointCount * 8);
-
-            do
-            {
-                hull.Add(points[currentIndex]);
-                if (membershipFlags != null && currentIndex < membershipFlags.Length)
+                if (mapping.TryGetValue(position, out FastVector3Int point))
                 {
-                    membershipFlags[currentIndex] = true;
+                    hull.Add(point);
                 }
-                if (!includeColinearPoints)
-                {
-                    TrimTailColinear(hull);
-                }
-
-                int candidateIndex = -1;
-                for (int i = 0; i < pointCount; ++i)
-                {
-                    if (i == currentIndex)
-                    {
-                        continue;
-                    }
-
-                    candidateIndex = i;
-                    break;
-                }
-
-                if (candidateIndex < 0)
-                {
-                    break;
-                }
-
-                for (int i = 0; i < pointCount; ++i)
-                {
-                    if (i == currentIndex || i == candidateIndex)
-                    {
-                        continue;
-                    }
-
-                    Vector2 candidate = worldPositions[candidateIndex];
-                    Vector2 point = worldPositions[i];
-                    float relation = Geometry.IsAPointLeftOfVectorOrOnTheLine(
-                        worldPositions[currentIndex],
-                        candidate,
-                        point
-                    );
-                    if (ConvexHullRelationEpsilon < relation)
-                    {
-                        candidateIndex = i;
-                        continue;
-                    }
-
-                    if (Mathf.Abs(relation) <= ConvexHullRelationEpsilon)
-                    {
-                        float candidateDistance = (
-                            candidate - worldPositions[currentIndex]
-                        ).sqrMagnitude;
-                        float pointDistance = (point - worldPositions[currentIndex]).sqrMagnitude;
-                        if (candidateDistance < pointDistance)
-                        {
-                            candidateIndex = i;
-                        }
-                    }
-                }
-
-                if (includeColinearPoints && scratchIndices != null)
-                {
-                    scratchIndices.Clear();
-                    for (int i = 0; i < pointCount; ++i)
-                    {
-                        if (i == currentIndex || i == candidateIndex)
-                        {
-                            continue;
-                        }
-
-                        float relation = Geometry.IsAPointLeftOfVectorOrOnTheLine(
-                            worldPositions[currentIndex],
-                            worldPositions[candidateIndex],
-                            worldPositions[i]
-                        );
-                        if (Mathf.Abs(relation) <= ConvexHullRelationEpsilon)
-                        {
-                            scratchIndices.Add(i);
-                        }
-                    }
-
-                    SortIndicesByDistance(
-                        worldPositions,
-                        worldPositions[currentIndex],
-                        scratchIndices,
-                        scratchDistances
-                    );
-                    if (0 < scratchIndices.Count)
-                    {
-                        foreach (int index in scratchIndices)
-                        {
-                            if (membershipFlags != null && membershipFlags[index])
-                            {
-                                continue;
-                            }
-
-                            hull.Add(points[index]);
-                            if (membershipFlags != null && index < membershipFlags.Length)
-                            {
-                                membershipFlags[index] = true;
-                            }
-                        }
-                    }
-                }
-
-                currentIndex = candidateIndex;
-                if (guardMax < ++guard)
-                {
-                    break;
-                }
-            } while (currentIndex != startIndex);
-
-            if (!includeColinearPoints && 2 < hull.Count)
-            {
-                PruneColinearOnHull(hull);
             }
 
             return hull;
         }
 
-        private static double ComputeAreaTolerance(Vector2 a, Vector2 b, Vector2 c)
-        {
-            double maxComponent = Math.Max(
-                Math.Max(
-                    Math.Max(Math.Abs(a.x), Math.Abs(a.y)),
-                    Math.Max(Math.Abs(b.x), Math.Abs(b.y))
-                ),
-                Math.Max(Math.Abs(c.x), Math.Abs(c.y))
-            );
-            double scale = Math.Max(1d, maxComponent);
-            return ConvexHullRelationEpsilon * scale * scale;
-        }
-
-        private static bool AreApproximatelyColinear(Vector2 a, Vector2 b, Vector2 c)
-        {
-            double cross = Geometry.IsAPointLeftOfVectorOrOnTheLineDouble(a, b, c);
-            double tolerance = ComputeAreaTolerance(a, b, c);
-            return Math.Abs(cross) <= tolerance;
-        }
-
         private static bool AreVector2PointsEquivalent(Vector2 lhs, Vector2 rhs)
         {
-            return Mathf.Abs(lhs.x - rhs.x) <= ConvexHullRelationEpsilon
-                && Mathf.Abs(lhs.y - rhs.y) <= ConvexHullRelationEpsilon;
+            /* The difference of two infinities, or of NaN and NaN, is not a number. */
+            return (lhs.x.Equals(rhs.x) || Mathf.Abs(lhs.x - rhs.x) <= ConvexHullRelationEpsilon)
+                && (lhs.y.Equals(rhs.y) || Mathf.Abs(lhs.y - rhs.y) <= ConvexHullRelationEpsilon);
         }
 
         private static void DeduplicateSortedVector2(List<Vector2> points)
@@ -949,99 +728,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
 
             return availableCount;
-        }
-
-        private static int FindLowestWorldPositionIndex(Vector2[] worldPositions, int count)
-        {
-            if (worldPositions == null || count <= 0)
-            {
-                return -1;
-            }
-
-            int lowestIndex = -1;
-            float lowestY = float.MaxValue;
-            float lowestX = float.MaxValue;
-            for (int i = 0; i < count; ++i)
-            {
-                Vector2 candidate = worldPositions[i];
-                if (
-                    lowestIndex < 0
-                    || candidate.y < lowestY
-                    || (Mathf.Approximately(candidate.y, lowestY) && candidate.x < lowestX)
-                )
-                {
-                    lowestIndex = i;
-                    lowestY = candidate.y;
-                    lowestX = candidate.x;
-                }
-            }
-
-            return lowestIndex;
-        }
-
-        private static void ResetBooleanFlags(bool[] flags, int count)
-        {
-            if (flags == null || count <= 0)
-            {
-                return;
-            }
-
-            int length = Math.Min(flags.Length, count);
-            Array.Clear(flags, 0, length);
-        }
-
-        private static void SortIndicesByDistance(
-            List<Vector2> points,
-            Vector2 origin,
-            List<int> indices,
-            float[] scratchDistances
-        )
-        {
-            if (indices == null || scratchDistances == null)
-            {
-                return;
-            }
-
-            int count = indices.Count;
-            if (count <= 1)
-            {
-                return;
-            }
-
-            for (int i = 0; i < count; ++i)
-            {
-                int pointIndex = indices[i];
-                scratchDistances[i] = (points[pointIndex] - origin).sqrMagnitude;
-            }
-
-            SelectionSort(indices, scratchDistances, count);
-        }
-
-        private static void SortIndicesByDistance(
-            Vector2[] worldPositions,
-            Vector2 origin,
-            List<int> indices,
-            float[] scratchDistances
-        )
-        {
-            if (worldPositions == null || indices == null || scratchDistances == null)
-            {
-                return;
-            }
-
-            int count = indices.Count;
-            if (count <= 1)
-            {
-                return;
-            }
-
-            for (int i = 0; i < count; ++i)
-            {
-                int pointIndex = indices[i];
-                scratchDistances[i] = (worldPositions[pointIndex] - origin).sqrMagnitude;
-            }
-
-            SelectionSort(indices, scratchDistances, count);
         }
 
         private static void InsertNeighborCandidate(

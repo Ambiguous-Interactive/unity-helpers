@@ -372,6 +372,92 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             yield break;
         }
 
+        [TestCase(10f, 0f, 8f, 0f, 5f, 10f, 0f, TestName = "Prediction.FasterTargetLeaves")]
+        [TestCase(10f, 0f, 5f, 0f, 5f, 10f, 0f, TestName = "Prediction.EqualSpeedLeaves")]
+        [TestCase(10f, 0f, -5f, 0f, 5f, 5f, 0f, TestName = "Prediction.EqualSpeedComesCloser")]
+        [TestCase(10f, 0f, -10f, 0f, 5f, 3.333333f, 0f, TestName = "Prediction.FirstOfTwoHits")]
+        [TestCase(10f, 0f, 0f, 20f, 5f, 10f, 0f, TestName = "Prediction.FasterTargetPasses")]
+        [TestCase(0f, 0f, 3f, 4f, 5f, 0f, 0f, TestName = "Prediction.TargetAtLaunch")]
+        [TestCase(10f, 0f, 1f, 0f, float.NaN, 10f, 0f, TestName = "Prediction.SpeedIsNaN")]
+        public void PredictCurrentTargetAimsAtTheFirstHitOrTheTarget(
+            float targetX,
+            float targetY,
+            float velocityX,
+            float velocityY,
+            float projectileSpeed,
+            float expectedX,
+            float expectedY
+        )
+        {
+            GameObject target = Track(new GameObject("PredictTarget"));
+            target.transform.position = new Vector3(targetX, targetY, 0f);
+
+            Vector2 predicted = target.PredictCurrentTarget(
+                Vector2.zero,
+                projectileSpeed,
+                predictiveFiring: true,
+                new Vector2(velocityX, velocityY)
+            );
+
+            Assert.AreEqual(expectedX, predicted.x, 1e-4f);
+            Assert.AreEqual(expectedY, predicted.y, 1e-4f);
+        }
+
+        [Test]
+        public void PredictCurrentTargetMatchesASimulatedShot()
+        {
+            const double step = 0.002d;
+            const double longest = 20d;
+            GameObject target = Track(new GameObject("PredictTarget"));
+            PcgRandom random = new(1692);
+            for (int round = 0; round < 200; ++round)
+            {
+                Vector2 launch = new(random.NextFloat(-20f, 20f), random.NextFloat(-20f, 20f));
+                Vector2 start = new(random.NextFloat(-20f, 20f), random.NextFloat(-20f, 20f));
+                Vector2 velocity = new(random.NextFloat(-9f, 9f), random.NextFloat(-9f, 9f));
+                float projectileSpeed =
+                    round % 4 == 0 ? velocity.magnitude : random.NextFloat(1f, 12f);
+                target.transform.position = start;
+
+                Vector2 aim = target.PredictCurrentTarget(
+                    launch,
+                    projectileSpeed,
+                    predictiveFiring: true,
+                    velocity
+                );
+
+                double hitTime = -1d;
+                for (double time = 0d; time < longest && hitTime < 0d; time += step)
+                {
+                    if (GetTargetDistance(time) <= projectileSpeed * time)
+                    {
+                        hitTime = time;
+                    }
+                }
+
+                string context =
+                    $"round {round}: {start} moves {velocity}, shot from {launch} at {projectileSpeed}, aim {aim}";
+                double aimTime = Vector2.Distance(aim, start) / velocity.magnitude;
+                if (0d <= hitTime)
+                {
+                    Assert.AreEqual(hitTime, aimTime, 2d * step, context);
+                }
+                else if (aim != start)
+                {
+                    // A hit after the simulated time, or one that is shorter than a step.
+                    double miss = GetTargetDistance(aimTime) - projectileSpeed * aimTime;
+                    Assert.AreEqual(0d, miss, 1e-2d + 1e-4d * aimTime, context);
+                }
+
+                double GetTargetDistance(double time)
+                {
+                    double x = (double)start.x + velocity.x * time - launch.x;
+                    double y = (double)start.y + velocity.y * time - launch.y;
+                    return Math.Sqrt(x * x + y * y);
+                }
+            }
+        }
+
         [UnityTest]
         public IEnumerator GetComponentReturnsComponentForUnityObjects()
         {

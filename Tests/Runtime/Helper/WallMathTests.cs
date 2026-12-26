@@ -2411,5 +2411,48 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 Assert.IsFalse(value.TotalEquals(different));
             }
         }
+
+        [Test]
+        public void BoundedFloatAboveMaxReturnsTheLargestValueBelowMax()
+        {
+            Assert.Less(WallMath.BoundedFloat(1f, 5f), 1f);
+            PcgRandom random = new(1692);
+            for (int i = 0; i < 1_000; ++i)
+            {
+                float max = random.NextFloat(-1_000f, 1_000f);
+                float value = max + random.NextFloat(0f, 1_000f);
+
+                float result = WallMath.BoundedFloat(max, value);
+
+                Assert.Less(result, max);
+                // No float lies between two neighbors, so their middle rounds to one of them.
+                float middle = (float)(((double)result + max) / 2d);
+                Assert.IsTrue(
+                    middle.Equals(result) || middle.Equals(max),
+                    $"{max:R} gave {result:R}"
+                );
+            }
+        }
+
+        [Test]
+        public void BoundedDoubleAboveMaxReturnsTheLargestValueBelowMax()
+        {
+            Assert.Less(WallMath.BoundedDouble(1d, 5d), 1d);
+            PcgRandom random = new(1692);
+            for (int i = 0; i < 1_000; ++i)
+            {
+                double max = random.NextDouble(-1_000d, 1_000d);
+                double value = max + random.NextDouble(0d, 1_000d);
+
+                double result = WallMath.BoundedDouble(max, value);
+
+                Assert.Less(result, max);
+                double middle = (result + max) / 2d;
+                Assert.IsTrue(
+                    middle.Equals(result) || middle.Equals(max),
+                    $"{max:R} gave {result:R}"
+                );
+            }
+        }
     }
 }

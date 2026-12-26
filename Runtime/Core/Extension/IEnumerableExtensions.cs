@@ -148,39 +148,36 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <para>Thread safety: Not thread-safe. No Unity main thread requirement.</para>
         /// <para>Performance: O(1) amortized per element. Optimized for common collection types (IList, HashSet, etc). Unknown collection types use buffering on first iteration.</para>
         /// <para>Allocations: No allocations for known collection types. Unknown types allocate a pooled buffer during first enumeration.</para>
-        /// <para>Edge cases: Empty collections immediately stop enumeration. Unknown collection types buffer all elements on first pass. The iterator will loop forever for non-empty collections.</para>
+        /// <para>Edge cases: Empty collections immediately stop enumeration, and so does a list that becomes empty later. Unknown collection types buffer all elements on first pass. The iterator will loop forever for non-empty collections.</para>
         /// </remarks>
         public static IEnumerable<T> Infinite<T>(this IEnumerable<T> enumerable)
         {
             switch (enumerable)
             {
-                case IReadOnlyList<T> { Count: 0 }:
-                {
-                    yield break;
-                }
                 case IReadOnlyList<T> readonlyList:
                 {
-                    while (true)
+                    /* A list can become empty while the caller enumerates it. */
+                    while (0 < readonlyList.Count)
                     {
                         for (int i = 0; i < readonlyList.Count; ++i)
                         {
                             yield return readonlyList[i];
                         }
                     }
-                }
-                case IList<T> { Count: 0 }:
-                {
+
                     yield break;
                 }
                 case IList<T> list:
                 {
-                    while (true)
+                    while (0 < list.Count)
                     {
                         for (int i = 0; i < list.Count; ++i)
                         {
                             yield return list[i];
                         }
                     }
+
+                    yield break;
                 }
                 case HashSet<T> { Count: 0 }:
                 {

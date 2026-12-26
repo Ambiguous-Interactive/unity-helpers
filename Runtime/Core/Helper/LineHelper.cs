@@ -25,6 +25,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>
         /// Douglas–Peucker simplification that preserves extreme points with high precision (double tolerance).
         /// </summary>
+        /// <remarks>
+        /// Between the first and last point, points with a <c>NaN</c> or infinite coordinate are left out.
+        /// </remarks>
         /// <param name="points">Input polyline points.</param>
         /// <param name="tolerance">Maximum allowable deviation.</param>
         /// <param name="buffer">Optional destination list; the input list may also be used as the destination.</param>
@@ -80,19 +83,33 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             using PooledResource<List<int>> keepersLease = Buffers<int>.List.Get(
                 out List<int> pointIndexesToKeep
             );
-            pointIndexesToKeep.Add(firstPoint);
-            pointIndexesToKeep.Add(lastPoint);
-
-            DouglasPeuckerReductionRecursive(
-                points,
-                firstPoint,
-                lastPoint,
-                tolerance,
-                ref pointIndexesToKeep
+            using PooledResource<List<int>> pendingLease = Buffers<int>.List.Get(
+                out List<int> pendingLastPoints
             );
+            pointIndexesToKeep.Add(firstPoint);
+            pendingLastPoints.Add(lastPoint);
+
+            /*
+                A farthest point is always strictly between the ends of its span, so every step either
+                shortens the span or finishes it.
+            */
+            while (0 < pendingLastPoints.Count)
+            {
+                int pendingIndex = pendingLastPoints.Count - 1;
+                int spanEnd = pendingLastPoints[pendingIndex];
+                int farthestPoint = IndexOfFarthestPoint(points, firstPoint, spanEnd, tolerance);
+                if (firstPoint < farthestPoint)
+                {
+                    pendingLastPoints.Add(farthestPoint);
+                    continue;
+                }
+
+                pendingLastPoints.RemoveAt(pendingIndex);
+                pointIndexesToKeep.Add(spanEnd);
+                firstPoint = spanEnd;
+            }
 
             buffer ??= new List<Vector2>(pointIndexesToKeep.Count);
-            pointIndexesToKeep.Sort();
             if (ReferenceEquals(points, buffer))
             {
                 int destination = 0;
@@ -197,78 +214,40 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             return Vector2.Distance(point, closestPoint);
         }
 
-        private static void DouglasPeuckerReductionRecursive(
+        private static int IndexOfFarthestPoint(
             List<Vector2> points,
             int firstPoint,
             int lastPoint,
-            double tolerance,
-            ref List<int> pointIndexesToKeep
+            double tolerance
         )
         {
-            do
+            Vector2 lineStart = points[firstPoint];
+            Vector2 lineEnd = points[lastPoint];
+
+            /*
+                Floats lose the area of a small triangle far from the origin, so coordinates are taken
+                relative to the first point in double precision.
+            */
+            double lineX = (double)lineEnd.x - lineStart.x;
+            double lineY = (double)lineEnd.y - lineStart.y;
+            double length = System.Math.Sqrt(lineX * lineX + lineY * lineY);
+
+            double maxDistance = 0;
+            int farthestPoint = firstPoint;
+            for (int index = firstPoint + 1; index < lastPoint; ++index)
             {
-                double maxDistance = 0;
-                int indexFarthest = 0;
-
-                for (int index = firstPoint; index < lastPoint; ++index)
+                Vector2 point = points[index];
+                double pointX = (double)point.x - lineStart.x;
+                double pointY = (double)point.y - lineStart.y;
+                double distance = System.Math.Abs(lineX * pointY - lineY * pointX) / length;
+                if (maxDistance < distance && distance < double.PositiveInfinity)
                 {
-                    double distance = InternalPerpendicularDistance(
-                        points[firstPoint],
-                        points[lastPoint],
-                        points[index]
-                    );
-                    if (maxDistance < distance)
-                    {
-                        maxDistance = distance;
-                        indexFarthest = index;
-                    }
+                    maxDistance = distance;
+                    farthestPoint = index;
                 }
-
-                if (tolerance < maxDistance && indexFarthest != 0)
-                {
-                    pointIndexesToKeep.Add(indexFarthest);
-
-                    DouglasPeuckerReductionRecursive(
-                        points,
-                        firstPoint,
-                        indexFarthest,
-                        tolerance,
-                        ref pointIndexesToKeep
-                    );
-
-                    firstPoint = indexFarthest;
-                    continue;
-                }
-
-                break;
-            } while (true);
-
-            return;
-
-            static double InternalPerpendicularDistance(
-                Vector2 point1,
-                Vector2 point2,
-                Vector2 point
-            )
-            {
-                double area = System.Math.Abs(
-                    .5f
-                        * (
-                            point1.x * point2.y
-                            + point2.x * point.y
-                            + point.x * point1.y
-                            - point2.x * point1.y
-                            - point.x * point2.y
-                            - point1.x * point.y
-                        )
-                );
-                double bottom = System.Math.Sqrt(
-                    System.Math.Pow(point1.x - point2.x, 2.0)
-                        + System.Math.Pow(point1.y - point2.y, 2.0)
-                );
-                double height = area / bottom * 2.0;
-                return height;
             }
+
+            return tolerance < maxDistance ? farthestPoint : firstPoint;
         }
 
         private static void SimplifyRecursive(

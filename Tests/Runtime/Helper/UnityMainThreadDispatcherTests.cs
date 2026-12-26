@@ -464,6 +464,65 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [UnityTest]
+        [Timeout(20000)]
+        public IEnumerator ActionThatQueuesItselfRunsOncePerFrame()
+        {
+            UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+            List<int> frames = new();
+            void Requeue()
+            {
+                frames.Add(Time.frameCount);
+                if (frames.Count < 5)
+                {
+                    dispatcher.RunOnMainThread(Requeue);
+                }
+            }
+
+            dispatcher.RunOnMainThread(Requeue);
+            for (int i = 0; i < 20 && frames.Count < 5; ++i)
+            {
+                yield return null;
+            }
+
+            Assert.AreEqual(5, frames.Count);
+            CollectionAssert.AllItemsAreUnique(frames);
+            Assert.AreEqual(0, dispatcher.PendingActionCount);
+        }
+
+        [UnityTest]
+        public IEnumerator ActionsQueuedByAnActionKeepTheirOrderInTheNextFrame()
+        {
+            UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
+            List<string> order = new();
+            int firstFrame = 0;
+            int nextFrame = 0;
+            dispatcher.RunOnMainThread(() =>
+            {
+                firstFrame = Time.frameCount;
+                order.Add("first");
+                dispatcher.RunOnMainThread(() =>
+                {
+                    nextFrame = Time.frameCount;
+                    order.Add("queued by first");
+                });
+                Assert.AreEqual(3, dispatcher.PendingActionCount);
+            });
+            dispatcher.RunOnMainThread(() =>
+            {
+                Assert.AreEqual(firstFrame, Time.frameCount);
+                order.Add("second");
+            });
+
+            for (int i = 0; i < 10 && order.Count < 3; ++i)
+            {
+                yield return null;
+            }
+
+            CollectionAssert.AreEqual(new[] { "first", "second", "queued by first" }, order);
+            Assert.Less(firstFrame, nextFrame);
+        }
+
+        [UnityTest]
         public IEnumerator RunOnMainThreadLogsExceptions()
         {
             UnityMainThreadDispatcher dispatcher = UnityMainThreadDispatcher.Instance;
