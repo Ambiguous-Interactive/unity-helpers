@@ -16,7 +16,7 @@ Static helper classes and utilities that solve common programming problems witho
 - [Pooling Unity Objects That Outlive Their Scope](#pooling-unity-objects-that-outlive-their-scope): `TrackedObjectPool<T>`
 - [Threading](#threading): Main thread dispatcher, single-threaded pool teardown
 - [Path & File Helpers](#path--file-helpers): Path resolution, file operations
-- [Scene Helpers](#scene-helpers): Scene queries and loading
+- [Scene Helpers](#scene-helpers) for scene ownership, queries and loading
 - [Advanced Utilities](#advanced-utilities): `RestorableGlobal<T>`, `BitOps`, statistics, null checks, hashing, SHA-256, formatting
 - [Texture and Sprite Pixel Helpers](#texture-and-sprite-pixel-helpers): Rotation and sprite-region extraction
 - [Stopwatch Timestamps](#stopwatch-timestamps): Elapsed time and exact duration-to-counter conversions
@@ -1776,6 +1776,49 @@ the returned value. The size does not depend on the queue length. An idle path k
 <a id="scene-helpers"></a>
 
 ## Scene Helpers
+
+### Keep objects in the right scene
+
+When a menu loads a level additively, the menu can remain the active scene. A new root
+created there disappears when the menu closes. To keep it with the level, use the level's
+scene when you clone a prefab or move an existing root into its owner's scene.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public sealed class LevelSpawner : MonoBehaviour
+{
+    public Transform Spawn(Transform template)
+    {
+        return gameObject.scene.InstantiateIn(template);
+    }
+
+    public bool Adopt(GameObject existing)
+    {
+        return existing.KeepInSceneOf(gameObject);
+    }
+}
+```
+
+Call these helpers on Unity's main thread in play mode. Wait for the owner's scene to finish
+loading. Its own `Awake` can run too early, so use `Start` or `SceneManager.sceneLoaded`.
+Neither helper changes the active scene. Both reject Editor preview scenes as sources
+and destinations. Prefab assets are valid clone templates.
+
+- `InstantiateIn` clones a `GameObject` or `Component` as a root in the target scene before
+  the clone's `Awake` runs. It keeps the original's local pose and `activeSelf`. A child
+  with `activeSelf` set to `true` can activate as a root even if its old parent is inactive.
+  A missing, destroyed or unsupported original or an unavailable scene returns `null`.
+- `KeepInSceneOf` returns `true` when the root moves or already belongs to the right scene.
+  It returns `false` for children, missing or destroyed objects and unavailable scenes.
+  Moving a root moves its children too. A move cannot change what an earlier `Awake` saw.
+
+A persistent owner places the root in `DontDestroyOnLoad`. A regular scene with the same
+name still unloads its own roots. On Unity 2021.3 and 2022.3, and for persistent clones,
+`InstantiateIn` uses a temporary inactive parent that Unity destroys at the end of the frame.
 
 ### Scene Queries
 
