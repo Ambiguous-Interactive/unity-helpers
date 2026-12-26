@@ -618,7 +618,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             out TextureImporter wholeImageSlice
         )
         {
-            wholeImageSlice = null;
             if (
                 AssetImporter.GetAtPath(assetPath)
                 is not TextureImporter
@@ -628,12 +627,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 } importer
             )
             {
+                wholeImageSlice = null;
                 return false;
             }
 
             importer.GetSourceTextureWidthAndHeight(out int currentWidth, out int currentHeight);
             if (currentWidth == width && currentHeight == height)
             {
+                wholeImageSlice = null;
                 return false;
             }
 
@@ -658,6 +659,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
             }
 
+            wholeImageSlice = null;
             return sliceCount != 0;
         }
 
