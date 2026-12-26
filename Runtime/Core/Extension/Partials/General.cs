@@ -42,8 +42,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
         /// <summary>
         /// Formats the coordinates of a Vector3 with invariant culture for display.
-        /// For a JSON document, use <c>Serializer.JsonStringify(vector)</c>.
         /// </summary>
+        /// <remarks>For a JSON document, use <c>Serializer.JsonStringify(vector)</c>.</remarks>
         public static string ToJsonString(this Vector3 vector)
         {
             return FormattableString.Invariant($"{{{vector.x}, {vector.y}, {vector.z}}}");
@@ -51,8 +51,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
         /// <summary>
         /// Formats the coordinates of a Vector2 with invariant culture for display.
-        /// For a JSON document, use <c>Serializer.JsonStringify(vector)</c>.
         /// </summary>
+        /// <remarks>For a JSON document, use <c>Serializer.JsonStringify(vector)</c>.</remarks>
         public static string ToJsonString(this Vector2 vector)
         {
             return FormattableString.Invariant($"{{{vector.x}, {vector.y}}}");

@@ -10,8 +10,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
     /// <summary>
     /// Sprite sheet extraction settings with a generated JSON contract.
-    /// Stored alongside sprite sheet textures as {texturePath}.spritesheet.json.
     /// </summary>
+    /// <remarks>Stored alongside sprite sheet textures as {texturePath}.spritesheet.json.</remarks>
     [Serializable]
     [WJsonContract]
     public sealed partial class SpriteSheetConfig
@@ -90,8 +90,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         /// <summary>
         /// Migrates a configuration from an older version to the current version.
-        /// Loading version 1 resets detection. Loading version 1 or 2 enables divisor snapping.
         /// </summary>
+        /// <remarks>Loading version 1 resets detection. Loading version 1 or 2 enables divisor snapping.</remarks>
         /// <param name="config">The configuration to migrate.</param>
         public static void MigrateConfig(SpriteSheetConfig config)
         {

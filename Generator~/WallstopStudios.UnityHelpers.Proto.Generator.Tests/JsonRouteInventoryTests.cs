@@ -14,10 +14,12 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     using NUnit.Framework;
 
     /// <summary>
-    /// Detects changes to package JSON entry points, declarations and option profiles. Ownership
-    /// and dispatch are reviewed in Tests/InternalDocs/json-routes.md and verified by the actual
-    /// runtime and editor workflows. Source counts alone cannot prove which codec ran.
+    /// Detects changes to package JSON entry points, declarations and option profiles.
     /// </summary>
+    /// <remarks>
+    /// Tests/InternalDocs/json-routes.md describes ownership and dispatch. The runtime and
+    /// editor workflows verify which codec ran. Source counts alone cannot prove dispatch.
+    /// </remarks>
     [TestFixture]
     public sealed class JsonRouteInventoryTests
     {

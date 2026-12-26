@@ -311,8 +311,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         /// <summary>
         /// Resolves a path relative to the package root (identified by package.json) to a Unity-loadable path.
-        /// Supports Assets, embedded and cached packages, and external package checkouts.
         /// </summary>
+        /// <remarks>Supports Assets, embedded and cached packages, and external package checkouts.</remarks>
         /// <param name="relativePath">The path relative to the package root (e.g., "Editor/Styles/MyStyle.uss").</param>
         /// <param name="sourceFilePath">Leave as default to use the calling script's path. This parameter is automatically filled by the compiler.</param>
         /// <returns>A Unity-loadable path, or empty when the path cannot be resolved or an external package has no usable ID.</returns>
@@ -360,7 +360,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             // Project paths need no package ID. For external checkouts the decoded
             // name occupies a single segment, even when the manifest uses escapes.
             string packageId = ReadPackageIdFromRoot(packageRootAbsolute);
-            if (string.IsNullOrEmpty(packageId) || packageId[packageId.Length - 1] == '.')
+            if (
+                string.IsNullOrEmpty(packageId)
+                || packageId[packageId.Length - 1] == '.'
+                || PortableFileName.HasReservedDeviceStem(packageId)
+            )
             {
                 return string.Empty;
             }
@@ -382,8 +386,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         /// <summary>
         /// Reads the top-level <c>name</c> string in a package.json file.
-        /// Nested names such as the author do not identify the package.
         /// </summary>
+        /// <remarks>Nested names such as the author do not identify the package.</remarks>
         /// <param name="packageRootPath">The absolute path to the package root containing package.json.</param>
         /// <returns>The package ID, or empty string if not found or could not be read.</returns>
         public static string ReadPackageIdFromRoot(string packageRootPath)

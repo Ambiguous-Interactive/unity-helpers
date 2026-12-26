@@ -9,7 +9,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
 
-    /// <summary>Player copy of the optional JSON demo contract. JsonRouteInventoryTests compares their declarations.</summary>
+    /// <summary>Player copy of the optional JSON demo contract.</summary>
+    /// <remarks>JsonRouteInventoryTests compares the declarations.</remarks>
     [Serializable]
     [WJsonContract]
     public partial struct WJsonSampleSave : IEquatable<WJsonSampleSave>

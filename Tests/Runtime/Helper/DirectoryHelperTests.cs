@@ -906,7 +906,48 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             "com.Previous-company.sample_v2",
             TestName = "PackageManifest.MixedCase.PreservesSpelling"
         )]
+        [TestCase(
+            "{\"name\":\"CoM10.tools\"}",
+            "CoM10.tools",
+            TestName = "PackageManifest.LongerStem.PreservesSpelling"
+        )]
+        [TestCase(
+            "{\"name\":\"com.test.aux\"}",
+            "com.test.aux",
+            TestName = "PackageManifest.DeviceSuffix.UsesRoot"
+        )]
         public void ExternalCheckoutUsesOnlyThePackageRootName(string manifest, string expectedId)
+        {
+            string expected =
+                expectedId.Length == 0
+                    ? string.Empty
+                    : "Packages/" + expectedId + "/Editor/Theme.uss";
+            AssertExternalPackagePath(manifest, expectedId, expected);
+        }
+
+        [TestCase("aux.tools", "aux.tools", TestName = "PackageIdentity.Auxiliary.RejectsPath")]
+        [TestCase("NUL", "NUL", TestName = "PackageIdentity.NullDevice.RejectsPath")]
+        [TestCase(
+            "C\\u004fm1.extra",
+            "COm1.extra",
+            TestName = "PackageIdentity.EscapedPort.RejectsPath"
+        )]
+        [TestCase("lpt9.Ext", "lpt9.Ext", TestName = "PackageIdentity.PrinterPort.RejectsPath")]
+        [TestCase("prN", "prN", TestName = "PackageIdentity.Printer.RejectsPath")]
+        [TestCase("con.lib.test", "con.lib.test", TestName = "PackageIdentity.Console.RejectsPath")]
+        public void ExternalDeviceNamesAreReadableButCannotFormAPackagePath(
+            string encoded,
+            string decoded
+        )
+        {
+            AssertExternalPackagePath("{\"name\":\"" + encoded + "\"}", decoded, string.Empty);
+        }
+
+        private static void AssertExternalPackagePath(
+            string manifest,
+            string expectedId,
+            string expectedPath
+        )
         {
             string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(directory);
@@ -918,12 +959,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                     new System.Text.UTF8Encoding(true)
                 );
                 Assert.AreEqual(expectedId, DirectoryHelper.ReadPackageIdFromRoot(directory));
-                string expected =
-                    expectedId.Length == 0
-                        ? string.Empty
-                        : "Packages/" + expectedId + "/Editor/Theme.uss";
                 Assert.AreEqual(
-                    expected,
+                    expectedPath,
                     DirectoryHelper.ResolvePackageAssetPath(
                         "Editor/Theme.uss",
                         Path.Combine(directory, "Source.cs")
