@@ -114,11 +114,11 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     /// public AbilityOverrides overrideSettings;
     /// </code>
     /// </example>
-    [Preserve]
 #if UNITY_EDITOR && WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR
     // Only the collection owner can resolve the condition on the collection field.
     [DontApplyToListElements]
 #endif
+    [Preserve]
     // Explicit targets prevent Unity-version drift and include serialized properties.
     [AttributeUsage(
         AttributeTargets.Field | AttributeTargets.Property,

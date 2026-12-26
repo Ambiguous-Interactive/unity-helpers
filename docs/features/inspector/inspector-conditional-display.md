@@ -72,9 +72,9 @@ the object that owns the field. A local computed property or method takes preced
 field with the same name on the component or asset. If the local object has no such member, the
 condition looks on the component or asset instead.
 
-A condition on a list or array controls the whole collection. In both Unity and Odin, expanding a
-visible list shows its elements even if the root object has a flag of the same name with a different
-value. Conditions on fields inside an element still use that element's own values first.
+In Odin, a condition on a list or array controls the whole collection. By default, Unity applies the
+attribute to each element. In a custom Unity inspector, call `WShowIfPropertyDrawer.ShouldShowProperty`
+on the collection before drawing it. Fields inside each element still use that element's own values first.
 
 ---
 
