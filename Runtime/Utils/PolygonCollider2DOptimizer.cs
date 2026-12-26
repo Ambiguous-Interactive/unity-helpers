@@ -89,7 +89,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             return copy;
         }
 
-        private static bool IsSamePath(IReadOnlyList<Vector2> current, List<Vector2> expected)
+        private static bool IsSamePath(List<Vector2> current, List<Vector2> expected)
         {
             int count = CountWithoutClosingPoint(current);
             if (count != CountWithoutClosingPoint(expected))
@@ -108,7 +108,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             return true;
         }
 
-        private static bool IsReducedPath(IReadOnlyList<Vector2> current, List<Vector2> original)
+        private static bool IsReducedPath(List<Vector2> current, List<Vector2> original)
         {
             int count = CountWithoutClosingPoint(current);
             int matched = 0;
@@ -124,7 +124,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /* Older versions stored the first point again at the end of a path. */
-        private static int CountWithoutClosingPoint(IReadOnlyList<Vector2> points)
+        private static int CountWithoutClosingPoint(List<Vector2> points)
         {
             int count = points.Count;
             return 1 < count && points[0] == points[count - 1] ? count - 1 : count;
@@ -195,6 +195,9 @@ namespace WallstopStudios.UnityHelpers.Utils
             using PooledResource<List<Vector2>> outputLease = Buffers<Vector2>.List.Get(
                 out List<Vector2> output
             );
+            using PooledResource<List<Vector2>> currentLease = Buffers<Vector2>.List.Get(
+                out List<Vector2> current
+            );
             int index = 0;
             foreach (PolygonColliderPath path in _originalPaths)
             {
@@ -202,7 +205,8 @@ namespace WallstopStudios.UnityHelpers.Utils
                     0 < tolerance
                         ? LineHelper.SimplifyPrecise(path.points, tolerance, output)
                         : path.points;
-                if (!IsSamePath(_collider.GetPath(index), points))
+                ReadPath(index, current);
+                if (!IsSamePath(current, points))
                 {
                     _collider.SetPath(index, points);
                 }
@@ -282,10 +286,14 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return false;
             }
 
+            using PooledResource<List<Vector2>> currentLease = Buffers<Vector2>.List.Get(
+                out List<Vector2> current
+            );
             int index = 0;
             foreach (PolygonColliderPath path in paths)
             {
-                if (!IsSamePath(_collider.GetPath(index++), path.points))
+                ReadPath(index++, current);
+                if (!IsSamePath(current, path.points))
                 {
                     return false;
                 }
@@ -305,10 +313,14 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return false;
             }
 
+            using PooledResource<List<Vector2>> currentLease = Buffers<Vector2>.List.Get(
+                out List<Vector2> current
+            );
             int index = 0;
             foreach (PolygonColliderPath path in originalPaths)
             {
-                if (!IsReducedPath(_collider.GetPath(index++), path.points))
+                ReadPath(index++, current);
+                if (!IsReducedPath(current, path.points))
                 {
                     return false;
                 }
@@ -358,10 +370,19 @@ namespace WallstopStudios.UnityHelpers.Utils
             List<PolygonColliderPath> paths = new(pathCount);
             for (int index = 0; index < pathCount; ++index)
             {
-                paths.Add(new PolygonColliderPath(_collider.GetPath(index)));
+                PolygonColliderPath path = new();
+                ReadPath(index, path.points);
+                paths.Add(path);
             }
 
             return paths;
+        }
+
+        private void ReadPath(int index, List<Vector2> points)
+        {
+            // Unity only documents that it makes a short list longer.
+            points.Clear();
+            _ = _collider.GetPath(index, points);
         }
     }
 }

@@ -901,14 +901,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     string secondaryTextures = DescribeSecondaryTextures(
                         AssetImporter.GetAtPath(sourcePath) as TextureImporter
                     );
-                    string croppedTextures = DescribeSecondaryTextures(
-                        AssetImporter.GetAtPath(croppedPath) as TextureImporter
-                    );
                     if (
                         secondaryTextures != null
                         && !string.Equals(
                             secondaryTextures,
-                            croppedTextures,
+                            DescribeSecondaryTextures(
+                                AssetImporter.GetAtPath(croppedPath) as TextureImporter
+                            ),
                             StringComparison.Ordinal
                         )
                     )
