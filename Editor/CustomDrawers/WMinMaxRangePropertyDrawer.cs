@@ -335,8 +335,8 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             float upper = shownUpper;
 
             /*
-                The slider never takes the keyboard focus, so a number that is still being edited would overwrite the
-                drag later. End that edit first. Unity commits its text after this event, so the press itself writes nothing.
+                Unity commits delayed text after this event. Consume the press before the slider
+                captures the old endpoints for a drag, but still let it allocate its control ID.
             */
             Event current = Event.current;
             bool endsTextEdit =
@@ -348,6 +348,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             {
                 EditorGUIUtility.editingTextField = false;
                 GUIUtility.keyboardControl = 0;
+                current.Use();
             }
 
             EditorGUI.BeginChangeCheck();

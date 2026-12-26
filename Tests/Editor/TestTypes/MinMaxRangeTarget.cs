@@ -12,6 +12,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         [WMinMaxRange(0f, 10f)]
         public Vector2 range;
 
+        [WMinMaxRange(0f, 10f)]
+        [WReadOnly]
+        public Vector2 rangeFirst;
+
+        [WReadOnly]
+        [WMinMaxRange(0f, 10f)]
+        public Vector2 readOnlyFirst;
+
         [WMinMaxRange(0.5f, 10.5f)]
         public Vector2Int whole;
 

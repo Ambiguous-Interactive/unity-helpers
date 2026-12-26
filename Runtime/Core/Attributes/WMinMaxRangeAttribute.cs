@@ -43,6 +43,8 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
         /// <param name="max">The largest value.</param>
         public WMinMaxRangeAttribute(float min, float max)
         {
+            // This drawer renders the field itself. Let WShowIf and WReadOnly wrap it first.
+            order = 1;
             bool reversed = max < min;
             Min = reversed ? max : min;
             Max = reversed ? min : max;

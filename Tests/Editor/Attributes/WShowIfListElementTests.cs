@@ -35,6 +35,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
         }
 
         [TestCase(nameof(ListShowIfElement.dependent))]
+        [TestCase(nameof(ListShowIfElement.rangeFirst))]
+        [TestCase(nameof(ListShowIfElement.conditionFirst))]
         [TestCase(nameof(ListShowIfElement.dependentOnProperty))]
         [TestCase(nameof(ListShowIfElement.dependentOnMethod))]
         public void AFieldOfAnElementFollowsTheConditionOfItsElement(string field)

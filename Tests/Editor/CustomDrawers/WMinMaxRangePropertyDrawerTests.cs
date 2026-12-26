@@ -374,6 +374,97 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             Assert.AreEqual(new Vector2(1f, 3f), target.range);
         }
 
+        [UnityTest]
+        public IEnumerator DragAfterFocusLossKeepsTheCommittedNumber()
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.range = new Vector2(1f, 3f);
+            using SerializedObject serializedObject = new(target);
+            SerializedProperty property = serializedObject.FindProperty(
+                nameof(MinMaxRangeTarget.range)
+            );
+            Rect position = new(0f, 0f, 400f, EditorGUIUtility.singleLineHeight);
+            Vector2 lowerHandle = new(86f, position.center.y);
+            int hotBefore = 0;
+            int hotAfter = -1;
+            bool dragged = false;
+
+            try
+            {
+                yield return TestIMGUIExecutor.RunMouseDrag(
+                    () =>
+                    {
+                        EventType input = Event.current.type;
+                        if (input == EventType.MouseDown)
+                        {
+                            hotBefore = GUIUtility.hotControl;
+                            GUIUtility.keyboardControl = 987654;
+                            EditorGUIUtility.editingTextField = true;
+                        }
+                        else if (input == EventType.MouseDrag)
+                        {
+                            // Model the delayed upper field committing between the press and drag.
+                            property.vector2Value = new Vector2(1f, 7f);
+                            dragged = true;
+                        }
+                        EditorGUI.PropertyField(position, property, GUIContent.none);
+                        if (input == EventType.MouseDown)
+                        {
+                            hotAfter = GUIUtility.hotControl;
+                        }
+                    },
+                    lowerHandle,
+                    lowerHandle + new Vector2(30f, 0f)
+                );
+            }
+            finally
+            {
+                GUIUtility.hotControl = 0;
+                GUIUtility.keyboardControl = 0;
+                EditorGUIUtility.editingTextField = false;
+            }
+
+            Assert.IsTrue(dragged);
+            Assert.AreEqual(
+                hotBefore,
+                hotAfter,
+                "The press must not start a drag with stale values."
+            );
+            serializedObject.ApplyModifiedProperties();
+            Assert.AreEqual(new Vector2(1f, 7f), target.range);
+        }
+
+        [UnityTest]
+        public IEnumerator AReadOnlyRangeIgnoresClicks(
+            [Values(nameof(MinMaxRangeTarget.rangeFirst), nameof(MinMaxRangeTarget.readOnlyFirst))]
+                string field
+        )
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            Vector2 initial = new(1f, 3f);
+            target.rangeFirst = initial;
+            target.readOnlyFirst = initial;
+            using SerializedObject serializedObject = new(target);
+            SerializedProperty property = serializedObject.FindProperty(field);
+            Rect position = new(0f, 0f, 400f, EditorGUIUtility.singleLineHeight);
+
+            try
+            {
+                yield return TestIMGUIExecutor.RunMouseDown(
+                    () => EditorGUI.PropertyField(position, property, GUIContent.none),
+                    new Vector2(330f, position.center.y)
+                );
+            }
+            finally
+            {
+                GUIUtility.hotControl = 0;
+            }
+
+            Assert.IsFalse(serializedObject.ApplyModifiedProperties());
+            Assert.AreEqual(initial, target.rangeFirst);
+            Assert.AreEqual(initial, target.readOnlyFirst);
+        }
+
         [TestCase(nameof(MinMaxRangeTarget.wrongType))]
         [TestCase(nameof(MinMaxRangeTarget.nanBound))]
         [TestCase(nameof(MinMaxRangeTarget.noWholeNumber))]

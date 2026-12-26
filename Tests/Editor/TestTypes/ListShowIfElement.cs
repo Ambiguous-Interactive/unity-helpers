@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 {
     using System;
     using System.Collections.Generic;
+    using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
 
     [Serializable]
@@ -18,6 +19,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 
         [WShowIf(nameof(flag))]
         public int dependent;
+
+        [WMinMaxRange(0f, 10f)]
+        [WShowIf(nameof(flag))]
+        public Vector2 rangeFirst;
+
+        [WShowIf(nameof(flag))]
+        [WMinMaxRange(0f, 10f)]
+        public Vector2 conditionFirst;
 
         [WShowIf(nameof(SameFlag))]
         public int dependentOnProperty;
