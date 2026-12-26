@@ -2190,23 +2190,30 @@ range.
 **Recover conflicting subtype tags.** The assignment tool reads the last compiled assembly.
 Resolve conflicting declarations and manifest entries before asking Unity to compile again.
 
-1. Compare the base type, subtype and tag in each mapping with released builds and saved data.
-   If conflicting mappings both shipped, stop and reconcile those saves before editing the contract.
-   If you cannot establish which mappings shipped, recover the release manifests first.
-2. Preserve every shipped assignment and retirement. Remove a conflicting active entry only
-   after confirming that its mapping never shipped. Remove a retirement only if it blocks a
-   shipped mapping and you have confirmed that the retired subtype never shipped with that
-   number on this base. For example, if `Base/A/5` shipped and a branch retired `Base/B/5`
-   before any release used it for B, keep A's 5 and remove the retirement for B's 5.
-3. Restore each shipped subtype's tag in any explicit `[WProtoSubtype]` or `[WProtoInclude]`
-   declaration for that base. If `Base/A/5` shipped and `Base/A/7` did not, change A's explicit
-   7 back to 5.
-4. For a subtype with no shipped assignment for that base, choose an unused, unreserved tag for
-   any conflicting explicit declaration. Check active and retired assignments first. For example,
-   if `Base/A/5` shipped and a new B also declares 5, change B's tag and leave A's 5 intact.
-   Player-only declarations need an explicit tag even if the editor never sees the type.
-5. Let Unity compile, then run **Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**
-   for editor-visible types. Check the resulting manifest against the shipped mappings and commit it.
+1. Recover the manifests and explicit declarations from released builds, including player-only
+   types. Compare each base, subtype and number with the merged files and existing saves. If
+   ownership is uncertain or conflicting mappings both shipped, stop and reconcile the releases
+   and saved data before changing the contract.
+2. **Restore the released entries in each assembly's manifest before compiling.** Include
+   missing entries, even when a subtype has no explicit tag in source. Preserve all retired
+   numbers and keep one copy of each assignment. If `Base/A/5` shipped but the merge left
+   only an unshipped `Base/A/7`, replace that entry with `Base/A/5`. Leaving A unnumbered
+   lets the tool choose a different number on reload.
+3. Remove conflicting assignments only if they never shipped. Remove a retirement only when
+   it blocks a shipped mapping and you have confirmed that the retired subtype never shipped
+   with that number on this base. For example, if `Base/A/5` shipped and a branch retired
+   `Base/B/5` before any release used it for B, restore A's 5 and remove the retirement for B's 5.
+4. Make explicit `[WProtoSubtype]` and `[WProtoInclude]` tags agree with the restored manifest.
+   In the first example, change A's explicit 7 back to 5 if present. Only a subtype that never
+   shipped on that base can take a new number. Check every active and retired number on the
+   base, including other new declarations. If a new B also claims A's 5, give B an unused,
+   unreserved number. Give player-only types explicit tags and record them in the manifest
+   before the editor assigns numbers to other types.
+5. Let Unity compile. For editor-visible types you can then run **Tools > Wallstop Studios >
+   Unity Helpers > Assign WallstopProto Subtype Tags**. Review the diff for accidental
+   retirements of types hidden from the editor. Restore their active entries before committing.
+   Verify all shipped mappings, compile each affected player configuration and load existing
+   saves before writing new ones. Commit the corrected declarations and manifests together.
 
 Manifest ownership lookup refuses null, empty, and whitespace-only directory inputs. It preserves
 literal spaces in nonblank folder names and ignores blank assembly-definition paths.
