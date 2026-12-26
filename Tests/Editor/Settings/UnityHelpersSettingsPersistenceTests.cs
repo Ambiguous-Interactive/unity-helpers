@@ -195,6 +195,47 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SettingsFileThatWasLockedAfterLoadIsKeptWhenItChanged(bool changed)
+        {
+            RequireWindowsFileSharing();
+            const string path = UnityHelpersSettings.ProjectSettingsPath;
+            UnityHelpersSettings settings = UnityHelpersSettings.instance;
+            string original = settings._failedTestsOutputDirectory;
+            settings.SaveSettings();
+            string saved = File.ReadAllText(path);
+            string newer = saved + "# newer\n";
+            string marker = $"Locked{Guid.NewGuid():N}";
+            try
+            {
+                using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    SettingsAssetPersistenceTestAccess.NoteRestored(path);
+                }
+                if (changed)
+                {
+                    File.WriteAllText(path, newer);
+                    File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(1));
+                    LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(path)));
+                }
+                settings._failedTestsOutputDirectory = marker;
+                settings.SaveSettings();
+
+                string kept = File.ReadAllText(path);
+                Assert.AreEqual(changed, string.Equals(newer, kept, StringComparison.Ordinal));
+                Assert.AreEqual(!changed, kept.Contains(marker));
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
+                File.WriteAllText(path, saved);
+                SettingsAssetPersistenceTestAccess.NoteRestored(path);
+                settings._failedTestsOutputDirectory = original;
+                settings.SaveSettings();
+            }
+        }
+
         [Test]
         public void TryPersistReportsContentionBeforeReleaseAndAllowsTheNextSave()
         {

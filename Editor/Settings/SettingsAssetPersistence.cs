@@ -30,6 +30,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         internal const string SessionKeyPrefix = "WallstopStudios.UnityHelpers.SettingsFile.";
         private const string NoFile = "none";
         private const string NotLoaded = "not loaded";
+        private const string NotRead = "not read";
         private const string ConflictMarker = "\n<<<<<<< ";
 
         private static readonly Dictionary<string, string> LoggedFailures = new(
@@ -81,11 +82,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                 {
                     if (!TryRead(path, out byte[] bytes, out _))
                     {
-                        // Unity did load the file, so there are no defaults to protect it from.
-                        return;
+                        // Unity did load the file, so only a later change has to be protected.
+                        contents = DescribeUnread(path);
                     }
                     // Unity may load the part of a file before a merge conflict.
-                    if (
+                    else if (
                         Encoding
                             .UTF8.GetString(bytes)
                             .IndexOf(ConflictMarker, StringComparison.Ordinal) < 0
@@ -183,7 +184,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                     LoggedFailures.Remove(path);
                     return true;
                 }
-                if (!string.Equals(current, loaded, StringComparison.Ordinal))
+                if (
+                    !string.Equals(current, loaded, StringComparison.Ordinal)
+                    && !string.Equals(DescribeUnread(path), loaded, StringComparison.Ordinal)
+                )
                 {
                     if (string.Equals(saved, loaded, StringComparison.Ordinal))
                     {
@@ -230,6 +234,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                 error = exception;
                 return false;
             }
+        }
+
+        // The write time of a file can be read while another program locks its contents.
+        private static string DescribeUnread(string path)
+        {
+            return $"{NotRead} {File.GetLastWriteTimeUtc(path).Ticks}";
         }
 
         // Version control may change the line ends of a file, which changes no setting.

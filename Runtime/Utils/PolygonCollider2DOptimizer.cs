@@ -24,6 +24,12 @@ namespace WallstopStudios.UnityHelpers.Utils
     [RequireComponent(typeof(PolygonCollider2D))]
     public sealed class PolygonCollider2DOptimizer : MonoBehaviour
     {
+#if UNITY_EDITOR
+        private const int EarlierResultLimit = 32;
+
+        private static int UndoCount;
+#endif
+
         public double tolerance;
 
         [SerializeField]
@@ -41,7 +47,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 #if UNITY_EDITOR
         /*
             Undo restores the lists above, but not always the collider paths that were written with them.
-            The last two results are kept outside of Undo, so that such a collider is not taken for an edit.
+            The last results are kept outside of Undo, so that such a collider is not taken for an edit. The
+            earlier ones count only after an Undo, because an edit can also draw an earlier result again.
         */
         [NonSerialized]
         private List<PolygonColliderPath> _latestOriginalPaths;
@@ -50,10 +57,25 @@ namespace WallstopStudios.UnityHelpers.Utils
         private List<PolygonColliderPath> _latestAppliedPaths;
 
         [NonSerialized]
-        private List<PolygonColliderPath> _previousOriginalPaths;
+        private readonly List<(
+            List<PolygonColliderPath> original,
+            List<PolygonColliderPath> applied
+        )> _earlierResults = new();
 
         [NonSerialized]
-        private List<PolygonColliderPath> _previousAppliedPaths;
+        private int _undoCountAtLastRun;
+
+        [InitializeOnLoadMethod]
+        private static void CountUndos()
+        {
+            Undo.undoRedoPerformed -= CountUndo;
+            Undo.undoRedoPerformed += CountUndo;
+        }
+
+        private static void CountUndo()
+        {
+            ++UndoCount;
+        }
 #endif
 
         private static List<PolygonColliderPath> Copy(List<PolygonColliderPath> paths)
@@ -126,12 +148,15 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
             bool changed = false;
-            List<PolygonColliderPath> originalPaths = FindOriginalPaths() ?? ReadColliderPaths();
+            List<PolygonColliderPath> originalPaths = FindOriginalPaths() ?? ReadEditedPaths();
             if (!ReferenceEquals(originalPaths, _originalPaths))
             {
 #if UNITY_EDITOR
-                _previousOriginalPaths = _originalPaths;
-                _previousAppliedPaths = _appliedPaths;
+                if (_earlierResults.Count == EarlierResultLimit)
+                {
+                    _earlierResults.RemoveAt(0);
+                }
+                _earlierResults.Add((_originalPaths, _appliedPaths));
 #endif
                 _originalPaths = Copy(originalPaths);
                 changed = true;
@@ -145,6 +170,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
 #if UNITY_EDITOR
+            _undoCountAtLastRun = UndoCount;
             if (changed || _latestOriginalPaths == null)
             {
                 _latestOriginalPaths = Copy(_originalPaths);
@@ -193,9 +219,18 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return _latestOriginalPaths;
             }
 
-            if (ColliderShowsResult(_previousOriginalPaths, _previousAppliedPaths))
+            if (_undoCountAtLastRun != UndoCount)
             {
-                return _previousOriginalPaths;
+                for (int index = _earlierResults.Count - 1; 0 <= index; --index)
+                {
+                    (List<PolygonColliderPath> original, List<PolygonColliderPath> applied) =
+                        _earlierResults[index];
+                    if (ColliderShowsResult(original, applied))
+                    {
+                        _earlierResults.RemoveAt(index);
+                        return original;
+                    }
+                }
             }
 
             /*
@@ -274,6 +309,41 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
             return true;
+        }
+
+        /* A path that still shows the last result keeps its original. Removed paths move the later ones down. */
+        private List<PolygonColliderPath> ReadEditedPaths()
+        {
+            List<PolygonColliderPath> paths = ReadColliderPaths();
+            int pathCount = paths.Count;
+            int originalCount = _originalPaths.Count;
+            int next = 0;
+            for (int index = 0; index < pathCount; ++index)
+            {
+                List<Vector2> current = paths[index].points;
+                int match = pathCount == originalCount ? index : next;
+                int last = pathCount == originalCount ? index : originalCount - 1;
+                while (match <= last && !PathShowsResult(current, match))
+                {
+                    ++match;
+                }
+
+                if (match <= last)
+                {
+                    paths[index] = _originalPaths[match];
+                    next = match + 1;
+                }
+            }
+
+            return paths;
+        }
+
+        private bool PathShowsResult(List<Vector2> current, int index)
+        {
+            int appliedCount = _appliedPaths.Count;
+            return appliedCount == 0
+                ? IsReducedPath(current, _originalPaths[index].points)
+                : index < appliedCount && IsSamePath(current, _appliedPaths[index].points);
         }
 
         private List<PolygonColliderPath> ReadColliderPaths()

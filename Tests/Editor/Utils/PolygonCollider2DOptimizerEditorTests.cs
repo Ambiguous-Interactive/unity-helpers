@@ -117,6 +117,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
+        public void UndoOfTwoColliderEditsBringsBackTheFirstOriginalPaths()
+        {
+            PolygonCollider2D collider = CreateOptimizedCollider(
+                out PolygonCollider2DOptimizer optimizer
+            );
+            Vector2[] kite = { new(0, 0), new(3, 1), new(4, 4), new(1, 3) };
+            foreach (Vector2[] edit in new[] { Triangle, kite })
+            {
+                Undo.IncrementCurrentGroup();
+                Undo.RegisterCompleteObjectUndo(collider, "Edit collider");
+                collider.SetPath(0, edit);
+                optimizer.Refresh();
+                CollectionAssert.AreEqual(edit, collider.GetPath(0));
+            }
+
+            foreach (Vector2[] earlier in new[] { Triangle, Square })
+            {
+                Undo.PerformUndo();
+                optimizer.Refresh();
+                CollectionAssert.AreEqual(earlier, collider.GetPath(0));
+            }
+            AssertOriginalPath(optimizer, collider, DetailedSquare);
+        }
+
+        [Test]
         public void PrefabInstanceKeepsItsOwnEdit()
         {
             GameObject prefab = CreatePrefab("Edited.prefab");

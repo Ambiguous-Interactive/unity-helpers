@@ -283,6 +283,32 @@ namespace WallstopStudios.UnityHelpers.Analyzers.Tests
             }
         }
 
+        [TestCase(EqualityRule, MethodRule)]
+        [TestCase(MethodRule, EqualityRule)]
+        public void AFileSettingOverridesADefaultInTheRuleset(string strict, string weak)
+        {
+            bool isEqualityStrict = string.Equals(strict, EqualityRule, StringComparison.Ordinal);
+            AssertReportedOnce(
+                Analyze(
+                    "left.StartsWith(right)",
+                    new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary)
+                        .WithSpecificDiagnosticOptions(
+                            ImmutableDictionary<string, ReportDiagnostic>
+                                .Empty.Add(strict, ReportDiagnostic.Default)
+                                .Add(weak, ReportDiagnostic.Hidden)
+                        )
+                        .WithSyntaxTreeOptionsProvider(
+                            new ConfigFile(
+                                isEqualityStrict ? ReportDiagnostic.Error : null,
+                                isEqualityStrict ? null : ReportDiagnostic.Error,
+                                forOneFile: true
+                            )
+                        )
+                ),
+                strict
+            );
+        }
+
         [TestCase("WUH018", "WUH030")]
         [TestCase("WUH030", "WUH018")]
         public void ACallWhoseRuleIsDisabledInSourceIsStillReportedByTheOther(

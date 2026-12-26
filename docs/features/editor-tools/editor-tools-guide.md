@@ -129,8 +129,9 @@ Assets/UI/Backgrounds/
 radius appends `_1`, `_2` and so on rather than overwriting.
 
 PNG and JPEG sources are blurred from the file itself, so the copy keeps the full size of the file even
-when **Max Size** or **Non-Power of 2** changes the import. Other formats, and images whose
-**Alpha Source** setting replaces the alpha in the file, are read through their importer. For those
+when **Max Size** or **Non-Power of 2** changes the import. Other formats, files with more than
+4096 × 4096 pixels, and images whose **Alpha Source** setting replaces the alpha in the file, are read
+through their importer. For those
 the tool temporarily enables `Read/Write` and uses uncompressed import data, and restores both
 settings after that texture succeeds or fails. A copy made from a smaller or changed import, or from
 a 16-bit PNG, is still written, with a warning.
@@ -1702,9 +1703,10 @@ Raise **Tolerance** until the silhouette starts to visibly change, then back off
 is the usual working range; above `2.0` you are trading shape for point count. Set **Tolerance** to
 `0` to restore the original outline — the component keeps it.
 
-You can edit the collider again at any time. The edited outline, with its added or removed points and
-paths, then becomes the outline that the component keeps and simplifies. The component picks up the
-edit when you click **Optimize**, change **Tolerance** or load the scene.
+You can edit the collider again at any time. An edited or added path then becomes the one that the
+component keeps and simplifies. The paths you did not change keep their detail. The component picks up
+the edit when you click **Optimize**, change **Tolerance** or load the scene. After an Undo of collider
+edits, it also brings back the outline it kept before them, for up to 32 edits since the last script reload.
 
 A changed **Tolerance** and **Optimize** are each recorded as an `Optimize Polygon Collider` undo step
 that also restores the collider.

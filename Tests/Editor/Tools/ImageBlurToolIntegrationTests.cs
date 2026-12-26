@@ -234,6 +234,48 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
             Assert.That(importer.npotScale, Is.EqualTo(TextureImporterNPOTScale.ToNearest));
         }
 
+        [TestCase(100 * 60, true)]
+        [TestCase(100 * 60 - 1, false)]
+        public void SourceFileOverThePixelLimitIsBlurredFromItsImport(int limit, bool fromFile)
+        {
+            const int Width = 100;
+            string sourcePath = Path.Combine(_testRoot, "limit.png").SanitizePath();
+            CreateImage(sourcePath, Color.red, Width, 60);
+            ConfigureImporter(
+                sourcePath,
+                isReadable: false,
+                TextureImporterCompression.CompressedHQ,
+                32
+            );
+            Texture2D source = AssetDatabase.LoadAssetAtPath<Texture2D>(sourcePath);
+            int importedWidth = source.width;
+            Assert.AreNotEqual(Width, importedWidth, "The import must change the size.");
+            if (!fromFile)
+            {
+                LogAssert.Expect(LogType.Warning, new Regex($"import quality.*{limit} pixels"));
+            }
+
+            bool success = ImageBlurAPI.TryWriteAsset(
+                source,
+                2,
+                out string outputPath,
+                out string error,
+                importOutput: false,
+                sourcePixelLimit: limit
+            );
+
+            Assert.IsTrue(success, error);
+            TrackAssetPath(outputPath);
+            Texture2D blurred = Track(new Texture2D(2, 2));
+            Assert.IsTrue(blurred.LoadImage(File.ReadAllBytes(RelToFull(outputPath))));
+            Assert.AreEqual(fromFile ? Width : importedWidth, blurred.width);
+            AssertImporterSettings(
+                sourcePath,
+                isReadable: false,
+                TextureImporterCompression.CompressedHQ
+            );
+        }
+
         [Test]
         public void PublishedOutputSurvivesAnActualStagingCleanupFailure()
         {

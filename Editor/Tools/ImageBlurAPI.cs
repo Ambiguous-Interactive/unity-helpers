@@ -17,9 +17,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
     /// </summary>
     public static class ImageBlurAPI
     {
+        // A blur needs 80 bytes for each pixel, so this is about 1.3 GB.
+        private const long SourcePixelLimit = 4096L * 4096L;
+
         /// <summary>
         /// Writes a blurred image beside a project texture. PNG and JPEG files are read directly at
-        /// full size, unless their Alpha Source setting replaces the alpha in the file. Those and all
+        /// full size, unless they have more than 4096 x 4096 pixels or their Alpha Source setting
+        /// replaces the alpha in the file. Those and all
         /// other textures are read through their importer, at the size it gives them. Its temporary settings
         /// are restored after processing; restoration failures are reported. An output path can be
         /// returned with an error if the file was written but a later operation failed. Existing
@@ -32,6 +36,79 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             out string outputPath,
             out string error,
             bool importOutput = true
+        )
+        {
+            return TryWriteAsset(
+                source,
+                radius,
+                out outputPath,
+                out error,
+                importOutput,
+                SourcePixelLimit
+            );
+        }
+
+        /// <summary>
+        /// Creates a blurred copy of a readable texture. The caller owns the returned texture and
+        /// must destroy it when finished.
+        /// </summary>
+        public static bool TryBlur(
+            Texture2D source,
+            int radius,
+            out Texture2D blurred,
+            out string error
+        )
+        {
+            if (source == null)
+            {
+                blurred = null;
+                error = "A source texture is required.";
+                return false;
+            }
+
+            if (radius < 1 || 200 < radius)
+            {
+                blurred = null;
+                error = "Blur radius must be between 1 and 200.";
+                return false;
+            }
+
+            if (!source.isReadable)
+            {
+                blurred = null;
+                error = "The source texture must be readable.";
+                return false;
+            }
+
+            try
+            {
+                Texture2D created = ImageBlurTool.CreateBlurredTexture(source, radius);
+                if (created != null)
+                {
+                    blurred = created;
+                    error = null;
+                    return true;
+                }
+
+                blurred = null;
+                error = $"Could not blur texture '{source.name}'.";
+                return false;
+            }
+            catch (Exception exception)
+            {
+                blurred = null;
+                error = $"Could not blur texture '{source.name}': {exception.Message}";
+                return false;
+            }
+        }
+
+        internal static bool TryWriteAsset(
+            Texture2D source,
+            int radius,
+            out string outputPath,
+            out string error,
+            bool importOutput,
+            long sourcePixelLimit
         )
         {
             string producedPath = null;
@@ -67,6 +144,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 importer != null
                 && SourceImageFile.CanDecode(assetPath)
                 && SourceImageFile.ImportsSourceAlpha(importer);
+            string sizeNote = string.Empty;
+            if (readSourceFile)
+            {
+                importer.GetSourceTextureWidthAndHeight(out int width, out int height);
+                if (sourcePixelLimit < (long)width * height)
+                {
+                    readSourceFile = false;
+                    sizeNote =
+                        $". Files of more than {sourcePixelLimit} pixels are blurred from their import to limit memory use";
+                }
+            }
             byte[] sourceBytes = null;
             string qualityLoss = null;
             Texture2D decoded = null;
@@ -132,7 +220,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                         && !SourceImageFile.IsImportedWithoutLoss(importer, current)
                     )
                     {
-                        qualityLoss = $"at import quality: {SourceImageFile.LossyImport}";
+                        qualityLoss = $"at import quality: {SourceImageFile.LossyImport}{sizeNote}";
                     }
                 }
 
@@ -323,60 +411,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             outputPath = producedPath;
             error = failure;
             return wroteOutput && string.IsNullOrWhiteSpace(failure);
-        }
-
-        /// <summary>
-        /// Creates a blurred copy of a readable texture. The caller owns the returned texture and
-        /// must destroy it when finished.
-        /// </summary>
-        public static bool TryBlur(
-            Texture2D source,
-            int radius,
-            out Texture2D blurred,
-            out string error
-        )
-        {
-            if (source == null)
-            {
-                blurred = null;
-                error = "A source texture is required.";
-                return false;
-            }
-
-            if (radius < 1 || 200 < radius)
-            {
-                blurred = null;
-                error = "Blur radius must be between 1 and 200.";
-                return false;
-            }
-
-            if (!source.isReadable)
-            {
-                blurred = null;
-                error = "The source texture must be readable.";
-                return false;
-            }
-
-            try
-            {
-                Texture2D created = ImageBlurTool.CreateBlurredTexture(source, radius);
-                if (created != null)
-                {
-                    blurred = created;
-                    error = null;
-                    return true;
-                }
-
-                blurred = null;
-                error = $"Could not blur texture '{source.name}'.";
-                return false;
-            }
-            catch (Exception exception)
-            {
-                blurred = null;
-                error = $"Could not blur texture '{source.name}': {exception.Message}";
-                return false;
-            }
         }
 
         internal static bool TryPublishNewFile(

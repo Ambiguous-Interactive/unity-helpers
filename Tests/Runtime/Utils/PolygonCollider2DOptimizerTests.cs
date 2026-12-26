@@ -167,6 +167,47 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
+        public void UneditedPathsKeepTheirDetail()
+        {
+            PolygonCollider2D collider = CreateCollider(out PolygonCollider2DOptimizer optimizer);
+            Vector2[] triangle = { new(0, 0), new(5, 0), new(5, 5) };
+            Vector2[] other = { new(10, 0), new(11, 0.01f), new(12, 0), new(12, 2) };
+            collider.pathCount = 2;
+            collider.SetPath(0, other);
+            collider.SetPath(1, DetailedSquare);
+            Refresh(optimizer, 0.1);
+            AssertPath(collider, 1, Square);
+
+            collider.SetPath(0, triangle);
+            Refresh(optimizer, 0.1);
+            Refresh(optimizer, 0);
+            AssertPath(collider, 0, triangle);
+            AssertPath(collider, 1, DetailedSquare);
+
+            Refresh(optimizer, 0.1);
+            collider.pathCount = 1;
+            collider.SetPath(0, Square);
+            Refresh(optimizer, 0);
+            Assert.AreEqual(1, collider.pathCount);
+            AssertPath(collider, 0, DetailedSquare);
+        }
+
+        [Test]
+        public void EditThatDrawsAnEarlierResultAgainIsKept()
+        {
+            PolygonCollider2D collider = CreateCollider(out PolygonCollider2DOptimizer optimizer);
+            collider.SetPath(0, DetailedSquare);
+            Refresh(optimizer, 0.1);
+            collider.SetPath(0, new Vector2[] { new(0, 0), new(5, 0), new(5, 5) });
+            Refresh(optimizer, 0.1);
+
+            collider.SetPath(0, Square);
+            Refresh(optimizer, 0.1);
+            Refresh(optimizer, 0);
+            AssertPath(collider, 0, Square);
+        }
+
+        [Test]
         public void PathsStoredByAnOlderVersionStayUsable()
         {
             PolygonCollider2D collider = CreateCollider(out PolygonCollider2DOptimizer optimizer);

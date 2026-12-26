@@ -123,31 +123,40 @@ namespace WallstopStudios.UnityHelpers.Analyzers
             SyntaxNode syntax = context.Operation.Syntax;
             CompilationOptions options = context.Compilation.Options;
             SyntaxTreeOptionsProvider files = options.SyntaxTreeOptionsProvider;
-            // Roslyn does not run a rule for these settings, which its filter below does not consider.
+            /*
+                Roslyn does not run a rule set to Default or Suppress, which its filter below does not consider.
+                A setting for the file overrides a ruleset's Default in every version, but a global one only in
+                newer ones.
+            */
             if (
-                files != null
-                && (
-                    files.TryGetDiagnosticValue(
-                        syntax.SyntaxTree,
-                        rule.Id,
-                        context.CancellationToken,
-                        out ReportDiagnostic setting
-                    )
-                    || files.TryGetGlobalDiagnosticValue(
-                        rule.Id,
-                        context.CancellationToken,
-                        out setting
-                    )
+                files == null
+                || !files.TryGetDiagnosticValue(
+                    syntax.SyntaxTree,
+                    rule.Id,
+                    context.CancellationToken,
+                    out ReportDiagnostic setting
                 )
-                && (setting == ReportDiagnostic.Default || setting == ReportDiagnostic.Suppress)
             )
             {
-                return null;
+                bool isRulesetDefault =
+                    options.SpecificDiagnosticOptions.TryGetValue(rule.Id, out setting)
+                    && setting == ReportDiagnostic.Default;
+                if (
+                    !isRulesetDefault
+                    && (
+                        files == null
+                        || !files.TryGetGlobalDiagnosticValue(
+                            rule.Id,
+                            context.CancellationToken,
+                            out setting
+                        )
+                    )
+                )
+                {
+                    setting = ReportDiagnostic.Warn;
+                }
             }
-            if (
-                options.SpecificDiagnosticOptions.TryGetValue(rule.Id, out setting)
-                && setting == ReportDiagnostic.Default
-            )
+            if (setting == ReportDiagnostic.Default || setting == ReportDiagnostic.Suppress)
             {
                 return null;
             }
