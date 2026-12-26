@@ -1441,6 +1441,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
         }
 
+        [Test]
+        public void SharedCosmeticThatNeverStartedIsNotRemoved()
+        {
+            (_, EffectHandler handler, _, _) = CreateEntity();
+            GameObject instanced = CreateTrackedGameObject("Instanced", typeof(CosmeticEffectData));
+            instanced.AddComponent<ReentrantCosmeticComponent>().requireInstance = true;
+            GameObject shared = CreateTrackedGameObject("Shared", typeof(CosmeticEffectData));
+            shared.AddComponent<RecordingCosmeticComponent>().requireInstance = false;
+            AttributeEffect effect = CreateEffect("RemovedWhileStarting", e =>
+            {
+                e.durationType = ModifierDurationType.Infinite;
+                e.cosmeticEffects.Add(instanced.GetComponent<CosmeticEffectData>());
+                e.cosmeticEffects.Add(shared.GetComponent<CosmeticEffectData>());
+            });
+
+            ReentrantCosmeticComponent.ApplyHook = _ => handler.RemoveAllEffects();
+            EffectHandle? removed = handler.ApplyEffect(effect);
+            Assert.IsFalse(removed.HasValue && handler.IsEffectActive(effect));
+            Assert.AreEqual(1, ReentrantCosmeticComponent.RemovedCount);
+            Assert.AreEqual(0, RecordingCosmeticComponent.AppliedCount);
+            Assert.AreEqual(0, RecordingCosmeticComponent.RemovedCount);
+
+            ReentrantCosmeticComponent.ApplyHook = null;
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            handler.RemoveEffect(handle);
+            Assert.AreEqual(1, RecordingCosmeticComponent.AppliedCount);
+            Assert.AreEqual(1, RecordingCosmeticComponent.RemovedCount);
+        }
+
         /* The second tick is the first of the two that are still due when the effect ends. */
         [TestCase("remove")]
         [TestCase("refresh")]

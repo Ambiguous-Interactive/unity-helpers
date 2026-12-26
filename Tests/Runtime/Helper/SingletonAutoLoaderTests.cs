@@ -354,6 +354,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         }
 
         [UnityTest]
+        public IEnumerator CopyBelowTheStartupInstanceSurvivesTheReplacement()
+        {
+            RunStartup(reverseOrder: false, CreateRuntimeEntry<AutoRuntimeSingleton>());
+            Assert.IsTrue(AutoRuntimeSingleton.TryGetInstance(out AutoRuntimeSingleton startup));
+            Track(startup.gameObject);
+            GameObject copyOwner = Track(new GameObject("Copy"));
+            copyOwner.SetActive(false);
+            AutoRuntimeSingleton copy = copyOwner.AddComponent<AutoRuntimeSingleton>();
+            copyOwner.transform.SetParent(startup.transform);
+            copyOwner.SetActive(true);
+
+            Assert.IsTrue(AutoRuntimeSingleton.HasInstance);
+            Assert.AreSame(copy, AutoRuntimeSingleton.Instance);
+            yield return null;
+            yield return null;
+            Assert.IsTrue(startup == null);
+            Assert.IsTrue(copy != null);
+            Assert.AreSame(copy, AutoRuntimeSingleton.Instance);
+        }
+
+        [UnityTest]
         public IEnumerator OnlyTheFirstCopyInTheFirstSceneReplacesTheStartupInstance()
         {
             RunStartup(reverseOrder: false, CreateRuntimeEntry<AutoRuntimeSingleton>());

@@ -384,6 +384,11 @@ namespace WallstopStudios.UnityHelpers.Utils
             T startupInstance = _instance;
             _instance = copy;
             Interlocked.Exchange(ref _initializeCount, initializeCount);
+            if (copy.transform.IsChildOf(startupInstance.transform))
+            {
+                copy.transform.SetParent(null, worldPositionStays: true);
+            }
+
             startupInstance.DestroySingletonGameObject();
         }
 

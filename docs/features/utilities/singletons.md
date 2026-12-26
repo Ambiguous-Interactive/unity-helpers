@@ -24,7 +24,7 @@ This package includes two lightweight, production‑ready singleton helpers that
 - At runtime (play mode only), `SingletonAutoLoader` reads the serialized entries and uses reflection to touch each singleton’s `Instance` during the configured `RuntimeInitializeLoadType` (default `BeforeSplashScreen`).
 - If the first scene contains an active copy of a `RuntimeSingleton<T>`, that copy becomes `Instance`, also for objects that awake before it, and the instance that was created before the scene loaded is destroyed. Values authored in the first scene therefore win.
 - A copy that awakes later, for example in the second scene, is destroyed as a duplicate. In 3.8.0 it stayed if nothing had read `Instance` before.
-- `HasInstance` is already `true` while the first scene loads.
+- `HasInstance` is already `true` while the first scene loads, unless the load phase is `AfterSceneLoad`.
 - Do not keep a reference to an auto-loaded `RuntimeSingleton<T>` from before the first scene if that scene has a copy or creates one while it awakes; read `Instance` again.
 - Prefer auto-loading only for global services/data that every scene requires; optional or level-specific systems should still call `Instance` manually.
 - Example:
@@ -127,7 +127,8 @@ Contents
 - `HasInstance` lets you check for an existing instance without creating one.
 - `TryGetInstance(out T instance)` returns the assigned live instance in one call. It returns
   `false` and a managed `null` when the cache is empty, destroyed, or pending destruction. It
-  never searches the scene, creates a GameObject, or enters the main-thread creation guard.
+  never creates a GameObject or enters the main-thread creation guard. It searches only while the first
+  scene loads, for the copy in that scene that replaces an auto-loaded instance.
 - `Preserve` (virtual, default `true`) controls `DontDestroyOnLoad`.
 - `CreationPolicy` reports whether on-demand creation is allowed; see [Controlling on-demand creation](#controlling-on-demand-creation).
 - Handles duplicate detection and cleans up the instance reference on destroy. When play mode starts, the

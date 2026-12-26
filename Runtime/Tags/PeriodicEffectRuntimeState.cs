@@ -162,7 +162,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
 
             double endWindow = Math.Min(LongestEndWindow, interval * EndWindowPerInterval);
-            if (untilEnd <= endWindow + tolerance)
+            if (untilEnd <= Math.Max(endWindow, tolerance))
             {
                 return false;
             }

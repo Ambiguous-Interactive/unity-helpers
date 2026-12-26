@@ -50,16 +50,26 @@ namespace WallstopStudios.UnityHelpers.Utils
         protected override void OnDestroy()
         {
             _isDestroyed = true;
-            if (!RuntimeSingletonRegistry.IsApplicationQuitting)
+            CancelWaits();
+            base.OnDestroy();
+        }
+
+        /* Unity stops the coroutines of a deactivated object, but not those of a disabled component. */
+        private void OnDisable()
+        {
+            if (!gameObject.activeInHierarchy)
             {
                 CancelWaits();
             }
-
-            base.OnDestroy();
         }
 
         private void CancelWaits()
         {
+            if (RuntimeSingletonRegistry.IsApplicationQuitting)
+            {
+                return;
+            }
+
             using PooledResource<List<TaskCompletionSource<bool>>> lease = Buffers<
                 TaskCompletionSource<bool>
             >.List.Get(out List<TaskCompletionSource<bool>> unfinished);

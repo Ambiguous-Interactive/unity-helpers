@@ -88,8 +88,8 @@ namespace WallstopStudios.UnityHelpers.Tags
             PooledResource<List<CosmeticEffectData>>
         > _instancedCosmeticEffects;
 
-        // An effect removed before cosmetics start must not receive a cosmetic teardown callback.
-        internal HashSet<long> _handlesWithAppliedCosmetics;
+        // How many cosmetic entries of an effect were started. Only those get a teardown callback.
+        internal Dictionary<long, int> _handlesWithAppliedCosmetics;
 
         // Iterating effect IDs is cheaper than iterating full handles.
         internal Dictionary<long, (float startTime, float duration)> _effectExpirations;
@@ -1139,9 +1139,8 @@ namespace WallstopStudios.UnityHelpers.Tags
             bool hasCosmetics =
                 _instancedCosmeticEffects != null
                 && _instancedCosmeticEffects.Remove(handle, out cosmeticLease);
-            bool hasAppliedCosmetics =
-                _handlesWithAppliedCosmetics != null
-                && _handlesWithAppliedCosmetics.Remove(handleId);
+            int startedCosmetics = 0;
+            _ = _handlesWithAppliedCosmetics?.Remove(handleId, out startedCosmetics);
 
             Exception firstFailure = null;
             ++_traversalDepth;
@@ -1151,7 +1150,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 firstFailure = RecordFailure(firstFailure, RunTagRemoval(handle));
                 firstFailure = RecordFailure(
                     firstFailure,
-                    RunCosmeticRemoval(handle, hasCosmetics, hasAppliedCosmetics, cosmeticLease)
+                    RunCosmeticRemoval(handle, hasCosmetics, startedCosmetics, cosmeticLease)
                 );
                 firstFailure = RecordFailure(firstFailure, RunEffectRemovedEvent(handle));
                 if (hasBehaviors)
@@ -1263,16 +1262,14 @@ namespace WallstopStudios.UnityHelpers.Tags
         private Exception RunCosmeticRemoval(
             EffectHandle handle,
             bool hasInstances,
-            bool hasAppliedCosmetics,
+            int startedCosmetics,
             PooledResource<List<CosmeticEffectData>> cosmeticLease
         )
         {
             Exception firstFailure = hasInstances
                 ? RemoveInstancedCosmeticEffects(cosmeticLease.resource)
                 : null;
-            Exception templateFailure = hasAppliedCosmetics
-                ? RemoveTemplateCosmeticEffects(handle)
-                : null;
+            Exception templateFailure = RemoveTemplateCosmeticEffects(handle, startedCosmetics);
             return RecordFailure(firstFailure, templateFailure);
         }
 
@@ -1692,18 +1689,22 @@ namespace WallstopStudios.UnityHelpers.Tags
             long handleId = handle.id;
             AttributeEffect effect = handle.effect;
             List<CosmeticEffectData> instancedCosmeticData = null;
-            _handlesWithAppliedCosmetics ??= new HashSet<long>();
+            _handlesWithAppliedCosmetics ??= new Dictionary<long, int>();
             // Refresh must not apply shared cosmetics twice for one eventual removal.
-            if (!_handlesWithAppliedCosmetics.Add(handleId))
+            if (!_handlesWithAppliedCosmetics.TryAdd(handleId, 0))
             {
                 return;
             }
 
+            int startedCosmetics = 0;
             ++_traversalDepth;
             try
             {
                 foreach (CosmeticEffectData cosmeticEffectData in effect.cosmeticEffects)
                 {
+                    // A callback can remove the effect before the later entries start.
+                    ++startedCosmetics;
+                    _handlesWithAppliedCosmetics[handleId] = startedCosmetics;
                     CosmeticEffectData cosmeticEffect = cosmeticEffectData;
                     if (cosmeticEffect == null)
                     {
@@ -1822,7 +1823,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         }
 
         // Shared templates need callbacks only; destroying their components would destroy the asset state.
-        private Exception RemoveTemplateCosmeticEffects(EffectHandle handle)
+        private Exception RemoveTemplateCosmeticEffects(EffectHandle handle, int startedCosmetics)
         {
             AttributeEffect effect = handle.effect;
             if (effect == null || effect.cosmeticEffects == null)
@@ -1831,15 +1832,15 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
 
             Exception firstFailure = null;
+            int remainingCosmetics = startedCosmetics;
             foreach (CosmeticEffectData cosmeticEffectData in effect.cosmeticEffects)
             {
-                if (cosmeticEffectData == null)
+                if (--remainingCosmetics < 0)
                 {
-                    continue;
+                    break;
                 }
 
-                // An earlier callback can stop application before this entry instantiates anything.
-                if (cosmeticEffectData.RequiresInstancing)
+                if (cosmeticEffectData == null || cosmeticEffectData.RequiresInstancing)
                 {
                     continue;
                 }

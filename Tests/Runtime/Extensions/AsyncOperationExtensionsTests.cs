@@ -42,6 +42,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             onEnd?.Invoke();
         }
 
+        private static IEnumerator CleanUpCoroutine(object wait, List<string> order)
+        {
+            try
+            {
+                yield return wait;
+                order.Add("end");
+            }
+            finally
+            {
+                order.Add("cleanup");
+            }
+        }
+
         private static IEnumerator EmptyCoroutine()
         {
             yield break;
@@ -64,7 +77,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 
         private static IEnumerator FailingOuterCoroutine(Exception failure, List<string> order)
         {
-            yield return FailingInnerCoroutine(failure);
+            yield return CleanUpCoroutine(FailingInnerCoroutine(failure), order);
             order.Add("outer end");
         }
 
@@ -1470,7 +1483,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Exception thrown = Assert.Catch(() => task.GetAwaiter().GetResult());
             Assert.AreEqual(failure.GetType(), thrown.GetType());
             Assert.AreEqual("nested", thrown.Message);
-            CollectionAssert.IsEmpty(order);
+            CollectionAssert.AreEqual(new[] { "cleanup" }, order);
         }
 
         [UnityTest]
@@ -1502,15 +1515,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [UnityTest]
-        public IEnumerator IEnumeratorAsTaskIsCanceledWhenItsRunnerIsDestroyed()
+        public IEnumerator IEnumeratorAsTaskIsCanceledWhenItsRunnerStops(
+            [Values(false, true)] bool isOnlyDeactivated
+        )
         {
-            Task task = WaitCoroutine(new WaitForSeconds(600f), null).AsTask();
+            List<string> order = new();
+            Task task = CleanUpCoroutine(new WaitForSeconds(600f), order).AsTask();
             yield return null;
             Assert.IsFalse(task.IsCompleted);
 
-            CoroutineTaskRunner.ClearInstance();
+            CoroutineTaskRunner runner = CoroutineTaskRunner.Instance;
+            runner.enabled = false;
+            runner.enabled = true;
+            yield return null;
+            Assert.IsFalse(task.IsCompleted);
+
+            if (isOnlyDeactivated)
+            {
+                runner.gameObject.SetActive(false);
+            }
+            else
+            {
+                CoroutineTaskRunner.ClearInstance();
+            }
+
             yield return WaitForTask(task);
+            CoroutineTaskRunner.ClearInstance();
             Assert.IsTrue(task.IsCanceled);
+            CollectionAssert.AreEqual(new[] { "cleanup" }, order);
         }
 
         private async Task IEnumeratorAsValueTaskHandlesComplexCoroutineAsync()

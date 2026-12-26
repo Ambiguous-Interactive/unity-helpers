@@ -229,6 +229,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.IsTrue(state.IsComplete);
         }
 
+        /* The rounding error of the schedule grows with its age, but must not widen the end of the effect. */
+        [TestCase(1f, 10000L, 9990.017578125f, 10f, true)]
+        [TestCase(1f, 10000L, 9990.015625f, 10f, false)]
+        [TestCase(0.01f, 10000000L, 99990f, 10f, false)]
+        public void EndOfALongRefreshedEffectKeepsItsLength(
+            float interval,
+            long executedTicks,
+            float refreshTime,
+            float duration,
+            bool runs
+        )
+        {
+            PeriodicEffectDefinition definition = new() { interval = interval, maxTicks = 0 };
+            PeriodicEffectRuntimeState state = new(definition, startTime: 0f)
+            {
+                _scheduleOrdinal = executedTicks,
+            };
+
+            Assert.AreEqual(runs, state.IsNextTickWithin(refreshTime, duration));
+        }
+
         [Test]
         public void TryConsumeTickStopsAtMaxTicksDuringCatchUp()
         {
