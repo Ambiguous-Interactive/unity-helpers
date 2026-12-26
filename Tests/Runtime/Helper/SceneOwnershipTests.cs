@@ -124,7 +124,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             GameObject clone = Track(destination.InstantiateIn(original));
             Assert.IsTrue(clone != null);
             Assert.IsTrue(clone.transform.parent == null);
-            Assert.AreEqual(parent.transform, original.transform.parent);
+            Assert.IsTrue(parent.transform == original.transform.parent);
             Assert.AreEqual(original.transform.localPosition, clone.transform.localPosition);
             Assert.AreEqual(original.transform.localScale, clone.transform.localScale);
             Assert.Less(
@@ -213,12 +213,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             GameObject child = NewGameObject(nameof(child));
             child.transform.SetParent(parent.transform, false);
             Assert.IsFalse(child.KeepInSceneOf(owner));
-            Assert.AreEqual(parent.transform, child.transform.parent);
+            Assert.IsTrue(parent.transform == child.transform.parent);
             Assert.AreEqual(parent.scene, child.scene);
             Assert.IsTrue(parent.KeepInSceneOf(owner));
             Assert.AreEqual(destination, child.scene);
             Assert.IsFalse(child.KeepInSceneOf(owner));
-            Assert.AreEqual(parent.transform, child.transform.parent);
+            Assert.IsTrue(parent.transform == child.transform.parent);
         }
 
         [UnityTest]
@@ -296,7 +296,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.IsTrue(child.activeSelf);
             Assert.IsFalse(child.activeInHierarchy);
             Assert.IsFalse(original.SceneInAwake.IsValid());
-            Assert.AreEqual(parent.transform, child.transform.parent);
+            Assert.IsTrue(parent.transform == child.transform.parent);
         }
 
 #if UNITY_EDITOR
@@ -373,10 +373,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.IsFalse(EditorUtility.IsPersistent(second.gameObject));
             Track(second.gameObject);
             Assert.IsTrue(second.parent == null);
-            Assert.AreNotEqual(first.transform, second);
+            // NUnit compares Transform children as collections. Check the cloned objects directly.
+            Assert.IsTrue(first.transform != second);
+            Assert.IsTrue(first != second.gameObject);
 
             Assert.AreEqual(prefabPath, AssetDatabase.GetAssetPath(prefab));
-            Assert.AreEqual(template, prefab.transform);
+            Assert.IsTrue(template == prefab.transform);
             Assert.IsTrue(template.parent == null);
             Assert.AreEqual(dirty, EditorUtility.IsDirty(prefab));
         }
