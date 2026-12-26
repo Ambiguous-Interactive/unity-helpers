@@ -3487,7 +3487,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             return false;
 #else
-            if (type == null)
+            // The AOT fallback also uses reflection. Without it the root needs its own contract,
+            // even when all its children have registered geometry or other generated metadata.
+            if (type == null || !JsonSerializer.IsReflectionEnabledByDefault)
             {
                 return false;
             }
@@ -3557,14 +3559,24 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         {
             if (value == null)
             {
-                if (WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver))
+                if (
+                    JsonSerializer.IsReflectionEnabledByDefault
+                        ? WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver)
+                        : WJsonCodecs.TryGetCodec(type, options, out _)
+                )
                 {
                     writer.WriteNullValue();
                 }
                 else
                 {
                     // A closed resolver can reject a declared type even when its value is null.
-                    JsonSerializer.Serialize(writer, value, type ?? typeof(object), options);
+                    Type declared = type ?? typeof(object);
+                    JsonSerializer.Serialize(
+                        writer,
+                        value,
+                        declared,
+                        SerializerEncoding.ForSystemTextJson(options, declared)
+                    );
                 }
                 return;
             }

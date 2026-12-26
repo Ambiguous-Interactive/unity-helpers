@@ -554,8 +554,9 @@ replacing every preset enum converter, customize the original factory result. A 
 `new JsonSerializerOptions(options)` relies on those converters to identify the preset.
 
 If you disable `System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault`, `Serializer` still
-supports these six geometry types. For other roots, a fresh preset without metadata stays mutable
-on failure so you can supply a resolver and retry. Writes with those options still throw
+supports these six geometry types. A class that contains a geometry value needs its own
+contract, even if it has only a parameterized constructor. For roots without metadata, a fresh
+preset stays mutable on failure so you can supply a resolver and retry. Writes with those options still throw
 `InvalidOperationException`. With the shared defaults or a preset already using geometry metadata,
 writes without a contract throw `SerializationCorruptDataException` with an inner
 `NotSupportedException`. Reads throw `SerializationCorruptDataException` with the
