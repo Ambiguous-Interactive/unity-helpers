@@ -19,7 +19,10 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
     {
         internal const string WrongTypeMessage =
             "[WMinMaxRange] works on Vector2 and Vector2Int fields.";
-        internal const string BoundsMessage = "The bounds of [WMinMaxRange] must be finite.";
+        internal const string BoundsMessage =
+            "The bounds and span of [WMinMaxRange] must be finite.";
+        internal const string WholeBoundsMessage =
+            "For Vector2Int, [WMinMaxRange] needs finite bounds that include a 32-bit integer.";
 
         private const float NumberWidth = 50f;
         private const float MinSliderWidth = 30f;
@@ -36,36 +39,42 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 : Mathf.Max(0f, (lineWidth - Spacing) * 0.5f);
         }
 
-        internal static bool HasUsableBounds(WMinMaxRangeAttribute range)
-        {
-            return WallMath.IsFinite(range.Min)
-                && WallMath.IsFinite(range.Max)
-                && WallMath.IsFinite((float)(range.Max - range.Min));
-        }
-
         /// <summary>
-        /// Moves a bound of the attribute to the nearest whole number inside the range for integer fields.
+        /// Intersects the attribute bounds with the values the field can store.
         /// </summary>
-        internal static double GetBound(WMinMaxRangeAttribute range, bool whole, bool isLower)
+        internal static bool TryGetBounds(
+            WMinMaxRangeAttribute range,
+            bool whole,
+            out double lower,
+            out double upper
+        )
         {
-            if (!whole)
+            lower = range.Min;
+            upper = range.Max;
+            if (!WallMath.IsFinite(range.Min) || !WallMath.IsFinite(range.Max))
             {
-                return isLower ? range.Min : range.Max;
+                return false;
             }
 
-            double lower = ClampToInt(Math.Ceiling(range.Min));
-            return isLower ? lower : Math.Max(lower, ClampToInt(Math.Floor(range.Max)));
+            if (whole)
+            {
+                lower = Math.Max(int.MinValue, Math.Ceiling(lower));
+                upper = Math.Min(int.MaxValue, Math.Floor(upper));
+            }
+            return lower <= upper && WallMath.IsFinite((float)(upper - lower));
         }
 
         /// <summary>
-        /// Moves an edited value inside the bounds, to a whole number for integer fields.
+        /// Moves an edit inside the bounds, or returns NaN when the field has no usable range.
         /// </summary>
         internal static double Limit(WMinMaxRangeAttribute range, bool whole, double value)
         {
+            if (!TryGetBounds(range, whole, out double lower, out double upper))
+            {
+                return double.NaN;
+            }
             // Halves always go up. Math.Round would send them to the even number and change the length of a dragged range.
             double edited = whole ? Math.Floor(value + 0.5) : value;
-            double lower = GetBound(range, whole, isLower: true);
-            double upper = GetBound(range, whole, isLower: false);
             return Math.Max(lower, Math.Min(upper, edited));
         }
 
@@ -120,12 +129,12 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             bool fromSlider = false
         )
         {
+            value = Limit(range, IsWhole(property), value);
             if (double.IsNaN(value))
             {
                 return;
             }
 
-            value = Limit(range, IsWhole(property), value);
             SerializedProperty other = GetEnd(property, !isLower);
             if (
                 !other.hasMultipleDifferentValues
@@ -214,11 +223,6 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             }
         }
 
-        private static double ClampToInt(double value)
-        {
-            return Math.Max(int.MinValue, Math.Min(int.MaxValue, value));
-        }
-
         /// <inheritdoc />
         public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
         {
@@ -301,8 +305,10 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         {
             WMinMaxRangeAttribute range = (WMinMaxRangeAttribute)attribute;
             bool whole = IsWhole(property);
-            double minimum = GetBound(range, whole, isLower: true);
-            double maximum = GetBound(range, whole, isLower: false);
+            if (!TryGetBounds(range, whole, out double minimum, out double maximum))
+            {
+                return;
+            }
             double origin = GetSliderOrigin(minimum, maximum);
             float min = (float)(minimum - origin);
             float max = (float)(maximum - origin);
@@ -383,9 +389,15 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return WrongTypeMessage;
             }
 
-            return attribute is WMinMaxRangeAttribute range && HasUsableBounds(range)
-                ? null
-                : BoundsMessage;
+            bool whole = IsWhole(property);
+            if (
+                attribute is WMinMaxRangeAttribute range
+                && TryGetBounds(range, whole, out _, out _)
+            )
+            {
+                return null;
+            }
+            return whole ? WholeBoundsMessage : BoundsMessage;
         }
     }
 #endif

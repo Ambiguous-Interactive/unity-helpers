@@ -15,6 +15,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         [WMinMaxRange(0.5f, 10.5f)]
         public Vector2Int whole;
 
+        [WMinMaxRange(0.2f, 0.8f)]
+        public Vector2Int noWholeNumber;
+
         [WMinMaxRange(0f, 10f)]
         public List<Vector2> list = new();
 

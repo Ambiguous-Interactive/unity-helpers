@@ -75,6 +75,34 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             Assert.AreEqual(new Vector2Int(expectedX, expectedY), target.whole);
         }
 
+        [TestCase(true, false)]
+        [TestCase(false, false)]
+        [TestCase(true, true)]
+        [TestCase(false, true)]
+        public void AnEmptyIntegerRangeLeavesTheSelectionAlone(bool isLower, bool fromSlider)
+        {
+            MinMaxRangeTarget first = CreateScriptableObject<MinMaxRangeTarget>();
+            MinMaxRangeTarget second = CreateScriptableObject<MinMaxRangeTarget>();
+            first.noWholeNumber = new Vector2Int(4, 8);
+            second.noWholeNumber = new Vector2Int(3, 7);
+            using SerializedObject selection = new(new Object[] { first, second });
+            SerializedProperty property = selection.FindProperty(
+                nameof(MinMaxRangeTarget.noWholeNumber)
+            );
+
+            WMinMaxRangePropertyDrawer.SetEnd(
+                property,
+                new WMinMaxRangeAttribute(0.2f, 0.8f),
+                isLower,
+                42,
+                fromSlider
+            );
+
+            Assert.IsFalse(selection.ApplyModifiedProperties());
+            Assert.AreEqual(new Vector2Int(4, 8), first.noWholeNumber);
+            Assert.AreEqual(new Vector2Int(3, 7), second.noWholeNumber);
+        }
+
         [TestCase(0, 16777219, true, 16777220, 16777220)]
         [TestCase(16777217, 20000000, false, 16777216, 16777216)]
         [TestCase(int.MinValue, int.MaxValue - 1, true, int.MaxValue, int.MaxValue)]
@@ -348,6 +376,7 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
 
         [TestCase(nameof(MinMaxRangeTarget.wrongType))]
         [TestCase(nameof(MinMaxRangeTarget.nanBound))]
+        [TestCase(nameof(MinMaxRangeTarget.noWholeNumber))]
         public void AnUnusableFieldKeepsItsNormalFieldUnderAHelpText(string field)
         {
             MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();

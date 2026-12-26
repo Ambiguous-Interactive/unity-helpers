@@ -22,7 +22,9 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
 
             Assert.AreEqual(1f, range.Min);
             Assert.AreEqual(9f, range.Max);
-            Assert.IsTrue(WMinMaxRangePropertyDrawer.HasUsableBounds(range));
+            Assert.IsTrue(
+                WMinMaxRangePropertyDrawer.TryGetBounds(range, whole: false, out _, out _)
+            );
         }
 
         [TestCase(float.NaN, 1f, TestName = "NaN.First")]
@@ -32,13 +34,20 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
         public void UnusableBoundsAreFound(float first, float second)
         {
             Assert.IsFalse(
-                WMinMaxRangePropertyDrawer.HasUsableBounds(new WMinMaxRangeAttribute(first, second))
+                WMinMaxRangePropertyDrawer.TryGetBounds(
+                    new WMinMaxRangeAttribute(first, second),
+                    whole: false,
+                    out _,
+                    out _
+                )
             );
         }
 
         [TestCase(0.5f, 10.5f, 1d, 10d, TestName = "Inward")]
         [TestCase(-2.5f, -0.5f, -2d, -1d, TestName = "Negative")]
-        [TestCase(0.2f, 0.8f, 1d, 1d, TestName = "NoWholeNumberInside")]
+        [TestCase(0.2f, 1.2f, 1d, 1d, TestName = "ExactlyOneWholeNumber")]
+        [TestCase(-0.5f, 0.5f, 0d, 0d, TestName = "OnlyZero")]
+        [TestCase(-2147483648f, -2147483648f, int.MinValue, int.MinValue)]
         [TestCase(-1e12f, 1e12f, int.MinValue, int.MaxValue, TestName = "WiderThanInt")]
         public void WholeNumberBoundsStayInsideTheRange(
             float min,
@@ -49,14 +58,41 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
         {
             WMinMaxRangeAttribute range = new(min, max);
 
-            Assert.AreEqual(
-                expectedLower,
-                WMinMaxRangePropertyDrawer.GetBound(range, whole: true, isLower: true)
+            Assert.IsTrue(
+                WMinMaxRangePropertyDrawer.TryGetBounds(
+                    range,
+                    whole: true,
+                    out double lower,
+                    out double upper
+                )
             );
-            Assert.AreEqual(
-                expectedUpper,
-                WMinMaxRangePropertyDrawer.GetBound(range, whole: true, isLower: false)
+            Assert.AreEqual(expectedLower, lower);
+            Assert.AreEqual(expectedUpper, upper);
+        }
+
+        [TestCase(0.2f, 0.8f, TestName = "NoWholeNumberInside")]
+        [TestCase(0.8f, 0.2f)]
+        [TestCase(-0.8f, -0.2f)]
+        [TestCase(-0.25f, -0.25f)]
+        [TestCase(2147483648f, 2147484672f)]
+        [TestCase(-2147484672f, -2147483904f)]
+        public void AnEmptyIntegerRangeIsStillAUsableFloatRange(float min, float max)
+        {
+            WMinMaxRangeAttribute range = new(min, max);
+            Assert.IsFalse(
+                WMinMaxRangePropertyDrawer.TryGetBounds(range, whole: true, out _, out _)
             );
+            Assert.IsTrue(double.IsNaN(WMinMaxRangePropertyDrawer.Limit(range, whole: true, 0d)));
+            Assert.IsTrue(
+                WMinMaxRangePropertyDrawer.TryGetBounds(
+                    range,
+                    whole: false,
+                    out double lower,
+                    out double upper
+                )
+            );
+            Assert.AreEqual((double)range.Min, lower);
+            Assert.AreEqual((double)range.Max, upper);
         }
 
         [Test]

@@ -13,6 +13,8 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     /// <remarks>
     /// <c>x</c> is the lower end and <c>y</c> the upper end. Only the inspector uses the bounds: values set by code or
     /// loaded from an asset stay as they are until someone edits them.
+    /// A <see cref="Vector2Int"/> needs at least one 32-bit integer between the bounds, inclusive.
+    /// Otherwise the inspector shows a warning and the normal field.
     /// </remarks>
     /// <example>
     /// <code>

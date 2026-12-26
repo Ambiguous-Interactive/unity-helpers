@@ -721,6 +721,9 @@ public class EnemySpawner : MonoBehaviour
 - In a narrow inspector the slider disappears and both numbers stay.
 - The range applies only to edits in the inspector. Values set by code are not checked.
 - Reversed bounds are swapped. On a field of another type, or with a bound that is not finite, a help text appears above the normal field.
+- For `Vector2Int`, the slider uses only whole numbers within the bounds. If none fit in a 32-bit integer,
+  as with `[WMinMaxRange(0.2f, 0.8f)]`, the inspector shows a warning and the normal field. The same
+  bounds work as written on a `Vector2`.
 
 ---
 
