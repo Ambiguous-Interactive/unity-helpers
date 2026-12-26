@@ -73,6 +73,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             yield return Value(new Circle(new Vector2(1f, -2f), 3f));
             yield return Value(new Sphere(low, 2f));
             yield return Value(new BoundingBox3D(low, high));
+            yield return Value(BoundingBox3D.Empty).SetName("FastJson.Keeps.EmptyBoundingBox3D");
+            yield return Value(new BoundingBox3D(Vector3.zero, Vector3.zero))
+                .SetName("FastJson.Keeps.FlatBoundingBox3DAtZero");
+        }
+
+        private static IEnumerable<TestCaseData> AttributeValues()
+        {
             yield return Value(
                 new AttributeModification("Health", ModificationAction.Multiplication, 1.5f)
             );
@@ -132,8 +139,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [TestCaseSource(nameof(Values))]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void ValuesKeepTheirData(Action verify)
+        {
+            verify();
+        }
+
+        [TestCaseSource(nameof(AttributeValues))]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
+        public void AttributeModificationsKeepTheirData(Action verify)
         {
             verify();
         }
@@ -151,7 +164,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void FastJsonWritesOnlyWhatALoadNeeds()
         {
             string json = Encoding.UTF8.GetString(
@@ -169,8 +181,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 new PcgRandom(default(RandomState)).InternalState,
                 Serializer.JsonDeserializeFast<PcgRandom>(empty).InternalState
             );
-            Assert.AreEqual(default(Line2D), Serializer.JsonDeserializeFast<Line2D>(empty));
             Assert.AreEqual(0f, Serializer.JsonDeserializeFast<Attribute>(empty).BaseValue);
+        }
+
+        [Test]
+        public void EmptyGeometrySavesFromOlderVersionsLoadOnlyWhenTheDefaultIsValid()
+        {
+            byte[] empty = Encoding.UTF8.GetBytes("{}");
+            Assert.AreEqual(default(Line2D), Serializer.JsonDeserializeFast<Line2D>(empty));
+            Assert.AreEqual(default(Line3D), Serializer.JsonDeserializeFast<Line3D>(empty));
+            Assert.AreEqual(default(Circle), Serializer.JsonDeserializeFast<Circle>(empty));
+            Assert.AreEqual(default(Sphere), Serializer.JsonDeserializeFast<Sphere>(empty));
+            Assert.AreEqual(
+                BoundingBox3D.Empty,
+                Serializer.JsonDeserializeFast<BoundingBox3D>(empty)
+            );
+            Assert.IsFalse(Serializer.TryJsonDeserializeFast(empty, out Parabola _));
         }
 
         [Test]

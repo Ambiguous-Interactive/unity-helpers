@@ -24,6 +24,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
     {
         private const float MinimumExclusivePadding = 1e-6f;
 
+        /// <summary>Gets the empty box, saved in JSON with both corners exactly at zero.</summary>
         public static BoundingBox3D Empty => default;
 
         public static bool operator ==(BoundingBox3D left, BoundingBox3D right)

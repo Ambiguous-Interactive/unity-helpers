@@ -340,9 +340,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 #pragma warning restore SYSLIB0020
         }
 
-        private static bool UsesDefaultMetadata(IJsonTypeInfoResolver resolver)
+        /// <summary>Whether the generated and AOT writers can rely on the standard member names and selection.</summary>
+        internal static bool UsesDefaultMetadata(IJsonTypeInfoResolver resolver)
         {
             return resolver == null
+#if UNITY_5_3_OR_NEWER
+                || ReferenceEquals(resolver, JsonConverters.GeometryJsonTypeInfoResolver.Default)
+#endif
                 || (
                     resolver.GetType() == typeof(DefaultJsonTypeInfoResolver)
                     && ((DefaultJsonTypeInfoResolver)resolver).Modifiers.Count == 0

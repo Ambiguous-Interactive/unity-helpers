@@ -503,14 +503,64 @@ int length = Serializer.JsonSerializeFast(networkMessage, ref buffer);
 
 ### Read-Only Data in Fast Mode
 
-Fast mode writes only properties that have both a getter and a setter. Random number generators,
-`RandomState`, `Attribute`, `AttributeModification` and the geometry types (`BoundingBox3D`, `Circle`,
-`Sphere`, `Line2D`, `Line3D`, `Parabola`) mark their data, so it is saved in fast mode too.
+By default, fast mode writes only properties that have both a getter and a setter. Random number
+generators, `RandomState`, `Attribute` and `AttributeModification` mark the members that fast mode
+must save.
 
-Mark your own data the same way. Put `[JsonIgnore(Condition = JsonIgnoreCondition.Never)]` on a
-read-only property and `[JsonInclude]` on a field. A custom generator that derives from
-`AbstractRandom` needs the first attribute on its `InternalState` override. `SerializableValueTuple`
-stores its values in fields, so use the normal options for it.
+With its Normal, Pretty and Fast presets, `Serializer` provides contracts for `BoundingBox3D`, `Circle`, `Sphere`,
+`Line2D`, `Line3D` and `Parabola`. Normal and Pretty keep the calculated properties. Fast saves the
+fields. A converter you add for one of these types takes precedence.
+
+With these presets, two corners at exactly zero load as `BoundingBox3D.Empty`.
+The corners decide even if the file includes `IsEmpty`. A missing corner defaults to zero, so
+setting `IgnoreReadOnlyFields` to `true` omits both corners and loses the box. For any other
+pair of corners, the constructor still adds thickness to flat axes. A box constructed at the
+origin keeps that thickness when loaded.
+
+The options from `CreateNormalJsonOptions`, `CreatePrettyJsonOptions` and `CreateFastJsonOptions`
+start with an empty resolver chain. Pass them to `Serializer` while they are still mutable to use
+the geometry contracts. You can change member names with `PropertyNamingPolicy` and add converters
+before the first call.
+
+```csharp
+using System.Text.Json;
+using WallstopStudios.UnityHelpers.Core.Serialization;
+
+JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+string text = Serializer.JsonStringify(myBox, options);
+```
+
+If you supply a custom resolver, `Serializer` uses its contracts for both the root and nested
+values, including classes that have only a parameterized constructor on IL2CPP. This includes
+resolvers added to `TypeInfoResolverChain`, combined with `JsonTypeInfoResolver.Combine` or wrapped
+with `WithAddedModifier`. Existing saves keep the names your resolver assigns. A resolver that
+allows only certain types continues to reject the others. In an IL2CPP player, supply contracts
+that can run without generating code at runtime.
+
+On System.Text.Json 8, wrap the resolver **before** adding it to the chain. Assigning a wrapper
+around the live chain back to the same options makes the chain call itself and overflow the stack.
+For example, use `options.TypeInfoResolverChain.Add(myResolver.WithAddedModifier(rename))`.
+
+Calling `System.Text.Json.JsonSerializer` directly or freezing the options first also keeps the
+metadata System.Text.Json chose. With its reflection contracts, an empty box loads with thickness
+at the origin and Unity 2021.3 IL2CPP players can still lack code for the constructors. When
+replacing every preset enum converter, customize the original factory result. A copy made with
+`new JsonSerializerOptions(options)` relies on those converters to identify the preset.
+
+If you disable `System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault`, `Serializer` still
+supports these six geometry types. For other roots, a fresh preset without metadata stays mutable
+on failure so you can supply a resolver and retry. Writes with those options still throw
+`InvalidOperationException`. With the shared defaults or a preset already using geometry metadata,
+writes without a contract throw `SerializationCorruptDataException` with an inner
+`NotSupportedException`. Reads throw `SerializationCorruptDataException` with the
+corresponding inner exception, and the
+`TryJsonDeserialize` methods still return `false`.
+
+To save a read-only member of your own type, put
+`[JsonIgnore(Condition = JsonIgnoreCondition.Never)]` on a property or `[JsonInclude]` on a field.
+A custom generator that derives from `AbstractRandom` needs the first attribute on its `InternalState`
+override. `SerializableValueTuple` stores its values in fields, so use the normal options for it.
 
 A property marked this way is written even when it is null and `DefaultIgnoreCondition` would skip
 it. The geometry types need the Unity converters. The FastPOCO options and a plain
@@ -1291,9 +1341,10 @@ Three boundaries are worth knowing:
   WallstopProto, which generates a formatter per closure for exactly this reason.
 - **In Unity 2021.3 IL2CPP players, some package types cannot be saved as JSON.** System.Text.Json
   builds the converter of a type with a constructor by reflection, and that code is missing there.
-  This affects the random generators, `Line2D`, `Line3D`, `Parabola`, `Circle`, `Sphere`,
-  `BoundingBox3D`, `Attribute` and `AttributeModification`. Saving or loading one throws. Copy the
-  values into a class of your own there, or use a Mono player or Unity 2022.3 or newer.
+  With the package presets this affects the random generators, `Attribute` and `AttributeModification`.
+  Saving or loading one throws. Copy the values into a class of your own there, or use a Mono player
+  or Unity 2022.3 or newer. For geometry, keep the
+  [preset contracts](./serialization.md#read-only-data-in-fast-mode).
 
 Registering the container's converter is necessary but not sufficient on its own. A converter that
 delegates to `JsonSerializer.Deserialize<List<T>>` makes System.Text.Json resolve that list through

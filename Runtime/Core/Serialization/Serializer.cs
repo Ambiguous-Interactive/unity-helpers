@@ -70,6 +70,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static readonly JsonNumberEnumConverter<ParticleSystemGradientMode> ParticleGradientNumbers =
             new();
         private static readonly JsonStringEnumConverter EnumNames = new();
+        private static readonly object MetadataGate = new();
+        private static readonly ConditionalWeakTable<
+            JsonSerializerOptions,
+            GeometryJsonTypeInfoResolver
+        > PresetResolvers = new();
 
         static SerializerEncoding()
         {
@@ -78,6 +83,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             PrettyJsonOptions = GetPrettyJsonOptions();
             FastJsonOptions = GetFastJsonOptions();
             FastPocoJsonOptions = GetFastPocoJsonOptions();
+            NormalJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
+            PrettyJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
+            FastJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
             /* Compile the closed curve enum converters on Unity 2021.3 IL2CPP. Keep the public
                options unchanged so a caller can still append a WrapMode converter in Fast mode. */
             NormalJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
@@ -159,6 +167,75 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             };
         }
 
+        /// <summary>Applies preset metadata only when System.Text.Json will freeze the options.</summary>
+        internal static JsonSerializerOptions ForSystemTextJson(
+            JsonSerializerOptions options,
+            Type type
+        )
+        {
+            /* The public factories have always returned an empty resolver chain. Adding a
+               fallback earlier can hide the caller's save contracts inside a composed resolver. */
+            if (options.IsReadOnly || options.TypeInfoResolver != null)
+            {
+                return options;
+            }
+
+            // Without reflection, a missing root contract leaves the caller free to add one
+            // and retry. Installing an unrelated resolver would freeze the options on failure.
+            if (
+                !JsonSerializer.IsReflectionEnabledByDefault
+                && !GeometryJsonTypeInfoResolver.SupportsWithoutReflection(type)
+            )
+            {
+                return options;
+            }
+
+            if (!PresetResolvers.TryGetValue(options, out GeometryJsonTypeInfoResolver resolver))
+            {
+                if (!HasPresetConverters(options))
+                {
+                    return options;
+                }
+
+                resolver = GeometryJsonTypeInfoResolver.Default;
+            }
+
+            // Concurrent first reads and writes share one setup. Run no user code under the lock.
+            lock (MetadataGate)
+            {
+                if (!options.IsReadOnly && options.TypeInfoResolver == null)
+                {
+                    options.TypeInfoResolver = resolver;
+                }
+            }
+
+            return options;
+        }
+
+        private static bool HasPresetConverters(JsonSerializerOptions options)
+        {
+            // Copying options preserves the identity of the package's private enum factories.
+            IList<JsonConverter> converters = options.Converters;
+            for (int index = 0; index < converters.Count; ++index)
+            {
+                JsonConverter converter = converters[index];
+                if (
+                    ReferenceEquals(converter, GradientNames)
+                    || ReferenceEquals(converter, GradientNumbers)
+                    || ReferenceEquals(converter, ColorSpaceNames)
+                    || ReferenceEquals(converter, ColorSpaceNumbers)
+                    || ReferenceEquals(converter, ParticleGradientNames)
+                    || ReferenceEquals(converter, ParticleGradientNumbers)
+                    || ReferenceEquals(converter, EnumNames)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Registers every converter this package ships, in the order the shipped options have
         /// always registered them.
@@ -179,6 +256,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// </param>
         private static void AddPackageConverters(JsonSerializerOptions options, bool stringEnums)
         {
+            // The caller can replace every enum converter without opting out of geometry.
+            PresetResolvers.Add(options, GeometryJsonTypeInfoResolver.Default);
             IList<JsonConverter> converters = options.Converters;
             converters.Add(WGuidConverter.Instance);
             converters.Add(RangeConverterFactory.Instance);
@@ -2171,7 +2250,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     return generated;
                 }
 
-                return (T)JsonSerializer.Deserialize(data, resolvedType, resolvedOptions);
+                return (T)
+                    JsonSerializer.Deserialize(
+                        data,
+                        resolvedType,
+                        SerializerEncoding.ForSystemTextJson(resolvedOptions, resolvedType)
+                    );
             }
             catch (SerializationFailureException)
             {
@@ -2919,7 +3003,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     return generated;
                 }
 
-                return (T)JsonSerializer.Deserialize(span, resolvedType, resolvedOptions);
+                return (T)
+                    JsonSerializer.Deserialize(
+                        span,
+                        resolvedType,
+                        SerializerEncoding.ForSystemTextJson(resolvedOptions, resolvedType)
+                    );
             }
             catch (SerializationFailureException)
             {
@@ -3428,6 +3517,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return false;
             }
 
+            // A custom contract can rename, exclude or reject the root as well as its children.
+            if (options != null && !WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver))
+            {
+                return false;
+            }
+
             // Explicit converters own the output contract and bypass metadata serialization.
             if (type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
             {
@@ -3470,7 +3565,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
-                JsonSerializer.Serialize(writer, value, effectiveType, options);
+                JsonSerializer.Serialize(
+                    writer,
+                    value,
+                    effectiveType,
+                    SerializerEncoding.ForSystemTextJson(options, effectiveType)
+                );
                 return;
             }
 
@@ -3897,7 +3997,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             {
                 return WJsonCodecs.TryGetCodec(type, options, out _)
                     ? "null"
-                    : JsonSerializer.Serialize(value, type ?? typeof(object), options);
+                    : JsonSerializer.Serialize(
+                        value,
+                        type ?? typeof(object),
+                        SerializerEncoding.ForSystemTextJson(options, type ?? typeof(object))
+                    );
             }
 
             Type effectiveType = EffectiveWriteType(value, type, options);
@@ -3908,7 +4012,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
-                return JsonSerializer.Serialize(value, effectiveType, options);
+                return JsonSerializer.Serialize(
+                    value,
+                    effectiveType,
+                    SerializerEncoding.ForSystemTextJson(options, effectiveType)
+                );
             }
 
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
