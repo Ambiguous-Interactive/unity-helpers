@@ -95,9 +95,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         public static bool TryInstantiateIn<T>(this Scene scene, T original, out T clone)
             where T : Object
         {
-            clone = scene.InstantiateIn(original);
-            if (clone != null)
+            T instance = scene.InstantiateIn(original);
+            if (instance != null)
             {
+                clone = instance;
                 return true;
             }
 
