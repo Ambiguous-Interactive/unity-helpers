@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     using Microsoft.CodeAnalysis.CSharp.Syntax;
     using Microsoft.CodeAnalysis.Text;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Core.Helper;
 
     /// <summary>
     /// Detects changes to package JSON entry points, declarations and option profiles.
@@ -423,7 +424,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                     )
                 )
                 {
-                    string relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+                    string relative = Path.GetRelativePath(root, path).SanitizePath();
                     string signals = Inventory(
                         File.ReadAllText(path),
                         IndirectModels.Contains(relative)
