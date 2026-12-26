@@ -80,6 +80,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     {
         public static SplitMix64 Instance => ThreadLocalRandom<SplitMix64>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState => BuildState(_state);
 
         [DataMember(IsRequired = true)]

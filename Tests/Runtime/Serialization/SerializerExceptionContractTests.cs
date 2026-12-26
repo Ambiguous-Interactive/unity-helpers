@@ -35,6 +35,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
         }
 
+        private static IEnumerable<TestCaseData> UnserializableCases()
+        {
+            NotSerializable value = new();
+#pragma warning disable CS0618
+            yield return new TestCaseData(value, SerializationType.SystemBinary);
+#pragma warning restore CS0618
+            yield return new TestCaseData(value, SerializationType.Protobuf);
+            yield return new TestCaseData(new Failing(), SerializationType.Json);
+        }
+
         private static void AssertOnlySerializationFailure(TestDelegate action)
         {
             try
@@ -243,6 +253,44 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
+        [TestCaseSource(nameof(UnserializableCases))]
+        public void SerializeWrapsEveryFormatFailure(
+            object value,
+            SerializationType serializationType
+        )
+        {
+            byte[] buffer = null;
+            SerializationFailureException direct = Assert.Throws<SerializationCorruptDataException>(
+                () =>
+                    Serializer.Serialize(value, serializationType)
+            );
+            SerializationFailureException buffered =
+                Assert.Throws<SerializationCorruptDataException>(() =>
+                    Serializer.Serialize(value, serializationType, ref buffer)
+                );
+
+            foreach (SerializationFailureException failure in new[] { direct, buffered })
+            {
+                Assert.IsTrue(failure.InnerException != null);
+                Assert.AreEqual(SerializationOperation.Serialize, failure.Operation);
+                Assert.AreEqual(SerializationStage.Encode, failure.Stage);
+            }
+        }
+
+        [Test]
+        public void SerializeNullAsBinaryThrowsSerializationInputException()
+        {
+            byte[] buffer = null;
+#pragma warning disable CS0618
+            Assert.Throws<SerializationInputException>(() =>
+                Serializer.Serialize<string>(null, SerializationType.SystemBinary)
+            );
+            Assert.Throws<SerializationInputException>(() =>
+                Serializer.Serialize<string>(null, SerializationType.SystemBinary, ref buffer)
+            );
+#pragma warning restore CS0618
+        }
+
         [Test]
         public void SerializeWithBufferUnknownSerializationTypeThrowsConfiguration()
         {
@@ -365,6 +413,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
             [ProtoMember(2)]
             public string Name { get; set; }
+        }
+
+        private sealed class NotSerializable
+        {
+            public int Value { get; set; } = 1;
+        }
+
+        private sealed class Failing
+        {
+            public int Value => throw new InvalidOperationException("A property refused.");
         }
 
         private interface IUnregistered { }

@@ -128,6 +128,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     {
         public static PcgRandom Instance => ThreadLocalRandom<PcgRandom>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState => BuildState(_state, _increment);
 
         [DataMember(IsRequired = true)]

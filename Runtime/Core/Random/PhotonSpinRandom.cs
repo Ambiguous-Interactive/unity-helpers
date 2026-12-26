@@ -86,6 +86,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public static PhotonSpinRandom Instance => ThreadLocalRandom<PhotonSpinRandom>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState
         {
             get

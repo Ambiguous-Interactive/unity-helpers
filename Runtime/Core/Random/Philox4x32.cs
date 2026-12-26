@@ -94,6 +94,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         /// Captures the next word index in <see cref="RandomState.State1"/>, the stream in
         /// <see cref="RandomState.State2"/> and the key as eight little-endian payload bytes.
         /// </summary>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState
         {
             get

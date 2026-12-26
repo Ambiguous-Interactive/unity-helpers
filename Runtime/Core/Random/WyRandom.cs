@@ -80,6 +80,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public static WyRandom Instance => ThreadLocalRandom<WyRandom>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState => BuildState(_state);
 
         [DataMember(IsRequired = true)]

@@ -16,6 +16,7 @@ NOT_OURS = {
     "ObsoleteAttribute": "System.ObsoleteAttribute",
     "JsonConverterAttribute": "System.Text.Json.Serialization.JsonConverterAttribute",
     "JsonIgnoreAttribute": "System.Text.Json.Serialization.JsonIgnoreAttribute",
+    "JsonIncludeAttribute": "System.Text.Json.Serialization.JsonIncludeAttribute",
     "JsonPropertyNameAttribute": "System.Text.Json.Serialization.JsonPropertyNameAttribute",
     "SerializeField": "UnityEngine.SerializeField",
 }

@@ -29,12 +29,15 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     public readonly partial struct RandomState : IEquatable<RandomState>
     {
         [JsonInclude]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public ulong State1 => _state1;
 
         [JsonInclude]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public ulong State2 => _state2;
 
         [JsonInclude]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public double? Gaussian
         {
             get
@@ -52,19 +55,24 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         public IReadOnlyList<byte> PayloadBytes => _payload;
 
         [JsonInclude]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         [JsonPropertyName("Payload")]
         public IReadOnlyList<byte> Payload => _payload;
 
         [JsonInclude]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public uint BitBuffer => _bitBuffer;
 
         [JsonInclude]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public int BitCount => _bitCount;
 
         [JsonInclude]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public uint ByteBuffer => _byteBuffer;
 
         [JsonInclude]
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public int ByteCount => _byteCount;
 
         // Keep the XML bits exact without changing the protobuf double or the readonly snapshot.

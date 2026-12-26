@@ -80,6 +80,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         public static BlastCircuitRandom Instance => ThreadLocalRandom<BlastCircuitRandom>.Instance;
 
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public override RandomState InternalState
         {
             get

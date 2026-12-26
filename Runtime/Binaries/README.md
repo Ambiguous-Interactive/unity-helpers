@@ -1,36 +1,36 @@
 # Bundled .NET assemblies
 
 The BCL and Immutable DLLs are the exact `lib/netstandard2.0` assets from official
-NuGet 10.0.15 packages, source commit `8e0f8ed2312954727f8919d7d1c2f78b483b4ee7`.
+NuGet 10.0.16 packages, source commit `70751fcf866e05a69b085a8d9e233b5da81aef80`.
 Unsafe remains at 6.1.2. Existing plugin importers and GUIDs are preserved.
 The four BCL XML files retain the official package content with byte order marks and trailing whitespace removed.
 
 | DLL                                        | Package version | DLL SHA256                                                         |
 | ------------------------------------------ | --------------- | ------------------------------------------------------------------ |
-| Microsoft.Bcl.AsyncInterfaces.dll          | 10.0.15         | `dab404508025e77915c96c38f08bb8a30225e9680019f0b1048c83cac08aa5c9` |
-| System.IO.Pipelines.dll                    | 10.0.15         | `f5f6772582f4333dc610fa8124c91a74a0f04bcb27080135eb392a26939ff31d` |
-| System.Text.Encodings.Web.dll              | 10.0.15         | `8167744732c3b869f6f89db31e3f32f5bb1ca7e6e1b2d398ee3c80a34a024dbf` |
-| System.Text.Json.dll                       | 10.0.15         | `03f0c580fd89f146edb2b5f871d3c88d3b583464364b1813ac04f58856989daa` |
-| System.Collections.Immutable.dll           | 10.0.15         | `df380cef22673d80fea1ad89f3d029ed9de824cdf9a719875e4dd3d4c67456c7` |
+| Microsoft.Bcl.AsyncInterfaces.dll          | 10.0.16         | `ce11a59c2e4c676a9b081ecb4a214a4ae3f336777f2dfc42752b47aa3f620e58` |
+| System.IO.Pipelines.dll                    | 10.0.16         | `103598b3f0fc92a78ae6cf7a876ff9ce00b787222d2312f4c25ad1324796736c` |
+| System.Text.Encodings.Web.dll              | 10.0.16         | `91d9cafceded3c65d998819105a6b46ca6696ad665cfa54ce7db901950687568` |
+| System.Text.Json.dll                       | 10.0.16         | `0d3a72bdda8b205b8d304607f893f610ee38e283930a05139ed2c3d5a799407b` |
+| System.Collections.Immutable.dll           | 10.0.16         | `e4eff22995a6adae689b4a53303290634a6c7113b9437f4a20a4858af397f292` |
 | System.Runtime.CompilerServices.Unsafe.dll | 6.1.2           | `fd67abc4c4af10affbcd42fd68a2a7bc361b26714afe6965d4d0d139459d8297` |
 
 ## Package provenance
 
 | NuGet package                                                                                                               | Package SHA256                                                     |
 | --------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
-| [microsoft.bcl.asyncinterfaces 10.0.15](https://www.nuget.org/packages/microsoft.bcl.asyncinterfaces/10.0.15)               | `9145155abd79d138c5da8430f902c79173f9a896a154a385f9860b86574ed119` |
-| [system.io.pipelines 10.0.15](https://www.nuget.org/packages/system.io.pipelines/10.0.15)                                   | `57018a1a267bc89091df9bf50e634c124f8f41b217aa23afe67617d512ff1836` |
-| [system.text.encodings.web 10.0.15](https://www.nuget.org/packages/system.text.encodings.web/10.0.15)                       | `536a03c14089c17e0c52dd3e9b67c7cf93d0c5f73b25300da4a423c8f9b7fb89` |
-| [system.text.json 10.0.15](https://www.nuget.org/packages/system.text.json/10.0.15)                                         | `6ff09d6665841718ed13d69074f6cc4470b54d4951731dceb4091f2518ef8890` |
-| [system.collections.immutable 10.0.15](https://www.nuget.org/packages/system.collections.immutable/10.0.15)                 | `d5b088d590bb94d54d60629c149894c082878e3e0043a3bfedc48b3ccf2a5d76` |
+| [microsoft.bcl.asyncinterfaces 10.0.16](https://www.nuget.org/packages/microsoft.bcl.asyncinterfaces/10.0.16)               | `bde6e975da89d97dbaa3d049219b63c2f64c5625ab91fb20f3dfaf9bcff75ff8` |
+| [system.io.pipelines 10.0.16](https://www.nuget.org/packages/system.io.pipelines/10.0.16)                                   | `8dde2b09afda3d8f30f1dd5057109e9137f2cf575639d9c968ee3391a78237b3` |
+| [system.text.encodings.web 10.0.16](https://www.nuget.org/packages/system.text.encodings.web/10.0.16)                       | `fe42ab593dd56a97ccca21b9d9cf7d372387ffcab1eb790222d83ca95f62a553` |
+| [system.text.json 10.0.16](https://www.nuget.org/packages/system.text.json/10.0.16)                                         | `017dfc648fb2acd4d3d0e9e650a43725fdbedf2cd3cef9ce07da4246a9eee5ed` |
+| [system.collections.immutable 10.0.16](https://www.nuget.org/packages/system.collections.immutable/10.0.16)                 | `5c03b74fd1abbb3c7b2e053718225bb83d887823808dc8c6a7800a3d43675410` |
 | [system.runtime.compilerservices.unsafe 6.1.2](https://www.nuget.org/packages/system.runtime.compilerservices.unsafe/6.1.2) | `5f6a7f53af3465f92beb6da873ebe0e496206c313313b98badee4355a6b25937` |
 
 Download packages from NuGet's v3 flat container, verify their package hashes, then
 extract only the named .NET Standard 2.0 members. Keep the matching XML files and
 preserve existing importers. Do not copy another Unsafe DLL into this directory.
 
-For System.Text.Json 10.0.15, the .NET Standard dependency group names companion
-BCL 10.0.15, Buffers 4.6.1, Memory 4.6.3, Unsafe 6.1.2 and Tasks.Extensions 4.6.3.
+For System.Text.Json 10.0.16, the .NET Standard dependency group names companion
+BCL 10.0.16, Buffers 4.6.1, Memory 4.6.3, Unsafe 6.1.2 and Tasks.Extensions 4.6.3.
 Unity supplies the framework assemblies; a NuGet version alone does not establish
 the actual loaded framework identity. Check the binder and supported editor/player
 profiles when refreshing these assets. See the

@@ -62,6 +62,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             ["SerializableValueTuple`3"] = typeof(ValueTripleShape<,,>),
             ["DisjointSet"] = typeof(DisjointShape),
             ["BitSet"] = typeof(BitShape),
+            ["ReleasedCyclicBufferProtoWrapper`1"] = typeof(ReleasedBufferShape<>),
+            ["ReleasedSparseSetProtoWrapper"] = typeof(ReleasedSparseShape),
             ["AttributeModification"] = typeof(ModificationShape),
             ["PeriodicEffectDefinition"] = typeof(PeriodicShape),
             ["Cache`1"] = typeof(CacheHolderShape.CacheShape<>),
@@ -313,6 +315,43 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             AssertInterops(new BitShape(Array.Empty<ulong>(), 0), "empty");
             AssertInterops(new BitShape(new ulong[] { 5, 9 }, 128), "populated");
             AssertInterops(new BitShape(new[] { ulong.MaxValue }, 64), "saturated");
+        }
+
+        [Test]
+        public void CollectionLayoutsFromBeforeVersionThreeFourInteroperateInBothDirections()
+        {
+            AssertInterops(new ReleasedBufferShape<int> { Capacity = 4 }, "empty buffer");
+            AssertInterops(
+                new ReleasedBufferShape<int>
+                {
+                    Capacity = 3,
+                    Count = 3,
+                    Items = new[] { 3, 0, -5 },
+                },
+                "numbers"
+            );
+            AssertInterops(
+                new ReleasedBufferShape<string>
+                {
+                    Capacity = 3,
+                    Count = 2,
+                    Items = new[] { string.Empty, "c" },
+                },
+                "texts"
+            );
+            AssertInterops(
+                new ReleasedSparseShape { Sparse = new int[3], Dense = new int[3] },
+                "empty set"
+            );
+            AssertInterops(
+                new ReleasedSparseShape
+                {
+                    Sparse = new[] { 1, 0, 0 },
+                    Dense = new[] { 2, 0, 2 },
+                    Count = 2,
+                },
+                "partly full set"
+            );
         }
 
         [Test]

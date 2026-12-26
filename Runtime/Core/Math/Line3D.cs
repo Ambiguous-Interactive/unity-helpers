@@ -78,6 +78,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
         [ProtoMember(1)]
 #endif
         [WProtoMember(1)]
+        [JsonInclude]
         public readonly Vector3 from;
 
         /// <summary>
@@ -88,6 +89,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
         [ProtoMember(2)]
 #endif
         [WProtoMember(2)]
+        [JsonInclude]
         public readonly Vector3 to;
 
         /// <summary>

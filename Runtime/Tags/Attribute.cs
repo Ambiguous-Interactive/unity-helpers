@@ -52,6 +52,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// This value is cached and recalculated only when modifications change.
         /// </summary>
         /// <value>The current value after applying all modifications to the base value.</value>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public float CurrentValue
         {
             get
@@ -71,6 +72,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// Gets the base value of the attribute before any modifications are applied.
         /// </summary>
         /// <value>The unmodified base value.</value>
+        [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
         public float BaseValue => _baseValue;
 
         [SerializeField]

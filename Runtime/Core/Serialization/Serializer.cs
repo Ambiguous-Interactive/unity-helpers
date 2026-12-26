@@ -765,31 +765,47 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// </example>
         public static byte[] Serialize<T>(T instance, SerializationType serializationType)
         {
-            switch (serializationType)
+            try
             {
+                switch (serializationType)
+                {
 #pragma warning disable CS0618
-                case SerializationType.SystemBinary:
+                    case SerializationType.SystemBinary:
 #pragma warning restore CS0618
-                {
-                    return BinarySerialize(instance);
+                    {
+                        if (instance == null)
+                        {
+                            SerializationFailureException.ThrowNullInput<T>(
+                                SerializationFormat.Binary,
+                                SerializationOperation.Serialize
+                            );
+                        }
+
+                        return BinarySerialize(instance);
+                    }
+                    case SerializationType.Protobuf:
+                    {
+                        return ProtoSerialize(instance);
+                    }
+                    case SerializationType.Json:
+                    {
+                        return JsonSerialize(instance);
+                    }
+                    default:
+                    {
+                        SerializationFailureException.ThrowConfiguration<T>(
+                            SerializationFormat.Dispatcher,
+                            SerializationOperation.Serialize,
+                            $"Unknown SerializationType '{(int)serializationType}'."
+                        );
+                        return default;
+                    }
                 }
-                case SerializationType.Protobuf:
-                {
-                    return ProtoSerialize(instance);
-                }
-                case SerializationType.Json:
-                {
-                    return JsonSerialize(instance);
-                }
-                default:
-                {
-                    SerializationFailureException.ThrowConfiguration<T>(
-                        SerializationFormat.Dispatcher,
-                        SerializationOperation.Serialize,
-                        $"Unknown SerializationType '{(int)serializationType}'."
-                    );
-                    return default;
-                }
+            }
+            catch (Exception exception) when (exception is not SerializationFailureException)
+            {
+                ThrowSerializeFailure<T>(serializationType, exception);
+                return default;
             }
         }
 
@@ -807,31 +823,47 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             ref byte[] buffer
         )
         {
-            switch (serializationType)
+            try
             {
+                switch (serializationType)
+                {
 #pragma warning disable CS0618
-                case SerializationType.SystemBinary:
+                    case SerializationType.SystemBinary:
 #pragma warning restore CS0618
-                {
-                    return BinarySerialize(instance, ref buffer);
+                    {
+                        if (instance == null)
+                        {
+                            SerializationFailureException.ThrowNullInput<T>(
+                                SerializationFormat.Binary,
+                                SerializationOperation.Serialize
+                            );
+                        }
+
+                        return BinarySerialize(instance, ref buffer);
+                    }
+                    case SerializationType.Protobuf:
+                    {
+                        return ProtoSerialize(instance, ref buffer);
+                    }
+                    case SerializationType.Json:
+                    {
+                        return JsonSerialize(instance, ref buffer);
+                    }
+                    default:
+                    {
+                        SerializationFailureException.ThrowConfiguration<T>(
+                            SerializationFormat.Dispatcher,
+                            SerializationOperation.Serialize,
+                            $"Unknown SerializationType '{(int)serializationType}'."
+                        );
+                        return 0;
+                    }
                 }
-                case SerializationType.Protobuf:
-                {
-                    return ProtoSerialize(instance, ref buffer);
-                }
-                case SerializationType.Json:
-                {
-                    return JsonSerialize(instance, ref buffer);
-                }
-                default:
-                {
-                    SerializationFailureException.ThrowConfiguration<T>(
-                        SerializationFormat.Dispatcher,
-                        SerializationOperation.Serialize,
-                        $"Unknown SerializationType '{(int)serializationType}'."
-                    );
-                    return 0;
-                }
+            }
+            catch (Exception exception) when (exception is not SerializationFailureException)
+            {
+                ThrowSerializeFailure<T>(serializationType, exception);
+                return 0;
             }
         }
 
@@ -1355,6 +1387,24 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         internal static CyclicBuffer<T> DeserializeCyclicBufferWrapper<T>(byte[] data)
         {
             using MemoryStream ms = new(data, writable: false);
+            if (ReleasedCollectionLayout.IsCyclicBuffer(data))
+            {
+                ReleasedCyclicBufferProtoWrapper<T> released =
+                    (ReleasedCyclicBufferProtoWrapper<T>)
+                        ProtoBuf.Serializer.NonGeneric.Deserialize(
+                            typeof(ReleasedCyclicBufferProtoWrapper<T>),
+                            ms
+                        );
+                if (!released.TryRestore(out CyclicBuffer<T> restored))
+                {
+                    throw new InvalidOperationException(
+                        "CyclicBuffer payload from before 3.4.0 is incomplete."
+                    );
+                }
+
+                return restored;
+            }
+
             CyclicBufferProtoWrapper<T> wrapper =
                 (CyclicBufferProtoWrapper<T>)
                     ProtoBuf.Serializer.NonGeneric.Deserialize(
@@ -1383,6 +1433,23 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         internal static SparseSet DeserializeSparseSetWrapper(byte[] data)
         {
             using MemoryStream ms = new(data, writable: false);
+            if (ReleasedCollectionLayout.IsSparseSet(data))
+            {
+                ReleasedSparseSetProtoWrapper released = (ReleasedSparseSetProtoWrapper)
+                    ProtoBuf.Serializer.NonGeneric.Deserialize(
+                        typeof(ReleasedSparseSetProtoWrapper),
+                        ms
+                    );
+                if (!released.TryRestore(out SparseSet restored))
+                {
+                    throw new InvalidOperationException(
+                        "SparseSet payload from before 3.4.0 is incomplete or invalid."
+                    );
+                }
+
+                return restored;
+            }
+
             SparseSetProtoWrapper wrapper = (SparseSetProtoWrapper)
                 ProtoBuf.Serializer.NonGeneric.Deserialize(typeof(SparseSetProtoWrapper), ms);
 
@@ -2374,7 +2441,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     SerializationOperation.Deserialize
                 );
             }
-            if (data.Length == 0)
+
+            ReadOnlySpan<byte> span = SkipByteOrderMark(data);
+            if (span.IsEmpty)
             {
                 SerializationFailureException.ThrowEmptyInput<T>(
                     SerializationFormat.JsonFast,
@@ -2384,7 +2453,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                ReadOnlySpan<byte> span = new(data);
                 return JsonSerializer.Deserialize<T>(span, SerializerEncoding.FastJsonOptions);
             }
             catch (SerializationFailureException)
@@ -2779,7 +2847,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     SerializationOperation.Deserialize
                 );
             }
-            if (length == 0)
+            ReadOnlySpan<byte> span = SkipByteOrderMark(new ReadOnlySpan<byte>(data, 0, length));
+            if (span.IsEmpty)
             {
                 SerializationFailureException.ThrowEmptyInput<T>(
                     SerializationFormat.Json,
@@ -2789,7 +2858,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                ReadOnlySpan<byte> span = new(data, 0, length);
                 JsonSerializerOptions resolvedOptions = options
                     ?? SerializerEncoding.NormalJsonOptions;
                 if (limits != null)
@@ -2899,6 +2967,35 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             writer = CreateJsonWriter(indented, encoder);
             return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
+        }
+
+        private static void ThrowSerializeFailure<T>(
+            SerializationType serializationType,
+            Exception exception
+        )
+        {
+            SerializationFailureException.ThrowCorrupt<T>(
+                serializationType switch
+                {
+                    SerializationType.Protobuf => SerializationFormat.Protobuf,
+                    SerializationType.Json => SerializationFormat.Json,
+                    _ => SerializationFormat.Binary,
+                },
+                SerializationOperation.Serialize,
+                -1,
+                SerializationStage.Encode,
+                exception
+            );
+        }
+
+        /// <summary>
+        /// Skips the byte order mark that some editors write at the start of a UTF-8 file.
+        /// </summary>
+        private static ReadOnlySpan<byte> SkipByteOrderMark(ReadOnlySpan<byte> utf8)
+        {
+            return 3 <= utf8.Length && utf8[0] == 0xEF && utf8[1] == 0xBB && utf8[2] == 0xBF
+                ? utf8.Slice(3)
+                : utf8;
         }
 
 #if WALLSTOP_PROTO || WALLSTOP_PROTO_ONLY
@@ -3309,7 +3406,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                         continue;
                     }
 
-                    if (options != null && options.IgnoreReadOnlyProperties && !property.CanWrite)
+                    if (
+                        options is { IgnoreReadOnlyProperties: true }
+                        && !property.CanWrite
+                        && !IsReflectionLightMemberAlwaysWritten(property)
+                    )
                     {
                         continue;
                     }
@@ -3352,50 +3453,50 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     );
                 }
 
-                // STJ only walks fields when IncludeFields is set; the default Normal/Pretty options do.
-                if (options is { IncludeFields: true })
+                // STJ writes a field when IncludeFields is set or the field has [JsonInclude].
+                bool includeFields = options is { IncludeFields: true };
+                FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
+                foreach (FieldInfo field in fields)
                 {
-                    FieldInfo[] fields = type.GetFields(
-                        BindingFlags.Public | BindingFlags.Instance
-                    );
-                    foreach (FieldInfo field in fields)
+                    if (!includeFields && !field.IsDefined(typeof(JsonIncludeAttribute), false))
                     {
-                        if (options.IgnoreReadOnlyFields && field.IsInitOnly)
-                        {
-                            continue;
-                        }
-
-                        if (!TryGetReflectionLightMemberName(field, out string fieldName))
-                        {
-                            continue;
-                        }
-
-                        object fieldValue;
-                        try
-                        {
-                            fieldValue = field.GetValue(value);
-                        }
-                        catch
-                        {
-                            continue;
-                        }
-
-                        if (
-                            ShouldSkipReflectionLightMember(
-                                field,
-                                fieldValue,
-                                field.FieldType,
-                                options
-                            )
-                        )
-                        {
-                            continue;
-                        }
-
-                        string name = ApplyNamingPolicy(fieldName, options);
-                        writer.WritePropertyName(name);
-                        WriteValueAotSafe(writer, fieldValue, field.FieldType, options, visited);
+                        continue;
                     }
+
+                    if (
+                        options is { IgnoreReadOnlyFields: true }
+                        && field.IsInitOnly
+                        && !IsReflectionLightMemberAlwaysWritten(field)
+                    )
+                    {
+                        continue;
+                    }
+
+                    if (!TryGetReflectionLightMemberName(field, out string fieldName))
+                    {
+                        continue;
+                    }
+
+                    object fieldValue;
+                    try
+                    {
+                        fieldValue = field.GetValue(value);
+                    }
+                    catch
+                    {
+                        continue;
+                    }
+
+                    if (
+                        ShouldSkipReflectionLightMember(field, fieldValue, field.FieldType, options)
+                    )
+                    {
+                        continue;
+                    }
+
+                    string name = ApplyNamingPolicy(fieldName, options);
+                    writer.WritePropertyName(name);
+                    WriteValueAotSafe(writer, fieldValue, field.FieldType, options, visited);
                 }
 
                 writer.WriteEndObject();
@@ -3407,6 +3508,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     visited.Remove(value);
                 }
             }
+        }
+
+        // STJ writes a read-only member with this annotation in every mode.
+        private static bool IsReflectionLightMemberAlwaysWritten(MemberInfo member)
+        {
+            return member.GetCustomAttribute<JsonIgnoreAttribute>()
+                is { Condition: JsonIgnoreCondition.Never };
         }
 
         private static bool TryGetReflectionLightMemberName(
@@ -3456,7 +3564,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
             catch { }
 
-            if (ignore != null && ignore.Condition != JsonIgnoreCondition.Never)
+            if (ignore != null)
             {
                 // [JsonIgnore(Condition = Always)] is already filtered out before the value is read.
                 condition = ignore.Condition;

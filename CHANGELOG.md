@@ -61,6 +61,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix Fit Texture Size, Sprite Pivot Adjuster, Sprite Settings Applier and Texture Settings Applier reporting success for a read-only or locked `.meta` file. It is now an error ([guide](./docs/features/editor-tools/editor-tools-guide.md), [#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 - Fix the Sprite Sheet Extractor preview leaving **Read/Write** on for sheets in `AlphaDetection` mode or with an automatic grid. Most PNG and JPEG sheets are now previewed without a reimport ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-sheet-extractor), [#821](https://github.com/Ambiguous-Interactive/unity-helpers/issues/821)).
 - Fix **Save Active Clip** in the Sprite Animation Editor deleting frames whose sprite is empty or missing, and undoing changes made after the clip was loaded. Such a clip is now left as it is, with an error ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-animation-editor-animation-viewer-window), [#1679](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1679)).
+- Fix `SerializableHashSet` and `SerializableSortedSet` losing members in a save after `ExceptWith`, `IntersectWith` or `SymmetricExceptWith` was followed by `Add` ([#1683](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1683)).
+- Fix serializable sets and dictionaries saving the old item or key after you replaced it with an equal one that holds other data or other letter case ([guide](./docs/features/serialization/serialization-types.md#what-a-save-contains), [#1683](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1683)).
+- Fix protobuf saves of `CyclicBuffer<T>` and `SparseSet` from versions before 3.4.0 loading with wrong items or capacity, or failing to load ([guide](./docs/features/serialization/serialization.md#collection-saves-from-before-340), [#1684](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1684)).
+- Fix `JsonSerializeFast` saving random number generators and `RandomState` as `{}`, which lost their sequence on load ([guide](./docs/features/serialization/serialization.md#read-only-data-in-fast-mode), [#1685](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1685)).
+- Fix `JsonSerializeFast` dropping the data of `BoundingBox3D`, `Circle`, `Sphere`, `Line2D`, `Line3D`, `Parabola`, `Attribute` and `AttributeModification`; options without Unity converters now throw for `Circle` and `Sphere` instead of writing `{}` ([guide](./docs/features/serialization/serialization.md#read-only-data-in-fast-mode), [#1685](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1685)).
+- Fix `JsonSerializeFast` in IL2CPP players leaving out members marked `[JsonInclude]` or `[JsonIgnore(Condition = JsonIgnoreCondition.Never)]` when their class has no parameterless constructor ([#1685](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1685)).
+- Fix `SerializableDictionary` throwing on the next save after a file with a null key was loaded and changed ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix `SerializableDictionary` and `SerializableHashSet` slowing down and keeping memory when many unsaved entries are removed ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix JSON readers rejecting UTF-8 files that start with a byte order mark, which some text editors add ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix `BinarySerialize` throwing for `Deque<T>` and `CyclicBuffer<T>` ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix `Serializer.Serialize` throwing raw framework exceptions instead of `SerializationFailureException` ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
+- Fix `Deque<T>.TrimExcess` keeping all its memory when the deque holds 16 or more items ([#1686](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1686)).
 
 ### Changed
 
@@ -77,6 +89,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove temporary snapshot arrays from `IRandom.Copy()` for nine managed generators and keep `Sfc64Random` copies in sync when the counter wraps. Custom generators can call the protected `AbstractRandom` copy constructor to retain pending draws ([#1622](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1622)).
 - Verify Odin migration backups before editing assets and refuse occupied backup names. Recover interrupted backup transactions for up to 31 assets on supported local storage ([guide](./docs/guides/odin-migration-guide.md#backup-publication-and-recovery), [#1608](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1608), [#1617](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1617)).
 - Return Windows replacement contention after one `DurableFile` attempt. Editor settings defer one save without blocking the editor ([#1142](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1142), [#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
+
+### Security
+
+- Update the bundled `System.Text.Json` and its companion libraries to 10.0.16, which stops hostile JSON from exhausting memory or processor time (CVE-2026-136570, CVE-2026-128145). Unity 2021.3 to 6000.4 use these files; newer versions use the editor's own copy ([#1704](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1704)).
 
 ## [3.8.0] - 2026-12-19
 

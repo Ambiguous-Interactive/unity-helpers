@@ -126,7 +126,7 @@ unconditionally.
 `System.Runtime.CompilerServices.Unsafe` is used across the runtime (`EnumExtensions`,
 `ReflectionHelpers`, `Objects`, `AbstractRandom`, `RuntimeSingleton`). The package already
 contains an overridable Unsafe **6.1.2** assembly under `Runtime/Protobuf-Net/`, alongside
-Immutable **10.0.15**. The Unsafe importer disables the Editor platform; the Immutable importer
+Immutable **10.0.16**. The Unsafe importer disables the Editor platform; the Immutable importer
 enables it. Check the actual winning assembly path and references in the consuming editor.
 Importer settings alone do not identify an assembly already loaded into a running domain.
 
@@ -140,13 +140,13 @@ and the relevant plugin/asmdef settings. Do not include credentials or unrelated
 
 ## Bundled dependency versions
 
-The four BCL assemblies under `Runtime/Binaries/` use official NuGet **10.0.15**
+The four BCL assemblies under `Runtime/Binaries/` use official NuGet **10.0.16**
 .NET Standard 2.0 assets. DLL/XML provenance is recorded in the
 [bundled BCL inventory](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Runtime/Binaries/README.md).
 The Unity-version constraints and importer GUIDs remain fixed.
 Newer Unity versions continue to use their own JSON, encodings and async-interface assemblies.
 
-Protobuf-net **3.4.40** uses the package's AOT patch, Immutable **10.0.15** and
+Protobuf-net **3.4.40** uses the package's AOT patch, Immutable **10.0.16** and
 Unsafe **6.1.2**. These versions identify the bundled files; they do not override Unity's assembly
 selection. On newer editors the selected JSON-related assemblies can come from Unity instead.
 
