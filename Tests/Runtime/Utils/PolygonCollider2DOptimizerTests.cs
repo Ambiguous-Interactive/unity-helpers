@@ -193,6 +193,39 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
+        public void MovedPathKeepsItsDetailWhenAnotherPathIsAdded()
+        {
+            PolygonCollider2D collider = CreateCollider(out PolygonCollider2DOptimizer optimizer);
+            Vector2[] triangle = { new(0, 0), new(5, 0), new(5, 5) };
+            Vector2[] other = { new(10, 0), new(11, 0.01f), new(12, 0), new(12, 2) };
+            collider.pathCount = 2;
+            collider.SetPath(0, other);
+            collider.SetPath(1, DetailedSquare);
+            Refresh(optimizer, 0.1);
+
+            collider.SetPath(0, Square);
+            collider.SetPath(1, triangle);
+            Refresh(optimizer, 0);
+            AssertPath(collider, 0, DetailedSquare);
+            AssertPath(collider, 1, triangle);
+        }
+
+        [Test]
+        public void EditThatDrawsTheResultOfAnotherPathIsKept()
+        {
+            PolygonCollider2D collider = CreateCollider(out PolygonCollider2DOptimizer optimizer);
+            collider.pathCount = 2;
+            collider.SetPath(0, new Vector2[] { new(0, 0), new(5, 0), new(5, 5) });
+            collider.SetPath(1, DetailedSquare);
+            Refresh(optimizer, 0.1);
+
+            collider.SetPath(0, Square);
+            Refresh(optimizer, 0);
+            AssertPath(collider, 0, Square);
+            AssertPath(collider, 1, DetailedSquare);
+        }
+
+        [Test]
         public void EditThatDrawsAnEarlierResultAgainIsKept()
         {
             PolygonCollider2D collider = CreateCollider(out PolygonCollider2DOptimizer optimizer);

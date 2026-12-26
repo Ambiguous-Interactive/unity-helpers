@@ -329,24 +329,47 @@ namespace WallstopStudios.UnityHelpers.Utils
             return true;
         }
 
-        /* A path that still shows the last result keeps its original. Removed paths move the later ones down. */
+        /*
+            A path that still shows the last result keeps its original. Removing a path moves the later ones down,
+            also when another path is added after that.
+        */
         private List<PolygonColliderPath> ReadEditedPaths()
         {
             List<PolygonColliderPath> paths = ReadColliderPaths();
             int pathCount = paths.Count;
             int originalCount = _originalPaths.Count;
+            bool isSameCount = pathCount == originalCount;
+            using PooledArray<bool> isInPlaceLease = SystemArrayPool<bool>.Get(
+                originalCount,
+                clearArray: true,
+                out bool[] isInPlace
+            );
+            for (int index = 0; isSameCount && index < pathCount; ++index)
+            {
+                isInPlace[index] = PathShowsResult(paths[index].points, index);
+            }
+
+            // Without applied paths, a match is only a guess, which is too weak to look at other positions.
+            bool canMove = !isSameCount || 0 < _appliedPaths.Count;
             int next = 0;
             for (int index = 0; index < pathCount; ++index)
             {
-                List<Vector2> current = paths[index].points;
-                int match = pathCount == originalCount ? index : next;
-                int last = pathCount == originalCount ? index : originalCount - 1;
-                while (match <= last && !PathShowsResult(current, match))
+                if (isSameCount && isInPlace[index])
+                {
+                    paths[index] = _originalPaths[index];
+                    continue;
+                }
+
+                int match = canMove ? next : originalCount;
+                while (
+                    match < originalCount
+                    && (isInPlace[match] || !PathShowsResult(paths[index].points, match))
+                )
                 {
                     ++match;
                 }
 
-                if (match <= last)
+                if (match < originalCount)
                 {
                     paths[index] = _originalPaths[match];
                     next = match + 1;
