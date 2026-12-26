@@ -1153,7 +1153,7 @@ factory asks that registry before it reaches for reflection. `Deque<TheirStruct>
 `WALLSTOP_DISABLE_GENERATED_JSON_CONVERTERS` to turn the declarations off if your build never
 serializes one of these to JSON and you would rather not compile the closures.
 
-Two boundaries are worth knowing:
+Three boundaries are worth knowing:
 
 - **An assembly that does not reference `System.Text.Json` gets no registrations.** The registration
   names a `JsonConverter`, so emitting one there would be `CS0012` in generated code. This is the
@@ -1165,6 +1165,11 @@ Two boundaries are worth knowing:
   `ObjectDefaultConverter<T>`, which System.Text.Json also builds with `MakeGenericType`. Give such a
   type its own converter, or serialize it with WallstopProto, which generates a formatter per
   closure for exactly this reason.
+- **In Unity 2021.3 IL2CPP players, some package types cannot be saved as JSON.** System.Text.Json
+  builds the converter of a type with a constructor by reflection, and that code is missing there.
+  This affects the random generators, `Line2D`, `Line3D`, `Parabola`, `Circle`, `Sphere`,
+  `BoundingBox3D`, `Attribute` and `AttributeModification`. Saving or loading one throws. Copy the
+  values into a class of your own there, or use a Mono player or Unity 2022.3 or newer.
 
 Registering the container's converter is necessary but not sufficient on its own. A converter that
 delegates to `JsonSerializer.Deserialize<List<T>>` makes System.Text.Json resolve that list through

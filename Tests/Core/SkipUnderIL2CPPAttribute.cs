@@ -33,6 +33,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             "Reflection-based serialization (protobuf-net / System.Text.Json) is not AOT-compatible "
             + "under IL2CPP; runs on the Mono backend. Interim gate tracked by WallstopProto (issue 343).";
 
+        /// <summary>
+        /// Whether players of Unity 2022.3 and newer run the test. Their IL2CPP shares the code of generic
+        /// types over value types, so a type that is only built with reflection works there.
+        /// </summary>
+        public bool RunsOnUnity2022 { get; set; }
+
         /// <summary>The human-readable skip reason (also surfaced as the NUnit skip reason).</summary>
         public string Reason => _reason;
 
@@ -46,6 +52,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
         public void ApplyToTest(Test test)
         {
 #if ENABLE_IL2CPP
+#if UNITY_2022_3_OR_NEWER
+            if (RunsOnUnity2022)
+            {
+                return;
+            }
+#endif
             // Do not override a test the runner already marked not-runnable (e.g. a compile/discovery error).
             if (test.RunState == RunState.NotRunnable)
             {
