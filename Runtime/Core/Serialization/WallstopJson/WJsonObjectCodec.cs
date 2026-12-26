@@ -163,7 +163,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         }
 
         /// <inheritdoc />
-        public sealed override void Write(
+        internal sealed override bool ChecksElementDepth(JsonSerializerOptions options) => true;
+
+        /// <inheritdoc />
+        internal sealed override void WriteValue(
             Utf8JsonWriter writer,
             T value,
             JsonSerializerOptions options

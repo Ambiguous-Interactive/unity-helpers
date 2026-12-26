@@ -25,8 +25,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 
         internal JsonSerializerOptions Options { get; }
 
-        private int _memberDepth;
-
         private readonly Dictionary<Type, WJsonCodec> _contracts = new();
 
         internal WJsonCodecContext(JsonSerializerOptions options)
@@ -79,7 +77,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             return
                 FindClaimer(typeof(T)) is JsonConverter<T> converter
                 && converter.GetType().Assembly == typeof(WJsonCodecContext).Assembly
-                ? new WJsonConverterCodec<T>(converter)
+                ? new WJsonConverterCodec<T>(converter, checksElementDepth: true)
                 : throw WJsonCodecs.Declined();
         }
 
@@ -87,7 +85,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         public WJsonCodec<T> Contract<T>()
         {
             return Contract(typeof(T)) is WJsonCodec<T> typed
-                ? RememberDepth(typed)
+                ? typed
                 : throw WJsonCodecs.Declined();
         }
 
@@ -103,14 +101,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         public WJsonCodec<T[]> Array<T>(WJsonCodec<T> element)
         {
             RequireUnclaimed(typeof(T[]));
-            return RememberDepth(new WJsonArrayCodec<T>(element));
+            return new WJsonArrayCodec<T>(element);
         }
 
         /// <summary>The codec of a list.</summary>
         public WJsonCodec<List<T>> List<T>(WJsonCodec<T> element)
         {
             RequireUnclaimed(typeof(List<T>));
-            return RememberDepth(new WJsonListCodec<T>(element));
+            return new WJsonListCodec<T>(element);
         }
 
         internal WJsonCodec Contract(Type type)
@@ -126,19 +124,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 throw WJsonCodecs.Declined();
             }
 
-            int parentDepth = _memberDepth;
-            _memberDepth = 0;
             codec.Bind(this);
-            codec.ContainerDepth = _memberDepth + 1;
-            _memberDepth = parentDepth;
             _contracts[type] = codec;
             return codec;
-        }
-
-        private WJsonCodec<T> RememberDepth<T>(WJsonCodec<T> member)
-        {
-            _memberDepth = Math.Max(_memberDepth, member.ContainerDepth);
-            return member;
         }
 
         private void RequireUnclaimed(Type type)

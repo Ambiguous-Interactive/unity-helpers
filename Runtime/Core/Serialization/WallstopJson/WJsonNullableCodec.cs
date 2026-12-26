@@ -8,12 +8,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     internal sealed class WJsonNullableCodec<T> : WJsonCodec<T?>
         where T : struct
     {
+        internal override bool ChecksElementDepth(JsonSerializerOptions options) =>
+            _element.ChecksElementDepth(options);
+
         private readonly WJsonCodec<T> _element;
 
         internal WJsonNullableCodec(WJsonCodec<T> element)
         {
             _element = element;
-            ContainerDepth = element.ContainerDepth;
         }
 
         /// <inheritdoc />
@@ -28,11 +30,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         }
 
         /// <inheritdoc />
-        public override void Write(Utf8JsonWriter writer, T? value, JsonSerializerOptions options)
+        internal override void WriteValue(
+            Utf8JsonWriter writer,
+            T? value,
+            JsonSerializerOptions options
+        )
         {
             if (value.HasValue)
             {
-                _element.Write(writer, value.Value, options);
+                _element.WriteValue(writer, value.Value, options);
                 return;
             }
 

@@ -8,12 +8,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 
     internal sealed class WJsonListCodec<T> : WJsonCodec<List<T>>
     {
+        internal override bool ChecksElementDepth(JsonSerializerOptions options) => true;
+
         private readonly WJsonCodec<T> _element;
 
         internal WJsonListCodec(WJsonCodec<T> element)
         {
             _element = element;
-            ContainerDepth = element.ContainerDepth + 1;
         }
 
         /// <inheritdoc />
@@ -45,7 +46,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         }
 
         /// <inheritdoc />
-        public override void Write(
+        internal override void WriteValue(
             Utf8JsonWriter writer,
             List<T> value,
             JsonSerializerOptions options
@@ -58,9 +59,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
 
             writer.WriteStartArray();
+            // Scalar elements use the collection converter's direct write path.
+            if (value.Count != 0 && _element.ChecksElementDepth(options))
+            {
+                WJsonCodecs.CheckDepth(writer, options);
+            }
             foreach (T element in value)
             {
-                _element.Write(writer, element, options);
+                _element.WriteValue(writer, element, options);
             }
 
             writer.WriteEndArray();

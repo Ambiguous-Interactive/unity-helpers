@@ -22,8 +22,22 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         /// <summary>Reads the value at the reader's current token.</summary>
         public abstract T Read(ref Utf8JsonReader reader, JsonSerializerOptions options);
 
-        /// <summary>Writes one complete value.</summary>
-        public abstract void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options);
+        /// <summary>Writes a member after its getter has run exactly once.</summary>
+        public void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
+        {
+            // A null property does not enter its converter in System.Text.Json.
+            if (value != null)
+            {
+                WJsonCodecs.CheckDepth(writer, options);
+            }
+            WriteValue(writer, value, options);
+        }
+
+        internal abstract void WriteValue(
+            Utf8JsonWriter writer,
+            T value,
+            JsonSerializerOptions options
+        );
 
         internal sealed override object ReadObject(
             ref Utf8JsonReader reader,

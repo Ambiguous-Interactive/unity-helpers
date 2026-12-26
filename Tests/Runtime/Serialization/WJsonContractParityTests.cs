@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
     using System.Text.Encodings.Web;
     using System.Text.Json;
     using System.Text.Json.Serialization;
+    using System.Text.Json.Serialization.Metadata;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Tests.Core;
@@ -361,6 +362,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 
             Assert.AreEqual(expected.GetType(), actual.InnerException.GetType());
             Assert.AreEqual(expected.Message, actual.InnerException.Message);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void ObjectWritesHonorAConverterAddedAfterAGeneratedWrite(bool bytes)
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.TypeInfoResolver = new DefaultJsonTypeInfoResolver();
+            object value = new WJsonContractProbe();
+            string Write()
+            {
+                return bytes
+                    ? Text(Serializer.JsonSerialize(value, options))
+                    : Serializer.JsonStringify(value, options);
+            }
+
+            StringAssert.Contains(nameof(WJsonContractProbe.Before), Write());
+            // Reflection freezes its options. A generated write without reflection can
+            // leave this same instance mutable, including its converter list.
+            if (options.IsReadOnly)
+            {
+                options = new JsonSerializerOptions(options);
+            }
+            options.Converters.Add(new ObjectConverter());
+            Assert.AreEqual("\"base\"", Write());
+        }
+
+        private sealed class ObjectConverter : JsonConverter<object>
+        {
+            public override object Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                return reader.GetString();
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                object value,
+                JsonSerializerOptions options
+            )
+            {
+                writer.WriteStringValue("base");
+            }
         }
 
         private sealed class ThrowOnceConverter : JsonConverter<UnityEngine.WrapMode>

@@ -166,6 +166,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
+        internal static void CheckDepth(Utf8JsonWriter writer, JsonSerializerOptions options)
+        {
+            if (WJsonCodecContext.EffectiveMaxDepth(options) <= writer.CurrentDepth)
+            {
+                throw new JsonException("The JSON value exceeds the configured maximum depth.");
+            }
+        }
+
         internal static bool TryWrite(
             Utf8JsonWriter writer,
             object value,
@@ -173,13 +181,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             JsonSerializerOptions options
         )
         {
-            /* System.Text.Json's depth boundary depends on the values at that level.
-               Delegate before touching the object if its shape could reach that boundary. */
-            if (WJsonCodecContext.EffectiveMaxDepth(options) <= codec.ContainerDepth)
-            {
-                return false;
-            }
-
             try
             {
                 codec.WriteObject(writer, value, options);

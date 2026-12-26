@@ -15,7 +15,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     /// </summary>
     /// <remarks>
     /// Compare the values, bytes and failures, and count how often generated code answers.
-    /// A shape too close to the write depth limit must decline before any getter runs.
+    /// Depth limits apply to the actual values written, including empty containers.
     /// </remarks>
     [TestFixture]
     public sealed class JsonContractDifferentialTests

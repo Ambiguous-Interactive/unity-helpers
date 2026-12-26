@@ -138,6 +138,42 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         }
 
         [Test]
+        public void DepthLimitAppliesOnlyToWrittenMembers()
+        {
+            JsonSerializerOptions options = new JsonSerializerOptions { MaxDepth = 2 };
+            options.MakeReadOnly(populateMissingResolver: true);
+            Assert.IsFalse(Serves(options), "The first call remembers these options.");
+            JsonContainers value = new JsonContainers
+            {
+                Leaf = new JsonLeaf(),
+                Leaves = new List<JsonLeaf>(),
+                Ints = new[] { 1, 2 },
+                Points = Array.Empty<JsonPoint>(),
+            };
+            Assert.AreEqual(JsonSerializer.Serialize(value, options), Write(value, options));
+
+            // Numeric collections with nonstandard number handling use the converter
+            // for each element, which checks depth even for a scalar.
+            JsonSerializerOptions named = new JsonSerializerOptions(options)
+            {
+                NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+            };
+            Assert.Throws<JsonException>(() => JsonSerializer.Serialize(value, named));
+            Assert.IsFalse(Serves(named), "The first call remembers the numeric settings.");
+            Assert.Throws<JsonException>(() => Write(value, named));
+
+            // A value at the limit can have a null member and an excluded field.
+            value.Leaf.Name = "over the limit";
+            Assert.Throws<JsonException>(() => JsonSerializer.Serialize(value, options));
+            Assert.Throws<JsonException>(() => Write(value, options));
+
+            value.Leaf = null;
+            value.Leaves.Add(new JsonLeaf());
+            Assert.Throws<JsonException>(() => JsonSerializer.Serialize(value, options));
+            Assert.Throws<JsonException>(() => Write(value, options));
+        }
+
+        [Test]
         public void OptionsThatCanStillChangeAreNotServed()
         {
             JsonSerializerOptions options = new JsonSerializerOptions();

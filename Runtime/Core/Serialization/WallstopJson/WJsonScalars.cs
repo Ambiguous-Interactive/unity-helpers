@@ -79,8 +79,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 
         /* Quoted numbers and non-finite floats use the same built-in number handling as
            System.Text.Json. Supply the closed metadata explicitly for reflection-free players. */
-        private static class Number<T>
+        private abstract class Number<T> : WJsonCodec<T>
         {
+            internal sealed override bool ChecksElementDepth(JsonSerializerOptions options)
+            {
+                return options.NumberHandling != JsonNumberHandling.Strict;
+            }
+
             // The options gate allows only two flags, so at most four entries per numeric type.
             private static readonly ConcurrentDictionary<
                 JsonNumberHandling,
@@ -118,7 +123,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 return reader.GetBoolean();
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 bool value,
                 JsonSerializerOptions options
@@ -135,7 +140,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 return reader.GetString();
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 string value,
                 JsonSerializerOptions options
@@ -145,7 +150,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class ByteCodec : WJsonCodec<byte>
+        private sealed class ByteCodec : Number<byte>
         {
             public override byte Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -154,7 +159,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.ByteConverter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 byte value,
                 JsonSerializerOptions options
@@ -164,7 +169,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class SByteCodec : WJsonCodec<sbyte>
+        private sealed class SByteCodec : Number<sbyte>
         {
             public override sbyte Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -173,7 +178,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.SByteConverter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 sbyte value,
                 JsonSerializerOptions options
@@ -183,7 +188,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class Int16Codec : WJsonCodec<short>
+        private sealed class Int16Codec : Number<short>
         {
             public override short Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -192,7 +197,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.Int16Converter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 short value,
                 JsonSerializerOptions options
@@ -202,7 +207,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class UInt16Codec : WJsonCodec<ushort>
+        private sealed class UInt16Codec : Number<ushort>
         {
             public override ushort Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -211,7 +216,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.UInt16Converter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 ushort value,
                 JsonSerializerOptions options
@@ -221,7 +226,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class Int32Codec : WJsonCodec<int>
+        private sealed class Int32Codec : Number<int>
         {
             public override int Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -230,7 +235,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.Int32Converter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 int value,
                 JsonSerializerOptions options
@@ -240,7 +245,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class UInt32Codec : WJsonCodec<uint>
+        private sealed class UInt32Codec : Number<uint>
         {
             public override uint Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -249,7 +254,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.UInt32Converter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 uint value,
                 JsonSerializerOptions options
@@ -259,7 +264,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class Int64Codec : WJsonCodec<long>
+        private sealed class Int64Codec : Number<long>
         {
             public override long Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -268,7 +273,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.Int64Converter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 long value,
                 JsonSerializerOptions options
@@ -278,7 +283,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class UInt64Codec : WJsonCodec<ulong>
+        private sealed class UInt64Codec : Number<ulong>
         {
             public override ulong Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -287,7 +292,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.UInt64Converter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 ulong value,
                 JsonSerializerOptions options
@@ -297,7 +302,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class DecimalCodec : WJsonCodec<decimal>
+        private sealed class DecimalCodec : Number<decimal>
         {
             public override decimal Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -306,7 +311,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.DecimalConverter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 decimal value,
                 JsonSerializerOptions options
@@ -316,7 +321,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class SingleCodec : WJsonCodec<float>
+        private sealed class SingleCodec : Number<float>
         {
             public override float Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -325,7 +330,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.SingleConverter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 float value,
                 JsonSerializerOptions options
@@ -348,7 +353,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        private sealed class DoubleCodec : WJsonCodec<double>
+        private sealed class DoubleCodec : Number<double>
         {
             public override double Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
             {
@@ -357,7 +362,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     : ReadText(ref reader, options, JsonMetadataServices.DoubleConverter);
             }
 
-            public override void Write(
+            internal override void WriteValue(
                 Utf8JsonWriter writer,
                 double value,
                 JsonSerializerOptions options

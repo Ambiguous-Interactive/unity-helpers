@@ -600,8 +600,10 @@ When it answers `true`, the usual reflection path can still handle these calls.
 
 - The first two calls with options of your own. Keep the instance and reuse it.
 - Calls with a ninth options instance of your own while eight others are in use.
-- Writes whose contract and collection nesting can reach `MaxDepth`. The serializer chooses the writer before reading any members.
 - `JsonStringify` and `WriteToJsonFile` with your own `IndentCharacter`, `IndentSize` or `NewLine`.
+
+Generated writes check `MaxDepth` against the values they encounter. A null member, an omitted
+field or an empty collection does not require metadata for a deeper write.
 
 If System.Text.Json disables default reflection, generated code binds supported caller options on
 the first call. Mutable settings are checked again on each call. Unserved types, unsupported
@@ -2148,8 +2150,9 @@ intact. Unsupported `File.Replace` also refuses replacement and preserves the pr
 does not rewrite a manifest with entries that the compiled assembly lacks, for example right after a pull,
 or with text that is not an entry, for example a merge conflict marker. It logs an error instead: repair the
 file if needed, let Unity compile it, then assign again. A merge can also leave two entries with one number,
-or two numbers for one subtype, and then the assembly does not compile (`WPROTO042`). Remove the entry
-whose number is in no shipped build or save. For editor-visible subtypes, let Unity compile and assign
+or two numbers for one subtype, and then the assembly does not compile (`WPROTO042`). Remove only a mapping
+of base type, subtype and tag that has never shipped in a build or save. If both mappings shipped, stop
+and reconcile the affected saves before editing the manifest. For editor-visible subtypes, let Unity compile and assign
 again. For player-only subtypes, put an unused number directly in `[WProtoSubtype(typeof(Base), tag)]`. Three rules make add / remove / re-add safe, and the tool enforces all three:
 
 - **A number is never reassigned.** An entry already in the file keeps its number even when a smaller
@@ -2179,8 +2182,9 @@ The numbers handed out are the smallest free ones, so a tag stays inside protobu
 range.
 
 **After a merge, two entries can hold the same number.** The build then stops with `WPROTO042`, and
-the tool cannot help yet, because it reads the entries from the last assembly that compiled. Remove the
-entry whose number has not shipped. If the subtype compiles in the editor, let Unity compile, then
+the tool cannot help yet, because it reads the entries from the last assembly that compiled. Keep the shipped
+mapping of base type, subtype and tag. Remove only a conflicting mapping that has never shipped. If both
+shipped, stop and reconcile the affected saves first. If the subtype compiles in the editor, let Unity compile, then
 run **Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**. For a player-only
 declaration such as one inside `#if !UNITY_EDITOR`, supply an unused number in
 `[WProtoSubtype(typeof(Base), tag)]`. Never change a number that has already shipped.

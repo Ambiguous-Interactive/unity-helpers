@@ -416,11 +416,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static readonly Action<Utf8JsonWriter> DisposeJsonWriterLease = DisposeJsonWriter;
 
         /// <summary>
-        /// Every runtime type this writer has already resolved, per options instance. The options
-        /// hold the converter list the answer depends on, and System.Text.Json makes an options
-        /// instance read-only the first time it is used to serialize, so an answer cannot go stale
-        /// under a caller who adds a converter later. The table holds the options weakly, so a
-        /// caller who builds options per call does not leak them.
+        /// Runtime types resolved for read-only options. Generated writes can leave the options
+        /// mutable, so a later call must see any converters the caller added or removed. The
+        /// table holds options weakly so per-call instances can be collected.
         /// </summary>
         private static readonly ConditionalWeakTable<
             JsonSerializerOptions,
@@ -3713,6 +3711,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             if (converterCount == 0)
             {
                 return runtimeType;
+            }
+
+            if (!options.IsReadOnly)
+            {
+                return ComputeRuntimeWriteType(runtimeType, converters);
             }
 
             ConcurrentDictionary<Type, Type> resolved = RuntimeWriteTypeCache.GetValue(

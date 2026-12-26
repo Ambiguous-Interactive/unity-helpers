@@ -65,7 +65,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         }
 
         /// <inheritdoc />
-        public override void Write(Utf8JsonWriter writer, T value, JsonSerializerOptions options)
+        internal override void WriteValue(
+            Utf8JsonWriter writer,
+            T value,
+            JsonSerializerOptions options
+        )
         {
             int index = _indexOf(value);
             if (0 <= index && _utf8Names[index] != null)
