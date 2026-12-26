@@ -75,6 +75,67 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             Assert.AreEqual(new Vector2Int(expectedX, expectedY), target.whole);
         }
 
+        [TestCase(0, 16777219, true, 16777220, 16777220)]
+        [TestCase(16777217, 20000000, false, 16777216, 16777216)]
+        [TestCase(int.MinValue, int.MaxValue - 1, true, int.MaxValue, int.MaxValue)]
+        public void IntegerEditsPreservePrecisionBeyondTheFloatMantissa(
+            int x,
+            int y,
+            bool isLower,
+            int value,
+            int expected
+        )
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.whole = new Vector2Int(x, y);
+            using SerializedObject serialized = new(target);
+            SerializedProperty property = serialized.FindProperty(nameof(MinMaxRangeTarget.whole));
+
+            WMinMaxRangePropertyDrawer.SetEnd(
+                property,
+                new WMinMaxRangeAttribute(-1e12f, 1e12f),
+                isLower,
+                value
+            );
+            serialized.ApplyModifiedProperties();
+
+            Assert.AreEqual(new Vector2Int(expected, expected), target.whole);
+        }
+
+        [TestCase(true, 4f, 4f, 8f, 4f, 9f)]
+        [TestCase(false, 7f, 3f, 7f, 1f, 7f)]
+        public void SliderEditsPreserveEachSelectionsOppositeHandle(
+            bool isLower,
+            float value,
+            float x,
+            float y,
+            float otherX,
+            float otherY
+        )
+        {
+            MinMaxRangeTarget first = CreateScriptableObject<MinMaxRangeTarget>();
+            MinMaxRangeTarget second = CreateScriptableObject<MinMaxRangeTarget>();
+            first.range = new Vector2(8f, 3f);
+            second.range = new Vector2(1f, 9f);
+            using SerializedObject selection = new(new Object[] { first, second });
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.range));
+
+            Undo.IncrementCurrentGroup();
+            WMinMaxRangePropertyDrawer.SetEnd(
+                property,
+                ZeroToTen,
+                isLower,
+                value,
+                fromSlider: true
+            );
+            selection.ApplyModifiedProperties();
+            Assert.AreEqual(new Vector2(x, y), first.range);
+            Assert.AreEqual(new Vector2(otherX, otherY), second.range);
+            Undo.PerformUndo();
+            Assert.AreEqual(new Vector2(8f, 3f), first.range);
+            Assert.AreEqual(new Vector2(1f, 9f), second.range);
+        }
+
         [Test]
         public void EditingSeveralObjectsChangesOnlyTheEditedEndUnlessItIsPassed()
         {

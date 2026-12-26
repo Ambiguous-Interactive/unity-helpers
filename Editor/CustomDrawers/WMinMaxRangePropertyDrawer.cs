@@ -84,7 +84,8 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             SerializedProperty property,
             WMinMaxRangeAttribute range,
             bool isLower,
-            double value
+            double value,
+            bool fromSlider = false
         )
         {
             if (double.IsNaN(value))
@@ -93,39 +94,63 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             }
 
             value = Limit(range, IsWhole(property), value);
-            Write(GetEnd(property, isLower), value);
             SerializedProperty other = GetEnd(property, !isLower);
-            if (!other.hasMultipleDifferentValues)
+            if (
+                !other.hasMultipleDifferentValues
+                && (!fromSlider || !GetEnd(property, isLower).hasMultipleDifferentValues)
+            )
             {
-                Follow(other, isLower, value);
+                ApplyEnd(property, isLower, value, fromSlider);
                 return;
             }
 
-            // The other end differs between the selected objects, so each object decides for itself.
+            // Each selected range has its own opposite endpoint and may be saved in reverse.
             SerializedObject selection = property.serializedObject;
+            string path = property.propertyPath;
             selection.ApplyModifiedProperties();
             foreach (UnityEngine.Object target in selection.targetObjects)
             {
-                using SerializedObject single = new(target);
-                SerializedProperty singleOther = single.FindProperty(other.propertyPath);
-                if (singleOther != null && Follow(singleOther, isLower, value))
+                if (target == null)
                 {
+                    continue;
+                }
+
+                using SerializedObject single = new(target);
+                SerializedProperty rangeProperty = single.FindProperty(path);
+                if (rangeProperty != null)
+                {
+                    ApplyEnd(rangeProperty, isLower, value, fromSlider);
                     single.ApplyModifiedProperties();
                 }
             }
             selection.Update();
         }
 
-        private static bool Follow(SerializedProperty other, bool editedLower, double value)
+        private static void ApplyEnd(
+            SerializedProperty property,
+            bool isLower,
+            double value,
+            bool fromSlider
+        )
         {
-            double current = Read(other);
-            bool passed = editedLower ? current < value : value < current;
-            if (passed)
+            SerializedProperty edited = GetEnd(property, isLower);
+            SerializedProperty other = GetEnd(property, !isLower);
+            double opposite = Read(other);
+            if (fromSlider)
+            {
+                // The slider shows the ends in order, even when x is greater than y.
+                double current = Read(edited);
+                if (isLower ? opposite < current : current < opposite)
+                {
+                    opposite = current;
+                    Write(other, opposite);
+                }
+            }
+            Write(edited, value);
+            if (isLower ? opposite < value : value < opposite)
             {
                 Write(other, value);
             }
-
-            return passed;
         }
 
         private static bool IsWhole(SerializedProperty property)
@@ -141,7 +166,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         private static double Read(SerializedProperty end)
         {
             return end.propertyType == SerializedPropertyType.Integer
-                ? end.intValue
+                ? (double)end.intValue
                 : end.floatValue;
         }
 
@@ -231,7 +256,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             EditorGUI.BeginChangeCheck();
             double edited =
                 double.IsNaN(shown) ? EditorGUI.DelayedDoubleField(position, shown)
-                : IsWhole(property) ? EditorGUI.DelayedIntField(position, (int)shown)
+                : IsWhole(property) ? (double)EditorGUI.DelayedIntField(position, (int)shown)
                 : EditorGUI.DelayedFloatField(position, (float)shown);
             if (EditorGUI.EndChangeCheck() && edited != shown)
             {
@@ -288,13 +313,15 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 (max - min) * 1e-5f,
                 Mathf.Max(Mathf.Abs(shownLower), Mathf.Abs(shownUpper)) * 2.5e-7f
             );
-            if (reversed || noise < Mathf.Abs(lower - shownLower))
+            bool movedLower = noise < Mathf.Abs(lower - shownLower);
+            bool movedUpper = noise < Mathf.Abs(upper - shownUpper);
+            if (movedLower)
             {
-                SetEnd(property, range, isLower: true, lower);
+                SetEnd(property, range, isLower: true, lower, fromSlider: !movedUpper);
             }
-            if (reversed || noise < Mathf.Abs(upper - shownUpper))
+            if (movedUpper)
             {
-                SetEnd(property, range, isLower: false, upper);
+                SetEnd(property, range, isLower: false, upper, fromSlider: !movedLower);
             }
         }
 
