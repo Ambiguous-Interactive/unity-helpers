@@ -48,6 +48,17 @@ if TYPE_CHECKING:
 
 COMMAND_TIMEOUT_SECONDS = 300
 REPO_ROOT = Path(__file__).resolve().parents[2]
+# https://docs.unity3d.com/2021.3/Documentation/Manual/ClassIDReference.html
+SAMPLE_CLASS_IDS = {
+    "AudioListener": 81,
+    "Camera": 20,
+    "GameObject": 1,
+    "Grid": 156049354,
+    "Light": 108,
+    "MonoBehaviour": 114,
+    "SpriteRenderer": 212,
+    "Transform": 4,
+}
 
 
 def metadata(guid: str) -> str:
@@ -232,6 +243,50 @@ def test_windows_npm_invocation_uses_node_without_shell(
     assert npm_command() == [str(node), str(cli)]
 
 
+def check_sample_components(by_path: dict[str, Asset], entries: dict[str, bytes]) -> None:
+    samples = f"{ASSET_ROOT}/Samples/"
+    spatial = f"{samples}Spatial Structures - 2D and 3D"
+    hull_scene = by_path[f"{spatial}/Scenes/HullUsageDemo.unity"]
+    hull_script = by_path[f"{spatial}/Scripts/HullUsageDemo.cs"]
+    for path, asset in by_path.items():
+        if not path.startswith(samples) or not path.endswith((".unity", ".prefab")):
+            continue
+        documents: dict[int, dict[str, dict[str, object]]] = {}
+        text = entries[f"{asset.guid}/asset"].decode("utf-8-sig")
+        for block in text.split("\n--- ")[1:]:
+            header, body = block.split("\n", 1)
+            tag, anchor = header.split()
+            document = cast("dict[str, dict[str, object]]", yaml.safe_load(body))
+            (name,) = document
+            assert tag == f"!u!{SAMPLE_CLASS_IDS[name]}", f"{path} {anchor} {name}"
+            assert anchor.startswith("&")
+            file_id = int(anchor[1:])
+            assert file_id != 0
+            assert file_id not in documents
+            documents[file_id] = document
+        assert documents, path
+        if asset == hull_scene:
+            check_hull_grid(documents, hull_script.guid)
+
+
+def check_hull_grid(documents: dict[int, dict[str, dict[str, object]]], guid: str) -> None:
+    script = {"fileID": 11500000, "guid": guid, "type": 3}
+    (demo_id,) = [
+        key
+        for key, document in documents.items()
+        if document.get("MonoBehaviour", {}).get("m_Script") == script
+    ]
+    demo = documents[demo_id]["MonoBehaviour"]
+    grid = cast("dict[str, int]", demo["grid"])
+    owner = cast("dict[str, int]", demo["m_GameObject"])
+    assert documents[grid["fileID"]]["Grid"]["m_GameObject"] == owner
+    components = cast(
+        "list[dict[str, object]]", documents[owner["fileID"]]["GameObject"]["m_Component"]
+    )
+    assert {"component": grid} in components
+    assert {"component": {"fileID": demo_id}} in components
+
+
 def test_real_release_payload_roundtrip(tmp_path: Path) -> None:
     output = tmp_path / "release.unitypackage"
     assets, digest = create_unity_package(REPO_ROOT, output, release_version(REPO_ROOT))
@@ -240,6 +295,7 @@ def test_real_release_payload_roundtrip(tmp_path: Path) -> None:
     entries = parse_archive(output)
     assert len(entries) == len(assets) * 2 + sum(asset.source_path is not None for asset in assets)
     by_path = {asset.pathname: asset for asset in assets}
+    check_sample_components(by_path, entries)
     for entry in REQUIRED_ENTRIES:
         staged = "Samples" if entry == "Samples~" else entry
         if not staged.endswith(".meta"):

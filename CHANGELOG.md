@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix the hull sample scene losing its `Grid` when opened. Press Play to see both hulls ([guide](./docs/features/spatial/hulls.md#gridless-vs-grid-aware-quickstart), [#1720](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1720)).
 - Fix a bad profiler reading spoiling the mean and longest frame in `FrameBenchmark`. The report now excludes readings over 60 seconds and counts them for each counter ([guide](./docs/features/utilities/frame-benchmark.md#the-four-series), [#1710](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1710)).
 - Fix sprite reference replacement, also used by the sprite sheet extractor and cropper, skipping sprites in lists, nested types, animation clips and events. Scenes are not rewritten. Prefabs with missing scripts and read-only objects are skipped and reported ([#1669](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1669)).
 - Fix pool maintenance, budget checks and purge-all calls allocating on the main thread after new pools were registered ([#1607](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1607)).
