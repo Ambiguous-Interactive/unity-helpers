@@ -228,6 +228,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
                 isReadable: false,
                 TextureImporterCompression.CompressedHQ
             );
+            TextureImporter importer = AssetImporter.GetAtPath(sourcePath) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            Assert.That(importer.maxTextureSize, Is.EqualTo(maxTextureSize));
+            Assert.That(importer.npotScale, Is.EqualTo(TextureImporterNPOTScale.ToNearest));
         }
 
         [Test]

@@ -314,8 +314,9 @@ workspace height below the toolbar. The window has four tabs:
 
 Profiles and authored rules live in `ProjectSettings/UnityHelpersValidation.asset`. An edit to these
 settings that cannot be written to that file is rolled back; a save after Undo or Redo that fails is
-not. A file that Unity could not load, or that changed on disk after it was loaded, is never replaced:
-repair it if needed, then restart the editor. On Windows, a save waits briefly while another process
+not. A file that Unity could not load, or that changed on disk after it was loaded, is not replaced:
+repair it if needed, then restart the editor. The check runs just before the write, so a change that
+another program makes in that moment can still be lost. On Windows, a save waits briefly while another process
 holds the file open. Rule enablement
 and severity preferences are shared across profiles; each profile owns its trigger matrix and build
 gate. Changing a rule's enablement or severity immediately updates Issues, the toolbar, Scene overlay

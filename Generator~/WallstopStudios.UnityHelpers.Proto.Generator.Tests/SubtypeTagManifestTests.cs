@@ -1812,6 +1812,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         [TestCase("WProtoSubtypeTag(\"N.Sub\", typeof(N.Base), 6)", "'N.Sub' with 6")]
         [TestCase("WProtoSubtypeTag(\"N.Merged\", typeof(N.Base), 5)", "'N.Merged' with 5")]
         [TestCase("WProtoSubtypeTag(\"N.Merged\", typeof(Base), 4)", "'N.Merged' with 4")]
+        [TestCase("WProtoSubtypeTag(\"N.Merged\", typeof(global::N.Base), 4)", "'N.Merged' with 4")]
         public void AMergeThatGivesOneNumberTwiceSaysWhichEntryToRemove(string line, string named)
         {
             WProtoSubtypeTagPlan.Entry[] assigned =
@@ -1893,6 +1894,33 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             StringAssert.Contains("'N.New'", refusal);
             StringAssert.Contains("Let Unity compile", refusal);
             StringAssert.DoesNotContain("Remove the entry", refusal);
+        }
+
+        [Test]
+        public void ARootedBaseIsNotALongerBaseWithTheSameEnding()
+        {
+            WProtoSubtypeTagPlan.Entry[] assigned =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Old", "Outer.N.Base", 4),
+            };
+            string own = "[assembly: WProtoSubtypeTag(\"N.Old\", typeof(Outer.N.Base), 4)]\n";
+
+            foreach (string subType in new[] { "N.New", "N.Old" })
+            {
+                string refusal = WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                    "A.cs",
+                    own
+                        + "[assembly: WProtoSubtypeTag(\""
+                        + subType
+                        + "\", typeof(global::N.Base), 4)]",
+                    assigned,
+                    NoEntries
+                );
+
+                StringAssert.Contains("'" + subType + "'", refusal);
+                StringAssert.Contains("Let Unity compile", refusal);
+                StringAssert.DoesNotContain("Remove the entry", refusal);
+            }
         }
 
         [Test]

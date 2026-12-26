@@ -134,7 +134,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         {
             Vector2[] path = { new(-4f, 0f), new(0f, 4f), new(4f, 0f), new(0f, -4f) };
 
-            CollectionAssert.AreEquivalent(
+            CollectionAssert.AreEqual(
                 new Vector2[]
                 {
                     new(-3f, 1f),

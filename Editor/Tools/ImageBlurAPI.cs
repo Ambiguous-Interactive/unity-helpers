@@ -19,8 +19,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
     {
         /// <summary>
         /// Writes a blurred image beside a project texture. PNG and JPEG files are read directly at
-        /// full size. Other textures are read through their importer, whose temporary settings are
-        /// restored after processing; restoration failures are reported. An output path can be
+        /// full size, unless their Alpha Source setting replaces the alpha in the file. Those and all
+        /// other textures are read through their importer, at the size it gives them. Its temporary settings
+        /// are restored after processing; restoration failures are reported. An output path can be
         /// returned with an error if the file was written but a later operation failed. Existing
         /// output files are preserved and a free numbered name is chosen.
         /// </summary>

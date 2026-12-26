@@ -38,6 +38,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
         public const string FileName = "WProtoSubtypeTags.cs";
 
         private const string AssetsRoot = "Assets";
+        private const string RootPrefix = "global::";
 
         private static readonly Regex UsingPattern = new Regex(
             @"\G\s*using\s+[\w.]+\s*;",
@@ -46,7 +47,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
 
         private static readonly Regex EntryPattern = new Regex(
             @"\G\s*\[\s*assembly\s*:\s*(?:[\w.:]+\.)?WProto(Retired)?SubtypeTag(?:Attribute)?\s*"
-                + @"\(\s*""([^""\\]+)""\s*,\s*typeof\s*\(\s*(?:global::)?([\w.]+)\s*\)\s*,"
+                + @"\(\s*""([^""\\]+)""\s*,\s*typeof\s*\(\s*((?:global::)?[\w.]+)\s*\)\s*,"
                 + @"\s*([0-9]+)\s*\)\s*\]",
             RegexOptions.CultureInvariant
         );
@@ -814,7 +815,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 + "let Unity compile the file, then assign again.";
         }
 
-        // An entry written by hand can name its base through a using directive, unless a base has that short name.
+        // A name without global:: can use a using directive, unless a base has that short name.
         private static bool IsBase(
             string writtenName,
             string fullName,
@@ -822,12 +823,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             IReadOnlyList<WProtoSubtypeTagPlan.Entry> compiledRetired
         )
         {
-            return string.Equals(writtenName, fullName, StringComparison.Ordinal)
+            string written = WithoutRootPrefix(writtenName);
+            return string.Equals(written, WithoutRootPrefix(fullName), StringComparison.Ordinal)
                 || (
-                    fullName.EndsWith("." + writtenName, StringComparison.Ordinal)
+                    written.Length == writtenName.Length
+                    && fullName.EndsWith("." + writtenName, StringComparison.Ordinal)
                     && !HasBase(compiledAssigned, writtenName)
                     && !HasBase(compiledRetired, writtenName)
                 );
+        }
+
+        private static string WithoutRootPrefix(string name)
+        {
+            return name.StartsWith(RootPrefix, StringComparison.Ordinal)
+                ? name.Substring(RootPrefix.Length)
+                : name;
         }
 
         private static bool HasBase(

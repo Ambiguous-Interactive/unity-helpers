@@ -2047,6 +2047,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
         }
 
         [Test]
+        public void WindowUsesThePivotPresetOfASingleSprite()
+        {
+            string folder = $"{Root}/{nameof(WindowUsesThePivotPresetOfASingleSprite)}";
+            TextureImporter importer = WriteSheet(
+                $"{folder}/Sheet.png",
+                64,
+                64,
+                CreateBlocks(64, 32)
+            );
+            TextureImporterSettings settings = new();
+            importer.ReadTextureSettings(settings);
+            settings.spriteAlignment = (int)SpriteAlignment.BottomCenter;
+            settings.spritePivot = new Vector2(0.5f, 0.5f);
+            importer.SetTextureSettings(settings);
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            SpriteSheetExtractor window = CreateWindow(folder);
+            window._inputDirectories = new List<UnityEngine.Object> { window._outputDirectory };
+            window._extractionMode = SpriteSheetExtractor.ExtractionMode.FromMetadata;
+            window.DiscoverSpriteSheets(generatePreviews: false);
+
+            Assert.That(FoundRects(window), Has.Length.EqualTo(1));
+            Assert.That(
+                window._discoveredSheets[0]._sprites[0]._pivot,
+                Is.EqualTo(new Vector2(0.5f, 0f)),
+                "The preset should be used instead of the stored custom pivot"
+            );
+        }
+
+        [Test]
         public void ReferenceReplacementPreviewsThenChangesPrefab()
         {
             SpriteSheetExtractionResult extraction = SpriteSheetExtractionAPI.Extract(Requests());

@@ -74,6 +74,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             importer.SaveAndReimport();
         }
 
+        private static List<string> DescribeSlices(string path)
+        {
+            List<string> slices = new();
+            foreach (Object asset in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                if (asset is Sprite sprite)
+                {
+                    slices.Add($"{sprite.name} {sprite.rect}");
+                }
+            }
+            return slices;
+        }
+
         [SetUp]
         public override void BaseSetUp()
         {
@@ -669,8 +682,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             if (!inPlace)
             {
                 // The same size again keeps every slice in its place.
+                List<string> slices = DescribeSlices(output);
+                Assert.That(slices, Has.Count.EqualTo(2));
                 Assert.IsTrue(DoubleSize(imported, OutRoot, false));
                 CollectionAssert.AreEqual(sliced, File.ReadAllBytes(RelToFull(output)));
+                CollectionAssert.AreEquivalent(slices, DescribeSlices(output));
             }
 
             foreach (bool dryRun in new[] { true, false })
