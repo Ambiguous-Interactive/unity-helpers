@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 {
     using System;
+    using System.Collections.Generic;
     using System.Text;
     using System.Text.Encodings.Web;
     using System.Text.Json;
@@ -342,6 +343,62 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             {
                 Exception failure = Assert.Catch(() => Serializer.JsonStringify(save, options));
                 Assert.AreEqual(expected.GetType(), failure.GetType());
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void NumericEnumsWriteAtTheCollectionDepthLimit(bool bytes)
+        {
+            JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
+            options.MaxDepth = 2;
+            WJsonContractCollections save = new()
+            {
+                Kinds = new[] { WJsonContractKind.Frost, WJsonContractKind.Cursed },
+                History = new List<WJsonContractKind> { WJsonContractKind.Cursed },
+            };
+            string expected = JsonSerializer.Serialize(save, new JsonSerializerOptions(options));
+            Assert.IsTrue(Serializer.IsJsonGenerated<WJsonContractCollections>(options));
+            for (int attempt = 0; attempt < 4; ++attempt)
+            {
+                string actual = bytes
+                    ? Text(Serializer.JsonSerialize(save, options))
+                    : Serializer.JsonStringify(save, options);
+                Assert.AreEqual(expected, actual);
+            }
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void AGetterMayClearItsContainingListWhileWriting(bool bytes)
+        {
+            JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
+            List<WJsonContractProbe> items = new();
+            int calls = 0;
+            WJsonContractProbe item = new()
+            {
+                Getter = () =>
+                {
+                    ++calls;
+                    items.Clear();
+                    return "one";
+                },
+            };
+            WJsonContractCollections save = new() { Items = items };
+            items.Add(item);
+            string expected = JsonSerializer.Serialize(save, new JsonSerializerOptions(options));
+            Assert.AreEqual(1, calls);
+            Assert.IsTrue(Serializer.IsJsonGenerated<WJsonContractCollections>(options));
+            for (int attempt = 0; attempt < 4; ++attempt)
+            {
+                items.Add(item);
+                calls = 0;
+                string actual = bytes
+                    ? Text(Serializer.JsonSerialize(save, options))
+                    : Serializer.JsonStringify(save, options);
+                Assert.AreEqual(expected, actual);
+                Assert.AreEqual(1, calls);
+                Assert.IsEmpty(items);
             }
         }
 

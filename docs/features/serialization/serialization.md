@@ -594,7 +594,9 @@ a good place to call it.
 
 It answers `false`, and calls use reflection, when the options need something that generated code does
 not do, such as a `DefaultIgnoreCondition`, `IgnoreNullValues`, `ReferenceHandler.Preserve`,
-`UnmappedMemberHandling.Disallow`, `WriteAsString` numbers, a custom naming policy, a custom `TypeInfoResolver`, or a converter or encoder of your own.
+`UnmappedMemberHandling.Disallow`, `WriteAsString` numbers, a custom naming policy, a custom
+`TypeInfoResolver`, or a converter or encoder implemented in your assembly. Built-in encoders
+such as `JavaScriptEncoder.UnsafeRelaxedJsonEscaping` work with generated code.
 
 When it answers `true`, the usual reflection path can still handle these calls.
 
@@ -2152,8 +2154,10 @@ or with text that is not an entry, for example a merge conflict marker. It logs 
 file if needed, let Unity compile it, then assign again. A merge can also leave two entries with one number,
 or two numbers for one subtype, and then the assembly does not compile (`WPROTO042`). Remove only a mapping
 of base type, subtype and tag that has never shipped in a build or save. If both mappings shipped, stop
-and reconcile the affected saves before editing the manifest. For editor-visible subtypes, let Unity compile and assign
-again. For player-only subtypes, put an unused number directly in `[WProtoSubtype(typeof(Base), tag)]`. Three rules make add / remove / re-add safe, and the tool enforces all three:
+and reconcile the affected saves before editing the manifest. If the unshipped subtype explicitly
+declares the conflicting tag, change it to an unused number in `[WProtoSubtype(typeof(Base), tag)]`
+before recompiling. Player-only subtypes always need an explicit tag. For editor-visible subtypes,
+let Unity compile and assign again. Three rules make add / remove / re-add safe, and the tool enforces all three:
 
 - **A number is never reassigned.** An entry already in the file keeps its number even when a smaller
   one is free.
@@ -2184,8 +2188,10 @@ range.
 **After a merge, two entries can hold the same number.** The build then stops with `WPROTO042`, and
 the tool cannot help yet, because it reads the entries from the last assembly that compiled. Keep the shipped
 mapping of base type, subtype and tag. Remove only a conflicting mapping that has never shipped. If both
-shipped, stop and reconcile the affected saves first. If the subtype compiles in the editor, let Unity compile, then
-run **Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**. For a player-only
+shipped, stop and reconcile the affected saves first. Before recompiling, change any conflicting
+explicit tag on the unshipped subtype to an unused number, including on editor-visible types.
+For editor-visible types, let Unity compile, then run
+**Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**. For a player-only
 declaration such as one inside `#if !UNITY_EDITOR`, supply an unused number in
 `[WProtoSubtype(typeof(Base), tag)]`. Never change a number that has already shipped.
 

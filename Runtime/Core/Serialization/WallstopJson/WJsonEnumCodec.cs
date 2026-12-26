@@ -78,7 +78,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 return;
             }
 
-            _converter.Write(writer, value, options);
+            _converter.WriteValue(writer, value, options);
         }
 
         /// <summary>

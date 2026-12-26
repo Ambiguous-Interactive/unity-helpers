@@ -67,9 +67,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 WJsonCodecs.CheckDepth(writer, options);
             }
-            foreach (T element in value)
+            // As in System.Text.Json, an element getter can change the remaining list.
+            for (int index = 0; index < value.Count; ++index)
             {
-                _element.WriteValue(writer, element, options);
+                _element.WriteValue(writer, value[index], options);
             }
 
             writer.WriteEndArray();
