@@ -58,6 +58,10 @@
       preserve="all"
     />
     <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.GeometryJsonTests/PlayerSave"
+      preserve="all"
+    />
+    <type
       fullname="WallstopStudios.UnityHelpers.Tests.Serialization.FastJsonRoundTripTests/AccessSave"
       preserve="all"
     />

@@ -317,6 +317,66 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        public void FastSaveReloadsConstructorBoundProgressAndExplicitNames()
+        {
+            PlayerSave save = new(new List<string> { "56" })
+            {
+                Gold = 56,
+                Area = new Circle(new Vector2(1f, 2f), 3f),
+            };
+            const string Saved =
+                "{\"Progress\":[\"56\"],\"GOLD_COUNT\":56,\"Area\":{\"center\":{\"x\":1,\"y\":2},\"radius\":3}}";
+            byte[] bytes = Serializer.JsonSerializeFast(save);
+            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(Saved), bytes);
+            PlayerSave loaded = Serializer.JsonDeserializeFast<PlayerSave>(bytes);
+            CollectionAssert.AreEqual(save.Progress, loaded.Progress);
+            Assert.AreEqual(56, loaded.Gold);
+            Assert.AreEqual(save.Area, loaded.Area);
+        }
+
+        [Test]
+        public void ModifiersApplyToTheConstructorBoundSaveAndItsCircle()
+        {
+            PlayerSave save = new(new List<string> { "56" })
+            {
+                Gold = 56,
+                Area = new Circle(new Vector2(1f, 2f), 3f),
+            };
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            int callbacks = 0;
+            options.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default.WithAddedModifier(
+                info =>
+                {
+                    if (info.Type == typeof(PlayerSave) || info.Type == typeof(Circle))
+                    {
+                        ++callbacks;
+                        foreach (JsonPropertyInfo property in info.Properties)
+                        {
+                            property.Name = "saved_" + property.Name;
+                        }
+                    }
+                }
+            );
+            const string Saved =
+                "{\"saved_Progress\":[\"56\"],\"saved_GOLD_COUNT\":56,\"saved_Area\":{\"saved_center\":{\"x\":1,\"y\":2},\"saved_radius\":3}}";
+            string text = Serializer.JsonStringify(save, options);
+            Assert.AreEqual(Saved, text);
+            Assert.IsTrue(
+                Serializer.TryJsonDeserialize(text, out PlayerSave loaded, options: options)
+            );
+            CollectionAssert.AreEqual(save.Progress, loaded.Progress);
+            Assert.AreEqual(56, loaded.Gold);
+            Assert.AreEqual(save.Area, loaded.Area);
+            byte[] bytes = Serializer.JsonSerialize(save, options);
+            CollectionAssert.AreEqual(Encoding.UTF8.GetBytes(Saved), bytes);
+            loaded = Serializer.JsonDeserialize<PlayerSave>(bytes, options: options);
+            CollectionAssert.AreEqual(save.Progress, loaded.Progress);
+            Assert.AreEqual(56, loaded.Gold);
+            Assert.AreEqual(save.Area, loaded.Area);
+            Assert.AreEqual(2, callbacks);
+        }
+
+        [Test]
         public void MetadataModifiersKeepExistingCornerNames()
         {
             JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
@@ -438,6 +498,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 #endif
+
+        private sealed class PlayerSave
+        {
+            public List<string> Progress { get; }
+
+            [JsonPropertyName("GOLD_COUNT")]
+            public int Gold { get; set; }
+
+            public Circle Area { get; set; }
+
+            public PlayerSave(List<string> progress)
+            {
+                Progress = progress;
+            }
+        }
 
         private sealed class BoxSave
         {
