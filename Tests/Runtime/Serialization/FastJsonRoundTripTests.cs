@@ -462,18 +462,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 
         private sealed class PrefixNames : JsonNamingPolicy
         {
-            public override string ConvertName(string name) => "custom_" + name;
+            public override string ConvertName(string name)
+            {
+                return "custom_" + name;
+            }
         }
 
         private sealed class RejectArrayConverter : JsonConverterFactory
         {
-            public override bool CanConvert(Type typeToConvert) =>
-                typeToConvert == typeof(string[]);
+            public override bool CanConvert(Type typeToConvert)
+            {
+                return typeToConvert == typeof(string[]);
+            }
 
             public override JsonConverter CreateConverter(
                 Type typeToConvert,
                 JsonSerializerOptions options
-            ) => throw new InvalidOperationException();
+            )
+            {
+                throw new InvalidOperationException();
+            }
         }
 
         private sealed class RejectName : JsonNamingPolicy
@@ -485,13 +493,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 _rejected = rejected;
             }
 
-            public override string ConvertName(string name) =>
-                string.Equals(name, _rejected, StringComparison.Ordinal) ? null : name;
+            public override string ConvertName(string name)
+            {
+                return string.Equals(name, _rejected, StringComparison.Ordinal) ? null : name;
+            }
         }
 
         private sealed class RefuseNames : JsonNamingPolicy
         {
-            public override string ConvertName(string name) => throw new JsonException();
+            public override string ConvertName(string name)
+            {
+                throw new JsonException();
+            }
         }
 
         /* An IL2CPP player writes such a class with the package's own writer. */
