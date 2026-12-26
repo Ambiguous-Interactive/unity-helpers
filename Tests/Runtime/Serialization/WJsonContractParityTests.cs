@@ -4,7 +4,6 @@
 namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 {
     using System;
-    using System.Buffers;
     using System.Text;
     using System.Text.Encodings.Web;
     using System.Text.Json;
@@ -57,13 +56,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             Assert.IsTrue(Serializer.IsJsonGenerated<WJsonContractProbe>(options));
 
             // The buffer overload has always supplied a compact writer with the default encoder.
-            ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
-            using (Utf8JsonWriter writer = new Utf8JsonWriter(buffer))
+            JsonSerializerOptions bufferOptions = new(options)
             {
-                JsonSerializer.Serialize(writer, probe, options);
-            }
-
-            string expectedBuffer = Text(buffer.WrittenSpan.ToArray());
+                WriteIndented = false,
+                Encoder = JavaScriptEncoder.Default,
+            };
+            string expectedBuffer = JsonSerializer.Serialize(probe, bufferOptions);
             string expectedText = JsonSerializer.Serialize(probe, options);
             StringAssert.Contains(@"\u003C", expectedBuffer);
             StringAssert.Contains("<&+", expectedText);
