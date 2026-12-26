@@ -280,8 +280,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             StringAssert.Contains(nameof(FixedJoint), failures[0]);
             Assert.AreEqual(1, undo.Count);
             GameObject fixedRoot = AssetDatabase.LoadAssetAtPath<GameObject>(path);
-            Assert.IsTrue(fixedRoot.GetComponent<Rigidbody>() != null);
-            Assert.IsTrue(fixedRoot.transform.GetChild(0).GetComponent<Rigidbody>() == null);
+            Assert.IsTrue(fixedRoot.TryGetComponent(out Rigidbody _));
+            Assert.IsFalse(fixedRoot.transform.GetChild(0).TryGetComponent(out Rigidbody _));
             undo[0]();
             CollectionAssert.AreEqual(saved, File.ReadAllBytes(path));
         }
