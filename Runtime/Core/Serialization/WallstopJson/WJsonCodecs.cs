@@ -84,7 +84,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     throw new JsonException("Expected a JSON value.");
                 }
 
-                value = codec is WJsonCodec<T> typed
+                T parsed = codec is WJsonCodec<T> typed
                     ? typed.Read(ref reader, options)
                     : (T)codec.ReadObject(ref reader, options);
                 if (reader.Read())
@@ -92,6 +92,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     throw new JsonException("Unexpected content after the JSON value.");
                 }
 
+                value = parsed;
                 return true;
             }
             catch (AccessException error)
