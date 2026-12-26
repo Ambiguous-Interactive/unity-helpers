@@ -114,7 +114,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
         )
         {
             UnityEngine.Object target = property?.serializedObject?.targetObject;
-            if (target == null || string.IsNullOrEmpty(property.propertyPath))
+            string path = target == null ? null : property.propertyPath;
+            if (string.IsNullOrWhiteSpace(path))
             {
                 fieldInfo = null;
                 return null;
@@ -123,8 +124,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
             object current = target;
             object owner = null;
             FieldInfo field = null;
-            string[] parts = GetCachedPathParts(property.propertyPath);
-            for (int i = 0; i < parts.Length; ++i)
+            string[] parts = GetCachedPathParts(path);
+            int partCount = parts.Length;
+            for (int i = 0; i < partCount; ++i)
             {
                 if (current == null)
                 {
@@ -140,7 +142,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
                 {
                     ++i;
                     if (
-                        parts.Length <= i
+                        partCount <= i
                         || !TryParseArrayIndex(parts[i], out int index)
                         || list.Count <= index
                     )
@@ -161,7 +163,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
                     return null;
                 }
 
-                if (returnOwner && i == parts.Length - 1)
+                if (returnOwner && i == partCount - 1)
                 {
                     break;
                 }

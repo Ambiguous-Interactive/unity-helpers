@@ -172,7 +172,7 @@ A series with no samples is a default summary with a count of zero. The render-t
 series stay empty when Unity provides no samples for them, such as in batch mode without
 graphics. An empty series does not stop the other series from being reported.
 
-For readings over 60 seconds, `TrySample` returns `null` for that counter. The report excludes these readings from its statistics and counts them in `RejectedCounterSamples.MainThread`, `.RenderThread` and `.Gpu` until the window ends, even after storage fills.
+For readings longer than one minute, `TrySample` returns `null` for that counter. The report excludes these readings from its statistics and counts them in `RejectedCounterSamples.MainThread`, `.RenderThread` and `.Gpu` until the window ends, even after storage fills.
 
 ## Counter delay
 
