@@ -146,46 +146,47 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             List<int> keptIds
         )
         {
-            List<SavedEntry> entries = new();
+            // A stale reference to one tree node or an old list buffer can keep many
+            // entries alive on Mono. Keep just IDs here and handle entries in a deeper
+            // frame that unwinds before the conservative collector scans the stack.
+            Span<int> removalIds = stackalloc int[AddedCount];
+            return AddAndRemoveEntries(collection, order, keptInterval, keptIds, removalIds);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static List<WeakReference> AddAndRemoveEntries(
+            object collection,
+            RemovalOrder order,
+            int keptInterval,
+            List<int> keptIds,
+            Span<int> removalIds
+        )
+        {
+            List<WeakReference> removed = new(AddedCount);
             for (int index = 0; index < AddedCount; ++index)
             {
                 // Descending ids, so that the order of addition differs from the sorted order.
-                SavedEntry entry = CreateEntry(10_000 - index);
+                int id = 10_000 - index;
+                SavedEntry entry = CreateEntry(id);
                 Add(collection, entry);
                 if (0 < keptInterval && index % keptInterval == 0)
                 {
-                    keptIds.Add(IdOf(entry));
+                    keptIds.Add(id);
                 }
                 else
                 {
-                    entries.Add(entry);
+                    removalIds[removed.Count] = id;
+                    removed.Add(new WeakReference(entry));
                 }
             }
 
-            List<WeakReference> removed = new();
-            int removedCount = entries.Count;
-            for (int index = 0; index < removedCount; ++index)
-            {
-                int position = order switch
-                {
-                    RemovalOrder.NewestFirst => removedCount - 1 - index,
-                    RemovalOrder.Scattered => index * 7 % removedCount,
-                    _ => index,
-                };
-                SavedEntry entry = entries[position];
-                removed.Add(new WeakReference(entry));
-                if (order != RemovalOrder.Together)
-                {
-                    Remove(collection, CreateEntry(IdOf(entry)));
-                }
-            }
-
+            int removedCount = removed.Count;
             if (order == RemovalOrder.Together)
             {
                 HashSet<int> removedIds = new();
-                foreach (SavedEntry entry in entries)
+                for (int index = 0; index < removedCount; ++index)
                 {
-                    removedIds.Add(IdOf(entry));
+                    removedIds.Add(removalIds[index]);
                 }
 
                 int count = collection switch
@@ -200,8 +201,20 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 };
                 Assert.AreEqual(removedCount, count);
             }
+            else
+            {
+                for (int index = 0; index < removedCount; ++index)
+                {
+                    int position = order switch
+                    {
+                        RemovalOrder.NewestFirst => removedCount - 1 - index,
+                        RemovalOrder.Scattered => index * 7 % removedCount,
+                        _ => index,
+                    };
+                    Remove(collection, CreateEntry(removalIds[position]));
+                }
+            }
 
-            entries.Clear();
             return removed;
         }
 
@@ -254,6 +267,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 new List<int>()
             );
 
+            Assert.AreEqual(AddedCount, removed.Count);
             Assert.LessOrEqual(CountAlive(removed), StrayReferences);
             GC.KeepAlive(collection);
         }
@@ -274,6 +288,8 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
 
             List<WeakReference> removed = AddAndRemove(collection, order, KeptInterval, expected);
 
+            const int keptCount = (AddedCount + KeptInterval - 1) / KeptInterval;
+            Assert.AreEqual(AddedCount - keptCount, removed.Count);
             Assert.LessOrEqual(CountAlive(removed), StrayReferences);
             List<int> saved = SavedIds(collection);
             if (savedCount < 0 || kind == SavedCollectionKind.SortedDictionary)
