@@ -48,14 +48,20 @@ if TYPE_CHECKING:
 
 COMMAND_TIMEOUT_SECONDS = 300
 REPO_ROOT = Path(__file__).resolve().parents[2]
-# https://docs.unity3d.com/2021.3/Documentation/Manual/ClassIDReference.html
+# Validate both components and the scene records Unity adds when saving a sample.
+# https://docs.unity3d.com/6000.0/Documentation/Manual/ClassIDReference.html
 SAMPLE_CLASS_IDS = {
     "AudioListener": 81,
     "Camera": 20,
     "GameObject": 1,
     "Grid": 156049354,
     "Light": 108,
+    "LightmapSettings": 157,
     "MonoBehaviour": 114,
+    "NavMeshSettings": 196,
+    "OcclusionCullingSettings": 29,
+    "RenderSettings": 104,
+    "SceneRoots": 1660057539,
     "SpriteRenderer": 212,
     "Transform": 4,
 }
@@ -243,6 +249,45 @@ def test_windows_npm_invocation_uses_node_without_shell(
     assert npm_command() == [str(node), str(cli)]
 
 
+def parse_sample_documents(path: str, data: bytes) -> dict[int, dict[str, dict[str, object]]]:
+    documents: dict[int, dict[str, dict[str, object]]] = {}
+    text = data.decode("utf-8-sig")
+    for block in text.split("\n--- ")[1:]:
+        header, body = block.split("\n", 1)
+        tag, anchor = header.split()
+        document = cast("dict[str, dict[str, object]]", yaml.safe_load(body))
+        (name,) = document
+        assert name in SAMPLE_CLASS_IDS, f"{path} {anchor} {name} has no entry in SAMPLE_CLASS_IDS"
+        assert tag == f"!u!{SAMPLE_CLASS_IDS[name]}", f"{path} {anchor} {name}"
+        assert anchor.startswith("&")
+        file_id = int(anchor[1:])
+        assert file_id != 0
+        assert file_id not in documents
+        documents[file_id] = document
+    assert documents, path
+    return documents
+
+
+def test_sample_scene_settings_and_roots_have_matching_class_ids() -> None:
+    scene = b"""%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!29 &1
+OcclusionCullingSettings: {}
+--- !u!104 &2
+RenderSettings: {}
+--- !u!157 &3
+LightmapSettings: {}
+--- !u!196 &4
+NavMeshSettings: {}
+--- !u!1660057539 &9223372036854775807
+SceneRoots:
+  m_Roots: []
+"""
+    assert len(parse_sample_documents("Example.unity", scene)) == 5
+    with pytest.raises(AssertionError, match="RenderSettings"):
+        parse_sample_documents("Example.unity", scene.replace(b"!u!104", b"!u!29"))
+
+
 def check_sample_components(by_path: dict[str, Asset], entries: dict[str, bytes]) -> None:
     samples = f"{ASSET_ROOT}/Samples/"
     spatial = f"{samples}Spatial Structures - 2D and 3D"
@@ -251,23 +296,7 @@ def check_sample_components(by_path: dict[str, Asset], entries: dict[str, bytes]
     for path, asset in by_path.items():
         if not path.startswith(samples) or not path.endswith((".unity", ".prefab")):
             continue
-        documents: dict[int, dict[str, dict[str, object]]] = {}
-        text = entries[f"{asset.guid}/asset"].decode("utf-8-sig")
-        for block in text.split("\n--- ")[1:]:
-            header, body = block.split("\n", 1)
-            tag, anchor = header.split()
-            document = cast("dict[str, dict[str, object]]", yaml.safe_load(body))
-            (name,) = document
-            assert name in SAMPLE_CLASS_IDS, (
-                f"{path} {anchor} {name} has no entry in SAMPLE_CLASS_IDS"
-            )
-            assert tag == f"!u!{SAMPLE_CLASS_IDS[name]}", f"{path} {anchor} {name}"
-            assert anchor.startswith("&")
-            file_id = int(anchor[1:])
-            assert file_id != 0
-            assert file_id not in documents
-            documents[file_id] = document
-        assert documents, path
+        documents = parse_sample_documents(path, entries[f"{asset.guid}/asset"])
         if asset == hull_scene:
             check_hull_grid(documents, hull_script.guid)
 
