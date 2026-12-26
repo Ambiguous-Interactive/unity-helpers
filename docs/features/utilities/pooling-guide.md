@@ -651,10 +651,13 @@ When the global budget is exceeded, items are evicted across all pools using LRU
 ### Comparer-Keyed Pools
 
 `SetBuffers<T>.GetHashSetPool`, `GetSortedSetPool`, `DictionaryBuffer<TKey, TValue>.GetDictionaryPool`
-and `GetSortedDictionaryPool` cache one pool per comparer **instance**. Each cached entry is a strong
-reference to your comparer, and a Unity comparer is often a `MonoBehaviour`, a `ScriptableObject`, or
-a closure capturing one -- so the cache is bounded rather than unbounded, and the least recently used
-comparer is evicted once the bound is reached. Losing a cached pool costs one pool construction the
+and `GetSortedDictionaryPool` cache one pool per comparer **instance**. Two comparers that compare
+equal still have separate pools. Use the same reference to rent, check for or destroy a pool. For a
+struct comparer, keep it in an `IComparer<T>` or `IEqualityComparer<T>` variable to reuse the same box.
+
+Each cached entry holds a strong reference to its comparer. A Unity comparer is often a
+`MonoBehaviour`, a `ScriptableObject`, or a closure capturing one. The cache evicts the least
+recently used comparer once it reaches its limit. Losing a cached pool costs one pool construction the
 next time that comparer is used.
 
 ```csharp

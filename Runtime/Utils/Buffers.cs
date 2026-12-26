@@ -18,6 +18,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     using System.Threading;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using Debug = UnityEngine.Debug;
 #if SINGLE_THREADED
     using WallstopStudios.UnityHelpers.Core.Extension;
@@ -288,10 +289,12 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         internal static Cache<TKey, TValue> CreateCache<TKey, TValue>()
+            where TKey : class
         {
             int maximumSize = ComparerPoolMaxDistinctEntries;
             CacheBuilder<TKey, TValue> builder = CacheBuilder<TKey, TValue>
                 .NewBuilder()
+                .KeyComparer(ReferenceIdentityComparer<TKey>.Instance)
                 .InitialCapacity(16);
             Cache<TKey, TValue> cache =
                 maximumSize <= 0
@@ -719,7 +722,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or creates a pool for SortedSet&lt;T&gt; instances that use the specified comparer.
-        /// The pool is cached and reused for subsequent calls with the same comparer instance.
+        /// The cache matches comparer instances by reference, even when distinct comparers are equal.
         /// </summary>
         /// <param name="comparer">The comparer to use for sorting elements in the set.</param>
         /// <returns>A pool that creates SortedSet instances with the specified comparer.</returns>
@@ -735,7 +738,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or creates a pool for HashSet&lt;T&gt; instances that use the specified equality comparer.
-        /// The pool is cached and reused for subsequent calls with the same comparer instance.
+        /// The cache matches comparer instances by reference, even when distinct comparers are equal.
         /// </summary>
         /// <param name="comparer">The equality comparer to use for determining element equality.</param>
         /// <returns>A pool that creates HashSet instances with the specified equality comparer.</returns>
@@ -898,7 +901,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or creates a pool for Dictionary&lt;TKey, TValue&gt; instances that use the specified equality comparer.
-        /// The pool is cached and reused for subsequent calls with the same comparer instance.
+        /// The cache matches comparer instances by reference, even when distinct comparers are equal.
         /// </summary>
         /// <param name="comparer">The equality comparer to use for key equality.</param>
         /// <returns>A pool that creates Dictionary instances with the specified equality comparer.</returns>
@@ -919,7 +922,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or creates a pool for SortedDictionary&lt;TKey, TValue&gt; instances that use the specified comparer.
-        /// The pool is cached and reused for subsequent calls with the same comparer instance.
+        /// The cache matches comparer instances by reference, even when distinct comparers are equal.
         /// </summary>
         /// <param name="comparer">The comparer to use for sorting keys.</param>
         /// <returns>A pool that creates SortedDictionary instances with the specified comparer.</returns>
