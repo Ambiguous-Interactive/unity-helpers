@@ -279,36 +279,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 );
         }
 
-        private static bool CanReadAs<T>(Type type)
-        {
-            return type == typeof(T) || typeof(T).IsAssignableFrom(type);
-        }
-
-        private static bool Supports(JsonSerializerOptions options)
-        {
-            const JsonNumberHandling SupportedNumbers =
-                JsonNumberHandling.AllowReadingFromString
-                | JsonNumberHandling.AllowNamedFloatingPointLiterals;
-
-            ReferenceHandler references = options.ReferenceHandler;
-            return UsesDefaultMetadata(options.TypeInfoResolver)
-                && UsesStableNames(options.PropertyNamingPolicy)
-                && UsesKnownConverters(options)
-                && (references == null || references == ReferenceHandler.IgnoreCycles)
-                && (options.NumberHandling & ~SupportedNumbers) == 0
-                && options.DefaultIgnoreCondition == JsonIgnoreCondition.Never
-                && !IgnoresNulls(options)
-                && options.UnmappedMemberHandling == JsonUnmappedMemberHandling.Skip
-                && options.PreferredObjectCreationHandling == JsonObjectCreationHandling.Replace
-#if !UNITY_6000_5_OR_NEWER
-                && options.AllowDuplicateProperties
-                && !options.RespectNullableAnnotations
-                && !options.RespectRequiredConstructorParameters
-#endif
-            ;
-        }
-
-        private static bool UsesKnownConverters(JsonSerializerOptions options)
+        internal static bool UsesKnownConverters(JsonSerializerOptions options)
         {
             JavaScriptEncoder encoder = options.Encoder;
             if (encoder != null && encoder.GetType().Assembly != typeof(JavaScriptEncoder).Assembly)
@@ -340,6 +311,35 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
 
             return true;
+        }
+
+        private static bool CanReadAs<T>(Type type)
+        {
+            return type == typeof(T) || typeof(T).IsAssignableFrom(type);
+        }
+
+        private static bool Supports(JsonSerializerOptions options)
+        {
+            const JsonNumberHandling SupportedNumbers =
+                JsonNumberHandling.AllowReadingFromString
+                | JsonNumberHandling.AllowNamedFloatingPointLiterals;
+
+            ReferenceHandler references = options.ReferenceHandler;
+            return UsesDefaultMetadata(options.TypeInfoResolver)
+                && UsesStableNames(options.PropertyNamingPolicy)
+                && UsesKnownConverters(options)
+                && (references == null || references == ReferenceHandler.IgnoreCycles)
+                && (options.NumberHandling & ~SupportedNumbers) == 0
+                && options.DefaultIgnoreCondition == JsonIgnoreCondition.Never
+                && !IgnoresNulls(options)
+                && options.UnmappedMemberHandling == JsonUnmappedMemberHandling.Skip
+                && options.PreferredObjectCreationHandling == JsonObjectCreationHandling.Replace
+#if !UNITY_6000_5_OR_NEWER
+                && options.AllowDuplicateProperties
+                && !options.RespectNullableAnnotations
+                && !options.RespectRequiredConstructorParameters
+#endif
+            ;
         }
 
         private static bool UsesStableNames(JsonNamingPolicy policy)

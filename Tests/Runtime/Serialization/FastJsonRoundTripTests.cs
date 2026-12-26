@@ -15,6 +15,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using WallstopStudios.UnityHelpers.Core.Math;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
+    using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
     using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
@@ -122,6 +123,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             {
                 Assert.AreEqual(draw, restored.NextUint());
             }
+        }
+
+        private static void CheckRegisteredNullConverter<T>()
+        {
+            // Only the test's private element type uses this closure. Reuse it across repeated runs.
+            Type type = typeof(Deque<T>);
+            if (!WJsonConverterRegistry.TryGet(type, out JsonConverter converter))
+            {
+                converter = new NullDequeConverter<T>();
+                Assert.IsTrue(WJsonConverterRegistry.TryRegister(type, converter));
+            }
+            Assert.IsInstanceOf<NullDequeConverter<T>>(converter);
+            AssertWrites<Deque<T>>(null, Serializer.CreateNormalJsonOptions(), "\"empty\"");
+            byte[] bytes = Serializer.JsonSerializeFast<Deque<T>>(null);
+            Assert.AreEqual("\"empty\"", Encoding.UTF8.GetString(bytes));
         }
 
         private static void AssertWrites<T>(T value, JsonSerializerOptions options, string expected)
@@ -293,6 +309,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 );
             Assert.IsInstanceOf<JsonException>(error.InnerException);
             Assert.AreEqual(4, converter.Writes);
+            Assert.AreEqual(1, converter.Claims);
             CollectionAssert.AreEqual(previous, buffer);
             Assert.AreEqual(
                 "null",
@@ -302,6 +319,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 "null",
                 Encoding.UTF8.GetString(Serializer.JsonSerializeFast<NamedSave>(null))
             );
+        }
+
+        [Test]
+        public void ByteWriterLetsTheSerializerSelectTheNullConverterOnFirstUse()
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            NullSaveConverter converter = new();
+            options.Converters.Add(converter);
+            byte[] bytes = Serializer.JsonSerialize<NamedSave>(null, options);
+            Assert.AreEqual("\"missing\"", Encoding.UTF8.GetString(bytes));
+            Assert.AreEqual(1, converter.Claims);
+            Assert.AreEqual(1, converter.Writes);
+            Assert.AreEqual("\"missing\"", Serializer.JsonStringify<NamedSave>(null, options));
+            Assert.AreEqual(1, converter.Claims);
+            Assert.AreEqual(2, converter.Writes);
+        }
+
+        [Test]
+        public void RegisteredCollectionConverterCanRepresentNullSaves()
+        {
+            CheckRegisteredNullConverter<NamedSave>();
         }
 
         [Test]
@@ -507,11 +545,46 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
         }
 
+        private sealed class NullDequeConverter<T> : JsonConverter<Deque<T>>
+        {
+            public override bool HandleNull => true;
+
+            public override Deque<T> Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                throw new NotSupportedException();
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                Deque<T> value,
+                JsonSerializerOptions options
+            )
+            {
+                writer.WriteStringValue(value == null ? "empty" : "present");
+            }
+        }
+
         private sealed class NullSaveConverter : JsonConverter<NamedSave>
         {
             public override bool HandleNull => true;
+            public int Claims { get; private set; }
             public int Writes { get; private set; }
             public bool Reject { get; set; }
+
+            public override bool CanConvert(Type typeToConvert)
+            {
+                if (typeToConvert != typeof(NamedSave))
+                {
+                    return false;
+                }
+
+                ++Claims;
+                return Claims == 1;
+            }
 
             public override NamedSave Read(
                 ref Utf8JsonReader reader,

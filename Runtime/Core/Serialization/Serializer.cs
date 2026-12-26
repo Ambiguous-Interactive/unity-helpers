@@ -3577,6 +3577,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return false;
         }
 
+        private static bool CanWriteNullDirectly(Type type, JsonSerializerOptions options)
+        {
+            if (!JsonSerializer.IsReflectionEnabledByDefault)
+            {
+                return WJsonCodecs.TryGetCodec(type, options, out _);
+            }
+
+            // Keep the AOT shortcut without probing a caller's CanConvert outside its metadata cache.
+            return WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver)
+                && (type == null || !type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
+                && !WJsonConverterRegistry.TryGet(type, out _)
+                && (
+                    ReferenceEquals(options, SerializerEncoding.NormalJsonOptions)
+                    || ReferenceEquals(options, SerializerEncoding.PrettyJsonOptions)
+                    || ReferenceEquals(options, SerializerEncoding.FastJsonOptions)
+                    || WJsonCodecs.UsesKnownConverters(options)
+                );
+        }
+
         private static void WriteValueAotSafe(
             Utf8JsonWriter writer,
             object value,
@@ -3588,12 +3607,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         {
             if (value == null)
             {
-                if (
-                    JsonSerializer.IsReflectionEnabledByDefault
-                        ? WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver)
-                            && (type == null || !HasExplicitJsonConverter(type, options))
-                        : WJsonCodecs.TryGetCodec(type, options, out _)
-                )
+                if (CanWriteNullDirectly(type, options))
                 {
                     writer.WriteNullValue();
                 }
