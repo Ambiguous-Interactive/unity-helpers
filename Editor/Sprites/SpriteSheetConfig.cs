@@ -6,13 +6,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 #if UNITY_EDITOR
     using System;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
 
     /// <summary>
-    /// JSON-serializable configuration for sprite sheet extraction settings.
+    /// Sprite sheet extraction settings with a generated JSON contract.
     /// Stored alongside sprite sheet textures as {texturePath}.spritesheet.json.
     /// </summary>
     [Serializable]
-    public sealed class SpriteSheetConfig
+    [WJsonContract]
+    public sealed partial class SpriteSheetConfig
     {
         /// <summary>
         /// Configuration file extension (without the leading dot).
@@ -88,7 +90,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
         /// <summary>
         /// Migrates a configuration from an older version to the current version.
-        /// Currently a no-op for version 1, but provides the hook for future migrations.
+        /// Loading version 1 resets detection. Loading version 1 or 2 enables divisor snapping.
         /// </summary>
         /// <param name="config">The configuration to migrate.</param>
         public static void MigrateConfig(SpriteSheetConfig config)
@@ -120,7 +122,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     /// Stored in the config file for cross-session persistence.
     /// </summary>
     [Serializable]
-    public sealed class CachedAlgorithmResult
+    [WJsonContract]
+    public sealed partial class CachedAlgorithmResult
     {
         /// <summary>
         /// The algorithm that produced this result.

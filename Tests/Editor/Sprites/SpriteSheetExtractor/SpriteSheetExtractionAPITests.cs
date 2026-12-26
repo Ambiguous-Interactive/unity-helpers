@@ -8,6 +8,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
     using System.Collections.Generic;
     using System.IO;
     using System.Runtime.InteropServices;
+    using System.Text;
+    using System.Text.Json;
     using System.Text.RegularExpressions;
     using System.Threading;
     using System.Threading.Tasks;
@@ -1940,9 +1942,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
                 Assert.That(SpriteSheetConfig.GetConfigPath(texturePath), Is.EqualTo(configPath));
                 Assert.That(window.SaveConfig(saved), Is.True);
                 Assert.That(File.Exists(ToFullPath(configPath)), Is.True);
+                byte[] body = JsonSerializer.SerializeToUtf8Bytes(
+                    saved._loadedConfig,
+                    Serializer.CreatePrettyJsonOptions()
+                );
+                byte[] preamble = Encoding.UTF8.GetPreamble();
+                byte[] expected = new byte[preamble.Length + body.Length];
+                preamble.CopyTo(expected, 0);
+                body.CopyTo(expected, preamble.Length);
+                string fullPath = ToFullPath(configPath);
+                CollectionAssert.AreEqual(expected, File.ReadAllBytes(fullPath));
                 string savedJson = Serializer.JsonStringify(saved._loadedConfig);
                 SpriteSheetExtractor.SpriteSheetEntry loaded = new() { _assetPath = texturePath };
                 Assert.That(window.LoadConfig(loaded), Is.True);
+                CollectionAssert.AreEqual(expected, File.ReadAllBytes(fullPath));
                 Assert.That(Serializer.JsonStringify(loaded._loadedConfig), Is.EqualTo(savedJson));
                 Assert.That(loaded._assetPath, Is.EqualTo(texturePath));
                 Assert.That(loaded._configLoaded, Is.True);

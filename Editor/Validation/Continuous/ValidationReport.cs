@@ -7,29 +7,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
     using System;
     using System.Collections.Generic;
     using WallstopStudios.UnityHelpers.Core.Serialization;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
 
     /// <summary>
-    /// A finished <see cref="ValidationRun"/> rendered as JSON, for a build that has to decide
-    /// something about it.
+    /// Renders a completed <see cref="ValidationRun"/> as JSON for build tools.
     /// </summary>
     /// <remarks>
-    /// <para>
-    /// The shape is flat and every field is a string or a number, because the consumer is a CI step
-    /// or another tool rather than this assembly. <see cref="SchemaVersion"/> is written into the
-    /// document so a consumer can tell an older report from a newer one instead of guessing from
-    /// which fields happen to be present.
-    /// </para>
-    /// <para>
-    /// Suppressed findings are written with <c>suppressed</c> set rather than dropped. A report
-    /// that silently omitted them would make a suppression file indistinguishable from a project
-    /// that had no findings, which is the difference somebody reviewing the file needs to see.
-    /// </para>
-    /// <para>
-    /// Rendered through the package JSON serializer so escaping and field handling follow the
-    /// package contract.
-    /// </para>
+    /// The document contains run totals and lists of findings, failures and unused suppressions.
+    /// Suppressed findings stay in the report with <c>suppressed</c> set. The document and both
+    /// record types use generated JSON contracts. Both layouts include <see cref="SchemaVersion"/>.
     /// </remarks>
-    public static class ValidationReport
+    public static partial class ValidationReport
     {
         /// <summary>The schema version written into every document this produces.</summary>
         public const int SchemaVersion = 1;
@@ -156,7 +144,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
         /// <summary>One finding, as the report writes it.</summary>
         [Serializable]
-        public sealed class FindingRecord
+        [WJsonContract]
+        public sealed partial class FindingRecord
         {
             /// <summary>The finding's identity across runs.</summary>
             public string id;
@@ -185,7 +174,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
         /// <summary>One rule or loader that threw, as the report writes it.</summary>
         [Serializable]
-        public sealed class FailureRecord
+        [WJsonContract]
+        public sealed partial class FailureRecord
         {
             /// <summary>The rule that threw, empty when the asset itself failed to load.</summary>
             public string ruleId;
@@ -202,7 +192,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
         /// <summary>The whole document.</summary>
         [Serializable]
-        public sealed class Document
+        [WJsonContract]
+        public sealed partial class Document
         {
             /// <summary>The schema this document follows.</summary>
             public int schemaVersion;

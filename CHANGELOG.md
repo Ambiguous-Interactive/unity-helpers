@@ -133,6 +133,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reduce the time and memory needed to copy sprite profiles, read and write sprite sheet settings, and produce JSON validation reports. Existing files need no conversion ([guide](./docs/features/editor-tools/editor-tools-guide.md#editor-json-files), [#1760](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1760)).
 - Make overwriting in the Sprite Sheet Extractor replace only files that are known to come from the same sheet. Files extracted with 3.8.0 or earlier have no record, so they are kept and reported ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-sheet-extractor), [#1678](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1678)).
 - Reduce the memory allocated by `EnumValues.GetNames` and `TryGetNames` for callers that only read names ([#1656](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1656)).
 - Stop allocating on repeated `ToCachedName` calls for flag combinations of enums that use at most eight distinct bits, even when the bits are far apart ([#1640](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1640)).

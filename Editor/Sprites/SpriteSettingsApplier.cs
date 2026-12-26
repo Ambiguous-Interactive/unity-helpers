@@ -9,9 +9,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
 
+    /// <summary>A sprite import profile that the editor copies with generated JSON code.</summary>
     [Serializable]
-    public sealed class SpriteSettings
+    [WJsonContract]
+    public sealed partial class SpriteSettings
     {
         public MatchMode matchBy = MatchMode.Any;
         public string matchPattern = string.Empty;
