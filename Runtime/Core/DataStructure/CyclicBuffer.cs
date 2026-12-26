@@ -139,9 +139,39 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             _buffer = new List<T>();
         }
 
+        /// <summary>Maps a head and index in [0, capacity) to a slot with at most one wrap.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static int PhysicalIndexFor(int head, int index, int capacity)
+        {
+            long position = (long)head + index;
+            return (int)(position < capacity ? position : position - capacity);
+        }
+
         public CyclicBufferEnumerator GetEnumerator()
         {
             return new CyclicBufferEnumerator(this);
+        }
+
+        /// <summary>Reserves storage without adding entries or changing the ring capacity.</summary>
+        /// <param name="capacity">The minimum number of physical slots to allocate.</param>
+        /// <remarks>
+        /// Pass <see cref="Capacity"/> before sampling to avoid backing list growth through
+        /// the first window. Smaller reservations and <see cref="Clear"/> keep existing storage.
+        /// </remarks>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// The request is negative or exceeds <see cref="Capacity"/>.
+        /// </exception>
+        public void Reserve(int capacity)
+        {
+            if (capacity < 0 || Capacity < capacity)
+            {
+                throw new ArgumentOutOfRangeException(nameof(capacity));
+            }
+
+            if (_buffer.Capacity < capacity)
+            {
+                _buffer.Capacity = capacity;
+            }
         }
 
         public void Add(T item)
@@ -165,6 +195,67 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             {
                 ++Count;
             }
+        }
+
+        /// <summary>Appends an array in order, keeping only the newest entries that fit.</summary>
+        /// <remarks>A null or empty array leaves the buffer unchanged.</remarks>
+        public void AddRange(T[] items)
+        {
+            if (items == null || items.Length == 0)
+            {
+                return;
+            }
+
+            if (_position == _buffer.Count && items.Length <= Capacity - _position)
+            {
+                _buffer.AddRange(items);
+                Count += items.Length;
+                _position = _buffer.Count == Capacity ? 0 : _buffer.Count;
+                return;
+            }
+
+            AddRange(new ReadOnlySpan<T>(items));
+        }
+
+        /// <summary>Appends a span in order, keeping only the newest entries that fit.</summary>
+        /// <remarks>
+        /// Equivalent to calling <see cref="Add"/> for each entry, including the next write
+        /// position. A batch larger than <see cref="Capacity"/> only copies its surviving tail.
+        /// </remarks>
+        public void AddRange(ReadOnlySpan<T> items)
+        {
+            int capacity = Capacity;
+            int length = items.Length;
+            if (capacity == 0 || length == 0)
+            {
+                return;
+            }
+
+            if (capacity <= length)
+            {
+                Reserve(capacity);
+                int next = (int)(((long)_position + length) % capacity);
+                // Write the lower slots first so even an empty list grows without gaps.
+                WriteRun(0, items.Slice(length - next));
+                WriteRun(next, items.Slice(length - capacity, capacity - next));
+                _position = next;
+                Count = capacity;
+                return;
+            }
+
+            int remaining = capacity - _position;
+            if (length < remaining)
+            {
+                WriteRun(_position, items);
+                _position += length;
+            }
+            else
+            {
+                WriteRun(_position, items.Slice(0, remaining));
+                WriteRun(0, items.Slice(remaining));
+                _position = length - remaining;
+            }
+            Count += Math.Min(length, capacity - Count);
         }
 
         public bool Remove(T element, IEqualityComparer<T> comparer = null)
@@ -374,6 +465,19 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             return true;
         }
 
+        private void WriteRun(int start, ReadOnlySpan<T> items)
+        {
+            int replace = Math.Min(items.Length, _buffer.Count - start);
+            for (int index = 0; index < replace; ++index)
+            {
+                _buffer[start + index] = items[index];
+            }
+            foreach (T item in items.Slice(replace))
+            {
+                _buffer.Add(item);
+            }
+        }
+
         private void RebuildFromCache(List<T> temp)
         {
             _buffer.Clear();
@@ -479,13 +583,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 return 0;
             }
 
-            int adjustedIndex = GetHeadIndex() + index;
-            if (capacity <= adjustedIndex)
-            {
-                adjustedIndex -= capacity;
-            }
-
-            return adjustedIndex;
+            return PhysicalIndexFor(GetHeadIndex(), index, capacity);
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

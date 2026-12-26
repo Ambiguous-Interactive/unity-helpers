@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `Reserve` and `AddRange` to [`CyclicBuffer<T>`](./docs/features/utilities/data-structures.md#cyclic-buffer-ring-buffer) so callers can preallocate a sampling window and append arrays or spans while keeping the newest values ([#1770](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1770)).
 - Add `InstantiateIn` and `KeepInSceneOf` to [create or move roots in their owner's scene](./docs/features/utilities/helper-utilities.md#keep-objects-in-the-right-scene) so they survive when another scene closes ([#1719](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1719)).
 - Add `[WJsonContract]` to generate JSON readers and writers for `partial` classes and structs. Existing formats and reflection fallbacks stay available, and registering a type keeps converter selection unchanged for other byte writes ([guide](./docs/features/serialization/serialization.md#generated-json-code), [#561](https://github.com/Ambiguous-Interactive/unity-helpers/issues/561), [#1767](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1767)).
 - Add [second-order springs](./docs/features/utilities/math-and-extensions.md#second-order-springs) to follow numbers, vectors and angles, with adjustable frequency, damping and response to target velocity ([#1721](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1721)).
@@ -40,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix valid reads and removals throwing in a wrapped `CyclicBuffer<T>` with more than 1,073,741,824 slots ([#1772](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1772)).
 - Fix `IsDontDestroyOnLoad` treating objects in regular or Editor preview scenes named `DontDestroyOnLoad` as persistent ([#1719](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1719)).
 - Fix the Fast JSON sample saving an empty object. It now reloads and checks all four fields. Old empty saves contain no values to recover ([guide](./docs/features/serialization/serialization.md#read-only-data-in-fast-mode), [#1762](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1762)).
 - Fix package asset paths using an author name when it appears before the package name in `package.json` ([guide](./docs/features/utilities/helper-utilities.md#directory-utilities), [#1766](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1766)).
