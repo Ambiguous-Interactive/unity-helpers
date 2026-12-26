@@ -2103,16 +2103,18 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private float ReadClock(out long rentsBeforeSample)
         {
-            rentsBeforeSample = _rentCount;
+            long priorRents = _rentCount;
             if (_timeProvider == null)
             {
+                rentsBeforeSample = priorRents;
                 return GlobalPoolRegistry.ElapsedSeconds;
             }
 
             float sample = _timeProvider();
+            rentsBeforeSample = priorRents;
             return GlobalPoolRegistry.ResolveCustomClock(
                 sample,
-                rentsBeforeSample != _rentCount,
+                priorRents != _rentCount,
                 _lastAccessTime,
                 ref _lastValidClockSample
             );
@@ -3337,18 +3339,20 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private float ReadClock(out long rentsBeforeSample)
         {
-            rentsBeforeSample = Volatile.Read(ref _rentCount);
+            long priorRents = Volatile.Read(ref _rentCount);
             if (_timeProvider == null)
             {
+                rentsBeforeSample = priorRents;
                 return GlobalPoolRegistry.ElapsedSeconds;
             }
 
             float sample = _timeProvider();
             lock (_lock)
             {
+                rentsBeforeSample = priorRents;
                 return GlobalPoolRegistry.ResolveCustomClock(
                     sample,
-                    rentsBeforeSample != _rentCount,
+                    priorRents != _rentCount,
                     _lastAccessTime,
                     ref _lastValidClockSample
                 );
