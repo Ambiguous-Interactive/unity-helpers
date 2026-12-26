@@ -358,19 +358,9 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             }
 
             // A later object's bounds or precision can invalidate a step accepted by an earlier one.
-            for (int index = 0; index < ranges.Count; ++index)
+            foreach ((double start, double end) visible in ranges)
             {
-                if (
-                    !TryShift(
-                        ranges[index],
-                        edit.minimum,
-                        edit.maximum,
-                        edit.shift,
-                        whole,
-                        out _,
-                        out _
-                    )
-                )
+                if (!TryShift(visible, edit.minimum, edit.maximum, edit.shift, whole, out _, out _))
                 {
                     edit.shift = 0d;
                     break;
