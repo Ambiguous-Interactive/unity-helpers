@@ -349,6 +349,68 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Assert.IsTrue(right.ContentEquals(right));
         }
 
+        [TestCase(null, true)]
+        [TestCase("", false)]
+        [TestCase("present", false)]
+        public void ContentEqualsHandlesNullValuesInBothDirections(string value, bool equal)
+        {
+            Dictionary<string, string> left = new() { ["key"] = null };
+            Dictionary<string, string> right = new() { ["key"] = value };
+
+            Assert.AreEqual(equal, left.ContentEquals(right));
+            Assert.AreEqual(equal, right.ContentEquals(left));
+        }
+
+        [TestCase("a", true)]
+        [TestCase("A", false)]
+        public void ContentEqualsRequiresBothKeyComparisons(string key, bool equal)
+        {
+            Dictionary<string, int> left = new(StringComparer.Ordinal) { ["a"] = 1 };
+            Dictionary<string, int> right = new(StringComparer.OrdinalIgnoreCase) { [key] = 1 };
+
+            Assert.AreEqual(equal, left.ContentEquals(right));
+            Assert.AreEqual(equal, right.ContentEquals(left));
+        }
+
+        [Test]
+        public void ContentEqualsRejectsTwoKeysMatchingOneEntry()
+        {
+            Dictionary<string, int> left = new(StringComparer.Ordinal) { ["a"] = 1, ["A"] = 1 };
+            Dictionary<string, int> right = new(StringComparer.OrdinalIgnoreCase)
+            {
+                ["a"] = 1,
+                ["b"] = 1,
+            };
+
+            Assert.IsFalse(left.ContentEquals(right));
+            Assert.IsFalse(right.ContentEquals(left));
+        }
+
+        [TestCase("ba", "aa", "ab", false)]
+        [TestCase("bb", "ba", "ab", false)]
+        [TestCase("bb", "aa", "bb", true)]
+        public void ContentEqualsPairsEachKeyUnderBothComparers(
+            string leftSecond,
+            string first,
+            string second,
+            bool expected
+        )
+        {
+            Dictionary<string, int> left = new(new KeyCharacterComparer(0))
+            {
+                ["aa"] = 1,
+                [leftSecond] = 1,
+            };
+            Dictionary<string, int> right = new(new KeyCharacterComparer(1))
+            {
+                [first] = 1,
+                [second] = 1,
+            };
+
+            Assert.AreEqual(expected, left.ContentEquals(right));
+            Assert.AreEqual(expected, right.ContentEquals(left));
+        }
+
         [Test]
         public void ContentEqualsDifferentCount()
         {
@@ -726,6 +788,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             Dictionary<string, int> result = tuples.ToDictionary();
             Assert.AreEqual(1, result.Count);
             Assert.AreEqual(2, result["dup"]);
+        }
+
+        private sealed class KeyCharacterComparer : IEqualityComparer<string>
+        {
+            private readonly int _index;
+
+            public KeyCharacterComparer(int index)
+            {
+                _index = index;
+            }
+
+            public bool Equals(string x, string y)
+            {
+                return x[_index] == y[_index];
+            }
+
+            public int GetHashCode(string value)
+            {
+                return value[_index].GetHashCode();
+            }
         }
     }
 }

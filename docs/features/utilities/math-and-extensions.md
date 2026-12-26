@@ -1292,7 +1292,10 @@ var merged = defaults.Merge(overrides);
 // Result: { ["health"] = 150, ["mana"] = 50 }
 ```
 
-**Deep equality:**
+`ContentEquals` checks that each dictionary can find every entry in the other using its own
+key comparer. For two `Dictionary<TKey, TValue>` instances, the same pairs of keys must match
+under both comparers. Two null values compare equal. If only one dictionary ignores case, a key
+spelled differently in the two dictionaries makes the result false in either direction.
 
 ```csharp
 // Compare dictionary contents (not just references)

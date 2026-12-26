@@ -614,6 +614,47 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
         }
 
         [Test]
+        public void InvalidSampleAfterANestedRentKeepsThePublishedTime()
+        {
+            WallstopGenericPool<object> pool = null;
+            bool nest = false;
+            float ReadTime()
+            {
+                float sample = _currentTime;
+                if (nest)
+                {
+                    nest = false;
+                    _currentTime = 5f;
+                    using (pool.Get()) { }
+                    _currentTime = float.NaN;
+                }
+                return sample;
+            }
+
+            pool = new WallstopGenericPool<object>(
+                () => new object(),
+                options: new PoolOptions<object>
+                {
+                    TimeProvider = ReadTime,
+                    Triggers = PurgeTrigger.Explicit,
+                }
+            );
+            using (pool)
+            {
+                _currentTime = 1f;
+                nest = true;
+                using (pool.Get()) { }
+                Assert.AreEqual(5f, pool.LastAccessTime);
+                using (pool.Get()) { }
+                Assert.AreEqual(5f, pool.LastAccessTime);
+
+                _currentTime = -2f;
+                using (pool.Get()) { }
+                Assert.AreEqual(-2f, pool.LastAccessTime);
+            }
+        }
+
+        [Test]
         public void SequentialRentsAcceptACustomClockReset()
         {
             using WallstopGenericPool<TestPoolItem> pool = CreateTestPool();

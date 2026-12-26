@@ -53,6 +53,37 @@ namespace WallstopStudios.UnityHelpers.Tests.Core.Threading
             }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void WorkerStartsOutsideTheCallersExclusiveScheduler(bool runInBackground)
+        {
+            ConcurrentExclusiveSchedulerPair pair = new(TaskScheduler.Default, 1);
+            TaskCompletionSource<TaskScheduler> observed = new();
+            try
+            {
+                // Joining from inside the exclusive scheduler could hang a regressed test.
+                Task<SingleThreadedThreadPool> create = Task.Factory.StartNew(
+                    () =>
+                    {
+                        SingleThreadedThreadPool pool = new(runInBackground);
+                        pool.Enqueue(() => observed.SetResult(TaskScheduler.Current));
+                        return pool;
+                    },
+                    CancellationToken.None,
+                    TaskCreationOptions.None,
+                    pair.ExclusiveScheduler
+                );
+
+                using SingleThreadedThreadPool worker = create.GetAwaiter().GetResult();
+                Assert.IsTrue(observed.Task.Wait(5000), "The worker never started.");
+                Assert.AreSame(TaskScheduler.Default, observed.Task.Result);
+            }
+            finally
+            {
+                pair.Complete();
+            }
+        }
+
         [TestCaseSource(nameof(IdleWaitTimeoutCases))]
         public void IdleWaitAcceptsEveryConfiguredDelayAndHonorsCancellation(
             long timeoutTicks,

@@ -1426,6 +1426,10 @@ namespace WallstopStudios.UnityHelpers.Utils
             // Only reconcile overlapping rents so custom clocks can reset between rents.
             if (rentsBeforeSample != _rentCount && currentTime < _lastAccessTime)
             {
+                if (_timeProvider != null && _lastValidClockSample == currentTime)
+                {
+                    _lastValidClockSample = _lastAccessTime;
+                }
                 currentTime = _lastAccessTime;
             }
             ++_rentCount;
@@ -3268,6 +3272,15 @@ namespace WallstopStudios.UnityHelpers.Utils
                 // Only reconcile overlapping rents so custom clocks can reset between rents.
                 if (rentsBeforeSample != _rentCount && currentTime < _lastAccessTime)
                 {
+                    // Keep invalid reads from restoring the stale sample after this rent.
+                    if (_timeProvider != null)
+                    {
+                        Interlocked.CompareExchange(
+                            ref _lastValidClockSample,
+                            _lastAccessTime,
+                            currentTime
+                        );
+                    }
                     currentTime = _lastAccessTime;
                 }
                 Volatile.Write(ref _lastAccessTime, currentTime);

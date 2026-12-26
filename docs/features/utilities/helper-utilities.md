@@ -984,6 +984,10 @@ delegates can yield between frames. CPU-heavy synchronous work consumes main-thr
 
 #### Background workers
 
+Both worker modes start on the default task scheduler. If you construct a pool on a custom or
+exclusive scheduler, that scheduler can finish its own task without waiting for a worker queued
+behind it. A work item must return before its own pool can finish shutting down.
+
 The optional `noWorkWaitTime` controls how long an idle worker waits for a signal. Invalid delays
 use the default one-second interval, so a mistaken negative or oversized timeout cannot stop the
 worker and strand later save jobs. Valid delays retain `SemaphoreSlim`'s integer-millisecond
