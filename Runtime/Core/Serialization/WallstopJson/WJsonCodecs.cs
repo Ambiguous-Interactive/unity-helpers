@@ -266,6 +266,19 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 #pragma warning restore SYSLIB0020
         }
 
+        /// <summary>Whether the generated and AOT writers can rely on the standard member names and selection.</summary>
+        internal static bool UsesDefaultMetadata(IJsonTypeInfoResolver resolver)
+        {
+            return resolver == null
+#if UNITY_5_3_OR_NEWER
+                || ReferenceEquals(resolver, JsonConverters.GeometryJsonTypeInfoResolver.Default)
+#endif
+                || (
+                    resolver.GetType() == typeof(DefaultJsonTypeInfoResolver)
+                    && ((DefaultJsonTypeInfoResolver)resolver).Modifiers.Count == 0
+                );
+        }
+
         private static bool CanReadAs<T>(Type type)
         {
             return type == typeof(T) || typeof(T).IsAssignableFrom(type);
@@ -338,19 +351,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 || ReferenceEquals(policy, JsonNamingPolicy.SnakeCaseUpper)
                 || ReferenceEquals(policy, JsonNamingPolicy.KebabCaseLower)
                 || ReferenceEquals(policy, JsonNamingPolicy.KebabCaseUpper);
-        }
-
-        /// <summary>Whether the generated and AOT writers can rely on the standard member names and selection.</summary>
-        internal static bool UsesDefaultMetadata(IJsonTypeInfoResolver resolver)
-        {
-            return resolver == null
-#if UNITY_5_3_OR_NEWER
-                || ReferenceEquals(resolver, JsonConverters.GeometryJsonTypeInfoResolver.Default)
-#endif
-                || (
-                    resolver.GetType() == typeof(DefaultJsonTypeInfoResolver)
-                    && ((DefaultJsonTypeInfoResolver)resolver).Modifiers.Count == 0
-                );
         }
 
         private sealed class AccessException : Exception

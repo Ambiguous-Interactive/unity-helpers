@@ -181,8 +181,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return options;
             }
 
-            // Without reflection, a missing root contract leaves the caller free to add one
-            // and retry. Installing an unrelated resolver would freeze the options on failure.
+            // Leave options mutable so the caller can add a missing root contract and retry.
             if (
                 !JsonSerializer.IsReflectionEnabledByDefault
                 && !GeometryJsonTypeInfoResolver.SupportsWithoutReflection(type)
@@ -3495,8 +3494,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             return false;
 #else
-            // The AOT fallback also uses reflection. Without it the root needs its own contract,
-            // even when all its children have registered geometry or other generated metadata.
+            // Without reflection the root needs its own contract, even if all children have one.
             if (type == null || !JsonSerializer.IsReflectionEnabledByDefault)
             {
                 return false;

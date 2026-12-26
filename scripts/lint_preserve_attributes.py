@@ -15,8 +15,10 @@ NOT_OURS = {
     "FlagsAttribute": "System.FlagsAttribute",
     "ObsoleteAttribute": "System.ObsoleteAttribute",
     "JsonConverterAttribute": "System.Text.Json.Serialization.JsonConverterAttribute",
+    "JsonExtensionDataAttribute": "System.Text.Json.Serialization.JsonExtensionDataAttribute",
     "JsonIgnoreAttribute": "System.Text.Json.Serialization.JsonIgnoreAttribute",
     "JsonIncludeAttribute": "System.Text.Json.Serialization.JsonIncludeAttribute",
+    "JsonNumberHandlingAttribute": "System.Text.Json.Serialization.JsonNumberHandlingAttribute",
     "JsonPropertyNameAttribute": "System.Text.Json.Serialization.JsonPropertyNameAttribute",
     "SerializeField": "UnityEngine.SerializeField",
 }

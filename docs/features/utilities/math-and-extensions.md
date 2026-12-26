@@ -121,14 +121,15 @@ default. Infinities use the nearest limit.
 the target moved in a straight line from its previous sample over that time. With constant
 velocity and unchanged tuning, subdividing the same path gives the same result up to
 rounding. **A sampled jump spans the first frame**, so its result depends on frame length.
-The table shows approximate positions after 100 ms from rest at zero, using the example's
-3 Hz frequency, 0.3 damping and 0.5 response.
+For example, start at zero and use the tuning above for a tenth of a second. Compare one
+step with ten or a hundred equal steps covering that same interval. The table shows the
+spring's final position.
 
-| Target                                | 1 × 100 ms | 10 × 10 ms | 100 × 1 ms |
-| ------------------------------------- | ---------: | ---------: | ---------: |
-| Moves at 3 units per second           |   0.139336 |   0.139336 |   0.139336 |
-| First sample is 1 and stays there     |   0.464453 |   0.988548 |   1.035946 |
-| Held at 1 with explicit zero velocity |   0.953979 |   0.953979 |   0.953979 |
+| Target                                | One step | Ten steps | A hundred steps |
+| ------------------------------------- | -------: | --------: | --------------: |
+| Moves uniformly from 0 to 0.3         | 0.139336 |  0.139336 |        0.139336 |
+| First sample is 1 and stays there     | 0.464453 |  0.988548 |        1.035946 |
+| Held at 1 with explicit zero velocity | 0.953979 |  0.953979 |        0.953979 |
 
 If you know the target velocity in units per second, pass it as a fourth argument.
 It defines a straight segment ending at the target. Both overloads save that endpoint

@@ -164,8 +164,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             CheckSavedNames(
                 static (options, resolver) =>
                 {
-                    // System.Text.Json 8 mutates an existing chain when its resolver is replaced.
-                    // Wrapping that live chain on the same options would make it call itself.
+                    // Wrapping the same options' live chain would recurse on System.Text.Json 8.
                     JsonSerializerOptions source = Serializer.CreateFastJsonOptions();
                     source.TypeInfoResolverChain.Add(resolver);
                     options.TypeInfoResolver = source.TypeInfoResolver.WithAddedModifier(static _ =>
