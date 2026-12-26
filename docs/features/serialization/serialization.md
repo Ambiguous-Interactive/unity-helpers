@@ -365,13 +365,40 @@ metadata and is not trimmed or treated as human-facing reason text. Legacy binar
 preserves a stored reason rather than rewriting historical diagnostic content.
 
 Every `Deserialize` method and `Serializer.Serialize` report a failure as a
-`SerializationFailureException`. `InnerException` holds the original exception when there is one; a
-null input, for example, has none. These methods can also pass on the original exception:
+`SerializationFailureException`. `InnerException` holds the original exception when there is one.
+For example, a null input has none.
 
-- The direct writers `JsonSerialize`, `JsonSerializeFast`, `JsonStringify`, `ProtoSerialize` and
-  `BinarySerialize`, for a value that the underlying library or your own callback refuses.
-- `WriteToJsonFile` and `WriteToJsonFileAsync`, for the same reason or for a file system error.
-- `ReadFromJsonFile` and `ReadFromJsonFileAsync`, for a file system error such as a missing file.
+If you catch a codec error from a direct writer, catch `SerializationCorruptDataException` and
+check its `InnerException`. The following errors now use that wrapper, including when a custom
+converter or callback sends the same error to the writer. `Operation` is `Serialize` and `Stage`
+is `Encode`.
+
+| Direct writer                                                              | Errors in `InnerException`                                             |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `JsonSerialize`, `JsonSerializeFast`, `JsonStringify` and JSON file writes | `JsonException`, `NotSupportedException`                               |
+| `ProtoSerialize` with protobuf-net                                         | `ProtoException`, `InvalidOperationException`, `NotSupportedException` |
+| `BinarySerialize`                                                          | `SerializationException`, `NotSupportedException`                      |
+
+`JsonSerializeFast` reports the format as `JsonFast`, just like `JsonDeserializeFast`.
+Passing Fast options to `JsonSerialize` or `JsonStringify` keeps the format `Json`.
+
+A writer rethrows a `SerializationFailureException` it receives directly, including one from
+a collection's `OnBeforeSerialize`. For `Deque<T>` and `CyclicBuffer<T>`, the legacy writer
+also removes its own reflection wrapper around the protobuf errors above. A callback failure
+may still be inside a `TargetInvocationException` created by protobuf-net or the callback itself.
+
+Direct writers can still throw other exceptions. For example, a JSON converter can throw
+`InvalidOperationException`, and Fast JSON rejects non-finite numbers with `ArgumentException`.
+JSON file methods also pass on file system errors and cancellation. A write encodes the full
+document before it replaces a file.
+
+On IL2CPP and WebGL, the package can write classes without a public parameterless constructor
+by reading their members directly. If it cannot read an included property or field, it throws
+`SerializationCorruptDataException` with the original cause in `InnerException`. An existing
+`SerializationFailureException` passes through unchanged. The writer skips `[JsonIgnore]`
+getters without calling them. It respects `JsonSerializerOptions.MaxDepth`, including the
+default limit of 64 levels. If encoding fails, caller buffers and existing files keep their
+contents and `TryWriteToJsonFile` returns `false`.
 
 JSON readers skip one UTF-8 byte order mark at the start of a file or byte array.
 

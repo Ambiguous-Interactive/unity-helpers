@@ -18,6 +18,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     using System.Reflection;
     using System.Runtime.CompilerServices;
     using System.Runtime.ExceptionServices;
+    using System.Runtime.Serialization;
     using System.Runtime.Serialization.Formatters.Binary;
     using System.Text;
     using System.Text.Encodings.Web;
@@ -995,19 +996,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <remarks>
         /// Use for trusted, temporary data only. Not safe for untrusted input. Prefer JSON or protobuf.
         /// </remarks>
+        /// <exception cref="SerializationCorruptDataException">The binary formatter refused the value.</exception>
         public static byte[] BinarySerialize<T>(T input)
         {
-            using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
-                out PooledBufferStream stream
-            );
-            using Utils.PooledResource<BinaryFormatter> fmtLease = BinaryFormatterPool.Get(
-                out BinaryFormatter binaryFormatter
-            );
-#pragma warning disable UAC0023 // Intentional legacy, trusted-only compatibility API.
-            binaryFormatter.Serialize(stream, input);
-#pragma warning restore UAC0023
             byte[] buffer = null;
-            stream.ToArrayExact(ref buffer);
+            BinarySerialize(input, ref buffer);
             return buffer;
         }
 
@@ -1018,6 +1011,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">Object to serialize.</param>
         /// <param name="buffer">Destination buffer reference. Resized if necessary.</param>
         /// <returns>Number of bytes written.</returns>
+        /// <exception cref="SerializationCorruptDataException">The binary formatter refused the value.</exception>
         public static int BinarySerialize<T>(T input, ref byte[] buffer)
         {
             using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
@@ -1026,9 +1020,18 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             using Utils.PooledResource<BinaryFormatter> fmtLease = BinaryFormatterPool.Get(
                 out BinaryFormatter binaryFormatter
             );
+            try
+            {
 #pragma warning disable UAC0023 // Intentional legacy, trusted-only compatibility API.
-            binaryFormatter.Serialize(stream, input);
+                binaryFormatter.Serialize(stream, input);
 #pragma warning restore UAC0023
+            }
+            catch (Exception exception)
+                when (exception is SerializationException or NotSupportedException)
+            {
+                ThrowSerializeFailure<T>(SerializationFormat.Binary, exception);
+                return 0;
+            }
             return stream.ToArrayExact(ref buffer);
         }
 
@@ -1788,7 +1791,36 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     ? SerializeDequeWrapperMethod
                     : SerializeCyclicBufferWrapperMethod;
             MethodInfo closed = open.MakeGenericMethod(elementType);
-            return input => (byte[])closed.Invoke(null, new[] { input });
+            return input =>
+                (byte[])InvokeCollectionWriteMethod(
+                    closed,
+                    null,
+                    new[] { input },
+                    writesPayload: true
+                );
+        }
+
+        private static object InvokeCollectionWriteMethod(
+            MethodInfo method,
+            object target,
+            object[] arguments,
+            bool writesPayload
+        )
+        {
+            try
+            {
+                return method.Invoke(target, arguments);
+            }
+            catch (TargetInvocationException exception)
+                when (exception.InnerException is SerializationFailureException
+                    || (writesPayload && IsLegacyProtobufFailure(exception.InnerException))
+                )
+            {
+                /* Only this invocation belongs to us. Comparers in OnBeforeSerialize run before
+                   encoding, and a deeper invocation exception could come from user code. */
+                ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+                throw;
+            }
         }
 
         private static Func<byte[], object> BuildSpecialCollectionDeserializer(Type type)
@@ -2015,6 +2047,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// var msg = Serializer.ProtoDeserialize&lt;NetworkMessage&gt;(bytes);
         /// </code>
         /// </example>
+        /// <exception cref="SerializationCorruptDataException">The protobuf writer refused the value.</exception>
         public static byte[] ProtoSerialize<T>(T input, bool forceRuntimeType = false)
         {
 #if WALLSTOP_PROTO_ONLY
@@ -2033,36 +2066,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
 #endif
 
-            Type declared = typeof(T);
-
-            // Wrappers bypass protobuf-net collection detection that ignores IgnoreListHandling.
-            if (CollectionShape<T>.IsSerializableCollection)
-            {
-                return SerializeCollectionWithWrapper(input);
-            }
-
-            // Special collection wrappers avoid building their original protobuf-net models.
-            if (CollectionShape<T>.IsSpecialCollection)
-            {
-                return SerializeSpecialCollection(input);
-            }
-
-            using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
-                out PooledBufferStream stream
-            );
-            bool useRuntime = ShouldUseRuntimeTypeForProtobuf(declared, input, forceRuntimeType);
-
-            if (useRuntime)
-            {
-                ProtoBuf.Serializer.NonGeneric.Serialize(stream, input);
-            }
-            else
-            {
-                ProtoBuf.Serializer.Serialize(stream, input);
-            }
-
             byte[] buffer = null;
-            stream.ToArrayExact(ref buffer);
+            SerializeLegacyProtobuf(input, ref buffer, forceRuntimeType);
             return buffer;
 
 #endif
@@ -2076,6 +2081,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="buffer">Destination buffer reference. Resized if necessary.</param>
         /// <param name="forceRuntimeType">When true, always serialize as the runtime type.</param>
         /// <returns>Number of bytes written.</returns>
+        /// <exception cref="SerializationCorruptDataException">The protobuf writer refused the value.</exception>
         public static int ProtoSerialize<T>(
             T input,
             ref byte[] buffer,
@@ -2103,13 +2109,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
             catch (Exception exception) when (exception is not SerializationFailureException)
             {
-                SerializationFailureException.ThrowCorrupt<T>(
-                    SerializationFormat.Protobuf,
-                    SerializationOperation.Serialize,
-                    -1,
-                    SerializationStage.Encode,
-                    exception
-                );
+                ThrowSerializeFailure<T>(SerializationFormat.Protobuf, exception);
                 return 0;
             }
 #else
@@ -2127,39 +2127,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
 #endif
 
-            Type declared = typeof(T);
-
-            if (CollectionShape<T>.IsSerializableCollection)
-            {
-                return SerializeCollectionWithWrapper(input, ref buffer);
-            }
-
-            // Special collection wrappers avoid building their original protobuf-net models.
-            if (CollectionShape<T>.IsSpecialCollection)
-            {
-                byte[] result = SerializeSpecialCollection(input);
-                if (buffer == null || buffer.Length < result.Length)
-                {
-                    buffer = new byte[result.Length];
-                }
-                Array.Copy(result, buffer, result.Length);
-                return result.Length;
-            }
-
-            using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
-                out PooledBufferStream stream
-            );
-            bool useRuntime = ShouldUseRuntimeTypeForProtobuf(declared, input, forceRuntimeType);
-
-            if (useRuntime)
-            {
-                ProtoBuf.Serializer.NonGeneric.Serialize(stream, input);
-            }
-            else
-            {
-                ProtoBuf.Serializer.Serialize(stream, input);
-            }
-            return stream.ToArrayExact(ref buffer);
+            return SerializeLegacyProtobuf(input, ref buffer, forceRuntimeType);
 
 #endif
         }
@@ -2549,6 +2517,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <typeparam name="T">Instance type.</typeparam>
         /// <param name="input">The instance to serialize.</param>
         /// <returns>UTF‑8 JSON bytes.</returns>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static byte[] JsonSerialize<T>(T input)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
@@ -2563,6 +2532,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// Serializes an instance to JSON bytes (UTF-8) using caller-provided options.
         /// Tip: Reuse the same options instance across calls to benefit from metadata caches.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static byte[] JsonSerialize<T>(T input, JsonSerializerOptions options)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
@@ -2580,6 +2550,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="buffer">Destination buffer reference. Resized if necessary.</param>
         /// <returns>Number of bytes written.</returns>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static int JsonSerialize<T>(T input, ref byte[] buffer)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
@@ -2592,6 +2563,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// Serializes into a caller-provided buffer using caller options.
         /// Reuses the provided buffer when large enough to avoid allocations; resizes if necessary.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static int JsonSerialize<T>(
             T input,
             JsonSerializerOptions options,
@@ -2609,6 +2581,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// Provide an approximate size of the final payload to minimize buffer growth/copy churn for large outputs.
         /// Example: for large int[] payloads, estimate (count * 12) + overhead.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static int JsonSerialize<T>(
             T input,
             JsonSerializerOptions options,
@@ -2629,11 +2602,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <summary>
         /// Fast-path JSON serialize using strict, allocation-lean options.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static byte[] JsonSerializeFast<T>(T input)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
                 PooledArrayBufferWriter.Rent(out PooledArrayBufferWriter bufferWriter);
-            WriteJsonToBuffer(input, SerializerEncoding.FastJsonOptions, bufferWriter);
+            WriteJsonToBuffer(
+                input,
+                SerializerEncoding.FastJsonOptions,
+                bufferWriter,
+                SerializationFormat.JsonFast
+            );
             byte[] buffer = null;
             bufferWriter.ToArrayExact(ref buffer);
             return buffer;
@@ -2642,11 +2621,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <summary>
         /// Fast-path JSON serialize into a caller-provided buffer.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static int JsonSerializeFast<T>(T input, ref byte[] buffer)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
                 PooledArrayBufferWriter.Rent(out PooledArrayBufferWriter bufferWriter);
-            WriteJsonToBuffer(input, SerializerEncoding.FastJsonOptions, bufferWriter);
+            WriteJsonToBuffer(
+                input,
+                SerializerEncoding.FastJsonOptions,
+                bufferWriter,
+                SerializationFormat.JsonFast
+            );
             return bufferWriter.ToArrayExact(ref buffer);
         }
 
@@ -2663,6 +2648,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// var roundtrip = Serializer.JsonDeserialize&lt;SaveData&gt;(json);
         /// </code>
         /// </example>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static string JsonStringify<T>(T input, bool pretty = false)
         {
             JsonSerializerOptions options = pretty
@@ -2679,6 +2665,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="options">Serializer options.</param>
         /// <returns>JSON text.</returns>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static string JsonStringify<T>(T input, JsonSerializerOptions options)
         {
             if (options == null)
@@ -2686,23 +2673,31 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 throw new ArgumentNullException(nameof(options));
             }
 
-            Type parameterType = typeof(T);
-            if (
-                parameterType.IsAbstract
-                || parameterType.IsInterface
-                || parameterType == typeof(object)
-            )
+            try
             {
-                object data = input;
-                if (data == null)
+                Type parameterType = typeof(T);
+                if (
+                    parameterType.IsAbstract
+                    || parameterType.IsInterface
+                    || parameterType == typeof(object)
+                )
                 {
-                    return "{}";
+                    object data = input;
+                    if (data == null)
+                    {
+                        return "{}";
+                    }
+
+                    return SerializeValueAotSafe(data, parameterType, options);
                 }
 
-                return SerializeValueAotSafe(data, null, options);
+                return SerializeValueAotSafe(input, parameterType, options);
             }
-
-            return SerializeValueAotSafe(input, parameterType, options);
+            catch (Exception exception) when (exception is JsonException or NotSupportedException)
+            {
+                ThrowSerializeFailure<T>(SerializationFormat.Json, exception);
+                return default;
+            }
         }
 
         /// <summary>
@@ -2759,6 +2754,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// The write is staged and swapped by <see cref="DurableFile"/>, so an interrupted write
         /// leaves the previous document intact instead of truncating it.
         /// </remarks>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static void WriteToJsonFile<T>(T input, string path, bool pretty = true)
         {
             string jsonAsText = JsonStringify(input, pretty);
@@ -2772,6 +2768,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="path">Destination file path.</param>
         /// <param name="pretty">Write indented output when true.</param>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static async Task WriteToJsonFileAsync<T>(T input, string path, bool pretty = true)
         {
             string jsonAsText = JsonStringify(input, pretty);
@@ -2781,6 +2778,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <summary>
         /// Asynchronously writes an instance to a JSON file (UTF‑8) with cancellation.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static async Task WriteToJsonFileAsync<T>(
             T input,
             string path,
@@ -2799,6 +2797,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="path">Destination file path.</param>
         /// <param name="options">Serializer options.</param>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static void WriteToJsonFile<T>(T input, string path, JsonSerializerOptions options)
         {
             string jsonAsText = JsonStringify(input, options);
@@ -2812,6 +2811,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="path">Destination file path.</param>
         /// <param name="options">Serializer options.</param>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static async Task WriteToJsonFileAsync<T>(
             T input,
             string path,
@@ -3022,18 +3022,94 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
         }
 
+#if !WALLSTOP_PROTO_ONLY
+        private static bool IsLegacyProtobufFailure(Exception exception)
+        {
+            return exception
+                is ProtoException
+                    or InvalidOperationException
+                    or NotSupportedException;
+        }
+
+        private static int SerializeLegacyProtobuf<T>(
+            T input,
+            ref byte[] buffer,
+            bool forceRuntimeType
+        )
+        {
+            try
+            {
+                Type declared = typeof(T);
+
+                // Bypass protobuf-net collection detection that ignores IgnoreListHandling.
+                if (CollectionShape<T>.IsSerializableCollection)
+                {
+                    return SerializeCollectionWithWrapper(input, ref buffer);
+                }
+
+                if (CollectionShape<T>.IsSpecialCollection)
+                {
+                    byte[] result = SerializeSpecialCollection(input);
+                    int length = result.Length;
+                    if (buffer == null || buffer.Length < length)
+                    {
+                        buffer = result;
+                    }
+                    else
+                    {
+                        Array.Copy(result, buffer, length);
+                    }
+                    return length;
+                }
+
+                using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
+                    out PooledBufferStream stream
+                );
+                bool useRuntime = ShouldUseRuntimeTypeForProtobuf(
+                    declared,
+                    input,
+                    forceRuntimeType
+                );
+
+                if (useRuntime)
+                {
+                    ProtoBuf.Serializer.NonGeneric.Serialize(stream, input);
+                }
+                else
+                {
+                    ProtoBuf.Serializer.Serialize(stream, input);
+                }
+                return stream.ToArrayExact(ref buffer);
+            }
+            catch (Exception exception) when (IsLegacyProtobufFailure(exception))
+            {
+                ThrowSerializeFailure<T>(SerializationFormat.Protobuf, exception);
+                return 0;
+            }
+        }
+#endif
+
         private static void ThrowSerializeFailure<T>(
             SerializationType serializationType,
             Exception exception
         )
         {
+            SerializationFormat format = serializationType switch
+            {
+                SerializationType.Protobuf => SerializationFormat.Protobuf,
+                SerializationType.Json => SerializationFormat.Json,
+                _ => SerializationFormat.Binary,
+            };
+            ThrowSerializeFailure<T>(format, exception);
+        }
+
+        private static void ThrowSerializeFailure<T>(
+            SerializationFormat format,
+            Exception exception
+        )
+        {
             SerializationFailureException.ThrowCorrupt<T>(
-                serializationType switch
-                {
-                    SerializationType.Protobuf => SerializationFormat.Protobuf,
-                    SerializationType.Json => SerializationFormat.Json,
-                    _ => SerializationFormat.Binary,
-                },
+                format,
                 SerializationOperation.Serialize,
                 -1,
                 SerializationStage.Encode,
@@ -3082,13 +3158,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
             catch (Exception exception) when (exception is not SerializationFailureException)
             {
-                SerializationFailureException.ThrowCorrupt<T>(
-                    SerializationFormat.Protobuf,
-                    SerializationOperation.Serialize,
-                    -1,
-                    SerializationStage.Encode,
-                    exception
-                );
+                ThrowSerializeFailure<T>(SerializationFormat.Protobuf, exception);
                 bytes = null;
                 return false;
             }
@@ -3124,13 +3194,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
             catch (Exception exception) when (exception is not SerializationFailureException)
             {
-                SerializationFailureException.ThrowCorrupt<T>(
-                    SerializationFormat.Protobuf,
-                    SerializationOperation.Serialize,
-                    -1,
-                    SerializationStage.Encode,
-                    exception
-                );
+                ThrowSerializeFailure<T>(SerializationFormat.Protobuf, exception);
                 return default;
             }
         }
@@ -3297,6 +3361,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             {
                 writer.Reset(stream);
                 Type parameterType = typeof(T);
+                (Type, SerializationFormat) root = (parameterType, SerializationFormat.Json);
                 if (
                     parameterType.IsAbstract
                     || parameterType.IsInterface
@@ -3313,11 +3378,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     }
 
                     // Defer runtime type selection so a registered base-type converter can claim the value.
-                    WriteValueAotSafe(writer, data, null, options);
+                    WriteValueAotSafe(writer, data, null, options, root);
                 }
                 else
                 {
-                    WriteValueAotSafe(writer, input, typeof(T), options);
+                    WriteValueAotSafe(writer, input, parameterType, options, root);
                 }
                 writer.Flush();
             }
@@ -3390,18 +3455,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             Utf8JsonWriter writer,
             object value,
             Type type,
-            JsonSerializerOptions options
-        )
-        {
-            WriteValueAotSafe(writer, value, type, options, visited: null);
-        }
-
-        private static void WriteValueAotSafe(
-            Utf8JsonWriter writer,
-            object value,
-            Type type,
             JsonSerializerOptions options,
-            HashSet<object> visited
+            (Type DeclaredType, SerializationFormat Format) root,
+            HashSet<object> visited = null
         )
         {
             if (value == null)
@@ -3418,7 +3474,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return;
             }
 
-            WriteObjectPropertiesReflectionLight(writer, value, effectiveType, options, visited);
+            WriteObjectPropertiesReflectionLight(
+                writer,
+                value,
+                effectiveType,
+                options,
+                root,
+                visited
+            );
         }
 
         private static void WriteObjectPropertiesReflectionLight(
@@ -3426,6 +3489,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             object value,
             Type type,
             JsonSerializerOptions options,
+            (Type DeclaredType, SerializationFormat Format) root,
             HashSet<object> visited
         )
         {
@@ -3444,6 +3508,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
+                int maxDepth = WJsonCodecContext.EffectiveMaxDepth(options);
+                if (maxDepth <= writer.CurrentDepth)
+                {
+                    throw new JsonException(
+                        $"The JSON object exceeds the maximum depth of {maxDepth}."
+                    );
+                }
+
                 writer.WriteStartObject();
 
                 PropertyInfo[] properties = type.GetProperties(
@@ -3470,16 +3542,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                         continue;
                     }
 
-                    object propertyValue;
-                    try
-                    {
-                        propertyValue = property.GetValue(value);
-                    }
-                    catch
-                    {
-                        continue;
-                    }
-
+                    object propertyValue = ReadReflectionLightMember(property, value, root);
                     if (
                         ShouldSkipReflectionLightMember(
                             property,
@@ -3499,6 +3562,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                         propertyValue,
                         property.PropertyType,
                         options,
+                        root,
                         visited
                     );
                 }
@@ -3527,16 +3591,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                         continue;
                     }
 
-                    object fieldValue;
-                    try
-                    {
-                        fieldValue = field.GetValue(value);
-                    }
-                    catch
-                    {
-                        continue;
-                    }
-
+                    object fieldValue = ReadReflectionLightMember(field, value, root);
                     if (
                         ShouldSkipReflectionLightMember(field, fieldValue, field.FieldType, options)
                     )
@@ -3546,7 +3601,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
                     string name = ApplyNamingPolicy(fieldName, options);
                     writer.WritePropertyName(name);
-                    WriteValueAotSafe(writer, fieldValue, field.FieldType, options, visited);
+                    WriteValueAotSafe(writer, fieldValue, field.FieldType, options, root, visited);
                 }
 
                 writer.WriteEndObject();
@@ -3557,6 +3612,41 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 {
                     visited.Remove(value);
                 }
+            }
+        }
+
+        private static object ReadReflectionLightMember(
+            MemberInfo member,
+            object value,
+            (Type DeclaredType, SerializationFormat Format) root
+        )
+        {
+            try
+            {
+                return member is PropertyInfo property
+                    ? property.GetValue(value)
+                    : ((FieldInfo)member).GetValue(value);
+            }
+            catch (Exception error)
+            {
+                // Only unwrap the invocation performed here. A getter may carry its own exception chain.
+                Exception cause = error is TargetInvocationException { InnerException: { } inner }
+                    ? inner
+                    : error;
+                if (cause is SerializationFailureException)
+                {
+                    ExceptionDispatchInfo.Capture(cause).Throw();
+                }
+
+                throw new SerializationCorruptDataException(
+                    root.Format,
+                    SerializationOperation.Serialize,
+                    root.DeclaredType,
+                    SerializationFailureException.DescribeBytes(-1),
+                    SerializationStage.Encode,
+                    $"Could not read JSON member {member.Name}.",
+                    cause
+                );
             }
         }
 
@@ -3837,6 +3927,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     value,
                     effectiveType,
                     options,
+                    (type, SerializationFormat.Json),
                     visited: null
                 );
                 writer.Flush();
@@ -3849,7 +3940,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static void WriteJsonToBuffer<T>(
             T input,
             JsonSerializerOptions options,
-            PooledArrayBufferWriter buffer
+            PooledArrayBufferWriter buffer,
+            SerializationFormat format = SerializationFormat.Json
         )
         {
             if (options == null)
@@ -3861,45 +3953,58 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 throw new ArgumentNullException(nameof(buffer));
             }
 
-            using (JsonWriterPool.Get(out Utf8JsonWriter writer))
+            try
             {
-                writer.Reset(buffer);
-                object data = input;
-                Type parameterType = typeof(T);
-                if (data != null && 0 < WJsonCodecRegistry.Count)
+                using (JsonWriterPool.Get(out Utf8JsonWriter writer))
                 {
-                    Type effectiveType = EffectiveWriteType(data, parameterType, options);
-                    if (WJsonCodecs.TryGetCodec(effectiveType, options, out WJsonCodec codec))
+                    writer.Reset(buffer);
+                    object data = input;
+                    Type parameterType = typeof(T);
+                    if (data != null && 0 < WJsonCodecRegistry.Count)
                     {
-                        if (WJsonCodecs.TryWrite(writer, data, codec, options))
+                        Type effectiveType = EffectiveWriteType(data, parameterType, options);
+                        if (WJsonCodecs.TryGetCodec(effectiveType, options, out WJsonCodec codec))
                         {
-                            return;
+                            if (WJsonCodecs.TryWrite(writer, data, codec, options))
+                            {
+                                return;
+                            }
                         }
                     }
-                }
 
-                if (
-                    parameterType.IsAbstract
-                    || parameterType.IsInterface
-                    || parameterType == typeof(object)
-                )
-                {
-                    if (data == null)
+                    if (
+                        parameterType.IsAbstract
+                        || parameterType.IsInterface
+                        || parameterType == typeof(object)
+                    )
                     {
-                        writer.WriteStartObject();
-                        writer.WriteEndObject();
-                        writer.Flush();
-                        return;
-                    }
+                        if (data == null)
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteEndObject();
+                            writer.Flush();
+                            return;
+                        }
 
-                    // Defer runtime type selection so a registered base-type converter can claim the value.
-                    WriteValueAotSafe(writer, data, null, options);
+                        // Defer runtime type selection so a registered base-type converter can claim the value.
+                        WriteValueAotSafe(writer, data, null, options, (parameterType, format));
+                    }
+                    else
+                    {
+                        WriteValueAotSafe(
+                            writer,
+                            data,
+                            parameterType,
+                            options,
+                            (parameterType, format)
+                        );
+                    }
+                    writer.Flush();
                 }
-                else
-                {
-                    WriteValueAotSafe(writer, data, parameterType, options);
-                }
-                writer.Flush();
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException)
+            {
+                ThrowSerializeFailure<T>(format, exception);
             }
         }
 
@@ -4197,7 +4302,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 );
                 if (beforeMethod != null)
                 {
-                    onBeforeSerialize = obj => beforeMethod.Invoke(obj, null);
+                    onBeforeSerialize = obj =>
+                        InvokeCollectionWriteMethod(beforeMethod, obj, null, writesPayload: false);
                 }
 
                 MethodInfo afterMethod = type.GetMethod(

@@ -122,6 +122,18 @@
       preserve="all"
     />
     <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.SerializerExceptionContractTests/ConstructorLink"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.SerializerExceptionContractTests/ConstructorSave"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.SerializerExceptionContractTests/Link"
+      preserve="all"
+    />
+    <type
       fullname="WallstopStudios.UnityHelpers.Tests.Serialization.SerializerExceptionContractTests/Sample"
       preserve="all"
     />
