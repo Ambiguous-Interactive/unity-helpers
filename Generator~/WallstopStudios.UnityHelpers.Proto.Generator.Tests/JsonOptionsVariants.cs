@@ -15,8 +15,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     /// </summary>
     internal static class JsonOptionsVariants
     {
-        // Stand in for the immutable factories on Serializer's pinned package options. Exercise
-        // several configurations against reflection, including flags and unnamed enum values.
+        /* Stand in for the immutable factories on Serializer's pinned package options. Exercise
+           several configurations against reflection, including flags and unnamed enum values. */
         internal static readonly JsonStringEnumConverter EnumNames = new();
         private static readonly JsonStringEnumConverter CamelCaseNames = new(
             JsonNamingPolicy.CamelCase

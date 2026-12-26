@@ -77,8 +77,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             PrettyJsonOptions = GetPrettyJsonOptions();
             FastJsonOptions = GetFastJsonOptions();
             FastPocoJsonOptions = GetFastPocoJsonOptions();
-            // Compile the closed curve enum converters on Unity 2021.3 IL2CPP. Keep the public
-            // options unchanged so a caller can still append a WrapMode converter in Fast mode.
+            /* Compile the closed curve enum converters on Unity 2021.3 IL2CPP. Keep the public
+               options unchanged so a caller can still append a WrapMode converter in Fast mode. */
             NormalJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
             PrettyJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
             FastJsonOptions.Converters.Insert(0, new JsonNumberEnumConverter<WrapMode>());

@@ -35,8 +35,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         internal static Exception AccessFailed(Exception error)
         {
 #if !NET5_0_OR_GREATER
-            // The .NET Standard builds of System.Text.Json used by Unity invoke members through
-            // reflection. Preserve their exception boundary without invoking the member twice.
+            /* The .NET Standard builds of System.Text.Json used by Unity invoke members through
+               reflection. Preserve their exception boundary without invoking the member twice. */
             error = new System.Reflection.TargetInvocationException(error);
 #endif
             return new AccessException(error);
@@ -294,8 +294,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 Type type = converter.GetType();
                 if (type.Assembly == typeof(JsonConverter).Assembly)
                 {
-                    // Even a framework factory can capture arbitrary code in an enum naming
-                    // policy. It must never run twice or keep a caller's options alive.
+                    /* Even a framework factory can capture arbitrary code in an enum naming
+                       policy. It must never run twice or keep a caller's options alive. */
                     if (!WJsonOptionsPlan.IsPackageConverter(converter))
                     {
                         return false;
