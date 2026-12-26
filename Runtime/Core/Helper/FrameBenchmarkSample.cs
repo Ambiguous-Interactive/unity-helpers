@@ -10,7 +10,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// <remarks>
     /// The counters describe the frame in which the earlier interval <see cref="CounterIndex"/>
     /// started, not this one. A counter is <see langword="null"/> when Unity supplied no new
-    /// positive value for it, or when the value was collected before the window.
+    /// positive value for it, when the value was collected before the window, or when it exceeded
+    /// 60 seconds. See <see cref="FrameBenchmarkReport.RejectedCounterSamples"/>.
     /// </remarks>
     public readonly struct FrameBenchmarkSample : IEquatable<FrameBenchmarkSample>
     {

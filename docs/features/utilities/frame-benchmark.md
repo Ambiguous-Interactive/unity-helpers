@@ -172,13 +172,20 @@ A series with no samples is a default summary with a count of zero. The render-t
 series stay empty when Unity provides no samples for them, such as in batch mode without
 graphics. An empty series does not stop the other series from being reported.
 
+For readings longer than one minute, `TrySample` returns `null` for that counter. The report excludes
+these readings from its statistics. Each new reading over the limit that belongs to the window adds
+one to `RejectedCounterSamples.MainThread`, `.RenderThread` or `.Gpu`, even after storage fills.
+Repeated reads and values from before `Start` do not add to the rejection counts.
+
 ## Counter delay
 
 The counters come from Unity's `FrameTimingManager`. Unity documents that it
 [provides results with a set delay of four frames](https://docs.unity3d.com/6000.0/Documentation/Manual/frame-timing-manager.html).
-`FrameBenchmark` relies on that number and does not measure the delay. `Sample` reads no counter
-series for the first four calls of a window, so early counter values that belong to frames before the
-window never enter the report.
+`FrameBenchmark` relies on that number and does not measure the delay. The first four calls of a
+window read no counters. After that, the report keeps the established behavior of recording the
+latest valid value on each call. If the recorder has not advanced, that can repeat a value.
+If the first call was in the same frame as `Start`, the first valid reading can predate the window.
+Use the individual `TrySample` results when you need only new readings from inside the window.
 
 ## Capacity
 

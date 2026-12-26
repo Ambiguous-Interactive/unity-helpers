@@ -9,8 +9,12 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
     using System.Collections.Generic;
     using System.Globalization;
     using System.Reflection;
+    using System.Runtime.ExceptionServices;
+    using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Extension;
+    using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Editor.Core.Helper;
 
     /// <summary>
     /// Provides shared condition evaluation logic for WShowIf attribute drawers.
@@ -31,7 +35,16 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
             | BindingFlags.NonPublic
             | BindingFlags.FlattenHierarchy;
 
+        private const int MaxConditionsCacheSize = 2000;
+
+        private static readonly Dictionary<(Type type, string member), MemberInfo> MemberCache =
+            new();
+        private static readonly Dictionary<(Type type, string member), bool> ReportedFailures =
+            new();
+
         private static readonly Dictionary<Type, MethodInfo> CompareToMethodCache = new();
+
+        private static readonly Dictionary<MemberInfo, WShowIfAttribute[]> ConditionsCache = new();
 
         /// <summary>
         /// Tries to evaluate the condition and determine whether the property should be shown.
@@ -552,6 +565,180 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// Gets every <see cref="WShowIfAttribute"/> on a member, all of which must hold for it to show.
+        /// </summary>
+        /// <param name="member">The member that the inspector draws.</param>
+        /// <returns>The shared, cached conditions; empty when there are none.</returns>
+        internal static WShowIfAttribute[] GetConditions(MemberInfo member)
+        {
+            if (member == null)
+            {
+                return Array.Empty<WShowIfAttribute>();
+            }
+
+            if (
+                !EditorCacheHelper.TryGetFromBoundedLRUCache(
+                    ConditionsCache,
+                    member,
+                    out WShowIfAttribute[] conditions
+                )
+            )
+            {
+                conditions = member.GetAllAttributesSafe<WShowIfAttribute>();
+                EditorCacheHelper.AddToBoundedCache(
+                    ConditionsCache,
+                    member,
+                    conditions,
+                    MaxConditionsCacheSize
+                );
+            }
+
+            return conditions;
+        }
+
+        // Resolve by metadata so choosing between the local and root objects never invokes user code.
+        internal static MemberInfo ResolveMember(Type type, string memberName)
+        {
+            (Type, string) key = (type, memberName);
+            if (
+                !EditorCacheHelper.TryGetFromBoundedLRUCache(
+                    MemberCache,
+                    key,
+                    out MemberInfo member
+                )
+            )
+            {
+                member = FindMember(type, memberName);
+                EditorCacheHelper.AddToBoundedCache(
+                    MemberCache,
+                    key,
+                    member,
+                    MaxConditionsCacheSize
+                );
+            }
+
+            return member;
+        }
+
+        internal static bool EvaluateReflectedCondition(
+            object owner,
+            WShowIfAttribute condition,
+            Func<object, string, object> readValue
+        )
+        {
+            object value;
+            try
+            {
+                value = readValue(owner, condition.conditionField);
+            }
+            catch (Exception exception)
+            {
+                // Reflection wraps exceptions from user code. Unity must still receive its GUI exit signal.
+                Exception cause = exception;
+                while (
+                    cause is TargetInvocationException invocation
+                    && invocation.InnerException != null
+                )
+                {
+                    cause = invocation.InnerException;
+                }
+
+                if (cause is ExitGUIException)
+                {
+                    ExceptionDispatchInfo.Capture(cause).Throw();
+                }
+
+                // Retry on later draws, but avoid flooding the Console on each layout and repaint.
+                (Type, string) key = (owner.GetType(), condition.conditionField);
+                if (!ReportedFailures.ContainsKey(key))
+                {
+                    EditorCacheHelper.AddToBoundedCache(
+                        ReportedFailures,
+                        key,
+                        true,
+                        MaxConditionsCacheSize
+                    );
+                    Debug.LogWarning(
+                        $"WShowIf condition '{condition.conditionField}' on {owner.GetType().FullName} threw {cause.GetType().Name}: {cause.Message}. Ignoring this condition."
+                    );
+                }
+
+                return true;
+            }
+
+            return !TryEvaluateCondition(value, condition, out bool shouldShow) || shouldShow;
+        }
+
+        internal static void ClearCache()
+        {
+            ConditionsCache.Clear();
+            MemberCache.Clear();
+            ReportedFailures.Clear();
+        }
+
+        private static MemberInfo FindMember(Type type, string memberName)
+        {
+            const BindingFlags flags = MemberBindingFlags | BindingFlags.DeclaredOnly;
+            string backingFieldName = SerializedMemberNames.BackingFieldFor(memberName);
+            for (Type current = type; current != null; current = current.BaseType)
+            {
+                FieldInfo field = current.GetField(memberName, flags);
+                if (field != null)
+                {
+                    return field;
+                }
+
+                // The default binder cannot distinguish Predicate() from Predicate<T>() by parameters alone.
+                MethodInfo predicate = null;
+                foreach (
+                    MemberInfo member in current.GetMember(
+                        memberName,
+                        MemberTypes.Property | MemberTypes.Method,
+                        flags
+                    )
+                )
+                {
+                    if (!string.Equals(member.Name, memberName, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (
+                        member is PropertyInfo property
+                        && property.CanRead
+                        && property.GetIndexParameters().Length == 0
+                    )
+                    {
+                        return property;
+                    }
+
+                    if (
+                        member is MethodInfo method
+                        && !method.ContainsGenericParameters
+                        && method.ReturnType != typeof(void)
+                        && method.GetParameters().Length == 0
+                    )
+                    {
+                        predicate = method;
+                    }
+                }
+
+                if (predicate != null)
+                {
+                    return predicate;
+                }
+
+                field = current.GetField(backingFieldName, flags);
+                if (field != null)
+                {
+                    return field;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>

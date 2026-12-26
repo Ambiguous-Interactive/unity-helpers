@@ -5,19 +5,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections;
     using System.Collections.Generic;
     using System.Reflection;
     using UnityEditor;
+    using WallstopStudios.UnityHelpers.Editor.Core.Helper;
 
     /// <summary>
     /// Editor-only extension methods for working with SerializedProperty objects.
     /// </summary>
     public static class SerializedPropertyExtensions
     {
+        private const int MaxFieldCacheSize = 2000;
+
+        private static readonly Dictionary<(Type type, string name), FieldInfo> FieldCache = new();
         private static readonly Dictionary<string, string[]> PathSplitCache = new(
-            StringComparer.Ordinal
-        );
-        private static readonly Dictionary<string, string[]> TrimmedPathSplitCache = new(
             StringComparer.Ordinal
         );
         private static readonly char[] PathSeparator = { '.' };
@@ -65,88 +67,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
         /// Null handling: Returns null if the property or its target object is null.
         /// Thread-safe: No. Must be called from the main Unity thread.
         /// Performance: Uses reflection to traverse the property path. Cache results if called frequently.
-        /// Array handling: Properly handles "Array.data[index]" patterns in property paths.
+        /// For an array or list element, the field metadata describes the collection field.
         /// </remarks>
-        /// <exception cref="ArgumentNullException">Never thrown explicitly, but may occur if property is null.</exception>
         public static object GetEnclosingObject(
             this SerializedProperty property,
             out FieldInfo fieldInfo
         )
         {
-            FieldInfo resolvedField = null;
-            object obj = property.serializedObject.targetObject;
-            if (obj == null)
-            {
-                fieldInfo = null;
-                return null;
-            }
-            Type type = obj.GetType();
-            string[] pathParts = GetTrimmedPathParts(property.propertyPath, property.name);
-
-            int pathPartsLength = pathParts.Length;
-            for (int i = 0; i < pathPartsLength - 1; ++i)
-            {
-                string fieldName = pathParts[i];
-
-                if (string.Equals(fieldName, "Array", StringComparison.Ordinal))
-                {
-                    ++i;
-                    fieldName = pathParts[i];
-                    if (!TryParseArrayIndex(fieldName, out int index))
-                    {
-                        fieldInfo = null;
-                        return null;
-                    }
-
-                    obj = GetElementAtIndex(obj, index);
-                    type = obj?.GetType();
-                    UpdateField(fieldName, ref resolvedField);
-
-                    if (i == pathParts.Length - 2)
-                    {
-                        fieldName = pathParts[i + 1];
-                        UpdateField(fieldName, ref resolvedField);
-                    }
-                    continue;
-                }
-
-                UpdateField(fieldName, ref resolvedField);
-                if (resolvedField == null)
-                {
-                    fieldInfo = null;
-                    return null;
-                }
-
-                if (i < pathParts.Length - 2)
-                {
-                    obj = resolvedField.GetValue(obj);
-                    type = resolvedField.FieldType;
-                }
-            }
-
-            if (resolvedField == null)
-            {
-                // Use the final path segment because property.name may report data for an array element.
-                if (0 < pathParts.Length)
-                {
-                    UpdateField(pathParts[^1], ref resolvedField);
-                }
-            }
-
-            fieldInfo = resolvedField;
-            return obj;
-
-            void UpdateField(string fieldName, ref FieldInfo field)
-            {
-                FieldInfo newField = type?.GetField(
-                    fieldName,
-                    BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance
-                );
-                if (newField != null)
-                {
-                    field = newField;
-                }
-            }
+            return ResolveProperty(property, returnOwner: true, out fieldInfo);
         }
 
         /// <summary>
@@ -162,70 +90,116 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
         /// Null handling: Returns null if the property, its target object, or any intermediate field is null.
         /// Thread-safe: No. Must be called from the main Unity thread.
         /// Performance: Uses reflection to traverse the property path. Cache results if called frequently.
-        /// Array handling: Properly handles "Array.data[index]" patterns in property paths.
+        /// For an array or list element, the field metadata describes the collection field.
         /// </remarks>
-        /// <exception cref="ArgumentNullException">Never thrown explicitly, but may occur if property is null.</exception>
         public static object GetTargetObjectWithField(
             this SerializedProperty property,
             out FieldInfo fieldInfo
         )
         {
-            FieldInfo resolvedField = null;
-            object obj = property.serializedObject.targetObject;
-            if (obj == null)
+            return ResolveProperty(property, returnOwner: false, out fieldInfo);
+        }
+
+        internal static void ClearCache()
+        {
+            FieldCache.Clear();
+            PathSplitCache.Clear();
+            ArrayIndexCache.Clear();
+        }
+
+        private static object ResolveProperty(
+            SerializedProperty property,
+            bool returnOwner,
+            out FieldInfo fieldInfo
+        )
+        {
+            UnityEngine.Object target = property?.serializedObject?.targetObject;
+            string path = target == null ? null : property.propertyPath;
+            if (string.IsNullOrWhiteSpace(path))
             {
                 fieldInfo = null;
                 return null;
             }
 
-            Type type = obj.GetType();
-            string[] pathParts = GetCachedPathParts(property.propertyPath);
-
-            int pathPartsLength = pathParts.Length;
-            for (int i = 0; i < pathPartsLength; ++i)
+            object current = target;
+            object owner = null;
+            FieldInfo field = null;
+            string[] parts = GetCachedPathParts(path);
+            int partCount = parts.Length;
+            for (int i = 0; i < partCount; ++i)
             {
-                string fieldName = pathParts[i];
-
-                if (string.Equals(fieldName, "Array", StringComparison.Ordinal))
-                {
-                    ++i;
-                    if (pathParts.Length <= i)
-                    {
-                        break;
-                    }
-
-                    if (!TryParseArrayIndex(pathParts[i], out int index))
-                    {
-                        fieldInfo = null;
-                        return null;
-                    }
-                    obj = GetElementAtIndex(obj, index);
-                    type = obj?.GetType();
-                    continue;
-                }
-
-                resolvedField = type?.GetField(
-                    fieldName,
-                    BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance
-                );
-                if (resolvedField == null)
+                if (current == null)
                 {
                     fieldInfo = null;
                     return null;
                 }
 
-                obj = resolvedField.GetValue(obj);
-                type = resolvedField.FieldType;
+                // An index selects a value without introducing another field or changing its owner.
+                if (
+                    current is IList list
+                    && string.Equals(parts[i], "Array", StringComparison.Ordinal)
+                )
+                {
+                    ++i;
+                    if (
+                        partCount <= i
+                        || !TryParseArrayIndex(parts[i], out int index)
+                        || list.Count <= index
+                    )
+                    {
+                        fieldInfo = null;
+                        return null;
+                    }
+
+                    current = list[index];
+                    continue;
+                }
+
+                owner = current;
+                field = GetCachedField(owner.GetType(), parts[i]);
+                if (field == null)
+                {
+                    fieldInfo = null;
+                    return null;
+                }
+
+                if (returnOwner && i == partCount - 1)
+                {
+                    break;
+                }
+
+                current = field.GetValue(owner);
             }
 
-            fieldInfo = resolvedField;
-            return obj;
+            fieldInfo = field;
+            return returnOwner ? owner : current;
         }
 
-        internal static void ClearCache()
+        private static FieldInfo GetCachedField(Type type, string name)
         {
-            PathSplitCache.Clear();
-            TrimmedPathSplitCache.Clear();
+            (Type, string) key = (type, name);
+            if (EditorCacheHelper.TryGetFromBoundedLRUCache(FieldCache, key, out FieldInfo field))
+            {
+                return field;
+            }
+
+            // GetField on a derived type omits private fields declared on its base classes.
+            const BindingFlags flags =
+                BindingFlags.Instance
+                | BindingFlags.Public
+                | BindingFlags.NonPublic
+                | BindingFlags.DeclaredOnly;
+            for (Type current = type; current != null; current = current.BaseType)
+            {
+                field = current.GetField(name, flags);
+                if (field != null)
+                {
+                    break;
+                }
+            }
+
+            EditorCacheHelper.AddToBoundedCache(FieldCache, key, field, MaxFieldCacheSize);
+            return field;
         }
 
         private static string[] GetCachedPathParts(string propertyPath)
@@ -238,33 +212,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
             string[] parts = propertyPath.Split(PathSeparator);
             PathSplitCache[propertyPath] = parts;
             return parts;
-        }
-
-        private static string[] GetTrimmedPathParts(string propertyPath, string propertyName)
-        {
-            if (TrimmedPathSplitCache.TryGetValue(propertyPath, out string[] cached))
-            {
-                return cached;
-            }
-
-            string[] pathParts = GetCachedPathParts(propertyPath);
-
-            if (
-                string.Equals(propertyName, "data", StringComparison.Ordinal)
-                && 1 < pathParts.Length
-                && pathParts[^1].Contains('[')
-                && pathParts[^1].Contains(']')
-                && string.Equals(pathParts[^2], "Array", StringComparison.Ordinal)
-            )
-            {
-                string[] trimmed = new string[pathParts.Length - 2];
-                Array.Copy(pathParts, trimmed, trimmed.Length);
-                TrimmedPathSplitCache[propertyPath] = trimmed;
-                return trimmed;
-            }
-
-            TrimmedPathSplitCache[propertyPath] = pathParts;
-            return pathParts;
         }
 
         private static bool TryParseArrayIndex(string dataField, out int index)
@@ -281,7 +228,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
             )
             {
                 ReadOnlySpan<char> span = dataField.AsSpan(5, dataField.Length - 6);
-                if (int.TryParse(span, out int parsedIndex))
+                if (int.TryParse(span, out int parsedIndex) && 0 <= parsedIndex)
                 {
                     ArrayIndexCache[dataField] = parsedIndex;
                     index = parsedIndex;
@@ -292,15 +239,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Extensions
             ArrayIndexCache[dataField] = -1;
             index = -1;
             return false;
-        }
-
-        private static object GetElementAtIndex(object obj, int index)
-        {
-            if (obj is System.Collections.IList list && 0 <= index && index < list.Count)
-            {
-                return list[index];
-            }
-            return null;
         }
     }
 #endif

@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>A serializable collection must not keep the entries that were removed from it.</summary>
     [TestFixture]
@@ -18,6 +19,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
     public sealed class RemovedEntryRetentionTests
     {
         private const int AddedCount = 900;
+        private const int CollectionPasses = 3;
         private const int KeptInterval = 20;
 
         // The conservative collector can see an old reference on the stack.
@@ -100,6 +102,35 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             return collection;
         }
 
+        private static void ReserveStorage(object collection)
+        {
+            /*
+                A retired backing array can stay alive through one stale pointer on Mono.
+                Reserve the primary hash tables and addition lists before observing any
+                entries so they never copy those entries to a larger buffer.
+            */
+            switch (collection)
+            {
+                case SerializableHashSet<SavedEntry> set:
+                    set._set.EnsureCapacity(set.Count + AddedCount);
+                    if (set.SerializedItems != null)
+                    {
+                        set._newItemsOrder ??= new List<SavedEntry>(AddedCount);
+                    }
+                    break;
+                case SerializableSortedSet<SavedEntry> sorted when sorted.SerializedItems != null:
+                    sorted._newItemsOrder ??= new List<SavedEntry>(AddedCount);
+                    break;
+                case SerializableDictionary<SavedEntry, int> dictionary:
+                    dictionary._dictionary.EnsureCapacity(dictionary.Count + AddedCount);
+                    if (dictionary.SerializedKeys != null)
+                    {
+                        dictionary._newKeysOrder ??= new List<SavedEntry>(AddedCount);
+                    }
+                    break;
+            }
+        }
+
         private static void Add(object collection, SavedEntry entry)
         {
             if (collection is ISet<SavedEntry> set)
@@ -146,68 +177,90 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             List<int> keptIds
         )
         {
-            List<SavedEntry> entries = new();
+            ReserveStorage(collection);
+
+            // Keep references to entries out of this frame and out of discarded list buffers.
+            Span<int> removalIds = stackalloc int[AddedCount];
+            return AddAndRemoveEntries(collection, order, keptInterval, keptIds, removalIds);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static List<WeakReference> AddAndRemoveEntries(
+            object collection,
+            RemovalOrder order,
+            int keptInterval,
+            List<int> keptIds,
+            Span<int> removalIds
+        )
+        {
+            List<WeakReference> removed = new(AddedCount);
             for (int index = 0; index < AddedCount; ++index)
             {
                 // Descending ids, so that the order of addition differs from the sorted order.
-                SavedEntry entry = CreateEntry(10_000 - index);
+                int id = 10_000 - index;
+                SavedEntry entry = CreateEntry(id);
                 Add(collection, entry);
                 if (0 < keptInterval && index % keptInterval == 0)
                 {
-                    keptIds.Add(IdOf(entry));
+                    keptIds.Add(id);
                 }
                 else
                 {
-                    entries.Add(entry);
+                    removalIds[removed.Count] = id;
+                    removed.Add(new WeakReference(entry));
                 }
             }
 
-            List<WeakReference> removed = new();
-            int removedCount = entries.Count;
-            for (int index = 0; index < removedCount; ++index)
-            {
-                int position = order switch
-                {
-                    RemovalOrder.NewestFirst => removedCount - 1 - index,
-                    RemovalOrder.Scattered => index * 7 % removedCount,
-                    _ => index,
-                };
-                SavedEntry entry = entries[position];
-                removed.Add(new WeakReference(entry));
-                if (order != RemovalOrder.Together)
-                {
-                    Remove(collection, CreateEntry(IdOf(entry)));
-                }
-            }
-
+            int removedCount = removed.Count;
             if (order == RemovalOrder.Together)
             {
-                HashSet<int> removedIds = new();
-                foreach (SavedEntry entry in entries)
+                RemoveTogether(collection, removalIds.Slice(0, removedCount));
+            }
+            else
+            {
+                for (int index = 0; index < removedCount; ++index)
                 {
-                    removedIds.Add(IdOf(entry));
+                    int position = order switch
+                    {
+                        RemovalOrder.NewestFirst => removedCount - 1 - index,
+                        RemovalOrder.Scattered => index * 7 % removedCount,
+                        _ => index,
+                    };
+                    Remove(collection, CreateEntry(removalIds[position]));
                 }
-
-                int count = collection switch
-                {
-                    SerializableHashSet<SavedEntry> set => set.RemoveWhere(entry =>
-                        removedIds.Contains(IdOf(entry))
-                    ),
-                    SerializableSortedSet<SavedEntry> set => set.RemoveWhere(entry =>
-                        removedIds.Contains(IdOf(entry))
-                    ),
-                    _ => 0,
-                };
-                Assert.AreEqual(removedCount, count);
             }
 
-            entries.Clear();
             return removed;
+        }
+
+        // Keep the framework's temporary list of matches out of the frame returning the observers.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RemoveTogether(object collection, ReadOnlySpan<int> removalIds)
+        {
+            HashSet<int> removedIds = new();
+            foreach (int id in removalIds)
+            {
+                removedIds.Add(id);
+            }
+
+            int count = collection switch
+            {
+                SerializableHashSet<SavedEntry> set => set.RemoveWhere(ShouldRemove),
+                SerializableSortedSet<SavedEntry> set => set.RemoveWhere(ShouldRemove),
+                _ => 0,
+            };
+            Assert.AreEqual(removalIds.Length, count);
+
+            bool ShouldRemove(SavedEntry entry)
+            {
+                return removedIds.Contains(IdOf(entry));
+            }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static List<WeakReference> AddUnsaved(object collection)
         {
+            ReserveStorage(collection);
             List<WeakReference> added = new();
             for (int index = 0; index < 100; ++index)
             {
@@ -219,13 +272,28 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             return added;
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CollectAfterRemoval(int remainingPasses)
+        {
+            /*
+                A stale pointer in the collector's stack frame can keep an entire detached
+                tree or buffer alive on Mono. Collect at successive depths as these cleared
+                frames unwind so the three scans do not reuse the same stack slots.
+            */
+            Span<byte> scratch = stackalloc byte[StackAllocation.MaxByteBudget / CollectionPasses];
+            scratch.Clear();
+            if (1 < remainingPasses)
+            {
+                CollectAfterRemoval(remainingPasses - 1);
+            }
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
         private static int CountAlive(List<WeakReference> references)
         {
-            for (int pass = 0; pass < 3; ++pass)
-            {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-            }
+            CollectAfterRemoval(CollectionPasses);
 
             int alive = 0;
             foreach (WeakReference reference in references)
@@ -255,6 +323,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             );
 
             Assert.LessOrEqual(CountAlive(removed), StrayReferences);
+            Assert.AreEqual(AddedCount, removed.Count);
             GC.KeepAlive(collection);
         }
 
@@ -274,7 +343,9 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
 
             List<WeakReference> removed = AddAndRemove(collection, order, KeptInterval, expected);
 
+            const int keptCount = (AddedCount + KeptInterval - 1) / KeptInterval;
             Assert.LessOrEqual(CountAlive(removed), StrayReferences);
+            Assert.AreEqual(AddedCount - keptCount, removed.Count);
             List<int> saved = SavedIds(collection);
             if (savedCount < 0 || kind == SavedCollectionKind.SortedDictionary)
             {

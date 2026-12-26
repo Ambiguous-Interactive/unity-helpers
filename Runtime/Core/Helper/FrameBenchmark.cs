@@ -32,6 +32,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
          * longer than the delay cannot tell when the values from before the window have passed.
          */
         private const int MinimumRecorderCapacity = 16;
+        private const long NanosecondsPerSecond = 1_000_000_000;
+        private const long MaximumCounterNanoseconds = 60 * NanosecondsPerSecond;
 
         /// <summary>Gets a value indicating whether sampling is active.</summary>
         public bool Running { get; private set; }
@@ -48,6 +50,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private int _mainThreadPosition;
         private int _renderThreadPosition;
         private int _gpuPosition;
+        private (long MainThread, long RenderThread, long Gpu) _rejectedCounterSamples;
         private long _nextIndex;
         private long _lastTimestamp;
         private ProfilerRecorder _mainThreadRecorder;
@@ -75,16 +78,25 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _gpuSamples = new double[clampedCapacity];
         }
 
+        internal static bool TryGetCounterSeconds(long nanoseconds, out double seconds)
+        {
+            if (nanoseconds <= 0 || MaximumCounterNanoseconds < nanoseconds)
+            {
+                seconds = default;
+                return false;
+            }
+            seconds = (double)nanoseconds / NanosecondsPerSecond;
+            return true;
+        }
+
         private static FrameTimeSummary CreateSummary(double[] samples, int count)
         {
             if (count <= 0)
             {
                 return default;
             }
-            bool created = FrameTimeSummary.TryCreate(
-                new ReadOnlySpan<double>(samples, 0, count),
-                out FrameTimeSummary summary
-            );
+            ReadOnlySpan<double> retained = new ReadOnlySpan<double>(samples, 0, count);
+            bool created = FrameTimeSummary.TryCreate(retained, out FrameTimeSummary summary);
             return created ? summary : default;
         }
 
@@ -103,6 +115,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             _mainThreadPosition = -1;
             _renderThreadPosition = -1;
             _gpuPosition = -1;
+            _rejectedCounterSamples = default;
             _nextIndex = 0;
             int recorderCapacity = Math.Max(_capacity, MinimumRecorderCapacity);
             try
@@ -183,15 +196,23 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     _mainThreadRecorder,
                     _mainThreadSamples,
                     ref _mainThreadCount,
-                    ref _mainThreadPosition
+                    ref _mainThreadPosition,
+                    ref _rejectedCounterSamples.MainThread
                 );
                 renderThread = ReadCounter(
                     _renderThreadRecorder,
                     _renderThreadSamples,
                     ref _renderThreadCount,
-                    ref _renderThreadPosition
+                    ref _renderThreadPosition,
+                    ref _rejectedCounterSamples.RenderThread
                 );
-                gpu = ReadCounter(_gpuRecorder, _gpuSamples, ref _gpuCount, ref _gpuPosition);
+                gpu = ReadCounter(
+                    _gpuRecorder,
+                    _gpuSamples,
+                    ref _gpuCount,
+                    ref _gpuPosition,
+                    ref _rejectedCounterSamples.Gpu
+                );
             }
             sample = new FrameBenchmarkSample(index, start, now, mainThread, renderThread, gpu);
             return true;
@@ -213,7 +234,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             FrameTimeSummary mainThread = CreateSummary(_mainThreadSamples, _mainThreadCount);
             FrameTimeSummary renderThread = CreateSummary(_renderThreadSamples, _renderThreadCount);
             FrameTimeSummary gpu = CreateSummary(_gpuSamples, _gpuCount);
-            report = new FrameBenchmarkReport(wall, mainThread, renderThread, gpu);
+            report = new FrameBenchmarkReport(
+                wall,
+                mainThread,
+                renderThread,
+                gpu,
+                _rejectedCounterSamples
+            );
             return 0 < report.Wall.Count;
         }
 
@@ -236,7 +263,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             ProfilerRecorder recorder,
             double[] samples,
             ref int count,
-            ref int position
+            ref int position,
+            ref long rejected
         )
         {
             if (!recorder.Valid)
@@ -259,20 +287,25 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return null;
             }
             ProfilerRecorderSample sample = recorder.GetSample(sampleIndex);
-            // These frame-time counters report nanoseconds, and the sample exposes no unit to convert by, so divide by 1e9.
-            double seconds = sample.Value / 1000000000d;
-            if (seconds <= 0d)
+            // The first four collected values describe frames from before Start.
+            bool fresh =
+                position != previousPosition
+                && (CounterDelayFrames < position || recorder.WrappedAround);
+            if (!TryGetCounterSeconds(sample.Value, out double seconds))
             {
+                if (fresh && 0 < sample.Value)
+                {
+                    ++rejected;
+                }
                 return null;
             }
+            // Preserve the released report's sampling of valid values even on a repeated read.
             if (count < _capacity)
             {
                 samples[count] = seconds;
                 ++count;
             }
-            // A recorder collects one value per frame, so its first four describe frames before the window.
-            bool insideWindow = CounterDelayFrames < position || recorder.WrappedAround;
-            return insideWindow && position != previousPosition ? seconds : (double?)null;
+            return fresh ? seconds : (double?)null;
         }
 
         private void StopRecorders()

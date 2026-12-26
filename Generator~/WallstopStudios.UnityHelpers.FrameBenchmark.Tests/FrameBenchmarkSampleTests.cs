@@ -19,6 +19,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         private const string RenderThread = "CPU Render Thread Frame Time";
         private const string Gpu = "GPU Frame Time";
         private const long TicksPerMillisecond = Stopwatch.Frequency / 1000;
+        private const long TimestampNanoseconds = 1_798_224_755_706_100_000L;
         private const double Tolerance = 1e-12;
 
         private static readonly long[] IssueFrames = { 130, 12, 8, 12, 16, 32, 8, 14, 200 };
@@ -29,6 +30,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         {
             Stopwatch.Now += wallMilliseconds * TicksPerMillisecond;
             ProfilerRecorder.Collect(MainThread, counterMilliseconds * 1000000);
+        }
+
+        private static (FrameBenchmarkSample sample, FrameBenchmarkReport report) ReadGpuWindow(
+            long middleNanoseconds
+        )
+        {
+            using FrameBenchmark benchmark = new();
+            benchmark.Start();
+            for (int index = 0; index <= FrameBenchmark.CounterDelayFrames; ++index)
+            {
+                EndFrame(16, 5);
+                ProfilerRecorder.Collect(Gpu, 32_000);
+                benchmark.Sample();
+            }
+            EndFrame(16, 5);
+            ProfilerRecorder.Collect(Gpu, middleNanoseconds);
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample middle));
+            EndFrame(16, 5);
+            ProfilerRecorder.Collect(Gpu, 42_000);
+            benchmark.Sample();
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            return (middle, report);
         }
 
         private static List<FrameBenchmarkSample> ReadIssueFrames(FrameBenchmark benchmark)
@@ -134,6 +157,124 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                     .Select(sample => sample.Index),
                 Is.EqualTo(new long[] { 8, 0 })
             );
+        }
+
+        [Test]
+        public void TimestampDoesNotChangeGpuStatistics()
+        {
+            FrameBenchmarkReport clean = ReadGpuWindow(0).report;
+            FrameBenchmarkReport report = ReadGpuWindow(TimestampNanoseconds).report;
+            Assert.That(clean.Gpu.Count, Is.EqualTo(2));
+            Assert.That(report.Gpu.LongestSeconds, Is.EqualTo(clean.Gpu.LongestSeconds));
+            Assert.That(report.Gpu.MeanSeconds, Is.EqualTo(clean.Gpu.MeanSeconds));
+            Assert.That(report.Gpu, Is.EqualTo(clean.Gpu));
+            Assert.That(report.MainThread, Is.EqualTo(clean.MainThread));
+            Assert.That(report.Wall, Is.EqualTo(clean.Wall));
+            Assert.That(report.RejectedCounterSamples.Gpu, Is.EqualTo(1));
+            Assert.That(report.RejectedCounterSamples.MainThread, Is.Zero);
+            Assert.That(report.RejectedCounterSamples.RenderThread, Is.Zero);
+            Assert.That(clean.RejectedCounterSamples, Is.EqualTo((0L, 0L, 0L)));
+            Assert.IsTrue(clean != report);
+            Assert.IsFalse(clean.Equals((object)report));
+            FrameBenchmarkReport same = ReadGpuWindow(long.MaxValue).report;
+            Assert.IsTrue(report == same);
+            Assert.That(report.GetHashCode(), Is.EqualTo(same.GetHashCode()));
+        }
+
+        [Test]
+        public void TrySampleOmitsOnlyTheBrokenCounter()
+        {
+            FrameBenchmarkSample sample = ReadGpuWindow(TimestampNanoseconds).sample;
+            Assert.That(sample.GpuSeconds, Is.Null);
+            Assert.That(sample.MainThreadSeconds, Is.EqualTo(0.005d));
+            Assert.That(sample.CounterIndex, Is.EqualTo(1));
+        }
+
+        [TestCase(long.MinValue, false, 0)]
+        [TestCase(-1L, false, 0)]
+        [TestCase(0L, false, 0)]
+        [TestCase(1L, true, 0)]
+        [TestCase(16_600_000L, true, 0)]
+        [TestCase(60_000_000_000L, true, 0)]
+        [TestCase(60_000_000_001L, false, 1)]
+        [TestCase(TimestampNanoseconds, false, 1)]
+        [TestCase(long.MaxValue, false, 1)]
+        public void CounterLimitsApplyToTheSampleAndTheReport(
+            long nanoseconds,
+            bool accepted,
+            int rejected
+        )
+        {
+            (FrameBenchmarkSample sample, FrameBenchmarkReport report) = ReadGpuWindow(nanoseconds);
+            double? expected = accepted ? nanoseconds / 1e9d : null;
+            Assert.That(sample.GpuSeconds, Is.EqualTo(expected));
+            Assert.That(report.Gpu.Count, Is.EqualTo(accepted ? 3 : 2));
+            Assert.That(report.RejectedCounterSamples.Gpu, Is.EqualTo(rejected));
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void RejectionsExcludeReadingsFromBeforeStart(int inWindow)
+        {
+            using FrameBenchmark benchmark = new(1);
+            benchmark.Start();
+            benchmark.Sample();
+            for (int frame = 0; frame < FrameBenchmark.CounterDelayFrames + inWindow; ++frame)
+            {
+                Stopwatch.Now += TicksPerMillisecond;
+                ProfilerRecorder.Collect(MainThread, TimestampNanoseconds);
+                ProfilerRecorder.Collect(RenderThread, TimestampNanoseconds);
+                ProfilerRecorder.Collect(Gpu, TimestampNanoseconds);
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                Assert.That(sample.MainThreadSeconds, Is.Null);
+                Assert.That(sample.RenderThreadSeconds, Is.Null);
+                Assert.That(sample.GpuSeconds, Is.Null);
+            }
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.RejectedCounterSamples.MainThread, Is.EqualTo(inWindow));
+            Assert.That(report.RejectedCounterSamples.RenderThread, Is.EqualTo(inWindow));
+            Assert.That(report.RejectedCounterSamples.Gpu, Is.EqualTo(inWindow));
+        }
+
+        [Test]
+        public void EachCounterCountsNewRejectionsEvenPastCapacity()
+        {
+            using FrameBenchmark benchmark = new(1);
+            benchmark.Start();
+            for (int index = 0; index < FrameBenchmark.CounterDelayFrames; ++index)
+            {
+                EndFrame(16, 1);
+                ProfilerRecorder.Collect(RenderThread, 1);
+                ProfilerRecorder.Collect(Gpu, 1);
+                benchmark.Sample();
+            }
+            for (int index = 0; index < 3; ++index)
+            {
+                Stopwatch.Now += TicksPerMillisecond;
+                ProfilerRecorder.Collect(MainThread, index == 0 ? TimestampNanoseconds : 1);
+                ProfilerRecorder.Collect(RenderThread, index < 2 ? TimestampNanoseconds : 1);
+                ProfilerRecorder.Collect(Gpu, TimestampNanoseconds);
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                Assert.That(sample.MainThreadSeconds.HasValue, Is.EqualTo(0 < index));
+                Assert.That(sample.RenderThreadSeconds.HasValue, Is.EqualTo(1 < index));
+                Assert.That(sample.GpuSeconds, Is.Null);
+                benchmark.Sample();
+            }
+            ProfilerRecorder.Collect(MainThread, TimestampNanoseconds);
+            ProfilerRecorder.Collect(RenderThread, TimestampNanoseconds);
+            ProfilerRecorder.Collect(Gpu, TimestampNanoseconds);
+            benchmark.Sample();
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.MainThread.LongestSeconds, Is.EqualTo(1e-9d));
+            Assert.That(report.RenderThread.LongestSeconds, Is.EqualTo(1e-9d));
+            Assert.That(report.Gpu.Count, Is.Zero);
+            Assert.That(report.RejectedCounterSamples, Is.EqualTo((2L, 3L, 4L)));
+            benchmark.Start();
+            benchmark.Sample();
+            benchmark.Sample();
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport restarted));
+            Assert.That(restarted.RejectedCounterSamples, Is.EqualTo((0L, 0L, 0L)));
         }
 
         [Test]
@@ -402,7 +543,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             {
                 for (int index = 0; index < 100; ++index)
                 {
-                    Stopwatch.Now += TicksPerMillisecond;
+                    EndFrame(16, 1);
+                    ProfilerRecorder.Collect(Gpu, TimestampNanoseconds);
                     if (benchmark.TrySample(out FrameBenchmarkSample sample))
                     {
                         total += sample.Index;
