@@ -1425,7 +1425,7 @@ $runCiTestsClearsStaleCompilationCache = (
     $runCiTestsContent.Contains('Get-FileHash -LiteralPath $fullPath -Algorithm SHA256') -and
     $runCiTestsContent.Contains('Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot') -and
     $runCiTestsContent.Contains('Write-UnityCompilationSourceInventoryMarker -Project $ProjectPath -RepoRoot $RepoRoot') -and
-    $runCiTestsContent.Contains('Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot -UnityVersion $UnityVersion -Force:$ForceFreshCompilationCache -GenerateOnly:$GenerateOnly') -and
+    $runCiTestsContent.Contains('Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot -UnityVersion $UnityVersion -Force:$ForceFreshCompilationCache -PrepareOnly:($GenerateOnly -or $PrepareLicenseOnly)') -and
     ([regex]::Matches($runCiTestsContent, '(?m)^\s+Assert-UnityCompiledSources -UnityVersion \$UnityVersion -Mode \$TestMode ')).Count -eq 2 -and
     $runCiTestsContent.Contains("'Bee'") -and
     $runCiTestsContent.Contains("'ScriptAssemblies'") -and
@@ -1780,11 +1780,10 @@ function Test-UnityCompilationSourceListCase {
         Write-UnityCompilationSourceInventoryMarker -Project $fixture.Project -RepoRoot $package 6>&1 | Out-Null
         & $Change $package $fixture
 
-        # The mode controller first starts the script once per mode to generate the project,
-        # and later again to run the mode. Both starts see the same sources.
-        foreach ($generateOnly in @($true, $false)) {
+        # The first mode also serves as the license preparation project.
+        foreach ($phase in @('license', 'generate', 'run')) {
             Clear-StaleUnityCompilationCache -Project $fixture.Project -RepoRoot $package `
-                -UnityVersion $UnityVersion -Force:$Force -GenerateOnly:$generateOnly 6>&1 | Out-Null
+                -UnityVersion $UnityVersion -Force:$Force -PrepareOnly:($phase -ne 'run') 6>&1 | Out-Null
         }
         foreach ($directory in $script:compilationCacheDirectories) {
             $kept = Test-Path -LiteralPath $fixture.Sentinels[$directory] -PathType Leaf

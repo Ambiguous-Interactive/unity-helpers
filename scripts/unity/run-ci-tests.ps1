@@ -892,7 +892,7 @@ function Clear-StaleUnityCompilationCache {
         [Parameter(Mandatory = $true)][string]$RepoRoot,
         [string]$UnityVersion = '',
         [switch]$Force,
-        [switch]$GenerateOnly
+        [switch]$PrepareOnly
     )
 
     $libraryPath = Join-Path $Project 'Library'
@@ -979,9 +979,9 @@ function Clear-StaleUnityCompilationCache {
             -PreviousInventory $previousSourceInventory `
             -CurrentInventory $currentSourceInventory)
     )
-    # The mode controller generates every project first and starts this script again for each
-    # mode. That start needs the marker to see that only the list changed.
-    if ($keepBee -and $GenerateOnly) {
+    # License preparation and project generation can both visit this project before
+    # Unity compiles anything. Leave the marker for the actual mode to consume.
+    if ($keepBee -and $PrepareOnly) {
         Write-Host 'Only the list of C# files changed, so the test run will keep Library/Bee.'
         return
     }
@@ -5610,7 +5610,7 @@ if ($TestMode -ne 'export') {
     $ProjectPath = Initialize-EphemeralProject -Root $RepoRoot -Version $UnityVersion -Mode $TestMode -Path $ProjectPath -IncludeComparisons:$IncludeComparisons -IncludeIntegrations:$IncludeIntegrations -Backend $StandaloneScriptingBackend -Il2CppCompilerConfiguration $Il2CppCompilerConfiguration -ManagedStrippingLevel $ManagedStrippingLevel -DevelopmentBuild:(-not $UseReleasePlayerBuild) -RequireReleaseManagedCodeVariant:($null -ne $frozenPlayerDeclaration -and $frozenPlayerDeclaration.CampaignKind -ceq 'wproto-seven-families-v1') -ScriptingDefines $AdditionalScriptingDefinesJoined -RepoRoot $RepoRoot
     $LibraryPath = Join-Path $ProjectPath 'Library'
     New-Item -ItemType Directory -Force -Path $LibraryPath | Out-Null
-    Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot -UnityVersion $UnityVersion -Force:$ForceFreshCompilationCache -GenerateOnly:$GenerateOnly
+    Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot -UnityVersion $UnityVersion -Force:$ForceFreshCompilationCache -PrepareOnly:($GenerateOnly -or $PrepareLicenseOnly)
 } else {
     $LibraryPath = Join-Path $ProjectPath 'Library'
 }

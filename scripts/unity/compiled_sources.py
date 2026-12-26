@@ -73,7 +73,11 @@ def package_assemblies(repository: Path) -> list[Assembly]:
         owners: dict[Path, Assembly | None] = {}
         for name, folders, files in os.walk(repository / root):
             folder = Path(name)
-            folders[:] = [item for item in folders if item[0] != "." and item[-1] != "~"]
+            folders[:] = [
+                item
+                for item in folders
+                if item[0] != "." and item[-1] != "~" and item.lower() != "cvs"
+            ]
             paths = [folder / item for item in sorted(files) if item[0] != "."]
             owner = owners.get(folder.parent)
             definitions = [path for path in paths if path.suffix.lower() == ".asmdef"]
@@ -117,7 +121,9 @@ def expected_assemblies(
         except ValueError as error:
             raise ValueError(f"{assembly.name}: {error}.") from error
         included = not assembly.include or platform in assembly.include
-        if all(allowed) and included and platform not in assembly.exclude and assembly.sources:
+        if all(allowed) and included and platform not in assembly.exclude:
+            if not assembly.sources:
+                raise ValueError(f"{assembly.name} has no source files.")
             expected[assembly.name] = assembly
     return expected
 

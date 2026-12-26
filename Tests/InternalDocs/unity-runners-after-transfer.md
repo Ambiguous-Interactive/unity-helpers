@@ -773,9 +773,11 @@ Operator notes:
   the file lists that Unity gave the compiler with the files on disk. A difference fails the
   job, names the files and makes the next run start clean. `Test-UnityScriptGraphReuse` in
   `run-ci-tests.ps1` decides which versions work this way.
-- `run_ci_modes.py` starts the script twice for each mode: with `-GenerateOnly`, then for the
-  mode itself. For a list change of C# files, only the second start touches the cache. The first
-  one leaves the marker in place, because a missing marker clears all four folders.
+- `run_ci_modes.py` prepares the license with `-PrepareLicenseOnly` on the first project
+  and generates each project with `-GenerateOnly` before running the modes. When only the
+  C# file list changes, both preparation steps leave the source marker for the run.
+  A missing marker clears all four folders. An enabled assembly with no source files fails
+  verification even if a previous compilation listed some files.
 
 ## Git compression tools for Actions cache
 

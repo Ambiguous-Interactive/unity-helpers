@@ -180,6 +180,12 @@ def test_installed_package_enables_its_assembly(run: Run) -> None:
         run.check("editmode")
 
 
+def test_requested_assembly_that_lost_its_last_source_fails(run: Run) -> None:
+    (run.repository / "Tests/ATests.cs").unlink()
+    with pytest.raises(ValueError, match=rf"{TESTS} has no source files"):
+        run.check("editmode", requested=(TESTS, TOOLS))
+
+
 def test_requested_assembly_that_the_mode_leaves_out_is_named(run: Run) -> None:
     assert "not part of this mode" not in run.check("editmode", requested=(TESTS, TOOLS))
     report = run.check("standalone", requested=(TESTS, TOOLS))
@@ -212,7 +218,12 @@ def test_unknown_constraint_fails(run: Run) -> None:
 
 
 def test_files_that_unity_does_not_import_are_ignored(run: Run) -> None:
-    for path in ("Tests/Acceptance~/Loose.cs", "Tests/.hidden/Loose.cs", "Tests/.Loose.cs"):
+    for path in (
+        "Tests/Acceptance~/Loose.cs",
+        "Tests/.hidden/Loose.cs",
+        "Tests/.Loose.cs",
+        "Tests/CvS/Local.cs",
+    ):
         run.source(path)
     run.check()
 
