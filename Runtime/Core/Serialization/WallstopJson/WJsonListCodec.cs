@@ -62,14 +62,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
 
             writer.WriteStartArray();
-            // Scalar elements use the collection converter's direct write path.
-            if (value.Count != 0 && _element.ChecksElementDepth(options))
-            {
-                WJsonCodecs.CheckDepth(writer, options);
-            }
             // As in System.Text.Json, an element getter can change the remaining list.
             for (int index = 0; index < value.Count; ++index)
             {
+                // Check the first non-scalar element once, at the depth shared by all items.
+                if (index == 0 && _element.ChecksElementDepth(options))
+                {
+                    WJsonCodecs.CheckDepth(writer, options);
+                }
                 _element.WriteValue(writer, value[index], options);
             }
 
