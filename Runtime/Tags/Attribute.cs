@@ -348,11 +348,17 @@ namespace WallstopStudios.UnityHelpers.Tags
                 (EffectHandle handle, AttributeModification modification) entry = _modifications[
                     index
                 ];
-                if (!entry.handle.Equals(handle))
+                if (entry.handle.Equals(handle))
+                {
+                    continue;
+                }
+
+                if (kept != index)
                 {
                     _modifications[kept] = entry;
-                    ++kept;
                 }
+
+                ++kept;
             }
 
             if (kept == count)

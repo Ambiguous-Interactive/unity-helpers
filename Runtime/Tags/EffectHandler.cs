@@ -1266,11 +1266,21 @@ namespace WallstopStudios.UnityHelpers.Tags
             PooledResource<List<CosmeticEffectData>> cosmeticLease
         )
         {
-            Exception firstFailure = hasInstances
-                ? RemoveInstancedCosmeticEffects(cosmeticLease.resource)
-                : null;
-            Exception templateFailure = RemoveTemplateCosmeticEffects(handle, startedCosmetics);
-            return RecordFailure(firstFailure, templateFailure);
+            Exception firstFailure = null;
+            int startedInstances = 0;
+            if (hasInstances)
+            {
+                startedInstances = cosmeticLease.resource.Count;
+                firstFailure = RemoveInstancedCosmeticEffects(cosmeticLease.resource);
+            }
+
+            // Looking for shared templates reads the components of every entry.
+            return startedInstances < startedCosmetics
+                ? RecordFailure(
+                    firstFailure,
+                    RemoveTemplateCosmeticEffects(handle, startedCosmetics)
+                )
+                : firstFailure;
         }
 
         private Exception RunEffectRemovedEvent(EffectHandle handle)
@@ -2041,24 +2051,11 @@ namespace WallstopStudios.UnityHelpers.Tags
 
         private void Update()
         {
-            ProcessEffectExpirations();
-            ProcessBehaviorTicks();
-            ProcessPeriodicEffects();
-        }
-
-        private void ProcessEffectExpirations()
-        {
-            ProcessEffectExpirations(Time.time, Time.deltaTime);
-        }
-
-        private void ProcessBehaviorTicks()
-        {
-            _ = ProcessBehaviorTicks(Time.deltaTime);
-        }
-
-        private void ProcessPeriodicEffects()
-        {
-            _ = ProcessPeriodicEffects(Time.time, Time.deltaTime);
+            float currentTime = Time.time;
+            float deltaTime = Time.deltaTime;
+            ProcessEffectExpirations(currentTime, deltaTime);
+            _ = ProcessBehaviorTicks(deltaTime);
+            _ = ProcessPeriodicEffects(currentTime, deltaTime);
         }
     }
 }

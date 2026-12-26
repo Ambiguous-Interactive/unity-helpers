@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Tags;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
 
     [TestFixture]
@@ -426,6 +427,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     Assert.AreEqual(Evaluate(100f, expected), attribute.CurrentValue);
                 }
             }
+        }
+
+        [Test]
+        public void ApplyingAndRemovingAModificationAllocatesNothingOnceWarm()
+        {
+            ThreadAllocationCounter.IgnoreWhenUnavailable();
+            Attribute attribute = new(5f);
+            _ = attribute.Add(1f);
+            Assert.IsTrue(attribute.RemoveAttributeModification(attribute.Add(2f)));
+
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+                _ = attribute.RemoveAttributeModification(attribute.Add(2f))
+            );
+
+            Assert.AreEqual(0, allocated);
+            Assert.AreEqual(6f, attribute.CurrentValue);
         }
 
         [Test]
