@@ -3,6 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 {
+    using System;
     using System.Text.Json;
     using System.Text.Json.Serialization;
 
@@ -81,7 +82,20 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
 
             int depth = writer.CurrentDepth;
-            _converter.Write(writer, value, options);
+            try
+            {
+                _converter.Write(writer, value, options);
+            }
+            catch (InvalidOperationException error)
+                when (depth < writer.CurrentDepth && writer.CurrentDepth == writer.Options.MaxDepth)
+            {
+                // A converter can reach the writer limit inside its own object or array.
+                throw new JsonException(
+                    "The converter exceeded the JSON writer depth limit.",
+                    error
+                );
+            }
+
             if (writer.CurrentDepth != depth)
             {
                 throw WJsonCodecs.Declined();

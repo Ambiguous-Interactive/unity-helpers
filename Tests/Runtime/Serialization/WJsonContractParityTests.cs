@@ -330,11 +330,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             Assert.IsFalse(Serializer.IsJsonGenerated<WJsonContractSave>(options));
         }
 
-        [Test]
-        public void AConverterCannotWritePastTheTextDepthLimit()
+        [TestCase(2)]
+        [TestCase(3)]
+        public void AConverterCannotWritePastTheTextDepthLimit(int maxDepth)
         {
             JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
-            options.MaxDepth = 3;
+            options.MaxDepth = maxDepth;
             WJsonContractSave save = WJsonContractSamples.Create(withUnityClasses: true);
             Exception expected = Assert.Catch(() => JsonSerializer.Serialize(save, options));
             for (int attempt = 0; attempt < 4; ++attempt)
