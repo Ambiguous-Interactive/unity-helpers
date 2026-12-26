@@ -27,11 +27,6 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             return true;
         }
 
-        void ICollection<int>.Add(int item)
-        {
-            Add(item);
-        }
-
         public bool Remove(int item)
         {
             return _items.Remove(item);
@@ -105,6 +100,11 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         public IEnumerator<int> GetEnumerator()
         {
             return ((IEnumerable<int>)_items).GetEnumerator();
+        }
+
+        void ICollection<int>.Add(int item)
+        {
+            Add(item);
         }
 
         IEnumerator IEnumerable.GetEnumerator()

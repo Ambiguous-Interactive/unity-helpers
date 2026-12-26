@@ -267,6 +267,25 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             }
         }
 
+        private static void VerifyValuesSavedWithTheirKeys<TDictionary>(
+            TDictionary dictionary,
+            Func<string[]> savedValues
+        )
+            where TDictionary : IDictionary<string, int>, ISerializationCallbackReceiver
+        {
+            dictionary["a"] = 1;
+            dictionary["b"] = 2;
+            dictionary.OnBeforeSerialize();
+            dictionary.Remove("a");
+            dictionary.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { "b=2" }, savedValues());
+
+            dictionary["c"] = 3;
+            dictionary["d"] = 4;
+            dictionary.OnBeforeSerialize();
+            CollectionAssert.AreEqual(new[] { "b=2", "c=3", "d=4" }, savedValues());
+        }
+
         private static void VerifySavedPairs(string[] expected, SavedEntry[] keys, int[] values)
         {
             List<string> saved = new();
@@ -343,25 +362,6 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 scores.Remove(2);
                 scores.OnBeforeSerialize();
             }
-        }
-
-        private static void VerifyValuesSavedWithTheirKeys<TDictionary>(
-            TDictionary dictionary,
-            Func<string[]> savedValues
-        )
-            where TDictionary : IDictionary<string, int>, ISerializationCallbackReceiver
-        {
-            dictionary["a"] = 1;
-            dictionary["b"] = 2;
-            dictionary.OnBeforeSerialize();
-            dictionary.Remove("a");
-            dictionary.OnBeforeSerialize();
-            CollectionAssert.AreEqual(new[] { "b=2" }, savedValues());
-
-            dictionary["c"] = 3;
-            dictionary["d"] = 4;
-            dictionary.OnBeforeSerialize();
-            CollectionAssert.AreEqual(new[] { "b=2", "c=3", "d=4" }, savedValues());
         }
 
         [Test]
