@@ -1146,6 +1146,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void ARoundedEdgePositionDoesNotCutOffTheInsideOfAConvexHull(
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            // The hull keeps the third position, which makes a short steep edge to the fourth one.
+            Vector2[] positions =
+            {
+                new(-1000.5f, 0f),
+                new(1000.5f, 0f),
+                new(0f, 0.0005f),
+                new(0.000001f, 0f),
+                new(0f, 1000f),
+            };
+            List<Vector2> hull = positions.BuildConvexHull(includeColinearPoints: true, algorithm);
+            Assert.That(hull, Is.EquivalentTo(positions));
+
+            Assert.IsTrue(hull.IsConvexHullInsideConvexHull(new List<Vector2> { new(-500f, 1f) }));
+            Assert.IsTrue(hull.IsConvexHullInsideConvexHull(new List<Vector2> { new(500f, 1f) }));
+            Assert.IsFalse(
+                hull.IsConvexHullInsideConvexHull(new List<Vector2> { new(-500f, -1f) })
+            );
+            Assert.IsFalse(hull.IsConvexHullInsideConvexHull(new List<Vector2> { new(500f, -1f) }));
+            Assert.That(hull, Is.EquivalentTo(positions), "The test does not change the hull.");
+        }
+
+        [Test]
         public void ConcaveHullKnnDoesNotRunBackOverItself()
         {
             Vector2[] positions = { new(1, 0), new(0, 0), new(3, 1), new(0, 2), new(0, 3) };
