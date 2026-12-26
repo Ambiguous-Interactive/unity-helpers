@@ -85,8 +85,8 @@ namespace WallstopStudios.UnityHelpers.TestSupport
                 _frame = ProfilerRecorder.StartNew(ProfilerCategory.Memory, FrameCounter);
                 if (_frame.Valid && _frame.UnitType == ProfilerMarkerDataUnit.Bytes)
                 {
-                    // Across threads Unity requires a frame sum for a marker. CountEvents
-                    // reads each sample's Count, including when Stop flushes a partial frame.
+                    /* Across threads Unity requires a frame sum for a marker. CountEvents
+                       reads each sample's Count, including when Stop flushes a partial frame. */
                     _allEvents = new ProfilerRecorder(
                         ProfilerCategory.Memory,
                         AllocationMarker,

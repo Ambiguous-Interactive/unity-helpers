@@ -327,6 +327,32 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 return info;
             }
 
+            internal JsonTypeInfo<TValue> GeneratedMemberInfo<TValue>()
+            {
+                /* A generated context can register the geometry contract without its nested types.
+                   Use the caller's converters for any members it omitted. */
+                if (
+                    (
+                        JsonSerializer.IsReflectionEnabledByDefault
+                        && _options.TypeInfoResolver is not JsonSerializerContext
+                    ) || _options.TryGetTypeInfo(typeof(TValue), out _)
+                )
+                {
+                    return null;
+                }
+
+                /* Resolve omitted types once while building this contract. A factory can
+                   change its answer between the first property and the last field. */
+                _omittedTypes ??= new Dictionary<Type, JsonTypeInfo>();
+                if (!_omittedTypes.TryGetValue(typeof(TValue), out JsonTypeInfo info))
+                {
+                    info = CreateMemberInfo<TValue>();
+                    _omittedTypes.Add(typeof(TValue), info);
+                }
+
+                return (JsonTypeInfo<TValue>)info;
+            }
+
             private void AddMember<TValue>(
                 string name,
                 Func<T, TValue> getter,
@@ -349,32 +375,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     member
                 );
                 _members.Add(property);
-            }
-
-            internal JsonTypeInfo<TValue> GeneratedMemberInfo<TValue>()
-            {
-                /* A generated context can register the geometry contract without its nested types.
-                   Use the caller's converters for any members it omitted. */
-                if (
-                    (
-                        JsonSerializer.IsReflectionEnabledByDefault
-                        && _options.TypeInfoResolver is not JsonSerializerContext
-                    ) || _options.TryGetTypeInfo(typeof(TValue), out _)
-                )
-                {
-                    return null;
-                }
-
-                // Resolve omitted types once while building this contract. A factory can
-                // change its answer between the first property and the last field.
-                _omittedTypes ??= new Dictionary<Type, JsonTypeInfo>();
-                if (!_omittedTypes.TryGetValue(typeof(TValue), out JsonTypeInfo info))
-                {
-                    info = CreateMemberInfo<TValue>();
-                    _omittedTypes.Add(typeof(TValue), info);
-                }
-
-                return (JsonTypeInfo<TValue>)info;
             }
 
             private JsonTypeInfo<TValue> CreateMemberInfo<TValue>()

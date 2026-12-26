@@ -715,8 +715,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                 {
                     pool.GetStatistics();
                 }
-                // The first rent samples 20 inside the provider. A later rent in the purge
-                // callback must never see the stale 10 as its fallback for NaN.
+                /* The first rent samples 20 inside the provider. A later rent in the purge
+                   callback must never see the stale 10 as its fallback for NaN. */
                 using (pool.Get()) { }
                 Assert.AreEqual(20f, observed);
                 Assert.AreEqual(20f, pool.LastAccessTime);

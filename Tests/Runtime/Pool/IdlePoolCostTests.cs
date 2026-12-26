@@ -520,8 +520,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             WallstopGenericPool<Dictionary<Value<ulong>, int>>[] dictionaries =
                 new WallstopGenericPool<Dictionary<Value<ulong>, int>>[workerCount];
 
-            // Race the first pool requests with the exact same key. Racing the first
-            // Default reads can produce several distinct comparer objects on Unity.
+            /* Race the first pool requests with the exact same key. Racing the first
+               Default reads can produce several distinct comparer objects on Unity. */
             EqualityComparer<Value<ulong>> comparer = EqualityComparer<Value<ulong>>.Default;
             try
             {

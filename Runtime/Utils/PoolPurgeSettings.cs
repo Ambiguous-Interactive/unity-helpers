@@ -2034,8 +2034,8 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return lastValidSample;
             }
 
-            // A provider may itself rent an item. Never publish its stale result as
-            // the fallback for the next rent, even briefly during a purge callback.
+            /* A provider may itself rent an item. Never publish its stale result as
+               the fallback for the next rent, even briefly during a purge callback. */
             if (rentOverlapped && sample < lastAccessTime)
             {
                 return lastAccessTime;
