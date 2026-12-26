@@ -520,12 +520,13 @@ Serializer.WriteToJsonFile(data, "file.json", myOptions);
 ### Generated JSON Code
 
 Add `[WJsonContract]` to a type, make it `partial`, and `Serializer` reads and writes its JSON with
-generated code instead of reflection. You get the same JSON, the same values and the same errors, so
+generated code instead of reflection. You get the same JSON and the same values, so
 you can add or remove the attribute without touching a save file. A type or an option that generated
 code cannot match keeps using reflection.
 
-One thing can differ: your constructor, setters and getters can run twice when JSON is broken or a
-value cannot be written, because the call then starts again with reflection.
+Use constructors and accessors without side effects. If one throws, the operation fails without retrying that member. An exception from user code may lack the JSON path added by reflection. If the
+codec encounters malformed JSON or a value it cannot write, reflection starts from the beginning
+and can call earlier accessors again.
 
 <!-- doc-sample: compiles -->
 
@@ -592,8 +593,7 @@ a good place to call it.
 
 It answers `false`, and calls use reflection, when the options need something that generated code does
 not do, such as a `DefaultIgnoreCondition`, `IgnoreNullValues`, `ReferenceHandler.Preserve`,
-`UnmappedMemberHandling.Disallow`, `WriteAsString` numbers, a custom `TypeInfoResolver`, or a converter
-of yours for one of the types involved.
+`UnmappedMemberHandling.Disallow`, `WriteAsString` numbers, a custom naming policy, a custom `TypeInfoResolver`, or a converter or encoder of your own.
 
 When it answers `true`, reflection still serves these calls:
 

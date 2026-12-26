@@ -8,12 +8,38 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using System.Text.Json.Serialization.Metadata;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
 
     /// <summary>
     /// Random <see cref="JsonSerializerOptions"/>, some of which generated code has to refuse.
     /// </summary>
     internal static class JsonOptionsVariants
     {
+        // Stand in for the immutable factories on Serializer's pinned package options. Exercise
+        // several configurations against reflection, including flags and unnamed enum values.
+        internal static readonly JsonStringEnumConverter EnumNames = new();
+        private static readonly JsonStringEnumConverter CamelCaseNames = new(
+            JsonNamingPolicy.CamelCase
+        );
+        private static readonly JsonStringEnumConverter RequireNames = new(
+            null,
+            allowIntegerValues: false
+        );
+        private static readonly JsonStringEnumConverter<JsonMood> MoodNames = new();
+        private static readonly JsonNumberEnumConverter<JsonRights> RightsNumbers = new();
+
+        static JsonOptionsVariants()
+        {
+            JsonSerializerOptions profile = new();
+            profile.Converters.Add(EnumNames);
+            profile.Converters.Add(CamelCaseNames);
+            profile.Converters.Add(RequireNames);
+            profile.Converters.Add(MoodNames);
+            profile.Converters.Add(RightsNumbers);
+            profile.MakeReadOnly(populateMissingResolver: true);
+            WJsonOptionsPlan.Pin(profile);
+        }
+
         /// <summary>Options that generated code serves.</summary>
         internal static JsonSerializerOptions Served(Random random)
         {
@@ -52,19 +78,17 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             switch (random.Next(6))
             {
                 case 0:
-                    options.Converters.Add(new JsonStringEnumConverter());
+                    options.Converters.Add(EnumNames);
                     break;
                 case 1:
-                    options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+                    options.Converters.Add(CamelCaseNames);
                     break;
                 case 2:
-                    options.Converters.Add(
-                        new JsonStringEnumConverter(null, allowIntegerValues: false)
-                    );
+                    options.Converters.Add(RequireNames);
                     break;
                 case 3:
-                    options.Converters.Add(new JsonStringEnumConverter<JsonMood>());
-                    options.Converters.Add(new JsonNumberEnumConverter<JsonRights>());
+                    options.Converters.Add(MoodNames);
+                    options.Converters.Add(RightsNumbers);
                     break;
             }
 

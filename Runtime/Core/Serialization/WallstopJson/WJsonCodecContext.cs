@@ -59,9 +59,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 // This direct call also makes IL2CPP compile the converter that the other cases create.
                 null => JsonMetadataServices.GetEnumConverter<T>(Options),
-                JsonStringEnumConverter names => names.CreateConverter(typeof(T), Options),
-                JsonStringEnumConverter<T> names => names.CreateConverter(typeof(T), Options),
-                JsonNumberEnumConverter<T> numbers => numbers.CreateConverter(typeof(T), Options),
+                JsonStringEnumConverter
+                or JsonStringEnumConverter<T>
+                or JsonNumberEnumConverter<T> => Options.GetConverter(typeof(T)),
                 _ => null,
             };
 

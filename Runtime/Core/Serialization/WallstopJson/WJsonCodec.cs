@@ -13,8 +13,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     [EditorBrowsable(EditorBrowsableState.Never)]
     public abstract class WJsonCodec
     {
-        internal abstract Type SerializedType { get; }
-
         private protected WJsonCodec() { }
 
         internal abstract object ReadObject(

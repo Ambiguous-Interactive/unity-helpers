@@ -33,6 +33,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         private bool _asciiNames;
         private int _maxDepth;
 
+        /// <summary>Marks a user exception so the caller cannot retry a failed accessor.</summary>
+        protected static Exception AccessFailed(Exception error)
+        {
+            return WJsonCodecs.AccessFailed(error);
+        }
+
         private static bool Participates(WJsonMember member, JsonSerializerOptions options)
         {
             return !member.Has(WJsonMemberTraits.Field)
@@ -120,7 +126,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 throw WJsonCodecs.Declined();
             }
 
-            T value = Create();
+            T value;
+            try
+            {
+                value = Create();
+            }
+            catch (Exception error)
+            {
+                throw AccessFailed(error);
+            }
             int expected = 0;
             while (true)
             {
@@ -288,7 +302,16 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             StringComparison comparison = _ignoreCase
                 ? StringComparison.OrdinalIgnoreCase
                 : StringComparison.Ordinal;
-            return Array.FindIndex(_names, name => string.Equals(name, text, comparison));
+            int length = _names.Length;
+            for (int index = 0; index < length; ++index)
+            {
+                if (string.Equals(_names[index], text, comparison))
+                {
+                    return index;
+                }
+            }
+
+            return NoMember;
         }
 
         private int FindUtf8(ReadOnlySpan<byte> raw, int start, int end)

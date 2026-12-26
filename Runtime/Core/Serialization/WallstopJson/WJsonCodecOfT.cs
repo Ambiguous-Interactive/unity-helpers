@@ -11,15 +11,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     /// Reads and writes one JSON value of type <typeparamref name="T"/> without reflection.
     /// </summary>
     /// <remarks>
-    /// Any exception from a codec means "not this way": <c>Serializer</c> then runs the ordinary
-    /// System.Text.Json path from the start, which decides the result or the error.
+    /// When a codec declines a payload, <c>Serializer</c> starts again with System.Text.Json.
+    /// Exceptions from constructors and accessors propagate without a retry.
     /// </remarks>
     /// <typeparam name="T">The type of the value.</typeparam>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public abstract class WJsonCodec<T> : WJsonCodec
     {
-        internal sealed override Type SerializedType => typeof(T);
-
         private protected WJsonCodec() { }
 
         /// <summary>Reads the value at the reader's current token.</summary>

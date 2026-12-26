@@ -23,6 +23,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Performance
     /// inside <see cref="Serializer"/>. This fixture reports; it does not gate.
     /// </remarks>
     [TestFixture]
+    // The reflection baseline needs a List<int> converter missing on older IL2CPP players.
+    [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
     [Category("Performance")]
     [NUnit.Framework.Category("Slow")]
     [NUnit.Framework.Category("Integration")]

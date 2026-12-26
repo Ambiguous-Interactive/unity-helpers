@@ -210,9 +210,79 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             probe.Getter = () =>
                 calls++ % 2 == 0 ? throw new InvalidOperationException("probe") : "second";
             const string Expected = "{\"Before\":1,\"Value\":\"second\",\"After\":2}";
+            Assert.Catch(() => Serializer.JsonSerialize(probe));
+            Assert.AreEqual(1, calls);
             Assert.AreEqual(Expected, Text(Serializer.JsonSerialize(probe)));
+            Assert.Catch(() => Serializer.JsonStringify(probe));
+            Assert.AreEqual(3, calls);
             Assert.AreEqual(Expected, Serializer.JsonStringify(probe));
+            Assert.Catch(() => Serializer.JsonSerializeFast(probe));
+            Assert.AreEqual(5, calls);
             Assert.AreEqual(Expected, Text(Serializer.JsonSerializeFast(probe)));
+        }
+
+        [Test]
+        public void AThrowingSetterCannotSucceedOnRetry()
+        {
+            int calls = 0;
+            WJsonContractProbe.Setter = _ =>
+            {
+                if (++calls == 1)
+                {
+                    throw new ArgumentException("probe");
+                }
+            };
+            const string Json = "{\"Value\":\"v\"}";
+            Assert.IsFalse(Serializer.TryJsonDeserialize(Json, out WJsonContractProbe _));
+            Assert.AreEqual(1, calls);
+            Assert.IsTrue(Serializer.TryJsonDeserialize(Json, out WJsonContractProbe _));
+            Assert.AreEqual(2, calls);
+        }
+
+        [Test]
+        public void FastOptionsHonorAnAppendedWrapModeConverter()
+        {
+            JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
+            options.Converters.Add(new JsonStringEnumConverter<UnityEngine.WrapMode>());
+            Assert.AreEqual(
+                "\"PingPong\"",
+                Serializer.JsonStringify(UnityEngine.WrapMode.PingPong, options)
+            );
+            Assert.AreEqual(
+                UnityEngine.WrapMode.PingPong,
+                Serializer.JsonDeserialize<UnityEngine.WrapMode>("\"PingPong\"", null, options)
+            );
+            Assert.IsFalse(Serializer.IsJsonGenerated<WJsonContractSave>(options));
+        }
+
+        [Test]
+        public void ACustomConverterForANestedValueKeepsControl()
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            ThrowOnceConverter converter = new ThrowOnceConverter();
+            options.Converters.Insert(0, converter);
+            WJsonContractSave save = WJsonContractSamples.Create(withUnityClasses: true);
+            string expected = Serializer.JsonStringify(save, options);
+            Assert.AreEqual(expected, Serializer.JsonStringify(save, options));
+            converter.ThrowOnWrite = true;
+            Assert.Catch(() => Serializer.JsonStringify(save, options));
+            Assert.IsFalse(converter.ThrowOnWrite);
+            Assert.AreEqual(expected, Serializer.JsonStringify(save, options));
+            Assert.IsFalse(Serializer.IsJsonGenerated<WJsonContractSave>(options));
+        }
+
+        [Test]
+        public void AConverterCannotWritePastTheTextDepthLimit()
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.MaxDepth = 3;
+            WJsonContractSave save = WJsonContractSamples.Create(withUnityClasses: true);
+            Exception expected = Assert.Catch(() => JsonSerializer.Serialize(save, options));
+            for (int attempt = 0; attempt < 4; ++attempt)
+            {
+                Exception failure = Assert.Catch(() => Serializer.JsonStringify(save, options));
+                Assert.AreEqual(expected.GetType(), failure.GetType());
+            }
         }
 
         [Test]
@@ -233,6 +303,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 
             Assert.AreEqual(expected.GetType(), actual.InnerException.GetType());
             Assert.AreEqual(expected.Message, actual.InnerException.Message);
+        }
+
+        private sealed class ThrowOnceConverter : JsonConverter<UnityEngine.WrapMode>
+        {
+            internal bool ThrowOnWrite { get; set; }
+
+            public override UnityEngine.WrapMode Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                return (UnityEngine.WrapMode)reader.GetInt32();
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                UnityEngine.WrapMode value,
+                JsonSerializerOptions options
+            )
+            {
+                if (ThrowOnWrite)
+                {
+                    ThrowOnWrite = false;
+                    throw new InvalidOperationException("probe");
+                }
+
+                writer.WriteNumberValue((int)value);
+            }
         }
     }
 }

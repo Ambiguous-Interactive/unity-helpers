@@ -59,6 +59,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         public static readonly JsonSerializerOptions FastJsonOptions;
         public static readonly JsonSerializerOptions FastPocoJsonOptions;
 
+        // Only these immutable factories are known to contain no caller-supplied naming policy.
+        private static readonly JsonStringEnumConverter<GradientMode> GradientNames = new();
+        private static readonly JsonStringEnumConverter<ColorSpace> ColorSpaceNames = new();
+        private static readonly JsonStringEnumConverter<ParticleSystemGradientMode> ParticleGradientNames =
+            new();
+        private static readonly JsonNumberEnumConverter<GradientMode> GradientNumbers = new();
+        private static readonly JsonNumberEnumConverter<ColorSpace> ColorSpaceNumbers = new();
+        private static readonly JsonNumberEnumConverter<ParticleSystemGradientMode> ParticleGradientNumbers =
+            new();
+        private static readonly JsonStringEnumConverter EnumNames = new();
+
         static SerializerEncoding()
         {
             Encoding = Encoding.UTF8;
@@ -66,6 +77,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             PrettyJsonOptions = GetPrettyJsonOptions();
             FastJsonOptions = GetFastJsonOptions();
             FastPocoJsonOptions = GetFastPocoJsonOptions();
+            // Compile the closed curve enum converters on Unity 2021.3 IL2CPP. Keep the public
+            // options unchanged so a caller can still append a WrapMode converter in Fast mode.
+            NormalJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
+            PrettyJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
+            FastJsonOptions.Converters.Insert(0, new JsonNumberEnumConverter<WrapMode>());
             WJsonOptionsPlan.Pin(NormalJsonOptions);
             WJsonOptionsPlan.Pin(PrettyJsonOptions);
             WJsonOptionsPlan.Pin(FastJsonOptions);
@@ -170,16 +186,16 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             // Name the closed gradient enum converters so Unity 2021.3 IL2CPP can compile them.
             if (stringEnums)
             {
-                converters.Add(new JsonStringEnumConverter<GradientMode>());
-                converters.Add(new JsonStringEnumConverter<ColorSpace>());
-                converters.Add(new JsonStringEnumConverter<ParticleSystemGradientMode>());
-                converters.Add(new JsonStringEnumConverter());
+                converters.Add(GradientNames);
+                converters.Add(ColorSpaceNames);
+                converters.Add(ParticleGradientNames);
+                converters.Add(EnumNames);
             }
             else
             {
-                converters.Add(new JsonNumberEnumConverter<GradientMode>());
-                converters.Add(new JsonNumberEnumConverter<ColorSpace>());
-                converters.Add(new JsonNumberEnumConverter<ParticleSystemGradientMode>());
+                converters.Add(GradientNumbers);
+                converters.Add(ColorSpaceNumbers);
+                converters.Add(ParticleGradientNumbers);
             }
 
             converters.Add(Vector3Converter.Instance);
@@ -326,7 +342,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 #endif
 
         internal static readonly ConcurrentDictionary<
-            (bool Indented, JavaScriptEncoder Encoder),
+            (bool Indented, JavaScriptEncoder Encoder, int MaxDepth),
             Utils.WallstopGenericPool<Utf8JsonWriter>
         > CustomJsonWriterPools = new();
 
@@ -2964,15 +2980,20 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         internal static Utils.PooledResource<Utf8JsonWriter> RentJsonWriter(
             bool indented,
             JavaScriptEncoder encoder,
-            out Utf8JsonWriter writer
+            out Utf8JsonWriter writer,
+            int maxDepth = 0
         )
         {
-            if (!indented && encoder == null)
+            if (!indented && encoder == null && maxDepth == 0)
             {
                 return JsonWriterPool.Get(out writer);
             }
 
-            (bool Indented, JavaScriptEncoder Encoder) shape = (indented, encoder);
+            (bool Indented, JavaScriptEncoder Encoder, int MaxDepth) shape = (
+                indented,
+                encoder,
+                maxDepth
+            );
             if (
                 !CustomJsonWriterPools.TryGetValue(
                     shape,
@@ -2986,7 +3007,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     {
                         if (CustomJsonWriterPools.Count < MaxCustomJsonWriterOptionShapes)
                         {
-                            pool = CreateJsonWriterPool(indented, encoder);
+                            pool = CreateJsonWriterPool(indented, encoder, maxDepth);
                             CustomJsonWriterPools.TryAdd(shape, pool);
                         }
                     }
@@ -2998,7 +3019,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return pool.Get(out writer);
             }
 
-            writer = CreateJsonWriter(indented, encoder);
+            writer = CreateJsonWriter(indented, encoder, maxDepth);
             return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
         }
 
@@ -3736,30 +3757,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 : type;
         }
 
-        /// <summary>
-        /// Writes <paramref name="value"/> as UTF-8 with generated code when its type has any.
-        /// </summary>
-        /// <remarks>
-        /// A <c>false</c> answer can leave part of the value behind, so the caller clears what it
-        /// passed in before it writes the value another way.
-        /// </remarks>
-        private static bool TryWriteGenerated(
-            Utf8JsonWriter writer,
-            object value,
-            Type type,
-            JsonSerializerOptions options
-        )
-        {
-            return value != null
-                && 0 < WJsonCodecRegistry.Count
-                && WJsonCodecs.TryGetCodec(
-                    EffectiveWriteType(value, type, options),
-                    options,
-                    out WJsonCodec codec
-                )
-                && WJsonCodecs.TryWrite(writer, value, codec, options);
-        }
-
         private static bool TryStringifyGenerated(
             object value,
             Type type,
@@ -3778,10 +3775,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
                 PooledArrayBufferWriter.Rent(out PooledArrayBufferWriter bufferWriter);
+            int maxDepth = WJsonCodecContext.EffectiveMaxDepth(options);
             using Utils.PooledResource<Utf8JsonWriter> writerLease = RentJsonWriter(
                 options.WriteIndented,
                 options.Encoder,
-                out Utf8JsonWriter writer
+                out Utf8JsonWriter writer,
+                maxDepth
             );
             writer.Reset(bufferWriter);
             if (!WJsonCodecs.TryWrite(writer, value, codec, options))
@@ -3802,7 +3801,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         {
             if (value == null)
             {
-                return JsonSerializer.Serialize(value, type ?? typeof(object), options);
+                return WJsonCodecs.TryGetCodec(type, options, out _)
+                    ? "null"
+                    : JsonSerializer.Serialize(value, type ?? typeof(object), options);
             }
 
             Type effectiveType = EffectiveWriteType(value, type, options);
@@ -3861,13 +3862,22 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 writer.Reset(buffer);
                 object data = input;
                 Type parameterType = typeof(T);
-                if (TryWriteGenerated(writer, data, parameterType, options))
+                if (data != null && 0 < WJsonCodecRegistry.Count)
                 {
-                    return;
+                    Type effectiveType = EffectiveWriteType(data, parameterType, options);
+                    if (WJsonCodecs.TryGetCodec(effectiveType, options, out WJsonCodec codec))
+                    {
+                        if (WJsonCodecs.TryWrite(writer, data, codec, options))
+                        {
+                            return;
+                        }
+
+                        // A declined write may have flushed part of the document.
+                        buffer.Clear();
+                        writer.Reset(buffer);
+                    }
                 }
 
-                buffer.Clear();
-                writer.Reset(buffer);
                 if (
                     parameterType.IsAbstract
                     || parameterType.IsInterface
@@ -3893,7 +3903,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
         }
 
-        private static Utf8JsonWriter CreateJsonWriter(bool indented, JavaScriptEncoder encoder)
+        private static Utf8JsonWriter CreateJsonWriter(
+            bool indented,
+            JavaScriptEncoder encoder,
+            int maxDepth
+        )
         {
             return new Utf8JsonWriter(
                 JsonWriterNullBuffer.Instance,
@@ -3902,17 +3916,19 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     SkipValidation = true,
                     Indented = indented,
                     Encoder = encoder,
+                    MaxDepth = maxDepth,
                 }
             );
         }
 
         private static Utils.WallstopGenericPool<Utf8JsonWriter> CreateJsonWriterPool(
             bool indented,
-            JavaScriptEncoder encoder
+            JavaScriptEncoder encoder,
+            int maxDepth = 0
         )
         {
             return new Utils.WallstopGenericPool<Utf8JsonWriter>(
-                () => CreateJsonWriter(indented, encoder),
+                () => CreateJsonWriter(indented, encoder, maxDepth),
                 onRelease: writer =>
                 {
                     writer.Reset(JsonWriterNullBuffer.Instance);

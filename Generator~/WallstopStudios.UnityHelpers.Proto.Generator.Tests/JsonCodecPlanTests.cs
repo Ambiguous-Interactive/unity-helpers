@@ -154,6 +154,56 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         }
 
         [Test]
+        public void APolicyThatChangesCannotRenameAnExistingSave()
+        {
+            PrefixPolicy policy = new PrefixPolicy();
+            JsonSerializerOptions options = new JsonSerializerOptions
+            {
+                PropertyNamingPolicy = policy,
+            };
+            JsonLeaf leaf = new JsonLeaf { Name = "saved" };
+            string json = JsonSerializer.Serialize(leaf, options);
+            Assert.IsFalse(WJsonCodecs.TryGetCodec(typeof(JsonLeaf), options, out _));
+            policy.Prefix = "changed";
+            Assert.AreEqual(json, JsonSerializer.Serialize(leaf, options));
+            Assert.AreEqual(leaf.Name, JsonSerializer.Deserialize<JsonLeaf>(json, options).Name);
+            Assert.IsFalse(WJsonCodecs.TryGetCodec(typeof(JsonLeaf), options, out _));
+            Assert.IsFalse(WJsonCodecs.Serves(typeof(JsonLeaf), options));
+        }
+
+        [Test]
+        public void CallerEnumPoliciesKeepControl([Values(false, true)] bool typed)
+        {
+            PrefixPolicy policy = new PrefixPolicy();
+            JsonSerializerOptions options = new JsonSerializerOptions();
+            options.Converters.Add(
+                typed
+                    ? new JsonStringEnumConverter<JsonMood>(policy)
+                    : new JsonStringEnumConverter(policy)
+            );
+            JsonContainers value = new JsonContainers { Moods = new[] { JsonMood.Grim } };
+            string saved = JsonSerializer.Serialize(value, options);
+            WJsonCodecs.TryGetCodec(typeof(JsonContainers), options, out _);
+            policy.Prefix = "changed";
+            Assert.AreEqual(saved, JsonSerializer.Serialize(value, options));
+            Assert.IsFalse(WJsonCodecs.Serves(typeof(JsonContainers), options));
+            Assert.IsFalse(WJsonCodecs.TryGetCodec(typeof(JsonContainers), options, out _));
+        }
+
+        [Test]
+        public void ThrowingSetterIsNotTreatedAsARequestToRetry()
+        {
+            JsonSerializerOptions options = ReadOnly();
+            WJsonCodecs.TryGetCodec(typeof(JsonOrdered), options, out _);
+            Assert.IsTrue(WJsonCodecs.TryGetCodec(typeof(JsonOrdered), options, out _));
+            const string Json = "{\"B\":13}";
+            InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() =>
+                WJsonCodecs.TryReadText(Json, typeof(JsonOrdered), options, out JsonOrdered _)
+            );
+            Assert.AreEqual("13", failure.Message);
+        }
+
+        [Test]
         public void EachOptionsInstanceKeepsItsOwnNames()
         {
             JsonSerializerOptions plain = ReadOnly();
@@ -225,8 +275,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             Assert.IsTrue(WJsonCodecs.Build(typeof(JsonContainers), root) == null);
             Assert.IsTrue(WJsonCodecs.Build(typeof(JsonLeaf), scalar) == null);
             Assert.IsTrue(WJsonCodecs.Build(typeof(JsonContainers), list) == null);
-            Assert.IsTrue(WJsonCodecs.Build(typeof(JsonLeaf), list) != null);
-            Assert.IsTrue(WJsonCodecs.Build(typeof(JsonLeaf), unrelated) != null);
+            // A package converter can delegate to a caller converter for a nested value.
+            Assert.IsTrue(WJsonCodecs.Build(typeof(JsonLeaf), list) == null);
+            Assert.IsTrue(WJsonCodecs.Build(typeof(JsonLeaf), unrelated) == null);
         }
 
         [TestCase("same", TestName = "NamesThatCollideAreRefused")]
@@ -322,7 +373,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         public void ManyThreadsShareAPlan()
         {
             JsonSerializerOptions options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
-            options.Converters.Add(new JsonStringEnumConverter());
+            options.Converters.Add(JsonOptionsVariants.EnumNames);
             JsonContainers value = new JsonContainers
             {
                 Moods = new[] { JsonMood.Calm, JsonMood.Vivid, (JsonMood)5 },
@@ -520,6 +571,16 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             )
             {
                 throw new NotSupportedException();
+            }
+        }
+
+        private sealed class PrefixPolicy : JsonNamingPolicy
+        {
+            internal string Prefix { get; set; } = string.Empty;
+
+            public override string ConvertName(string name)
+            {
+                return Prefix + name;
             }
         }
 

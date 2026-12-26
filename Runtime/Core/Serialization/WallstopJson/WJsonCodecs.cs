@@ -5,7 +5,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 {
     using System;
     using System.Buffers;
+    using System.Runtime.ExceptionServices;
     using System.Text;
+    using System.Text.Encodings.Web;
     using System.Text.Json;
     using System.Text.Json.Serialization;
     using System.Text.Json.Serialization.Metadata;
@@ -29,6 +31,16 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             encoderShouldEmitUTF8Identifier: false,
             throwOnInvalidBytes: true
         );
+
+        internal static Exception AccessFailed(Exception error)
+        {
+#if !NET5_0_OR_GREATER
+            // The .NET Standard builds of System.Text.Json used by Unity invoke members through
+            // reflection. Preserve their exception boundary without invoking the member twice.
+            error = new System.Reflection.TargetInvocationException(error);
+#endif
+            return new AccessException(error);
+        }
 
         /// <summary>The signal that generated code cannot serve this value.</summary>
         internal static Exception Declined()
@@ -93,6 +105,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     }
                 }
             }
+            catch (AccessException error)
+            {
+                ExceptionDispatchInfo.Capture(error.InnerException).Throw();
+                throw;
+            }
             catch (Exception)
             {
                 // System.Text.Json reads the payload again and reports what is wrong with it.
@@ -120,6 +137,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 
             byte[] buffer = null;
             int used = 0;
+            bool encoded = false;
             try
             {
                 int length = json.Length;
@@ -132,9 +150,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 // Text that cannot be encoded leaves its first part in the buffer.
                 used = buffer.Length;
                 used = StrictUtf8.GetBytes(json, 0, length, buffer, 0);
+                encoded = true;
                 return TryRead(new ReadOnlySpan<byte>(buffer, 0, used), codec, options, out value);
             }
-            catch (ArgumentException)
+            catch (ArgumentException) when (!encoded)
             {
                 // Text with an unpaired surrogate, which System.Text.Json reports itself.
                 value = default;
@@ -162,6 +181,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 codec.WriteObject(writer, value, options);
                 writer.Flush();
                 return true;
+            }
+            catch (AccessException error)
+            {
+                ExceptionDispatchInfo.Capture(error.InnerException).Throw();
+                throw;
             }
             catch (Exception)
             {
@@ -210,6 +234,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         /// </summary>
         internal static bool UsesDefaultLayout(JsonSerializerOptions options)
         {
+#if UNITY_6000_5_OR_NEWER
+            // Unity supplies System.Text.Json 8, which has no custom indentation settings.
+            return true;
+#else
             JsonWriterOptions defaults = new();
             return !options.WriteIndented
                 || (
@@ -217,6 +245,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     && options.IndentSize == defaults.IndentSize
                     && string.Equals(options.NewLine, defaults.NewLine, StringComparison.Ordinal)
                 );
+#endif
         }
 
         /// <summary>Whether generated code serves <paramref name="type"/> under these options.</summary>
@@ -234,15 +263,65 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             ReferenceHandler references = options.ReferenceHandler;
             return JsonSerializer.IsReflectionEnabledByDefault
                 && UsesDefaultMetadata(options.TypeInfoResolver)
+                && UsesStableNames(options.PropertyNamingPolicy)
+                && UsesKnownConverters(options)
                 && (references == null || references == ReferenceHandler.IgnoreCycles)
                 && (options.NumberHandling & ~SupportedNumbers) == 0
                 && options.DefaultIgnoreCondition == JsonIgnoreCondition.Never
                 && !IgnoresNulls(options)
                 && options.UnmappedMemberHandling == JsonUnmappedMemberHandling.Skip
                 && options.PreferredObjectCreationHandling == JsonObjectCreationHandling.Replace
+#if !UNITY_6000_5_OR_NEWER
                 && options.AllowDuplicateProperties
                 && !options.RespectNullableAnnotations
-                && !options.RespectRequiredConstructorParameters;
+                && !options.RespectRequiredConstructorParameters
+#endif
+            ;
+        }
+
+        private static bool UsesKnownConverters(JsonSerializerOptions options)
+        {
+            JavaScriptEncoder encoder = options.Encoder;
+            if (encoder != null && encoder.GetType().Assembly != typeof(JavaScriptEncoder).Assembly)
+            {
+                return false;
+            }
+
+            // A converter can claim a nested value or change its answer after metadata was cached.
+            Type package = typeof(JsonConverters.WJsonConverterRegistry);
+            foreach (JsonConverter converter in options.Converters)
+            {
+                Type type = converter.GetType();
+                if (type.Assembly == typeof(JsonConverter).Assembly)
+                {
+                    // Even a framework factory can capture arbitrary code in an enum naming
+                    // policy. It must never run twice or keep a caller's options alive.
+                    if (!WJsonOptionsPlan.IsPackageConverter(converter))
+                    {
+                        return false;
+                    }
+                }
+                else if (
+                    type.Assembly != package.Assembly
+                    || !string.Equals(type.Namespace, package.Namespace, StringComparison.Ordinal)
+                )
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool UsesStableNames(JsonNamingPolicy policy)
+        {
+            // A custom policy can change after System.Text.Json cached the original names.
+            return policy == null
+                || ReferenceEquals(policy, JsonNamingPolicy.CamelCase)
+                || ReferenceEquals(policy, JsonNamingPolicy.SnakeCaseLower)
+                || ReferenceEquals(policy, JsonNamingPolicy.SnakeCaseUpper)
+                || ReferenceEquals(policy, JsonNamingPolicy.KebabCaseLower)
+                || ReferenceEquals(policy, JsonNamingPolicy.KebabCaseUpper);
         }
 
         private static bool IgnoresNulls(JsonSerializerOptions options)
@@ -259,6 +338,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     resolver.GetType() == typeof(DefaultJsonTypeInfoResolver)
                     && ((DefaultJsonTypeInfoResolver)resolver).Modifiers.Count == 0
                 );
+        }
+
+        private sealed class AccessException : Exception
+        {
+            internal AccessException(Exception cause)
+                : base(null, cause) { }
         }
     }
 }

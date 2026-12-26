@@ -3,18 +3,16 @@
 
 namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 {
-    using System.Collections.Generic;
     using System.Text.Json;
+    using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
 
     internal sealed class WJsonArrayCodec<T> : WJsonCodec<T[]>
     {
-        private readonly WJsonListCodec<T> _list;
         private readonly WJsonCodec<T> _element;
         private readonly int _maxDepth;
 
         internal WJsonArrayCodec(WJsonCodec<T> element, int maxDepth)
         {
-            _list = new WJsonListCodec<T>(element, maxDepth);
             _element = element;
             _maxDepth = maxDepth;
         }
@@ -22,8 +20,36 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         /// <inheritdoc />
         public override T[] Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
         {
-            List<T> elements = _list.Read(ref reader, options);
-            return elements?.ToArray();
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                return null;
+            }
+
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                throw WJsonCodecs.Declined();
+            }
+
+            JsonArrayAccumulator<T> elements = default;
+            try
+            {
+                while (reader.Read())
+                {
+                    if (reader.TokenType == JsonTokenType.EndArray)
+                    {
+                        return elements.Finish();
+                    }
+
+                    T item = _element.Read(ref reader, options);
+                    elements.Add(item);
+                }
+            }
+            finally
+            {
+                elements.Dispose();
+            }
+
+            throw WJsonCodecs.Declined();
         }
 
         /// <inheritdoc />

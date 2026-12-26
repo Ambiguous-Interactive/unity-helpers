@@ -259,6 +259,21 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                     "'Changed' has [JsonInclude] on its hidden field"
                 ),
                 (
+                    "CodecTypeName",
+                    "[WJsonContract] public partial class WJsonGeneratedCodec { public int Level { get; set; } }",
+                    "WJsonGeneratedCodec"
+                ),
+                (
+                    "DerivedTypeNameClash",
+                    "[WJsonContract] public partial class Save { public int Score { get; set; } public abstract class WJsonGeneratedCodec : WJsonObjectCodec<Save> { } }",
+                    "a member named WJsonGeneratedCodec"
+                ),
+                (
+                    "NestedTypeNameClash",
+                    "[WJsonContract] public partial class Save { public class WJsonGeneratedCodec { } }",
+                    "a member named WJsonGeneratedCodec"
+                ),
+                (
                     "NameClash",
                     "[WJsonContract] public partial class Save { public int WJsonGeneratedCodec { get; set; } }",
                     "a member named WJsonGeneratedCodec"
@@ -326,6 +341,18 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         }
 
         [Test]
+        public void AnAccessorCompilesBesideATypeNamedVar()
+        {
+            JsonContractCompilation result = Run(
+                "public class @var { } [WJsonContract] public partial class Save { "
+                    + "private int _value; public int Level { get => _value; set => _value = value; } }"
+            );
+            CollectionAssert.IsEmpty(Errors(result));
+            StringAssert.Contains(Registration, result.GeneratedText);
+            result.Load();
+        }
+
+        [Test]
         public void ATypeWithoutTheAttributeGetsNothing()
         {
             JsonContractCompilation result = Run(
@@ -368,6 +395,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             Assert.IsTrue(refusals.All(refusal => refusal.Location.IsInSource));
             StringAssert.DoesNotContain(Registration, result.GeneratedText);
             StringAssert.DoesNotContain("CS", string.Join("\n", Errors(result)));
+            CollectionAssert.IsEmpty(RunAnalyzer(result.Updated));
         }
 
         [Test]

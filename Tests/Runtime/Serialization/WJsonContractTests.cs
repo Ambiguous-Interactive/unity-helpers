@@ -106,6 +106,37 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
         }
 
         [Test]
+        public void NullRootsUseTheDeclaredContract()
+        {
+            Assert.AreEqual("null", Serializer.JsonStringify<WJsonContractSave>(null));
+            Assert.AreEqual("null", Text(Serializer.JsonSerialize<WJsonContractSave>(null)));
+            Assert.IsTrue(Serializer.JsonDeserialize<WJsonContractSave>("null") == null);
+            Assert.AreEqual("{}", Serializer.JsonStringify<object>(null));
+        }
+
+        [Test]
+        public void UnityClassesRoundTripWithGeneratedMembers([Values] bool fast)
+        {
+            WJsonContractSave save = WJsonContractSamples.Create(withUnityClasses: true);
+            save.Curve.preWrapMode = WrapMode.PingPong;
+            save.Curve.postWrapMode = WrapMode.Loop;
+            save.Sky.mode = GradientMode.Fixed;
+
+            byte[] data = fast
+                ? Serializer.JsonSerializeFast(save)
+                : Serializer.JsonSerialize(save);
+            WJsonContractSave read = fast
+                ? Serializer.JsonDeserializeFast<WJsonContractSave>(data)
+                : Serializer.JsonDeserialize<WJsonContractSave>(data);
+            Assert.AreEqual(WrapMode.PingPong, read.Curve.preWrapMode);
+            Assert.AreEqual(WrapMode.Loop, read.Curve.postWrapMode);
+            Assert.AreEqual(save.Curve.length, read.Curve.length);
+            Assert.AreEqual(save.Curve.Evaluate(0.5f), read.Curve.Evaluate(0.5f));
+            Assert.AreEqual(GradientMode.Fixed, read.Sky.mode);
+            Assert.AreEqual(save.Sky.Evaluate(0.5f), read.Sky.Evaluate(0.5f));
+        }
+
+        [Test]
         public void AStructCanBeTheRoot()
         {
             WJsonContractItem item = new WJsonContractItem

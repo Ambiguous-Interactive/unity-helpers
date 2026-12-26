@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     using System;
     using System.Collections.Concurrent;
     using System.Text.Json;
+    using System.Text.Json.Serialization;
 
     /// <summary>
     /// The codecs built for one <see cref="JsonSerializerOptions"/> instance.
@@ -54,6 +55,22 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             {
                 _pinned = Append(_pinned, new WJsonOptionsPlan(options, pinned: true));
             }
+        }
+
+        internal static bool IsPackageConverter(JsonConverter converter)
+        {
+            foreach (WJsonOptionsPlan plan in _pinned)
+            {
+                foreach (JsonConverter known in plan._pinnedOptions.Converters)
+                {
+                    if (ReferenceEquals(known, converter))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         internal static bool TryFind(JsonSerializerOptions options, out WJsonOptionsPlan plan)
