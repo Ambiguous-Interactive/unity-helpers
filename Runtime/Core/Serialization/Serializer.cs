@@ -4335,7 +4335,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     if (visible.TryGetValue(member.Name, out string priorName))
                     {
                         // A derived declaration wins unless the two names need constructor binding.
-                        return priorName == name;
+                        return string.Equals(priorName, name, StringComparison.Ordinal);
                     }
 
                     if (
