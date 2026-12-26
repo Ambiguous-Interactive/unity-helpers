@@ -258,6 +258,9 @@ def check_sample_components(by_path: dict[str, Asset], entries: dict[str, bytes]
             tag, anchor = header.split()
             document = cast("dict[str, dict[str, object]]", yaml.safe_load(body))
             (name,) = document
+            assert name in SAMPLE_CLASS_IDS, (
+                f"{path} {anchor} {name} has no entry in SAMPLE_CLASS_IDS"
+            )
             assert tag == f"!u!{SAMPLE_CLASS_IDS[name]}", f"{path} {anchor} {name}"
             assert anchor.startswith("&")
             file_id = int(anchor[1:])

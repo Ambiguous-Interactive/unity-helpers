@@ -212,6 +212,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(report.RejectedCounterSamples.Gpu, Is.EqualTo(rejected));
         }
 
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void RejectionsExcludeReadingsFromBeforeStart(int inWindow)
+        {
+            using FrameBenchmark benchmark = new(1);
+            benchmark.Start();
+            benchmark.Sample();
+            for (int frame = 0; frame < FrameBenchmark.CounterDelayFrames + inWindow; ++frame)
+            {
+                Stopwatch.Now += TicksPerMillisecond;
+                ProfilerRecorder.Collect(MainThread, TimestampNanoseconds);
+                ProfilerRecorder.Collect(RenderThread, TimestampNanoseconds);
+                ProfilerRecorder.Collect(Gpu, TimestampNanoseconds);
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                Assert.That(sample.MainThreadSeconds, Is.Null);
+                Assert.That(sample.RenderThreadSeconds, Is.Null);
+                Assert.That(sample.GpuSeconds, Is.Null);
+            }
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.RejectedCounterSamples.MainThread, Is.EqualTo(inWindow));
+            Assert.That(report.RejectedCounterSamples.RenderThread, Is.EqualTo(inWindow));
+            Assert.That(report.RejectedCounterSamples.Gpu, Is.EqualTo(inWindow));
+        }
+
         [Test]
         public void EachCounterCountsNewRejectionsEvenPastCapacity()
         {

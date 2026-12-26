@@ -287,23 +287,25 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return null;
             }
             ProfilerRecorderSample sample = recorder.GetSample(sampleIndex);
-            bool isNew = position != previousPosition;
+            // The first four collected values describe frames from before Start.
+            bool fresh =
+                position != previousPosition
+                && (CounterDelayFrames < position || recorder.WrappedAround);
             if (!TryGetCounterSeconds(sample.Value, out double seconds))
             {
-                if (isNew && 0 < sample.Value)
+                if (fresh && 0 < sample.Value)
                 {
                     ++rejected;
                 }
                 return null;
             }
+            // Preserve the released report's sampling of valid values even on a repeated read.
             if (count < _capacity)
             {
                 samples[count] = seconds;
                 ++count;
             }
-            // A recorder collects one value per frame, so its first four describe frames before the window.
-            bool insideWindow = CounterDelayFrames < position || recorder.WrappedAround;
-            return insideWindow && isNew ? seconds : (double?)null;
+            return fresh ? seconds : (double?)null;
         }
 
         private void StopRecorders()
