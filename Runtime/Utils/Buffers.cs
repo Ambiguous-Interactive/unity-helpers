@@ -1128,8 +1128,6 @@ namespace WallstopStudios.UnityHelpers.Utils
     {
         private const float MinAutoPurgeIntervalSeconds = 1.0f;
 
-        private static readonly long PoolStartTimestamp = Stopwatch.GetTimestamp();
-
         /// <inheritdoc />
         public int CurrentPooledCount => _pool.Count;
 
@@ -1361,14 +1359,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
             GlobalPoolRegistry.Register(this);
-        }
-
-        private static float DefaultTimeProvider()
-        {
-            return (float)
-                global::WallstopStudios.UnityHelpers.Core.Helper.StopwatchTimestamp.SecondsSince(
-                    PoolStartTimestamp
-                );
         }
 
         /// <summary>
@@ -2095,7 +2085,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private float ReadClock()
         {
-            return _timeProvider == null ? DefaultTimeProvider() : _timeProvider();
+            return _timeProvider == null ? GlobalPoolRegistry.ElapsedSeconds : _timeProvider();
         }
 
         private Action<T> GetUntrackedReturnAction()
@@ -2191,8 +2181,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             IAutomaticPoolMaintenance
     {
         private const float MinAutoPurgeIntervalSeconds = 1.0f;
-
-        private static readonly long PoolStartTimestamp = Stopwatch.GetTimestamp();
 
         /// <inheritdoc />
         public int CurrentPooledCount
@@ -2491,14 +2479,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
             GlobalPoolRegistry.Register(this);
-        }
-
-        private static float DefaultTimeProvider()
-        {
-            return (float)
-                global::WallstopStudios.UnityHelpers.Core.Helper.StopwatchTimestamp.SecondsSince(
-                    PoolStartTimestamp
-                );
         }
 
         /// <summary>
@@ -3313,7 +3293,7 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private float ReadClock()
         {
-            return _timeProvider == null ? DefaultTimeProvider() : _timeProvider();
+            return _timeProvider == null ? GlobalPoolRegistry.ElapsedSeconds : _timeProvider();
         }
 
         private Action<T> GetUntrackedReturnAction()

@@ -183,6 +183,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             Assert.AreEqual(0, purged);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void EnforceBudgetUsesComparableRentTimesAcrossItemTypes(bool customClock)
+        {
+            GlobalPoolRegistry.BudgetEnforcementEnabled = false;
+            GlobalPoolRegistry.GlobalMaxPooledItems = 1;
+            Func<float> clock = customClock ? TestTimeProvider : null;
+            using WallstopGenericPool<TestPoolItem> earlier = new(
+                static () => new TestPoolItem(),
+                options: new PoolOptions<TestPoolItem>
+                {
+                    TimeProvider = clock,
+                    Triggers = PurgeTrigger.Explicit,
+                }
+            );
+            _currentTime = 10f;
+            using (earlier.Get()) { }
+
+            // First use of a different item type must not restart the default clock.
+            using WallstopGenericPool<LaterPoolItem> later = new(
+                static () => new LaterPoolItem(),
+                options: new PoolOptions<LaterPoolItem>
+                {
+                    TimeProvider = clock,
+                    Triggers = PurgeTrigger.Explicit,
+                }
+            );
+            _currentTime = 20f;
+            using (later.Get()) { }
+
+            Assert.AreEqual(2, GlobalPoolRegistry.CurrentTotalPooledItems);
+            Assert.LessOrEqual(earlier.LastAccessTime, later.LastAccessTime);
+            if (customClock)
+            {
+                Assert.AreEqual(10f, earlier.LastAccessTime);
+                Assert.AreEqual(20f, later.LastAccessTime);
+            }
+
+            Assert.AreEqual(1, GlobalPoolRegistry.EnforceBudget());
+            Assert.AreEqual(1, GlobalPoolRegistry.CurrentTotalPooledItems);
+            // A low-resolution clock can tie, in which case either pool is eligible.
+            float retainedTime =
+                earlier.CurrentPooledCount == 1 ? earlier.LastAccessTime : later.LastAccessTime;
+            Assert.AreEqual(later.LastAccessTime, retainedTime);
+        }
+
         [Test]
         public void EnforceBudgetPurgesLRUWhenMultiplePools()
         {
@@ -913,6 +959,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             WallstopGenericPool<TestPoolItem> pool = CreateTestPool(preWarmCount: preWarmCount);
             GC.KeepAlive(pool);
         }
+
+        private sealed class LaterPoolItem { }
 
         private sealed class TestPoolItem
         {

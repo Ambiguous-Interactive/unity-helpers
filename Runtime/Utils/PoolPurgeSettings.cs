@@ -1671,6 +1671,13 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
+        // LRU compares timestamps across generic pool types, so they must share an epoch.
+        internal static float ElapsedSeconds =>
+            (float)
+                global::WallstopStudios.UnityHelpers.Core.Helper.StopwatchTimestamp.SecondsSince(
+                    RegistryStartTimestamp
+                );
+
         internal static readonly object RegistryLock = new object();
         internal static readonly List<PoolRegistration> RegisteredPools =
             new List<PoolRegistration>();
@@ -1685,8 +1692,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static float _budgetEnforcementIntervalSeconds =
             DefaultBudgetEnforcementIntervalSeconds;
 
-        private static readonly System.Diagnostics.Stopwatch RegistryStopwatch =
-            System.Diagnostics.Stopwatch.StartNew();
+        private static readonly long RegistryStartTimestamp =
+            System.Diagnostics.Stopwatch.GetTimestamp();
 
         /// <summary>
         /// Registers a pool with the global registry.
@@ -1868,7 +1875,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            float currentTime = (float)RegistryStopwatch.Elapsed.TotalSeconds;
+            float currentTime = ElapsedSeconds;
             float interval = BudgetEnforcementIntervalSeconds;
             float lastEnforcement = Volatile.Read(ref _lastBudgetEnforcementTime);
 
@@ -2187,7 +2194,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             int CurrentPooledCount { get; }
 
             /// <summary>
-            /// Gets the time (in seconds since pool creation or epoch) when the pool was last accessed.
+            /// Gets the last rent time in seconds. Default pools share a clock across item types.
             /// Used for LRU-based purging when the global budget is exceeded.
             /// </summary>
             float LastAccessTime { get; }

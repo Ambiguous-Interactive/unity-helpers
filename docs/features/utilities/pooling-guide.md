@@ -646,7 +646,7 @@ if (0 < purged)
 
 ### LRU Cross-Pool Eviction
 
-When the global budget is exceeded, items are evicted across all pools using LRU ordering based on pool access times.
+When the global budget is exceeded, the registry evicts items from the least recently used pools first. By default, every item type uses the same clock to record its last rent. If you supply a custom `TimeProvider`, use the same time origin and units (seconds) across pools so the registry can compare their access times.
 
 ### Comparer-Keyed Pools
 
