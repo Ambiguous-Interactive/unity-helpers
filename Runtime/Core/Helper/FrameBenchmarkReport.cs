@@ -36,29 +36,36 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <summary>Gets the GPU frame-time summary.</summary>
         public FrameTimeSummary Gpu { get; }
 
+        /// <summary>Gets the number of readings over 60 seconds rejected from each counter during the window.</summary>
+        /// <remarks>Counts continue after storage fills. Missing and non-positive readings do not count.</remarks>
+        public (long MainThread, long RenderThread, long Gpu) RejectedCounterSamples { get; }
+
         internal FrameBenchmarkReport(
             FrameTimeSummary wall,
             FrameTimeSummary mainThread,
             FrameTimeSummary renderThread,
-            FrameTimeSummary gpu
+            FrameTimeSummary gpu,
+            (long MainThread, long RenderThread, long Gpu) rejectedCounterSamples
         )
         {
             Wall = wall;
             MainThread = mainThread;
             RenderThread = renderThread;
             Gpu = gpu;
+            RejectedCounterSamples = rejectedCounterSamples;
         }
 
         /// <summary>Determines whether this report equals another report.</summary>
         /// <param name="other">The report to compare with.</param>
-        /// <returns><see langword="true"/> when every series summary matches exactly.</returns>
+        /// <returns><see langword="true"/> when every series summary and rejection count matches exactly.</returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Equals(FrameBenchmarkReport other)
         {
             return Wall.Equals(other.Wall)
                 && MainThread.Equals(other.MainThread)
                 && RenderThread.Equals(other.RenderThread)
-                && Gpu.Equals(other.Gpu);
+                && Gpu.Equals(other.Gpu)
+                && RejectedCounterSamples.Equals(other.RejectedCounterSamples);
         }
 
         /// <summary>Determines whether a boxed value equals this report.</summary>
@@ -74,7 +81,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override int GetHashCode()
         {
-            return Objects.HashCode(Wall, MainThread, RenderThread, Gpu);
+            return Objects.HashCode(Wall, MainThread, RenderThread, Gpu, RejectedCounterSamples);
         }
     }
 }

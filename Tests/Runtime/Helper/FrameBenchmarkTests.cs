@@ -166,8 +166,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.That(report.MainThread.Count, Is.EqualTo(0));
             Assert.That(report.RenderThread.Count, Is.EqualTo(0));
             Assert.That(report.Gpu.Count, Is.EqualTo(0));
+            Assert.That(report.RejectedCounterSamples.MainThread, Is.Zero);
+            Assert.That(report.RejectedCounterSamples.RenderThread, Is.Zero);
+            Assert.That(report.RejectedCounterSamples.Gpu, Is.Zero);
             Assert.IsTrue(report == default(FrameBenchmarkReport));
             Assert.IsFalse(report != default(FrameBenchmarkReport));
+        }
+
+        [TestCase(long.MinValue, false, 0d)]
+        [TestCase(-1L, false, 0d)]
+        [TestCase(0L, false, 0d)]
+        [TestCase(1L, true, 1e-9d)]
+        [TestCase(16_600_000L, true, 0.0166d)]
+        [TestCase(60_000_000_000L, true, 60d)]
+        [TestCase(60_000_000_001L, false, 0d)]
+        [TestCase(1_798_224_755_706_100_000L, false, 0d)]
+        [TestCase(long.MaxValue, false, 0d)]
+        public void CounterSecondsAcceptsOnlyPlausibleFrameDurations(
+            long nanoseconds,
+            bool expectedAccepted,
+            double expectedSeconds
+        )
+        {
+            bool accepted = FrameBenchmark.TryGetCounterSeconds(nanoseconds, out double seconds);
+            Assert.That(accepted, Is.EqualTo(expectedAccepted));
+            Assert.That(seconds, Is.EqualTo(expectedSeconds).Within(1e-12d));
         }
 
         [Test]
