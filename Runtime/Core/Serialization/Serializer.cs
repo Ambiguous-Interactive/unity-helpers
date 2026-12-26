@@ -3591,6 +3591,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 if (
                     JsonSerializer.IsReflectionEnabledByDefault
                         ? WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver)
+                            && (type == null || !HasExplicitJsonConverter(type, options))
                         : WJsonCodecs.TryGetCodec(type, options, out _)
                 )
                 {
@@ -3598,7 +3599,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 }
                 else
                 {
-                    // A closed resolver can reject a declared type even when its value is null.
+                    // A converter can handle null and a closed resolver can reject the declared type.
                     Type declared = type ?? typeof(object);
                     JsonSerializer.Serialize(
                         writer,

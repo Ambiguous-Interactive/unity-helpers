@@ -265,6 +265,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NullSavesUseTheConverterExactlyOncePerWrite(bool fast)
+        {
+            JsonSerializerOptions options = fast
+                ? Serializer.CreateFastJsonOptions()
+                : Serializer.CreateNormalJsonOptions();
+            NullSaveConverter converter = new();
+            options.Converters.Insert(0, converter);
+            const string Missing = "\"missing\"";
+            Assert.AreEqual(Missing, Serializer.JsonStringify<NamedSave>(null, options));
+            Assert.AreEqual(1, converter.Writes);
+            byte[] bytes = Serializer.JsonSerialize<NamedSave>(null, options);
+            Assert.AreEqual(Missing, Encoding.UTF8.GetString(bytes));
+            Assert.AreEqual(2, converter.Writes);
+            byte[] buffer = { 17, 23 };
+            int written = Serializer.JsonSerialize<NamedSave>(null, options, ref buffer);
+            Assert.AreEqual(Missing, Encoding.UTF8.GetString(buffer, 0, written));
+            Assert.AreEqual(3, converter.Writes);
+
+            converter.Reject = true;
+            byte[] previous = (byte[])buffer.Clone();
+            SerializationCorruptDataException error =
+                Assert.Throws<SerializationCorruptDataException>(() =>
+                    Serializer.JsonSerialize<NamedSave>(null, options, ref buffer)
+                );
+            Assert.IsInstanceOf<JsonException>(error.InnerException);
+            Assert.AreEqual(4, converter.Writes);
+            CollectionAssert.AreEqual(previous, buffer);
+            Assert.AreEqual(
+                "null",
+                Encoding.UTF8.GetString(Serializer.JsonSerialize<NamedSave>(null))
+            );
+            Assert.AreEqual(
+                "null",
+                Encoding.UTF8.GetString(Serializer.JsonSerializeFast<NamedSave>(null))
+            );
+        }
+
         [Test]
         public void WritersRespectReadOnlyFieldRules()
         {
@@ -465,6 +504,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             public override string ConvertName(string name)
             {
                 return "custom_" + name;
+            }
+        }
+
+        private sealed class NullSaveConverter : JsonConverter<NamedSave>
+        {
+            public override bool HandleNull => true;
+            public int Writes { get; private set; }
+            public bool Reject { get; set; }
+
+            public override NamedSave Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                throw new NotSupportedException();
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                NamedSave value,
+                JsonSerializerOptions options
+            )
+            {
+                ++Writes;
+                if (Reject)
+                {
+                    throw new JsonException("A save is required.");
+                }
+                writer.WriteStringValue(value == null ? "missing" : "present");
             }
         }
 

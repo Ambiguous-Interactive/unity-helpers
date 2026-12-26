@@ -546,7 +546,9 @@ origin keeps that thickness when loaded.
 The options from `CreateNormalJsonOptions`, `CreatePrettyJsonOptions` and `CreateFastJsonOptions`
 start with an empty resolver chain. Pass them to `Serializer` while they are still mutable to use
 the geometry contracts. You can change member names with `PropertyNamingPolicy` and add converters
-before the first call.
+before the first call. For a concrete save type, a converter that opts into `HandleNull`
+receives null saves from both the text and UTF-8 writers. It can write a sentinel or reject
+the save with a `JsonException`. On failure the caller's byte buffer stays unchanged.
 
 ```csharp
 using System.Text.Json;
