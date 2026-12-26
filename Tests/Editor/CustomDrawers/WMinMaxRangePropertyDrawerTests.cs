@@ -316,6 +316,78 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             Assert.AreEqual(new Vector2(16777234f, 16777314f), second.range);
         }
 
+        [TestCase(128f, 131f, TestName = "Width.Interior")]
+        [TestCase(253f, 256f, TestName = "Width.UpperStop")]
+        [TestCase(-131f, -128f, TestName = "Width.Negative")]
+        [TestCase(-256f, -253f, TestName = "Width.LowerStop")]
+        public void AnUnrepresentableMoveKeepsTheThreeUnitInterval(float lower, float upper)
+        {
+            bool positive = 0f < lower;
+            WMinMaxRangeAttribute range = positive
+                ? new WMinMaxRangeAttribute(16777088f, 16777344f)
+                : new WMinMaxRangeAttribute(-16777344f, -16777088f);
+            Vector2 original = positive
+                ? new Vector2(16777215f, 16777218f)
+                : new Vector2(-16777218f, -16777215f);
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.range = original;
+            using SerializedObject selection = new(target);
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.range));
+
+            WMinMaxRangePropertyDrawer.ApplySliderChange(
+                property,
+                range,
+                positive ? (127f, 130f) : (-130f, -127f),
+                (lower, upper)
+            );
+
+            Assert.IsFalse(selection.ApplyModifiedProperties());
+            Assert.AreEqual(original, target.range);
+        }
+
+        [Test]
+        public void ALaterStopCannotChangeAnEarlierIntervalsWidth()
+        {
+            MinMaxRangeTarget first = CreateScriptableObject<MinMaxRangeTarget>();
+            MinMaxRangeTarget second = CreateScriptableObject<MinMaxRangeTarget>();
+            first.range = new Vector2(16777215f, 16777218f);
+            second.range = new Vector2(16777089f, 16777111f);
+            WMinMaxRangeAttribute range = new(16777088f, 16777344f);
+            using SerializedObject selection = new(new Object[] { first, second });
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.range));
+
+            // Both ends of the first interval can move by four, but the second interval limits the move to one.
+            WMinMaxRangePropertyDrawer.ApplySliderChange(
+                property,
+                range,
+                (127f, 130f),
+                (123f, 126f)
+            );
+            selection.ApplyModifiedProperties();
+
+            Assert.AreEqual(new Vector2(16777215f, 16777218f), first.range);
+            Assert.AreEqual(new Vector2(16777089f, 16777111f), second.range);
+        }
+
+        [Test]
+        public void ARepresentableMovePreservesTheThreeUnitInterval()
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.range = new Vector2(16777215f, 16777218f);
+            using SerializedObject selection = new(target);
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.range));
+
+            WMinMaxRangePropertyDrawer.ApplySliderChange(
+                property,
+                new WMinMaxRangeAttribute(16777088f, 16777344f),
+                (127f, 130f),
+                (125f, 128f)
+            );
+            selection.ApplyModifiedProperties();
+
+            Assert.AreEqual(new Vector2(16777213f, 16777216f), target.range);
+        }
+
         [Test]
         public void MovingSeveralRangesPreservesEachWidthAndUndo()
         {

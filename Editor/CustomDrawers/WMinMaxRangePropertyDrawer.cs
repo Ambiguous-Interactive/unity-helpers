@@ -5,11 +5,13 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 {
 #if UNITY_EDITOR
     using System;
+    using System.Collections.Generic;
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>
     /// Draws <see cref="WMinMaxRangeAttribute"/> fields on one line: label, lower end, slider, upper end.
@@ -212,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             SerializedProperty property,
             T edit,
             Action<SerializedProperty, T> apply,
-            Func<SerializedProperty, T, T> constrain = null
+            Func<UnityEngine.Object[], string, T, T> constrain = null
         )
         {
             SerializedObject selection = property.serializedObject;
@@ -221,21 +223,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             UnityEngine.Object[] targets = selection.targetObjects;
             if (constrain != null)
             {
-                // Stop the whole selection together so reversing the drag preserves relative positions.
-                foreach (UnityEngine.Object target in targets)
-                {
-                    if (target == null)
-                    {
-                        continue;
-                    }
-
-                    using SerializedObject single = new(target);
-                    SerializedProperty item = single.FindProperty(path);
-                    if (item != null)
-                    {
-                        edit = constrain(item, edit);
-                    }
-                }
+                edit = constrain(targets, path, edit);
             }
 
             foreach (UnityEngine.Object target in targets)
@@ -317,6 +305,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 
             if (!property.serializedObject.isEditingMultipleObjects)
             {
+                shift = ConstrainShift(property, minimum, maximum, shift, (start, end));
                 Shift(property, minimum, maximum, shift, (start, end));
                 return;
             }
@@ -332,18 +321,62 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                         edit.shift,
                         VisibleRange(item, edit.minimum, edit.maximum)
                     ),
-                static (item, edit) =>
+                ConstrainSelection
+            );
+        }
+
+        private static (double minimum, double maximum, double shift) ConstrainSelection(
+            UnityEngine.Object[] targets,
+            string path,
+            (double minimum, double maximum, double shift) edit
+        )
+        {
+            // Keep just the visible values while finding the common displacement.
+            using PooledResource<List<(double start, double end)>> lease = Buffers<(
+                double start,
+                double end
+            )>.GetList(targets.Length, out List<(double start, double end)> ranges);
+            bool whole = false;
+            foreach (UnityEngine.Object target in targets)
+            {
+                if (target == null)
                 {
-                    edit.shift = ConstrainShift(
-                        item,
+                    continue;
+                }
+
+                using SerializedObject single = new(target);
+                SerializedProperty item = single.FindProperty(path);
+                if (item == null)
+                {
+                    continue;
+                }
+
+                whole = IsWhole(item);
+                (double start, double end) visible = VisibleRange(item, edit.minimum, edit.maximum);
+                ranges.Add(visible);
+                edit.shift = ConstrainShift(item, edit.minimum, edit.maximum, edit.shift, visible);
+            }
+
+            // A later object's bounds or precision can invalidate a step accepted by an earlier one.
+            for (int index = 0; index < ranges.Count; ++index)
+            {
+                if (
+                    !TryShift(
+                        ranges[index],
                         edit.minimum,
                         edit.maximum,
                         edit.shift,
-                        VisibleRange(item, edit.minimum, edit.maximum)
-                    );
-                    return edit;
+                        whole,
+                        out _,
+                        out _
+                    )
+                )
+                {
+                    edit.shift = 0d;
+                    break;
                 }
-            );
+            }
+            return edit;
         }
 
         private static (double start, double end) VisibleRange(
@@ -381,6 +414,32 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             return shift;
         }
 
+        private static bool TryShift(
+            (double start, double end) visible,
+            double minimum,
+            double maximum,
+            double shift,
+            bool whole,
+            out double start,
+            out double end
+        )
+        {
+            // Use the exact stops even when adding a large offset would lose the smaller bound.
+            start = shift == minimum - visible.start ? minimum : visible.start + shift;
+            end = shift == maximum - visible.end ? maximum : visible.end + shift;
+            if (!whole)
+            {
+                start = (float)start;
+                end = (float)end;
+            }
+            // Rounding the second handle can invalidate the first. Validate both before writing either one.
+            return minimum <= start
+                && end <= maximum
+                && start - visible.start == shift
+                && end - visible.end == shift
+                && end - start == visible.end - visible.start;
+        }
+
         private static void Shift(
             SerializedProperty property,
             double minimum,
@@ -389,20 +448,21 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             (double start, double end) visible
         )
         {
-            double left = minimum - visible.start;
-            double right = maximum - visible.end;
-            shift = ConstrainShift(property, minimum, maximum, shift, visible);
-            if (shift != 0d)
+            if (
+                shift != 0d
+                && TryShift(
+                    visible,
+                    minimum,
+                    maximum,
+                    shift,
+                    IsWhole(property),
+                    out double start,
+                    out double end
+                )
+            )
             {
-                // Set the exact stop when adding a large offset would lose the smaller bound.
-                Write(
-                    GetEnd(property, isLower: true),
-                    shift == left ? minimum : visible.start + shift
-                );
-                Write(
-                    GetEnd(property, isLower: false),
-                    shift == right ? maximum : visible.end + shift
-                );
+                Write(GetEnd(property, isLower: true), start);
+                Write(GetEnd(property, isLower: false), end);
             }
         }
 

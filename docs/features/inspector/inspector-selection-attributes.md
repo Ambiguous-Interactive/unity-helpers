@@ -719,7 +719,8 @@ public class EnemySpawner : MonoBehaviour
 - Opening an inspector never changes a saved value. A value outside the range stays until you edit that end.
 - With several objects selected, editing one end leaves each object's other end in place unless you pass it.
 - Drag between the handles to move the whole interval. Selected ranges keep their visible widths and move together until one reaches a bound.
-- For a wide range, type the exact endpoints. The slider uses floating-point positions and may skip individual values.
+- The slider uses floating-point positions. If the new positions cannot preserve every interval's width, the selection stays where it is.
+  Type the endpoints to set exact values or change the width.
 - If you click the slider while typing, the first click commits the number. Drag again to adjust the range.
 - You can put `[WShowIf]` or `[WReadOnly]` before or after `[WMinMaxRange]` with their default ordering.
 - In a narrow inspector the slider disappears and both numbers stay.
