@@ -6,8 +6,10 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
     using System;
     using NUnit.Framework;
     using UnityEngine;
+    using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using Is = UnityEngine.TestTools.Constraints.Is;
 
     [TestFixture]
     [Category("Fast")]
@@ -161,6 +163,24 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             JsonUtility.FromJsonOverwrite(saved, restored);
             restored.Add("f");
             CollectionAssert.AreEqual(new[] { "b", "c", "d", "e", "f" }, restored);
+        }
+
+        [Test]
+        public void UnityRecorderSeesNoAllocationInReservedWindows()
+        {
+            // The Unity recorder can observe allocations even when the thread counter is inert.
+            AllocationProbe.IgnoreWhenUnmeasurable();
+            const int windowSize = 128;
+            long[] samples = new long[windowSize];
+            samples[0] = 42;
+            RecordWindows(new CyclicBuffer<long>(windowSize), samples);
+
+            CyclicBuffer<long> ring = new(windowSize);
+            ring.Reserve(windowSize);
+            ring.Reserve(1);
+            Assert.That(() => RecordWindows(ring, samples), Is.Not.AllocatingGCMemory());
+            Assert.AreEqual(windowSize, ring.Count);
+            Assert.AreEqual(42L, ring[0]);
         }
 
         [Test]
