@@ -122,6 +122,9 @@
          registry instead of the reflective factory. -->
     <Compile Include="$(RepoRoot)/Runtime/Core/Serialization/JsonConverters/WJsonConverterAttribute.cs" />
     <Compile Include="$(RepoRoot)/Runtime/Core/Serialization/JsonConverters/WJsonConverterRegistry.cs" />
+    <!-- The runtime half of generated JSON code. It is Unity-free, so generated codecs are compared
+         with System.Text.Json's reflection path here. -->
+    <Compile Include="$(RepoRoot)/Runtime/Core/Serialization/WallstopJson/*.cs" />
     <!-- The subtype tag assignment planner. It lives under Editor/ because assignment is an
          editor-time act, but it is deliberately free of Unity so the rules that make a committed
          field number safe (never renumber, never reuse a retired number, restore a re-added
@@ -167,6 +170,7 @@
     <Compile Include="$(RepoRoot)/Tests/ProtoOnly/WProtoRuntimeSave.cs" />
     <Compile Include="$(RepoRoot)/Tests/ProtoOnly/WProtoRuntimeOtherSave.cs" />
     <Compile Include="*.cs" />
+    <Compile Include="JsonShapes/*.cs" />
     <Compile
       Include="$(RepoRoot)/Tests/Core/DictionaryAssertions.cs"
       Link="DictionaryAssertions.cs"
@@ -243,6 +247,9 @@
     <PackageReference Include="NUnit" Version="3.14.0" />
     <PackageReference Include="NUnit3TestAdapter" Version="6.3.1" />
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" Version="5.9.0" />
+    <!-- The version in Runtime/Binaries, which generated JSON code has to match. The shipped file itself
+         is a netstandard2.0 build that this test host cannot load. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>

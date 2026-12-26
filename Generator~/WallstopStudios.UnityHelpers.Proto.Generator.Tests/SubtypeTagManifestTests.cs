@@ -693,6 +693,12 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
 
             Assert.AreEqual(DiagnosticSeverity.Error, match.Severity, label);
             StringAssert.Contains(mustSay, match.GetMessage(), label);
+            StringAssert.Contains(
+                "After a merge, remove the entry whose number has not shipped, let Unity compile, "
+                    + "then run Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags.",
+                match.GetMessage(),
+                label
+            );
         }
 
         [Test]

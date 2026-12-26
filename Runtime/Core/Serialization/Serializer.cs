@@ -29,6 +29,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
     using WallstopStudios.UnityHelpers.Utils;
     using TypeConverter = JsonConverters.TypeConverter;
 #if !WALLSTOP_PROTO_ONLY
@@ -65,6 +66,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             PrettyJsonOptions = GetPrettyJsonOptions();
             FastJsonOptions = GetFastJsonOptions();
             FastPocoJsonOptions = GetFastPocoJsonOptions();
+            WJsonOptionsPlan.Pin(NormalJsonOptions);
+            WJsonOptionsPlan.Pin(PrettyJsonOptions);
+            WJsonOptionsPlan.Pin(FastJsonOptions);
         }
 
         public static JsonSerializerOptions GetNormalJsonOptions()
@@ -525,6 +529,26 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         public static JsonSerializerOptions CreateFastPocoJsonOptions()
         {
             return new(SerializerEncoding.FastPocoJsonOptions);
+        }
+
+        /// <summary>
+        /// Reports whether the code that <c>[WJsonContract]</c> generated supports <typeparamref name="T"/> with these options.
+        /// </summary>
+        /// <typeparam name="T">The type at the root of the JSON document.</typeparam>
+        /// <param name="options">The options to check, or <c>null</c> for the package defaults.</param>
+        /// <returns>
+        /// <c>false</c> when the type has no generated code or the options need something it does not do.
+        /// Calls then use reflection, with the same result.
+        /// </returns>
+        /// <remarks>
+        /// <c>true</c> does not promise that each call uses generated code. Reflection still serves the first
+        /// two calls with options of your own, a ninth options instance while eight others are in use, and
+        /// <c>JsonStringify</c> and <c>WriteToJsonFile</c> with your own indentation. Made for tests and
+        /// startup checks: every call works the answer out again.
+        /// </remarks>
+        public static bool IsJsonGenerated<T>(JsonSerializerOptions options = null)
+        {
+            return WJsonCodecs.Serves(typeof(T), options ?? SerializerEncoding.NormalJsonOptions);
         }
 
         /// <summary>
@@ -2156,12 +2180,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                return (T)
-                    JsonSerializer.Deserialize(
-                        data,
-                        type ?? typeof(T),
-                        options ?? SerializerEncoding.NormalJsonOptions
-                    );
+                Type resolvedType = type ?? typeof(T);
+                JsonSerializerOptions resolvedOptions = options
+                    ?? SerializerEncoding.NormalJsonOptions;
+                if (WJsonCodecs.TryReadText(data, resolvedType, resolvedOptions, out T generated))
+                {
+                    return generated;
+                }
+
+                return (T)JsonSerializer.Deserialize(data, resolvedType, resolvedOptions);
             }
             catch (SerializationFailureException)
             {
@@ -2453,7 +2480,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                return JsonSerializer.Deserialize<T>(span, SerializerEncoding.FastJsonOptions);
+                JsonSerializerOptions options = SerializerEncoding.FastJsonOptions;
+                if (WJsonCodecs.TryRead(span, typeof(T), options, out T generated))
+                {
+                    return generated;
+                }
+
+                return JsonSerializer.Deserialize<T>(span, options);
             }
             catch (SerializationFailureException)
             {
@@ -2858,20 +2891,20 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
+                Type resolvedType = type ?? typeof(T);
                 JsonSerializerOptions resolvedOptions = options
                     ?? SerializerEncoding.NormalJsonOptions;
                 if (limits != null)
                 {
-                    WJsonReadBudget.Enforce(
-                        span,
-                        length,
-                        type ?? typeof(T),
-                        limits,
-                        resolvedOptions
-                    );
+                    WJsonReadBudget.Enforce(span, length, resolvedType, limits, resolvedOptions);
                 }
 
-                return (T)JsonSerializer.Deserialize(span, type ?? typeof(T), resolvedOptions);
+                if (WJsonCodecs.TryRead(span, resolvedType, resolvedOptions, out T generated))
+                {
+                    return generated;
+                }
+
+                return (T)JsonSerializer.Deserialize(span, resolvedType, resolvedOptions);
             }
             catch (SerializationFailureException)
             {
@@ -3357,10 +3390,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return;
             }
 
-            Type effectiveType =
-                type == null || type == typeof(object) || type.IsAbstract || type.IsInterface
-                    ? ResolveRuntimeWriteType(value.GetType(), options)
-                    : type;
+            Type effectiveType = EffectiveWriteType(value, type, options);
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
@@ -3695,6 +3725,75 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return runtimeType;
         }
 
+        private static Type EffectiveWriteType(
+            object value,
+            Type type,
+            JsonSerializerOptions options
+        )
+        {
+            return type == null || type == typeof(object) || type.IsAbstract || type.IsInterface
+                ? ResolveRuntimeWriteType(value.GetType(), options)
+                : type;
+        }
+
+        /// <summary>
+        /// Writes <paramref name="value"/> as UTF-8 with generated code when its type has any.
+        /// </summary>
+        /// <remarks>
+        /// A <c>false</c> answer can leave part of the value behind, so the caller clears what it
+        /// passed in before it writes the value another way.
+        /// </remarks>
+        private static bool TryWriteGenerated(
+            Utf8JsonWriter writer,
+            object value,
+            Type type,
+            JsonSerializerOptions options
+        )
+        {
+            return value != null
+                && 0 < WJsonCodecRegistry.Count
+                && WJsonCodecs.TryGetCodec(
+                    EffectiveWriteType(value, type, options),
+                    options,
+                    out WJsonCodec codec
+                )
+                && WJsonCodecs.TryWrite(writer, value, codec, options);
+        }
+
+        private static bool TryStringifyGenerated(
+            object value,
+            Type type,
+            JsonSerializerOptions options,
+            out string json
+        )
+        {
+            if (
+                !WJsonCodecs.TryGetCodec(type, options, out WJsonCodec codec)
+                || !WJsonCodecs.UsesDefaultLayout(options)
+            )
+            {
+                json = null;
+                return false;
+            }
+
+            using Utils.PooledResource<PooledArrayBufferWriter> lease =
+                PooledArrayBufferWriter.Rent(out PooledArrayBufferWriter bufferWriter);
+            using Utils.PooledResource<Utf8JsonWriter> writerLease = RentJsonWriter(
+                options.WriteIndented,
+                options.Encoder,
+                out Utf8JsonWriter writer
+            );
+            writer.Reset(bufferWriter);
+            if (!WJsonCodecs.TryWrite(writer, value, codec, options))
+            {
+                json = null;
+                return false;
+            }
+
+            json = SerializerEncoding.Encoding.GetString(bufferWriter.WrittenSpan);
+            return true;
+        }
+
         private static string SerializeValueAotSafe(
             object value,
             Type type,
@@ -3706,10 +3805,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return JsonSerializer.Serialize(value, type ?? typeof(object), options);
             }
 
-            Type effectiveType =
-                type == null || type == typeof(object) || type.IsAbstract || type.IsInterface
-                    ? ResolveRuntimeWriteType(value.GetType(), options)
-                    : type;
+            Type effectiveType = EffectiveWriteType(value, type, options);
+            if (TryStringifyGenerated(value, effectiveType, options, out string generated))
+            {
+                return generated;
+            }
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
@@ -3759,14 +3859,21 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             using (JsonWriterPool.Get(out Utf8JsonWriter writer))
             {
                 writer.Reset(buffer);
+                object data = input;
                 Type parameterType = typeof(T);
+                if (TryWriteGenerated(writer, data, parameterType, options))
+                {
+                    return;
+                }
+
+                buffer.Clear();
+                writer.Reset(buffer);
                 if (
                     parameterType.IsAbstract
                     || parameterType.IsInterface
                     || parameterType == typeof(object)
                 )
                 {
-                    object data = input;
                     if (data == null)
                     {
                         writer.WriteStartObject();
@@ -3780,7 +3887,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 }
                 else
                 {
-                    WriteValueAotSafe(writer, input, typeof(T), options);
+                    WriteValueAotSafe(writer, data, parameterType, options);
                 }
                 writer.Flush();
             }
@@ -4417,6 +4524,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             ThrowIfDisposed();
             EnsureCapacity(sizeHint);
             return _buffer.AsSpan(_written);
+        }
+
+        /// <summary>Forgets what was written and keeps the rented buffer.</summary>
+        public void Clear()
+        {
+            ThrowIfDisposed();
+            _written = 0;
         }
 
         public void Preallocate(int sizeHint)

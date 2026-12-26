@@ -125,6 +125,46 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             return ordered;
         }
 
+        internal static bool IsPartialEverywhere(INamedTypeSymbol symbol)
+        {
+            for (
+                INamedTypeSymbol current = symbol;
+                current != null;
+                current = current.ContainingType
+            )
+            {
+                bool partial = false;
+                foreach (SyntaxReference reference in current.DeclaringSyntaxReferences)
+                {
+                    if (!(reference.GetSyntax() is TypeDeclarationSyntax declaration))
+                    {
+                        continue;
+                    }
+
+                    foreach (Microsoft.CodeAnalysis.SyntaxToken modifier in declaration.Modifiers)
+                    {
+                        if (modifier.IsKind(SyntaxKind.PartialKeyword))
+                        {
+                            partial = true;
+                            break;
+                        }
+                    }
+
+                    if (partial)
+                    {
+                        break;
+                    }
+                }
+
+                if (!partial)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         /// <summary>
         /// Whether this compilation is one the editor performs, rather than one a player ships.
         /// </summary>
@@ -2880,6 +2920,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         /// Emits the module initializer that hands every closed JSON converter to the registry.
         /// </summary>
         /// <param name="registrations">One <c>typeof(x), new Converter&lt;..&gt;()</c> per closure.</param>
+        /// <param name="contractRegistrations">One call per <c>[WJsonContract]</c> type.</param>
         /// <returns>The generated source.</returns>
         /// <remarks>
         /// <para>
@@ -2897,6 +2938,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
         /// </remarks>
         private static string EmitJsonRegistrar(
             List<string> registrations,
+            List<string> contractRegistrations,
             bool disableModuleInitializer
         )
         {
@@ -2906,7 +2948,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             writer.Line("namespace WallstopStudios.UnityHelpers.Generated" + Writer.Open);
             writer.Indent();
             writer.Line(
-                "/// <summary>Registers a JSON converter for every closure in this assembly.</summary>"
+                "/// <summary>Registers the JSON converters and codecs of this assembly.</summary>"
             );
             writer.Line("internal static class WJsonGeneratedRegistrar" + Writer.Open);
             writer.Indent();
@@ -2934,6 +2976,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                         + registration
                         + ");"
                 );
+            }
+
+            foreach (string registration in contractRegistrations)
+            {
+                writer.Line(registration, ";");
             }
 
             writer.Outdent();
@@ -3900,46 +3947,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             return false;
         }
 
-        private static bool IsPartialEverywhere(INamedTypeSymbol symbol)
-        {
-            for (
-                INamedTypeSymbol current = symbol;
-                current != null;
-                current = current.ContainingType
-            )
-            {
-                bool partial = false;
-                foreach (SyntaxReference reference in current.DeclaringSyntaxReferences)
-                {
-                    if (!(reference.GetSyntax() is TypeDeclarationSyntax declaration))
-                    {
-                        continue;
-                    }
-
-                    foreach (Microsoft.CodeAnalysis.SyntaxToken modifier in declaration.Modifiers)
-                    {
-                        if (modifier.IsKind(SyntaxKind.PartialKeyword))
-                        {
-                            partial = true;
-                            break;
-                        }
-                    }
-
-                    if (partial)
-                    {
-                        break;
-                    }
-                }
-
-                if (!partial)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
-
         private static string KeywordFor(INamedTypeSymbol symbol)
         {
             foreach (SyntaxReference reference in symbol.DeclaringSyntaxReferences)
@@ -3953,17 +3960,21 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             return symbol.IsValueType ? "struct" : "class";
         }
 
-        private static string FileNameFor(INamedTypeSymbol contract)
+        private static string FileNameFor(INamedTypeSymbol contract, string generatedName)
         {
             return Sanitize(contract.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                 + "."
-                + WProtoGeneratedNames.Formatter
+                + generatedName
                 + ".g.cs";
         }
 
-        private static string UniqueHintName(INamedTypeSymbol contract, HashSet<string> reserved)
+        private static string UniqueHintName(
+            INamedTypeSymbol contract,
+            string generatedName,
+            HashSet<string> reserved
+        )
         {
-            string hint = FileNameFor(contract);
+            string hint = FileNameFor(contract, generatedName);
             string stem = hint.Substring(0, hint.Length - ".g.cs".Length);
             int salt = 0;
             while (!reserved.Add(hint))
@@ -4488,6 +4499,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             );
 
             List<INamedTypeSymbol> contracts = new List<INamedTypeSymbol>();
+            List<INamedTypeSymbol> jsonContracts = new List<INamedTypeSymbol>();
             HashSet<INamedTypeSymbol> seen = new HashSet<INamedTypeSymbol>(
                 SymbolEqualityComparer.Default
             );
@@ -4520,6 +4532,11 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 if (!seen.Add(symbol))
                 {
                     continue;
+                }
+
+                if (HasAttribute(symbol, JsonContracts.AttributeName))
+                {
+                    jsonContracts.Add(symbol);
                 }
 
                 bool isContract = IsContract(symbol);
@@ -4702,7 +4719,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 }
 
                 context.AddSource(
-                    UniqueHintName(emission.Contract, hintNames),
+                    UniqueHintName(emission.Contract, WProtoGeneratedNames.Formatter, hintNames),
                     SourceText.From(emission.Source, Encoding.UTF8)
                 );
                 emittedContracts.Add(emission.Contract);
@@ -4813,13 +4830,22 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                     announced
                 )
             );
+            List<string> jsonContractRegistrations = JsonContracts.Emit(
+                context,
+                jsonContracts,
+                (contract, generatedName) => UniqueHintName(contract, generatedName, hintNames)
+            );
 
-            if (0 < jsonRegistrations.Count)
+            if (0 < jsonRegistrations.Count || 0 < jsonContractRegistrations.Count)
             {
                 context.AddSource(
                     "WJsonGeneratedRegistrar.g.cs",
                     SourceText.From(
-                        EmitJsonRegistrar(jsonRegistrations, disableModuleInitializer),
+                        EmitJsonRegistrar(
+                            jsonRegistrations,
+                            jsonContractRegistrations,
+                            disableModuleInitializer
+                        ),
                         Encoding.UTF8
                     )
                 );
@@ -4829,7 +4855,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
                 0 < registrations.Count
                 || 0 < rootMarshals.Count
                 || 0 < declaredRoots.Count
-                || 0 < jsonRegistrations.Count;
+                || 0 < jsonRegistrations.Count
+                || 0 < jsonContractRegistrations.Count;
             if (
                 (hasRegistrar || externalProviderRegistrar)
                 && !disableModuleInitializer

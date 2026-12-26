@@ -517,6 +517,90 @@ Serializer.WriteToJsonFile(data, "file.json", myOptions);
 - `CreateFastJsonOptions()`: Fast parsing + Unity type converters (Vector3, Color, etc.)
 - `CreateFastPocoJsonOptions()`: No converters, pure C# objects only
 
+### Generated JSON Code
+
+Add `[WJsonContract]` to a type, make it `partial`, and `Serializer` reads and writes its JSON with
+generated code instead of reflection. You get the same JSON, the same values and the same errors, so
+you can add or remove the attribute without touching a save file. A type or an option that generated
+code cannot match keeps using reflection.
+
+One thing can differ: your constructor, setters and getters can run twice when JSON is broken or a
+value cannot be written, because the call then starts again with reflection.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System.Collections.Generic;
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Serialization;
+using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
+
+[WJsonContract]
+public partial class SaveSlot
+{
+    public int Level { get; set; }
+    public Vector3 Position { get; set; }
+    public List<SaveItem> Items { get; set; }
+}
+
+[WJsonContract]
+public partial struct SaveItem
+{
+    public string Name;
+    public int Count;
+}
+
+public static class SaveSlots
+{
+    public static SaveSlot Load(byte[] json)
+    {
+        return Serializer.JsonDeserialize<SaveSlot>(json);
+    }
+}
+```
+
+Generated code serves every `Serializer` call that has the type at the root of the document:
+`JsonDeserialize`, `JsonSerialize`, `JsonStringify`, the `Fast` and `Try` forms, and the file methods.
+A list of saves at the root, or a direct call to `JsonSerializer`, still uses reflection. See the
+[measurements](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/json-codegen-performance.md) for the gain to expect.
+
+**Members that work:**
+
+- `bool`, `char`, `string`, every integer type, `float`, `double`, `decimal`, `byte[]`, enums, `Guid`,
+  `DateTime`, `DateTimeOffset` and `TimeSpan`.
+- Unity types that the package converts, such as `Vector3`, `Quaternion`, `Color`, `Rect`, `Bounds`,
+  `LayerMask` and `AnimationCurve`, and the package's `WGuid`, `FastVector2Int` and `FastVector3Int`.
+- Other `[WJsonContract]` types.
+- `T?`, `T[]` and `List<T>` of all of these.
+- `[JsonPropertyName]`, `[JsonPropertyOrder]`, `[JsonInclude]` and `[JsonIgnore]` without a condition.
+
+**Shapes that keep using reflection:** generic, abstract and record types, types with a base class or
+that can contain themselves, `init` and `required` members, `Dictionary`, interface and `object`
+members, JSON callbacks, polymorphism, extension data, `[JsonConstructor]`, `[JsonConverter]` and
+`[field: JsonInclude]`. The type must have a public parameterless constructor and must not be private.
+The build warns with `WJSON001`, which names the member and the reason, and the JSON of the type stays
+as it was.
+
+If another source generator adds a member to the type, the build fails with `WJSON002`, because
+generated JSON code cannot see that member. Declare the member yourself or remove the attribute.
+
+#### Check that it is used
+
+`Serializer.IsJsonGenerated<SaveSlot>()` tells you whether generated code supports the type with the
+package's default options, and `Serializer.IsJsonGenerated<SaveSlot>(options)` with your own. A test is
+a good place to call it.
+
+It answers `false`, and calls use reflection, when the options need something that generated code does
+not do, such as a `DefaultIgnoreCondition`, `IgnoreNullValues`, `ReferenceHandler.Preserve`,
+`UnmappedMemberHandling.Disallow`, `WriteAsString` numbers, a custom `TypeInfoResolver`, or a converter
+of yours for one of the types involved.
+
+When it answers `true`, reflection still serves these calls:
+
+- The first two calls with options of your own. Keep the instance and reuse it.
+- Calls with a ninth options instance of your own while eight others are in use.
+- `JsonStringify` and `WriteToJsonFile` with your own `IndentCharacter`, `IndentSize` or `NewLine`.
+
 <a id="protobuf-examples"></a>
 
 ## Protobuf Examples (Compact + Evolvable)
@@ -1120,7 +1204,7 @@ Features
 System.Text.Json can require extra care under AOT (e.g., IL2CPP):
 
 - Prefer explicit `JsonSerializerOptions` and concrete generic APIs over `object`-based serialization to reduce reflection.
-- For hot POCO models, consider adding a source-generated context (JsonSerializerContext) in your game assembly and pass it to `JsonSerializer` calls.
+- For your own save and message types, add [`[WJsonContract]`](#generated-json-code), so that `Serializer` reads and writes them without reflection.
 - If you rely on many custom converters, ensure they are referenced by code so the linker doesn't strip them. The UnityHelpers converters are referenced via options by default.
 - Avoid deserializing `System.Type` from untrusted input (see `TypeConverter`); this is intended for trusted configs/tools.
 
@@ -1163,8 +1247,8 @@ Three boundaries are worth knowing:
 - **This covers the package's own generic types, not System.Text.Json's reflective handling of
   yours.** A plain `struct` of your own with no converter still reaches
   `ObjectDefaultConverter<T>`, which System.Text.Json also builds with `MakeGenericType`. Give such a
-  type its own converter, or serialize it with WallstopProto, which generates a formatter per
-  closure for exactly this reason.
+  type [`[WJsonContract]`](#generated-json-code) or its own converter, or serialize it with
+  WallstopProto, which generates a formatter per closure for exactly this reason.
 - **In Unity 2021.3 IL2CPP players, some package types cannot be saved as JSON.** System.Text.Json
   builds the converter of a type with a constructor by reflection, and that code is missing there.
   This affects the random generators, `Line2D`, `Line3D`, `Parabola`, `Circle`, `Sphere`,
@@ -2084,6 +2168,12 @@ rather than as silent data loss.
 
 The numbers handed out are the smallest free ones, so a tag stays inside protobuf's one- or two-byte
 range.
+
+**After a merge, two entries can hold the same number.** The build then stops with `WPROTO042`, and
+the tool cannot help yet, because it reads the entries from the last assembly that compiled. Remove the
+entry whose number has not shipped, let Unity compile, then run **Tools > Wallstop Studios > Unity
+Helpers > Assign WallstopProto Subtype Tags** to give that type a new number. Never change a number
+that has already shipped.
 
 Manifest ownership lookup refuses null, empty, and whitespace-only directory inputs. It preserves
 literal spaces in nonblank folder names and ignores blank assembly-definition paths.

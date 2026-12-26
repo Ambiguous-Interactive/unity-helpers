@@ -1,0 +1,238 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
+{
+    using System;
+    using System.Text;
+    using System.Text.Json;
+    using System.Text.Json.Serialization;
+    using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Core.Serialization;
+    using WallstopStudios.UnityHelpers.Tests.Core;
+
+    /// <summary>
+    /// Holds the JSON, the objects and the errors of <c>[WJsonContract]</c> types to what
+    /// System.Text.Json makes of the same types.
+    /// </summary>
+    [TestFixture]
+    [NUnit.Framework.Category("Fast")]
+    [SkipUnderIL2CPP]
+    public sealed class WJsonContractParityTests
+    {
+        private static string Text(byte[] utf8)
+        {
+            return Encoding.UTF8.GetString(utf8);
+        }
+
+        [TearDown]
+        public void ForgetTheSetter()
+        {
+            WJsonContractProbe.Setter = null;
+        }
+
+        [Test]
+        public void TheStoredTextIsWhatSystemTextJsonWrites()
+        {
+            WJsonContractSave save = WJsonContractSamples.Create(withUnityClasses: false);
+
+            Assert.AreEqual(
+                JsonSerializer.Serialize(save, Serializer.CreateNormalJsonOptions()),
+                WJsonContractSamples.NormalJson
+            );
+            Assert.AreEqual(
+                JsonSerializer.Serialize(save, Serializer.CreateFastJsonOptions()),
+                WJsonContractSamples.FastJson
+            );
+        }
+
+        [Test]
+        public void OptionsThatGeneratedCodeDoesNotServeStillWork()
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
+            WJsonContractSave save = WJsonContractSamples.Create(withUnityClasses: true);
+
+            Assert.IsFalse(Serializer.IsJsonGenerated<WJsonContractSave>(options));
+            string json = Serializer.JsonStringify(save, options);
+
+            Assert.AreEqual(JsonSerializer.Serialize(save, options), json);
+            StringAssert.DoesNotContain("\"Note\"", json);
+        }
+
+        [Test]
+        public void WritesWhatSystemTextJsonWrites(
+            [Values("Normal", "Pretty", "Fast")] string preset
+        )
+        {
+            JsonSerializerOptions options = WJsonContractSamples.Options(preset);
+            WJsonContractSave save = WJsonContractSamples.Create(withUnityClasses: true);
+            string expected = JsonSerializer.Serialize(save, options);
+
+            // The first calls only make the options known, so a few of them cover both paths.
+            for (int call = 0; call < 4; ++call)
+            {
+                Assert.AreEqual(expected, Serializer.JsonStringify(save, options));
+                Assert.AreEqual(expected, Serializer.JsonStringify<object>(save, options));
+            }
+        }
+
+        [Test]
+        public void EveryEntryPointWritesWhatSystemTextJsonWrites()
+        {
+            WJsonContractSave save = WJsonContractSamples.Create(withUnityClasses: true);
+            string normal = JsonSerializer.Serialize(save, Serializer.CreateNormalJsonOptions());
+            string fast = JsonSerializer.Serialize(save, Serializer.CreateFastJsonOptions());
+            byte[] buffer = null;
+
+            Assert.AreEqual(normal, Text(Serializer.JsonSerialize(save)));
+            Assert.AreEqual(normal, Serializer.JsonStringify(save));
+            Assert.AreEqual(
+                Encoding.UTF8.GetByteCount(normal),
+                Serializer.JsonSerialize(save, ref buffer)
+            );
+            Assert.AreEqual(normal, Text(buffer));
+            Assert.AreEqual(fast, Text(Serializer.JsonSerializeFast(save)));
+            Assert.AreEqual("null", Serializer.JsonStringify<WJsonContractSave>(null));
+        }
+
+        [Test]
+        public void ReadsWhatSystemTextJsonReads([Values("Normal", "Pretty", "Fast")] string preset)
+        {
+            JsonSerializerOptions options = WJsonContractSamples.Options(preset);
+            string json = JsonSerializer.Serialize(
+                WJsonContractSamples.Create(withUnityClasses: true),
+                options
+            );
+            string expected = JsonSerializer.Serialize(
+                JsonSerializer.Deserialize<WJsonContractSave>(json, options),
+                options
+            );
+
+            for (int call = 0; call < 4; ++call)
+            {
+                WJsonContractSave fromText = Serializer.JsonDeserialize<WJsonContractSave>(
+                    json,
+                    null,
+                    options
+                );
+                WJsonContractSave fromBytes = Serializer.JsonDeserialize<WJsonContractSave>(
+                    Encoding.UTF8.GetBytes(json),
+                    null,
+                    options
+                );
+                Assert.AreEqual(expected, JsonSerializer.Serialize(fromText, options));
+                Assert.AreEqual(expected, JsonSerializer.Serialize(fromBytes, options));
+            }
+        }
+
+        [Test]
+        public void ReadsTheDefaultOptionsLeniently()
+        {
+            const string Json =
+                "{ // comment\n \"LEVEL\": \"12\", \"unknown\": [{\"$id\": 1}], \"health\": \"NaN\","
+                + " \"\\u004eote\": \"n\", \"BagSize\": 44, \"_version\": 8, \"Bag\": null, }";
+
+            WJsonContractSave save = Serializer.JsonDeserialize<WJsonContractSave>(Json);
+
+            Assert.AreEqual(12, save.Level);
+            Assert.IsTrue(float.IsNaN(save.Health));
+            Assert.AreEqual("n", save.Note);
+            Assert.AreEqual(8, save.ReadVersion());
+            Assert.IsTrue(save.Bag == null);
+            Assert.AreEqual(0, save.BagSize);
+        }
+
+        [TestCase("{\"Level\":")]
+        [TestCase("{\"Level\":null}")]
+        [TestCase("{\"Level\":1.5}")]
+        [TestCase("{\"Level\":99999999999}")]
+        [TestCase("{\"Kind\":\"Nothing\"}")]
+        [TestCase("{\"Bag\":[{\"Count\":[]}]}")]
+        [TestCase("{\"Bag\":[null]}")]
+        [TestCase("{\"Thumbnail\":\"*\"}")]
+        [TestCase("{} {}")]
+        [TestCase("[]")]
+        public void ABrokenPayloadFailsLikeBefore(string json)
+        {
+            Exception expected = Assert.Catch(() =>
+                JsonSerializer.Deserialize<WJsonContractSave>(
+                    json,
+                    Serializer.CreateNormalJsonOptions()
+                )
+            );
+
+            SerializationFailureException actual = Assert.Catch<SerializationFailureException>(() =>
+                Serializer.JsonDeserialize<WJsonContractSave>(json)
+            );
+
+            Assert.AreEqual(expected.GetType(), actual.InnerException.GetType());
+            Assert.AreEqual(expected.Message, actual.InnerException.Message);
+            Assert.IsFalse(Serializer.TryJsonDeserialize(json, out WJsonContractSave _));
+        }
+
+        [Test]
+        public void AnAccessorCanCallTheSerializer()
+        {
+            WJsonContractItem inner = new WJsonContractItem { Count = 4 };
+            WJsonContractProbe probe = new WJsonContractProbe
+            {
+                Getter = () => Serializer.JsonStringify(inner),
+            };
+            string expected = JsonSerializer.Serialize(probe, Serializer.CreateNormalJsonOptions());
+            Assert.AreEqual(expected, Serializer.JsonStringify(probe));
+            Assert.AreEqual(expected, Text(Serializer.JsonSerialize(probe)));
+
+            int read = 0;
+            WJsonContractProbe.Setter = value =>
+                read += Serializer.JsonDeserialize<WJsonContractItem>(value).Count;
+            Serializer.JsonDeserialize<WJsonContractProbe>(expected);
+
+            Assert.AreEqual(4, read);
+        }
+
+        [Test]
+        public void AGetterThatThrowsLeavesNothingBehind()
+        {
+            WJsonContractProbe probe = new WJsonContractProbe
+            {
+                Getter = () => throw new InvalidOperationException("probe"),
+            };
+            Exception failure = Assert.Catch(() => Serializer.JsonSerialize(probe));
+            while (failure.InnerException != null)
+            {
+                failure = failure.InnerException;
+            }
+
+            Assert.AreEqual("probe", failure.Message);
+
+            int calls = 0;
+            probe.Getter = () =>
+                calls++ % 2 == 0 ? throw new InvalidOperationException("probe") : "second";
+            const string Expected = "{\"Before\":1,\"Value\":\"second\",\"After\":2}";
+            Assert.AreEqual(Expected, Text(Serializer.JsonSerialize(probe)));
+            Assert.AreEqual(Expected, Serializer.JsonStringify(probe));
+            Assert.AreEqual(Expected, Text(Serializer.JsonSerializeFast(probe)));
+        }
+
+        [Test]
+        public void ASetterThatThrowsIsReportedLikeBefore()
+        {
+            const string Json = "{\"Value\":\"v\"}";
+            WJsonContractProbe.Setter = _ => throw new InvalidOperationException("probe");
+            Exception expected = Assert.Catch(() =>
+                JsonSerializer.Deserialize<WJsonContractProbe>(
+                    Json,
+                    Serializer.CreateNormalJsonOptions()
+                )
+            );
+
+            SerializationFailureException actual = Assert.Catch<SerializationFailureException>(() =>
+                Serializer.JsonDeserialize<WJsonContractProbe>(Json)
+            );
+
+            Assert.AreEqual(expected.GetType(), actual.InnerException.GetType());
+            Assert.AreEqual(expected.Message, actual.InnerException.Message);
+        }
+    }
+}

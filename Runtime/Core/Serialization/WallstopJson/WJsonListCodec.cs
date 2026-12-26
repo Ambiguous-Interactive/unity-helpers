@@ -1,0 +1,71 @@
+// MIT License - Copyright (c) 2026 wallstop
+// Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
+
+namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
+{
+    using System.Collections.Generic;
+    using System.Text.Json;
+
+    internal sealed class WJsonListCodec<T> : WJsonCodec<List<T>>
+    {
+        private readonly WJsonCodec<T> _element;
+        private readonly int _maxDepth;
+
+        internal WJsonListCodec(WJsonCodec<T> element, int maxDepth)
+        {
+            _element = element;
+            _maxDepth = maxDepth;
+        }
+
+        /// <inheritdoc />
+        public override List<T> Read(ref Utf8JsonReader reader, JsonSerializerOptions options)
+        {
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                return null;
+            }
+
+            if (reader.TokenType != JsonTokenType.StartArray)
+            {
+                throw WJsonCodecs.Declined();
+            }
+
+            List<T> elements = new();
+            while (reader.Read())
+            {
+                if (reader.TokenType == JsonTokenType.EndArray)
+                {
+                    return elements;
+                }
+
+                T element = _element.Read(ref reader, options);
+                elements.Add(element);
+            }
+
+            throw WJsonCodecs.Declined();
+        }
+
+        /// <inheritdoc />
+        public override void Write(
+            Utf8JsonWriter writer,
+            List<T> value,
+            JsonSerializerOptions options
+        )
+        {
+            if (value == null)
+            {
+                writer.WriteNullValue();
+                return;
+            }
+
+            WJsonCodecs.EnsureDepth(writer, _maxDepth);
+            writer.WriteStartArray();
+            foreach (T element in value)
+            {
+                _element.Write(writer, element, options);
+            }
+
+            writer.WriteEndArray();
+        }
+    }
+}

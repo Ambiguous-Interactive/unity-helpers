@@ -22,6 +22,16 @@
       CopyToOutputDirectory="PreserveNewest"
     />
     <None
+      Include="../../Runtime/Binaries/System.Text.Json.dll"
+      Link="JsonReferences/%(Filename)%(Extension)"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
+      Include="../WallstopStudios.UnityHelpers.Proto.Generator.Tests/JsonShapes/*.cs"
+      Link="JsonShapes/%(Filename).cs.txt"
+      CopyToOutputDirectory="PreserveNewest"
+    />
+    <None
       Include="$(NetStandardReferenceDirectory)/*.dll"
       Link="NetStandardReferences/%(Filename)%(Extension)"
       CopyToOutputDirectory="PreserveNewest"

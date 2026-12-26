@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `[WJsonContract]` to let `Serializer` read and write the JSON of a `partial` class or struct with generated code instead of reflection. The JSON stays the same, and types that generated code cannot match keep using reflection ([guide](./docs/features/serialization/serialization.md#generated-json-code), [#561](https://github.com/Ambiguous-Interactive/unity-helpers/issues/561)).
 - Add `LevenshteinDistance` overloads that ignore case and accept `ReadOnlySpan<char>`, so a search can compare words without creating strings ([#1603](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1603)).
 - Add `WallMath.TrySelectByte` to read the byte at a chosen rank from a 256-entry histogram, such as the lower or upper middle value ([#1638](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1638)).
 - Add `DurableFile.TryMoveGroupForRecovery` to set a save and its journals aside, even when the save is missing ([guide](./docs/features/utilities/helper-utilities.md#durable-writes-for-player-data), [#1623](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1623)).
@@ -39,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix folder usage counts growing on every editor load when an old `PersistentDirectorySettings` file could not be deleted. An old file that stays is now added once, and later loads add only its new uses ([#1670](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1670)).
 - Fix sets and dictionaries losing random generator keys with different cached draws, PCG streams or generator types ([#1616](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1616)).
 - Restore the `UnityHelpers.Compatibility.props` source import for projects that use enum flags, collection partitions and attributed properties ([#1610](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1610)).
+- Fix the `WPROTO042` build error pointing to a menu command that cannot help while two manifest entries share a number after a merge. It now says which entry to remove first ([guide](./docs/features/serialization/serialization.md#letting-the-tool-pick-the-number), [#1694](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1694)).
 - Fix random generators and snapshots losing their position in XML saves with `DataContractSerializer`. Reading an old empty element now throws `SerializationException` ([#1605](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1605)).
 - Fix `ToCachedName` returning a different name than `ToString("G")` when enum members share a value or a flags enum has two names for zero ([#1653](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1653)).
 - Fix `ToDisplayName` on `[WEnumHelpers]` flags without labels returning a number, other members or another order than the generic call ([#1646](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1646)).
