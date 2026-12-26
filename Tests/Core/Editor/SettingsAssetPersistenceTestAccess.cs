@@ -8,23 +8,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
     using UnityEditor;
 
     /// <summary>Provides test-side control of the settings files that saves protect.</summary>
-    internal static class SettingsAssetPersistenceTestAccess
+    public static class SettingsAssetPersistenceTestAccess
     {
         /// <summary>Forgets which file the settings were loaded from, as a new editor session does.</summary>
-        internal static void ForgetLoaded(string path)
+        public static void ForgetLoaded(string path)
         {
             SessionState.EraseString(SettingsAssetPersistence.SessionKeyPrefix + path);
         }
 
         /// <summary>Accepts the file on disk as the loaded one, after a test restored it.</summary>
-        internal static void NoteRestored(string path)
+        public static void NoteRestored(string path)
         {
             ForgetLoaded(path);
             SettingsAssetPersistence.NoteLoaded(path, true);
         }
 
         /// <summary>Returns settings with merge conflict markers, before everything or around one field.</summary>
-        internal static string AddConflict(string settings, string field)
+        public static string AddConflict(string settings, string field)
         {
             if (field == null)
             {
