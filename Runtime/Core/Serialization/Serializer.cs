@@ -3557,7 +3557,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         {
             if (value == null)
             {
-                writer.WriteNullValue();
+                if (WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver))
+                {
+                    writer.WriteNullValue();
+                }
+                else
+                {
+                    // A closed resolver can reject a declared type even when its value is null.
+                    JsonSerializer.Serialize(writer, value, type ?? typeof(object), options);
+                }
                 return;
             }
 

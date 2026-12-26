@@ -376,11 +376,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.AreEqual(1, callbacks);
         }
 
-        [Test]
-        public void ContextThatRegistersOnlyTheBoxRejectsAnUnregisteredContainer()
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ClosedContextRejectsAnUnregisteredContainer(bool writeNull)
         {
             BoxOnlyContext context = new(Serializer.CreateNormalJsonOptions());
-            BoxSave save = new(BoundingBox3D.Empty);
+            BoxSave save = writeNull ? null : new BoxSave(BoundingBox3D.Empty);
             SerializationCorruptDataException text =
                 Assert.Throws<SerializationCorruptDataException>(() =>
                     Serializer.JsonStringify(save, context.Options)
@@ -391,6 +392,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     Serializer.JsonSerialize(save, context.Options)
                 );
             Assert.IsInstanceOf<NotSupportedException>(bytes.InnerException);
+            byte[] buffer = { 17, 23 };
+            Assert.Throws<SerializationCorruptDataException>(() =>
+                Serializer.JsonSerialize(save, context.Options, ref buffer)
+            );
+            CollectionAssert.AreEqual(new byte[] { 17, 23 }, buffer);
         }
 
         [Test]

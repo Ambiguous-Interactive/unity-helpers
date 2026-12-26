@@ -538,6 +538,11 @@ with `WithAddedModifier`. Existing saves keep the names your resolver assigns. A
 allows only certain types continues to reject the others. In an IL2CPP player, supply contracts
 that can run without generating code at runtime.
 
+For concrete roots, the resolver must accept the declared type even for a null value. If you
+declare the root as an interface, an abstract class or `object`, the package preserves its
+existing behavior. It uses the runtime type or a base type with a matching converter for a
+non-null value and writes `{}` for null. Register the actual types you plan to save.
+
 On System.Text.Json 8, wrap the resolver **before** adding it to the chain. Assigning a wrapper
 around the live chain back to the same options makes the chain call itself and overflow the stack.
 For example, use `options.TypeInfoResolverChain.Add(myResolver.WithAddedModifier(rename))`.
