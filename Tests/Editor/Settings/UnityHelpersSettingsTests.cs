@@ -2777,6 +2777,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Settings
         }
 
         [Test]
+        public void BufferSettingsFileThatUnityHasNotImportedYetIsLoaded()
+        {
+            const string assetPath = UnityHelpersBufferSettingsAsset.AssetPath;
+            UnityHelpersSettings settings = UnityHelpersSettings.instance;
+            settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+            string contents = File.ReadAllText(assetPath);
+            string meta = File.ReadAllText(assetPath + ".meta");
+            Assert.IsTrue(AssetDatabase.DeleteAsset(assetPath));
+            File.WriteAllText(assetPath + ".meta", meta);
+            File.WriteAllText(assetPath, contents);
+
+            settings.ApplyWaitInstructionBufferDefaultsToAsset(applyToRuntime: false);
+
+            Assert.IsTrue(
+                AssetDatabase.LoadAssetAtPath<UnityHelpersBufferSettingsAsset>(assetPath) != null
+            );
+            Assert.AreEqual(contents, File.ReadAllText(assetPath));
+            Assert.AreEqual(meta, File.ReadAllText(assetPath + ".meta"));
+            LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
         public void FailedBufferDefaultsSaveIsRetriedByTheNextApply()
         {
             const string assetPath = UnityHelpersBufferSettingsAsset.AssetPath;

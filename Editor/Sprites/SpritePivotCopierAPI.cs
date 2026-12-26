@@ -317,6 +317,32 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        /// <summary>Returns the pivot that Unity uses, because a preset ignores the stored custom pivot.</summary>
+        internal static Vector2 ResolvePivot(int alignment, Vector2 customPivot)
+        {
+            return (SpriteAlignment)alignment switch
+            {
+                SpriteAlignment.Center => new Vector2(0.5f, 0.5f),
+                SpriteAlignment.TopLeft => new Vector2(0f, 1f),
+                SpriteAlignment.TopCenter => new Vector2(0.5f, 1f),
+                SpriteAlignment.TopRight => new Vector2(1f, 1f),
+                SpriteAlignment.LeftCenter => new Vector2(0f, 0.5f),
+                SpriteAlignment.RightCenter => new Vector2(1f, 0.5f),
+                SpriteAlignment.BottomLeft => new Vector2(0f, 0f),
+                SpriteAlignment.BottomCenter => new Vector2(0.5f, 0f),
+                SpriteAlignment.BottomRight => new Vector2(1f, 0f),
+                _ => customPivot,
+            };
+        }
+
+        /// <summary>Returns the pivot that Unity uses for a single sprite.</summary>
+        internal static Vector2 ResolvePivot(TextureImporter importer)
+        {
+            TextureImporterSettings settings = new();
+            importer.ReadTextureSettings(settings);
+            return ResolvePivot(settings.spriteAlignment, settings.spritePivot);
+        }
+
         private static TextureImporterSettings CreateTextureSettings()
         {
             return new TextureImporterSettings();

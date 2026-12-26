@@ -898,69 +898,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         anyDeleted = true;
                     }
                 }
-
-                subfolders = AssetDatabase.GetSubFolders(normalized);
             }
 
-            if (!AssetDatabase.IsValidFolder(normalized))
-            {
-                return anyDeleted;
-            }
-
-            // Note: FindAssets can emit a warning if folder is deleted between IsValidFolder check and this call
-            string[] contents;
-            try
-            {
-                contents = AssetDatabase.FindAssets(string.Empty, new[] { normalized });
-            }
-            catch
-            {
-                // Folder may have been deleted between check and FindAssets
-                return anyDeleted;
-            }
-
-            if (!AssetDatabase.IsValidFolder(normalized))
-            {
-                return anyDeleted;
-            }
-
-            if (contents is { Length: > 0 })
-            {
-                bool hasDirectContents = false;
-                foreach (string guid in contents)
-                {
-                    string path = AssetDatabase.GUIDToAssetPath(guid);
-                    if (string.IsNullOrWhiteSpace(path))
-                    {
-                        continue;
-                    }
-
-                    if (AssetDatabase.IsValidFolder(path))
-                    {
-                        continue;
-                    }
-
-                    string parent = Path.GetDirectoryName(path)?.SanitizePath();
-                    if (string.Equals(parent, normalized, StringComparison.OrdinalIgnoreCase))
-                    {
-                        hasDirectContents = true;
-                        break;
-                    }
-                }
-
-                if (hasDirectContents)
-                {
-                    return anyDeleted;
-                }
-            }
-
-            subfolders = AssetDatabase.GetSubFolders(normalized);
-            if (subfolders is { Length: > 0 })
-            {
-                return anyDeleted;
-            }
-
-            if (AssetDatabase.DeleteAsset(normalized))
+            if (EmptyAssetFolder.TryDelete(normalized))
             {
                 LogVerbose(
                     $"ScriptableObjectSingletonCreator: Deleted empty folder '{normalized}'."

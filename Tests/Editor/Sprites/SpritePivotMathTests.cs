@@ -30,6 +30,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.AreEqual(expected, actual);
         }
 
+        [TestCase((int)SpriteAlignment.Center, 0.5f, 0.5f)]
+        [TestCase((int)SpriteAlignment.TopLeft, 0f, 1f)]
+        [TestCase((int)SpriteAlignment.TopCenter, 0.5f, 1f)]
+        [TestCase((int)SpriteAlignment.TopRight, 1f, 1f)]
+        [TestCase((int)SpriteAlignment.LeftCenter, 0f, 0.5f)]
+        [TestCase((int)SpriteAlignment.RightCenter, 1f, 0.5f)]
+        [TestCase((int)SpriteAlignment.BottomLeft, 0f, 0f)]
+        [TestCase((int)SpriteAlignment.BottomCenter, 0.5f, 0f)]
+        [TestCase((int)SpriteAlignment.BottomRight, 1f, 0f)]
+        [TestCase((int)SpriteAlignment.Custom, 0.2f, 0.3f)]
+        public void OnlyACustomAlignmentUsesTheStoredPivot(int alignment, float x, float y)
+        {
+            Assert.AreEqual(
+                new Vector2(x, y),
+                SpritePivotCopierAPI.ResolvePivot(alignment, new Vector2(0.2f, 0.3f))
+            );
+        }
+
         [TestCase(2f, 3f, 8f, 12f, 0.25f, 0.25f)]
         [TestCase(0f, 0f, 8f, 12f, 0f, 0f)]
         [TestCase(8f, 12f, 8f, 12f, 1f, 1f)]

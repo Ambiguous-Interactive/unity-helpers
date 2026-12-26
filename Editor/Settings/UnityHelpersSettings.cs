@@ -28,7 +28,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
     /// Currently exposes pagination defaults for <see cref="CustomDrawers.StringInListDrawer"/> and companion editor tooling (SerializableSet, WEnumToggleButtons, WButton trays, duplicate highlighting).
     /// </remarks>
     [FilePath(ProjectSettingsPath, FilePathAttribute.Location.ProjectFolder)]
-    public sealed class UnityHelpersSettings : ScriptableSingleton<UnityHelpersSettings>
+    public sealed class UnityHelpersSettings
+        : ScriptableSingleton<UnityHelpersSettings>,
+            ISerializationCallbackReceiver
     {
         public const int MinPageSize = 5;
         public const int MaxPageSize = 500;
@@ -1365,6 +1367,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
 
         [NonSerialized]
         private double _deferredSaveTime;
+
+        [NonSerialized]
+        private bool _readFromFile;
 
 #if UNITY_6000_0_OR_NEWER
         /// <summary>Returns whether inherited build profiles synchronize after global scene-list changes.</summary>
@@ -3834,12 +3839,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             }
 
             _waitInstructionBufferSettingsAsset =
-                AssetDatabase.LoadAssetAtPath<UnityHelpersBufferSettingsAsset>(
+                SettingsAssetPersistence.LoadAsset<UnityHelpersBufferSettingsAsset>(
                     UnityHelpersBufferSettingsAsset.AssetPath
                 );
             if (_waitInstructionBufferSettingsAsset != null)
             {
                 return _waitInstructionBufferSettingsAsset;
+            }
+            if (!SettingsAssetPersistence.CanCreate(UnityHelpersBufferSettingsAsset.AssetPath))
+            {
+                return null;
             }
 
             // Create parent folders through AssetDatabase so CreateAsset sees registered directories.
@@ -3860,6 +3869,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         /// Applies modifications immediately. If Windows blocks publication, the editor
         /// makes one deferred save of the current settings without blocking the caller.
         /// </summary>
+        /// <remarks>A settings file that Unity could not load, or that changed since it was loaded, is kept and logged as an error.</remarks>
         public void SaveSettings()
         {
             if (_saveAfterLoadQueued)
@@ -3932,6 +3942,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
         /// </summary>
         internal void OnEnable()
         {
+            SettingsAssetPersistence.NoteLoaded(ProjectSettingsPath, _readFromFile);
             bool settingsChanged = false;
             _stringInListPageSize = Mathf.Clamp(
                 _stringInListPageSize <= 0 ? DefaultStringInListPageSize : _stringInListPageSize,
@@ -4329,7 +4340,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
                 AssemblyReloadEvents.beforeAssemblyReload += FlushDeferredSave;
                 return;
             }
-            this.LogError($"Could not write {ProjectSettingsPath}.", error);
+            SettingsAssetPersistence.LogFailure(this, ProjectSettingsPath, error);
         }
 
         private void CheckDeferredSave()
@@ -5157,6 +5168,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Settings
             return Mathf.Approximately(configuredQuantization, runtimeQuantization)
                 && configuredMaxEntries == runtimeMaxEntries
                 && _waitInstructionBufferUseLruEviction == runtimeUseLru;
+        }
+
+        void ISerializationCallbackReceiver.OnBeforeSerialize() { }
+
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
+        {
+            _readFromFile = true;
         }
 
         public enum WButtonActionsPlacement

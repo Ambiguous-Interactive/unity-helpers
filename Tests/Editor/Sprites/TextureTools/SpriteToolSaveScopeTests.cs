@@ -6,9 +6,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
 #if UNITY_EDITOR
     using System.Collections.Generic;
     using System.IO;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
+    using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor;
     using WallstopStudios.UnityHelpers.Editor.Sprites;
     using WallstopStudios.UnityHelpers.Editor.Utils;
@@ -212,6 +215,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.AreEqual(SpriteCropperAPI.CropStatus.Success, result.Status, result.Error);
             StringAssert.Contains("textureType: 8", ReadMeta(result.OutputPath));
             _unrelated.AssertUntouched();
+        }
+
+        [Test]
+        public void AnimationCreatorCountsOnlyCreatedClips()
+        {
+            const string ClipName = "Counted";
+            const string ClipPath = Root + "/" + ClipName + ".anim";
+            TrackAssetPath(ClipPath);
+            AnimationCreatorWindow window = Track(
+                ScriptableObject.CreateInstance<AnimationCreatorWindow>()
+            );
+            window.animationData.Clear();
+            window.animationData.Add(
+                new AnimationData { animationName = ClipName, frames = { _first } }
+            );
+            window.animationData.Add(new AnimationData { animationName = "WithoutFrames" });
+            window.animationData.Add(new AnimationData { frames = { _first } });
+
+            LogAssert.Expect(LogType.Error, new Regex("Created 1 of 3 animations"));
+            window.CreateAnimations();
+
+            Assert.IsTrue(AssetDatabase.LoadAssetAtPath<AnimationClip>(ClipPath) != null);
         }
 
         [Test]
@@ -721,6 +746,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
                 File.ReadAllText(CopierDestinationPath)
             );
             _unrelated.AssertUntouched();
+        }
+
+        [Test]
+        public void ClipThatCannotBeReplacedIsReportedAndKept()
+        {
+            CreateCopierClips(8f, 12f, out _);
+            byte[] saved = File.ReadAllBytes(CopierDestinationPath);
+            string blocker = Path.GetFullPath(
+                CopierDestinationPath + DurableFile.TemporarySuffix + DurableFile.OwnershipSuffix
+            );
+            _ = Directory.CreateDirectory(blocker);
+            try
+            {
+                AnimationCopierAPI.Result result = RunCopier(
+                    AnimationCopierAPI.Operation.CopyChanged
+                );
+
+                Assert.IsFalse(result.Succeeded);
+                Assert.AreEqual(1, result.FailedCount);
+                StringAssert.Contains(
+                    "Could not replace the destination clip",
+                    string.Join("\n", result.Diagnostics)
+                );
+                CollectionAssert.AreEqual(saved, File.ReadAllBytes(CopierDestinationPath));
+            }
+            finally
+            {
+                Directory.Delete(blocker);
+            }
         }
 
         [TestCase(false)]

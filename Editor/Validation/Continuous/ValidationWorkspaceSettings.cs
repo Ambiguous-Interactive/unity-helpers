@@ -9,15 +9,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Editor.Settings;
 
     /// <summary>Persists validation profiles and authored rules with the project.</summary>
-    [FilePath(
-        "ProjectSettings/UnityHelpersValidation.asset",
-        FilePathAttribute.Location.ProjectFolder
-    )]
+    [FilePath(SettingsPath, FilePathAttribute.Location.ProjectFolder)]
     public sealed partial class ValidationWorkspaceSettings
-        : ScriptableSingleton<ValidationWorkspaceSettings>
+        : ScriptableSingleton<ValidationWorkspaceSettings>,
+            ISerializationCallbackReceiver
     {
+        internal const string SettingsPath = "ProjectSettings/UnityHelpersValidation.asset";
         internal const string RenameToPatternFix = "Rename to pattern";
         internal const string SetImportMaxSizeFix = "Set import max size";
 
@@ -111,6 +111,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
         [SerializeField]
         internal List<RuleDefinition> projectRules = new List<RuleDefinition>();
+
+        [NonSerialized]
+        private bool _readFromFile;
 
         internal static string CategoryFor(string path)
         {
@@ -247,14 +250,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
         internal void SaveAfterUndo()
         {
             Normalize();
-            if (TryPersist(out _))
+            if (SettingsAssetPersistence.TryPersist(this, SettingsPath, out Exception error))
             {
                 NotifyChanged();
+                return;
             }
+
+            SettingsAssetPersistence.LogFailure(this, SettingsPath, error);
         }
 
         private void OnEnable()
         {
+            SettingsAssetPersistence.NoteLoaded(SettingsPath, _readFromFile);
             Normalize();
             ValidationPreferences.Changed += UpdateUndoSubscription;
             UpdateUndoSubscription();
@@ -271,6 +278,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
             Undo.undoRedoPerformed -= SaveAfterUndo;
             if (ValidationPreferences.Enabled || _persistUndoWhileDisabled)
                 Undo.undoRedoPerformed += SaveAfterUndo;
+        }
+
+        void ISerializationCallbackReceiver.OnBeforeSerialize() { }
+
+        void ISerializationCallbackReceiver.OnAfterDeserialize()
+        {
+            _readFromFile = true;
         }
 
         /// <summary>A detached validation profile configuration.</summary>

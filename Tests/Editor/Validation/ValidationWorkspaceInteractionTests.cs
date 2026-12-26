@@ -14,6 +14,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
     using UnityEditor.UIElements;
     using UnityEngine;
     using UnityEngine.UIElements;
+    using WallstopStudios.UnityHelpers.Editor.Settings;
     using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
 
     /// <summary>Executes real validation UI callbacks only in a marked disposable batchmode project.</summary>
@@ -358,6 +359,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                                 {
                                     File.WriteAllBytes(settingsPath, originalFile);
                                 }
+                                SettingsAssetPersistenceTestAccess.NoteRestored(settingsPath);
                             }
                         }
                     }

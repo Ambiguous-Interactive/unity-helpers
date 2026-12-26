@@ -140,6 +140,13 @@
          assembly than the one it describes, an orphaned entry silently dropped instead of
          retired, and an automatic pass that rewrites an unchanged file forever. -->
     <Compile Include="$(RepoRoot)/Editor/Tools/WProtoSubtypeTagManifestFile.cs" />
+    <!-- The array pool that the manifest file leases from. Buffers.cs needs Unity; these do not. -->
+    <Compile Include="$(RepoRoot)/Runtime/Utils/BufferAction.cs" />
+    <Compile Include="$(RepoRoot)/Runtime/Utils/BufferFunc.cs" />
+    <Compile Include="$(RepoRoot)/Runtime/Utils/DisposalLease.cs" />
+    <Compile Include="$(RepoRoot)/Runtime/Utils/PooledArray.cs" />
+    <Compile Include="$(RepoRoot)/Runtime/Utils/PooledArrayClearPolicy.cs" />
+    <Compile Include="$(RepoRoot)/Runtime/Utils/SystemArrayPool.cs" />
     <Compile Include="$(RepoRoot)/Runtime/Core/Helper/PathHelper.cs" />
     <Compile Include="$(RepoRoot)/Runtime/Core/Serialization/Vector4Surrogate.cs" />
     <Compile Include="$(RepoRoot)/Runtime/Core/Serialization/Matrix4x4Surrogate.cs" />

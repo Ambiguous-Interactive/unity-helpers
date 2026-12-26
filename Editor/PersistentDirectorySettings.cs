@@ -12,6 +12,7 @@ namespace WallstopStudios.UnityHelpers.Editor
     using UnityEngine.Serialization;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Editor.Settings;
     using WallstopStudios.UnityHelpers.Editor.Utils;
     using WallstopStudios.UnityHelpers.Utils;
     using Debug = UnityEngine.Debug;
@@ -225,7 +226,13 @@ namespace WallstopStudios.UnityHelpers.Editor
                     }
 
                     PersistentDirectorySettings target =
-                        AssetDatabase.LoadAssetAtPath<PersistentDirectorySettings>(targetAssetPath);
+                        SettingsAssetPersistence.LoadAsset<PersistentDirectorySettings>(
+                            targetAssetPath
+                        );
+                    if (target == null && !SettingsAssetPersistence.CanCreate(targetAssetPath))
+                    {
+                        return null;
+                    }
 
                     if (target == null && candidatePaths.Count == 0)
                     {
@@ -731,123 +738,22 @@ namespace WallstopStudios.UnityHelpers.Editor
 
         private static bool CleanupEmptyFoldersRecursive(string folderPath)
         {
-            return CleanupEmptyFoldersRecursive(
-                folderPath,
-                new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            );
-        }
-
-        private static bool CleanupEmptyFoldersRecursive(
-            string folderPath,
-            HashSet<string> deletedFolders
-        )
-        {
-            if (string.IsNullOrWhiteSpace(folderPath) || !AssetDatabase.IsValidFolder(folderPath))
+            bool deleted = false;
+            foreach (string subFolder in AssetDatabase.GetSubFolders(folderPath))
             {
-                return false;
+                if (CleanupEmptyFoldersRecursive(subFolder))
+                {
+                    deleted = true;
+                }
             }
 
             // The root contains production data and must survive recursive cleanup.
-            string normalizedPath = SanitizePath(folderPath);
             if (
-                string.Equals(
-                    normalizedPath,
-                    WallstopStudiosRoot,
-                    StringComparison.OrdinalIgnoreCase
-                )
+                !PathsEqual(folderPath, WallstopStudiosRoot)
+                && EmptyAssetFolder.TryDelete(folderPath)
             )
             {
-                bool anyDeleted = false;
-                string[] subFolders = AssetDatabase.GetSubFolders(folderPath);
-                if (subFolders != null)
-                {
-                    foreach (string subFolder in subFolders)
-                    {
-                        if (CleanupEmptyFoldersRecursive(subFolder, deletedFolders))
-                        {
-                            anyDeleted = true;
-                        }
-                    }
-                }
-
-                return anyDeleted;
-            }
-
-            if (string.Equals(normalizedPath, ResourcesRoot, StringComparison.OrdinalIgnoreCase))
-            {
-                return false;
-            }
-
-            bool deleted = false;
-
-            string[] childFolders = AssetDatabase.GetSubFolders(folderPath);
-            if (childFolders != null)
-            {
-                foreach (string subFolder in childFolders)
-                {
-                    if (CleanupEmptyFoldersRecursive(subFolder, deletedFolders))
-                    {
-                        deleted = true;
-                    }
-                }
-            }
-
-            // GetSubFolders can remain stale after deletions; exclude folders deleted in this pass.
-            string[] remainingSubFolders = AssetDatabase.GetSubFolders(folderPath);
-            int actualSubFolderCount = 0;
-            if (remainingSubFolders != null)
-            {
-                foreach (string subFolder in remainingSubFolders)
-                {
-                    if (!deletedFolders.Contains(subFolder))
-                    {
-                        ++actualSubFolderCount;
-                    }
-                }
-            }
-
-            if (!AssetDatabase.IsValidFolder(folderPath))
-            {
-                return deleted;
-            }
-
-            string[] assets = AssetDatabase.FindAssets(string.Empty, new[] { folderPath });
-
-            // FindAssets includes descendants, so check which results are direct children.
-            bool hasDirectAssets = false;
-            if (assets != null)
-            {
-                foreach (string guid in assets)
-                {
-                    string assetPath = AssetDatabase.GUIDToAssetPath(guid);
-                    if (string.IsNullOrWhiteSpace(assetPath))
-                    {
-                        continue;
-                    }
-
-                    string assetDir = Path.GetDirectoryName(assetPath);
-                    if (assetDir != null)
-                    {
-                        assetDir = SanitizePath(assetDir);
-                    }
-
-                    if (string.Equals(assetDir, folderPath, StringComparison.OrdinalIgnoreCase))
-                    {
-                        hasDirectAssets = true;
-                        break;
-                    }
-                }
-            }
-
-            bool hasSubFolders = 0 < actualSubFolderCount;
-
-            if (!hasDirectAssets && !hasSubFolders)
-            {
-                if (AssetDatabase.DeleteAsset(folderPath))
-                {
-                    deletedFolders.Add(folderPath);
-                    deleted = true;
-                }
+                deleted = true;
             }
 
             return deleted;
@@ -909,17 +815,12 @@ namespace WallstopStudios.UnityHelpers.Editor
                         continue;
                     }
 
-                    string[] contents = AssetDatabase.FindAssets(string.Empty, new[] { folder });
-                    if (contents == null || contents.Length == 0)
+                    if (!EmptyAssetFolder.TryDelete(folder))
                     {
-                        if (AssetDatabase.DeleteAsset(folder))
-                        {
-                            string parent = Path.GetDirectoryName(folder);
-                            folder = SanitizePath(parent);
-                            continue;
-                        }
+                        break;
                     }
-                    break;
+
+                    folder = SanitizePath(Path.GetDirectoryName(folder));
                 }
             }
             catch (Exception e)

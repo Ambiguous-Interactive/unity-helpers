@@ -96,13 +96,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
         [Test]
         public void BatchRestoresImporterSettingsCleansTemporaryTexturesAndReportsOnce()
         {
-            string firstPath = Path.Combine(_testRoot, "first.png").SanitizePath();
+            string firstPath = Path.Combine(_testRoot, "first.tga").SanitizePath();
             string secondPath = Path.Combine(_testRoot, "second.png").SanitizePath();
             string firstOutputPath = Path.Combine(_testRoot, "first_blurred_2.png").SanitizePath();
             string secondOutputPath = Path.Combine(_testRoot, "second_blurred_2.png")
                 .SanitizePath();
-            CreatePng(firstPath, Color.red);
-            CreatePng(secondPath, Color.blue);
+            CreateImage(firstPath, Color.red);
+            CreateImage(secondPath, Color.blue);
             TrackAssetPath(firstOutputPath);
             TrackAssetPath(secondOutputPath);
 
@@ -155,10 +155,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
         [Test]
         public void DirectApiWritesAndImportsBlurredAssetWithoutWindow()
         {
-            string sourcePath = Path.Combine(_testRoot, "direct.png").SanitizePath();
+            string sourcePath = Path.Combine(_testRoot, "direct.tga").SanitizePath();
             string expectedOutputPath = Path.Combine(_testRoot, "direct_blurred_2.png")
                 .SanitizePath();
-            CreatePng(sourcePath, Color.magenta);
+            CreateImage(sourcePath, Color.magenta);
             TrackAssetPath(expectedOutputPath);
             ConfigureImporter(
                 sourcePath,
@@ -187,6 +187,47 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
                 TextureImporterCompression.CompressedHQ
             );
             Assert.That(CountTemporaryTextures(), Is.EqualTo(temporaryTextureCount));
+        }
+
+        [TestCase(".png", 32, TestName = "SourceFile.PngOverSizeLimit")]
+        [TestCase(".png", 2048, TestName = "SourceFile.PngScaledToPowerOfTwo")]
+        [TestCase(".jpg", 32, TestName = "SourceFile.JpegOverSizeLimit")]
+        public void SourceFileIsBlurredAtItsOwnSize(string extension, int maxTextureSize)
+        {
+            const int Width = 100;
+            const int Height = 60;
+            string sourcePath = Path.Combine(_testRoot, "large" + extension).SanitizePath();
+            CreateImage(sourcePath, new Color(1f, 0f, 0f, 0.5f), Width, Height);
+            ConfigureImporter(
+                sourcePath,
+                isReadable: false,
+                TextureImporterCompression.CompressedHQ,
+                maxTextureSize
+            );
+            Texture2D source = AssetDatabase.LoadAssetAtPath<Texture2D>(sourcePath);
+            Assert.AreNotEqual(Width, source.width, "The import must change the size.");
+
+            bool success = ImageBlurAPI.TryWriteAsset(
+                source,
+                2,
+                out string outputPath,
+                out string error,
+                importOutput: false
+            );
+
+            Assert.IsTrue(success, error);
+            TrackAssetPath(outputPath);
+            Texture2D blurred = Track(new Texture2D(2, 2));
+            Assert.IsTrue(blurred.LoadImage(File.ReadAllBytes(RelToFull(outputPath))));
+            Assert.AreEqual(Width, blurred.width);
+            Assert.AreEqual(Height, blurred.height);
+            bool keepsAlpha = string.Equals(extension, ".png", StringComparison.Ordinal);
+            Assert.AreEqual(keepsAlpha ? 0.5f : 1f, blurred.GetPixel(50, 30).a, 0.01f);
+            AssertImporterSettings(
+                sourcePath,
+                isReadable: false,
+                TextureImporterCompression.CompressedHQ
+            );
         }
 
         [Test]
@@ -224,7 +265,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
             string sourcePath = Path.Combine(_testRoot, "occupied.png").SanitizePath();
             string occupiedPath = Path.Combine(_testRoot, "occupied_blurred_2.png").SanitizePath();
             string nextPath = Path.Combine(_testRoot, "occupied_blurred_2_1.png").SanitizePath();
-            CreatePng(sourcePath, Color.magenta);
+            CreateImage(sourcePath, Color.magenta);
             byte[] existingBytes = { 1, 2, 3, 4 };
             File.WriteAllBytes(RelToFull(occupiedPath), existingBytes);
             TrackAssetPath(occupiedPath);
@@ -253,8 +294,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
         [Test]
         public void InvalidRadiusRestoresImporterSettingsAndDoesNotLeakTexture()
         {
-            string sourcePath = Path.Combine(_testRoot, "failure.png").SanitizePath();
-            CreatePng(sourcePath, Color.green);
+            string sourcePath = Path.Combine(_testRoot, "failure.tga").SanitizePath();
+            CreateImage(sourcePath, Color.green);
             ConfigureImporter(
                 sourcePath,
                 isReadable: false,
@@ -280,9 +321,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
             Assert.That(CountTemporaryTextures(), Is.EqualTo(temporaryTextureCount));
         }
 
-        private void CreatePng(string relativePath, Color color)
+        private void CreateImage(string relativePath, Color color, int width = 8, int height = 8)
         {
-            Texture2D texture = new(8, 8, TextureFormat.RGBA32, false);
+            Texture2D texture = new(width, height, TextureFormat.RGBA32, false);
             try
             {
                 Color[] pixels = new Color[texture.width * texture.height];
@@ -292,7 +333,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
                 }
                 texture.SetPixels(pixels);
                 texture.Apply();
-                File.WriteAllBytes(RelToFull(relativePath), texture.EncodeToPNG());
+                byte[] encoded = Path.GetExtension(relativePath) switch
+                {
+                    ".tga" => texture.EncodeToTGA(),
+                    ".jpg" => texture.EncodeToJPG(),
+                    _ => texture.EncodeToPNG(),
+                };
+                File.WriteAllBytes(RelToFull(relativePath), encoded);
             }
             finally
             {
@@ -308,15 +355,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
         private void ConfigureImporter(
             string relativePath,
             bool isReadable,
-            TextureImporterCompression compression
+            TextureImporterCompression compression,
+            int maxTextureSize = 2048
         )
         {
             ExecuteWithImmediateImport(() =>
             {
                 TextureImporter importer = AssetImporter.GetAtPath(relativePath) as TextureImporter;
                 Assert.IsTrue(importer != null);
+                importer.textureType = TextureImporterType.Default;
+                importer.npotScale = TextureImporterNPOTScale.ToNearest;
                 importer.isReadable = isReadable;
                 importer.textureCompression = compression;
+                importer.maxTextureSize = maxTextureSize;
+                EditorUtility.SetDirty(importer);
                 importer.SaveAndReimport();
             });
         }

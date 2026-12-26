@@ -18,6 +18,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         internal const string SixteenBitLoss =
             "the file stores 16 bits per channel, and the result has 8";
 
+        internal const string LossyImport =
+            "its imported pixels differ from the file, because the import limits its size, compresses it or replaces its alpha";
+
         private const int PngBitDepthOffset = 24;
         private const int PngSignatureLength = 8;
         private const int PngChunkOverhead = 12;

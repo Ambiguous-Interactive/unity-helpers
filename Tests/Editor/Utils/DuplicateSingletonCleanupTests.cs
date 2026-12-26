@@ -676,6 +676,37 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [UnityTest]
+        public IEnumerator CleanupKeepsFolderWithFilesUnityDoesNotImport()
+        {
+            EnsureFolder(TestRoot);
+            EnsureFolder(NestedFolder);
+
+            string canonicalPath = TestRoot + "/CleanupEnabledSingleton.asset";
+            string duplicatePath = NestedFolder + "/CleanupEnabledSingleton.asset";
+            string keptPath = NestedFolder + "/.gitkeep";
+
+            // Don't use Track() - these become persistent assets managed by CleanupTestAssets()
+            CleanupEnabledSingleton canonical =
+                ScriptableObject.CreateInstance<CleanupEnabledSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            AssetDatabase.CreateAsset(canonical, canonicalPath);
+
+            CleanupEnabledSingleton duplicate =
+                ScriptableObject.CreateInstance<CleanupEnabledSingleton>(); // UNH-SUPPRESS: UNH002 - Asset managed by CleanupTestAssets
+            AssetDatabase.CreateAsset(duplicate, duplicatePath);
+            File.WriteAllText(keptPath, string.Empty);
+
+            AssetDatabaseBatchHelper.SaveAndRefreshIfNotBatching();
+
+            ScriptableObjectSingletonCreatorTestAccess.EnsureSingletonAssets();
+            yield return null;
+            AssetDatabaseBatchHelper.RefreshIfNotBatching();
+
+            Assert.IsFalse(File.Exists(duplicatePath));
+            Assert.IsTrue(File.Exists(keptPath));
+            Assert.IsTrue(AssetDatabase.IsValidFolder(NestedFolder));
+        }
+
+        [UnityTest]
         public IEnumerator CleanupHandlesNoCanonicalAsset()
         {
             EnsureFolder(TestRoot);

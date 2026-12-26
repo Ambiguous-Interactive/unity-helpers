@@ -2046,9 +2046,13 @@ into a player -- gets `WPROTO041` as an **error**, and `WProtoSubtypeTagBuildGat
 
 **Commit the manifest.** It is the wire contract, exactly as a `[WProtoMember]` number is, and it has
 to survive a clean checkout and a different machine. If staging fails, the previous manifest stays
-intact. Unsupported `File.Replace` also refuses replacement and preserves the previous manifest. Three rules
-make add / remove / re-add safe, and
-the tool enforces all three:
+intact. Unsupported `File.Replace` also refuses replacement and preserves the previous manifest. The tool
+does not rewrite a manifest with entries that the compiled assembly lacks, for example right after a pull,
+or with text that is not an entry, for example a merge conflict marker. It logs an error instead: repair the
+file if needed, let Unity compile it, then assign again. A merge can also leave two entries with one number,
+or two numbers for one subtype, and then the assembly does not compile (`WPROTO042`). Remove the entry
+whose number is in no shipped build or save, let Unity compile, then assign again to give its subtype a new
+number. Three rules make add / remove / re-add safe, and the tool enforces all three:
 
 - **A number is never reassigned.** An entry already in the file keeps its number even when a smaller
   one is free.

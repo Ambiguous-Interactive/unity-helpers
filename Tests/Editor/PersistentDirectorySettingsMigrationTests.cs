@@ -8,6 +8,7 @@ namespace WallstopStudios.UnityHelpers.Tests
     using System.Collections;
     using System.Collections.Generic;
     using System.IO;
+    using System.Linq;
     using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
@@ -16,6 +17,7 @@ namespace WallstopStudios.UnityHelpers.Tests
     using WallstopStudios.UnityHelpers.Editor.AssetProcessors;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor;
+    using WallstopStudios.UnityHelpers.Editor.Settings;
     using WallstopStudios.UnityHelpers.Editor.Utils;
     using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Core;
@@ -571,6 +573,66 @@ namespace WallstopStudios.UnityHelpers.Tests
             );
             Assert.IsTrue(asset != null, "Asset should exist at target path after migration");
             _createdAssets.Add(PersistentDirectorySettings.TargetAssetPath);
+        }
+
+        [Test]
+        public void MigrationKeepsTargetFileThatDoesNotLoad()
+        {
+            const string contents = "<<<<<<< HEAD";
+            string path = PersistentDirectorySettings.TargetAssetPath;
+            EnsureFolderExists(PersistentDirectorySettings.TargetFolder);
+            Assert.IsTrue(SettingsAssetPersistence.CanCreate(path));
+            File.WriteAllText(path, contents);
+            // Unity reports the file it cannot parse as well.
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                using (EditorLogScope logs = new())
+                {
+                    Assert.IsTrue(PersistentDirectorySettings.RunMigration() == null);
+                    Assert.IsTrue(PersistentDirectorySettings.RunMigration() == null);
+                    Assert.AreEqual(
+                        1,
+                        logs.Errors.Count(record =>
+                            record.Condition.Contains($"Could not write {path}")
+                        )
+                    );
+                }
+
+                Assert.AreEqual(contents, File.ReadAllText(path));
+            }
+            finally
+            {
+                _ = AssetDatabase.DeleteAsset(path);
+                File.Delete(path);
+                LogAssert.ignoreFailingMessages = false;
+            }
+        }
+
+        [Test]
+        public void MigrationLoadsATargetFileThatUnityHasNotImportedYet()
+        {
+            string path = PersistentDirectorySettings.TargetAssetPath;
+            EnsureFolderExists(PersistentDirectorySettings.TargetFolder);
+            PersistentDirectorySettings pulled = Track(
+                ScriptableObject.CreateInstance<PersistentDirectorySettings>()
+            );
+            pulled.RecordPath("TestTool", "Context", SharedDirectory);
+            AssetDatabase.CreateAsset(pulled, path);
+            Assert.IsTrue(ScopedAssetSave.TrySave(pulled, out string error), error);
+            string contents = File.ReadAllText(path);
+            string meta = File.ReadAllText(path + ".meta");
+            Assert.IsTrue(AssetDatabase.DeleteAsset(path));
+            File.WriteAllText(path + ".meta", meta);
+            File.WriteAllText(path, contents);
+
+            PersistentDirectorySettings target = PersistentDirectorySettings.RunMigration();
+
+            Assert.IsTrue(target != null);
+            Assert.AreEqual(path, AssetDatabase.GetAssetPath(target));
+            Assert.AreEqual(1, target.GetPaths("TestTool", "Context").Length);
+            Assert.AreEqual(contents, File.ReadAllText(path));
+            LogAssert.NoUnexpectedReceived();
         }
 
         [UnityTest]
@@ -1451,6 +1513,56 @@ namespace WallstopStudios.UnityHelpers.Tests
                 AssetDatabase.IsValidFolder("Assets/Resources/Wallstop Studios/Old"),
                 "Parent empty folders should also be deleted"
             );
+        }
+
+        [TestCase(".gitkeep")]
+        [TestCase(".private/Plan.txt")]
+        [TestCase("Source~/Plan.txt")]
+        public void CleanupKeepsFolderWithFilesUnityDoesNotImport(string file)
+        {
+            const string folder = WallstopRoot + "/TestCleanup/Kept";
+            string path = folder + "/" + file;
+            EnsureFolderExists(folder);
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, "keep");
+
+            PersistentDirectorySettings.CleanupLegacyEmptyFolders();
+
+            Assert.IsTrue(File.Exists(path));
+            Assert.IsTrue(AssetDatabase.IsValidFolder(folder));
+        }
+
+        [TestCase(".DS_Store")]
+        [TestCase("Thumbs.db")]
+        [TestCase("Gone.asset.meta")]
+        public void CleanupRemovesFolderWithOnlyLeftoverFiles(string file)
+        {
+            const string folder = WallstopRoot + "/TestCleanup/Leftover";
+            EnsureFolderExists(folder);
+            File.WriteAllText(folder + "/" + file, string.Empty);
+
+            PersistentDirectorySettings.CleanupLegacyEmptyFolders();
+
+            Assert.IsFalse(AssetDatabase.IsValidFolder(folder));
+            Assert.IsFalse(Directory.Exists(folder));
+        }
+
+        [Test]
+        public void MigrationKeepsLegacyFolderWithFilesUnityDoesNotImport()
+        {
+            string keptPath = PersistentDirectorySettings.LegacyFolder + "/.gitkeep";
+            EnsureFolderExists(PersistentDirectorySettings.LegacyFolder);
+            PersistentDirectorySettings legacy = Track(
+                ScriptableObject.CreateInstance<PersistentDirectorySettings>()
+            );
+            AssetDatabase.CreateAsset(legacy, PersistentDirectorySettings.LegacyAssetPath);
+            File.WriteAllText(keptPath, string.Empty);
+
+            _ = PersistentDirectorySettings.RunMigration();
+
+            Assert.IsFalse(File.Exists(PersistentDirectorySettings.LegacyAssetPath));
+            Assert.IsTrue(File.Exists(PersistentDirectorySettings.TargetAssetPath));
+            Assert.IsTrue(File.Exists(keptPath));
         }
 
         [UnityTest]

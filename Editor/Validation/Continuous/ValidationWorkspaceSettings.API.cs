@@ -418,13 +418,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
 
         private bool TryPersist(out string error)
         {
-            if (
-                SettingsAssetPersistence.TryPersist(
-                    this,
-                    "ProjectSettings/UnityHelpersValidation.asset",
-                    out Exception failure
-                )
-            )
+            if (SettingsAssetPersistence.TryPersist(this, SettingsPath, out Exception failure))
             {
                 error = null;
                 return true;

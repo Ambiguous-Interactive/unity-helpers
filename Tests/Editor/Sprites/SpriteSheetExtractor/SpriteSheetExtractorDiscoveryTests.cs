@@ -2119,6 +2119,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
             importer.textureType = TextureImporterType.Sprite;
             importer.spriteImportMode = SpriteImportMode.Single;
+            TextureImporterSettings settings = new();
+            importer.ReadTextureSettings(settings);
+            settings.spriteAlignment = (int)SpriteAlignment.BottomCenter;
+            settings.spritePivot = new Vector2(0.5f, 0.5f);
+            importer.SetTextureSettings(settings);
+            EditorUtility.SetDirty(importer);
             importer.SaveAndReimport();
 
             SpriteSheetExtractor extractor = CreateExtractor();
@@ -2139,6 +2145,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
                 entry._importMode,
                 Is.EqualTo(SpriteImportMode.Single),
                 "Single mode sprite should have Single import mode"
+            );
+            Assert.That(entry._sprites, Has.Count.EqualTo(1));
+            Assert.That(
+                entry._sprites[0]._pivot,
+                Is.EqualTo(new Vector2(0.5f, 0f)),
+                "A pivot preset should be used instead of the stored custom pivot"
             );
         }
 

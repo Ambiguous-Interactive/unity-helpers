@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
     using UnityEditor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Editor.Sprites;
     using WallstopStudios.UnityHelpers.Editor.Utils;
 
     /// <summary>
@@ -17,7 +18,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
     public static class ImageBlurAPI
     {
         /// <summary>
-        /// Writes a blurred image beside a project texture. Temporary importer settings are
+        /// Writes a blurred image beside a project texture. PNG and JPEG files are read directly at
+        /// full size. Other textures are read through their importer, whose temporary settings are
         /// restored after processing; restoration failures are reported. An output path can be
         /// returned with an error if the file was written but a later operation failed. Existing
         /// output files are preserved and a free numbered name is chosen.
@@ -60,6 +62,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             }
 
             TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
+            bool readSourceFile =
+                importer != null
+                && SourceImageFile.CanDecode(assetPath)
+                && SourceImageFile.ImportsSourceAlpha(importer);
+            byte[] sourceBytes = null;
+            string qualityLoss = null;
+            Texture2D decoded = null;
             bool importerSettingsChanged = false;
             bool originalReadable = false;
             TextureImporterCompression originalCompression = default;
@@ -67,7 +76,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             bool wroteOutput = false;
             try
             {
-                if (importer != null)
+                if (importer != null && !readSourceFile)
                 {
                     originalReadable = importer.isReadable;
                     originalCompression = importer.textureCompression;
@@ -83,16 +92,54 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     }
                 }
 
-                Texture2D current = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
-                if (current == null || !current.isReadable)
+                Texture2D current = null;
+                if (readSourceFile)
                 {
-                    failure = $"Texture is null or could not be made readable: {assetPath}.";
+                    if (
+                        SourceImageFile.TryDecode(
+                            assetPath,
+                            out Texture2D image,
+                            out byte[] encoded,
+                            out string decodeError
+                        )
+                    )
+                    {
+                        decoded = image;
+                        current = image;
+                        sourceBytes = encoded;
+                        if (SourceImageFile.HasSixteenBitChannels(encoded))
+                        {
+                            qualityLoss =
+                                $"with less color depth: {SourceImageFile.SixteenBitLoss}";
+                        }
+                    }
+                    else
+                    {
+                        failure = decodeError;
+                    }
                 }
-                else if (!TryBlur(current, radius, out blurred, out failure))
+                else
+                {
+                    current = AssetDatabase.LoadAssetAtPath<Texture2D>(assetPath);
+                    if (current == null || !current.isReadable)
+                    {
+                        current = null;
+                        failure = $"Texture is null or could not be made readable: {assetPath}.";
+                    }
+                    else if (
+                        importer != null
+                        && !SourceImageFile.IsImportedWithoutLoss(importer, current)
+                    )
+                    {
+                        qualityLoss = $"at import quality: {SourceImageFile.LossyImport}";
+                    }
+                }
+
+                if (current != null && !TryBlur(current, radius, out blurred, out failure))
                 {
                     failure = $"Failed to create blurred texture for: {source.name}. {failure}";
                 }
-                else
+                else if (blurred != null)
                 {
                     string directory = Path.GetDirectoryName(assetPath);
                     if (string.IsNullOrWhiteSpace(directory))
@@ -121,10 +168,10 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                         );
                         byte[] bytes = encodeJpeg
                             ? blurred.EncodeToJPG(100)
-                            : blurred.EncodeToPNG();
+                            : SourceImageFile.WithSourceGamma(blurred.EncodeToPNG(), sourceBytes);
                         if (bytes == null)
                         {
-                            failure = $"Failed to encode texture: {current.name}.";
+                            failure = $"Failed to encode texture: {source.name}.";
                         }
                         else
                         {
@@ -216,20 +263,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
             }
             finally
             {
-                if (blurred != null)
-                {
-                    try
-                    {
-                        UnityEngine.Object.DestroyImmediate(blurred);
-                    }
-                    catch (Exception exception)
-                    {
-                        failure = AppendError(
-                            failure,
-                            $"Could not release temporary blur texture: {exception.Message}"
-                        );
-                    }
-                }
+                failure = ReleaseTexture(blurred, failure);
+                failure = ReleaseTexture(decoded, failure);
 
                 if (importerSettingsChanged)
                 {
@@ -259,6 +294,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                         );
                     }
                 }
+            }
+
+            if (wroteOutput && qualityLoss != null)
+            {
+                Debug.LogWarning($"'{assetPath}' was blurred {qualityLoss}.");
             }
 
             if (wroteOutput && importOutput)
@@ -349,6 +389,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 destinationPath,
                 out cleanupWarning
             );
+        }
+
+        private static string ReleaseTexture(Texture2D texture, string failure)
+        {
+            if (texture == null)
+            {
+                return failure;
+            }
+
+            try
+            {
+                UnityEngine.Object.DestroyImmediate(texture);
+                return failure;
+            }
+            catch (Exception exception)
+            {
+                return AppendError(
+                    failure,
+                    $"Could not release temporary blur texture: {exception.Message}"
+                );
+            }
         }
 
         private static string AppendError(string existing, string additional)

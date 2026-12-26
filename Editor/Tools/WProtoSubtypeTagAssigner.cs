@@ -187,11 +187,16 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     continue;
                 }
 
+                List<WProtoSubtypeTagPlan.Entry> assigned =
+                    WProtoSubtypeTagManifestFile.ReadAssigned(assembly);
+                List<WProtoSubtypeTagPlan.Entry> retired = WProtoSubtypeTagManifestFile.ReadRetired(
+                    assembly
+                );
                 WProtoSubtypeTagPlan plan = WProtoSubtypeTagPlan.Create(
                     inventory.Declarations,
                     inventory.Reserved,
-                    WProtoSubtypeTagManifestFile.ReadAssigned(assembly),
-                    WProtoSubtypeTagManifestFile.ReadRetired(assembly),
+                    assigned,
+                    retired,
                     discovery
                 );
 
@@ -216,8 +221,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
 
                 string path = directory + "/" + ManifestFileName;
                 string rendered = plan.Render(name);
-                string existing = ReadIfPresent(path);
-                if (!WProtoSubtypeTagManifestFile.NeedsWrite(existing, rendered, plan.IsEmpty))
+                string existing = ReadIfPresent(path, out string unreadable);
+                if (
+                    unreadable == null
+                    && !WProtoSubtypeTagManifestFile.NeedsWrite(existing, rendered, plan.IsEmpty)
+                )
                 {
                     report.Unchanged.Add(name);
                     continue;
@@ -229,7 +237,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                     continue;
                 }
 
-                string failure = Write(path, rendered);
+                string failure = unreadable
+                    ?? WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                        path,
+                        existing,
+                        assigned,
+                        retired
+                    )
+                    ?? Write(path, rendered);
                 if (failure == null)
                 {
                     report.Written.Add(path);
@@ -326,28 +341,29 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 );
         }
 
-        internal static string ReadIfPresent(string path)
+        /// <summary>Reads a manifest.</summary>
+        /// <param name="path">Where it is.</param>
+        /// <param name="failure">Why a file that is there could not be read, or <c>null</c>.</param>
+        /// <returns>The text, or <c>null</c> when it is absent or could not be read.</returns>
+        internal static string ReadIfPresent(string path, out string failure)
         {
             try
             {
-                return File.ReadAllText(path);
+                string text = File.ReadAllText(path);
+                failure = null;
+                return text;
             }
-            catch (FileNotFoundException)
+            catch (Exception error)
+                when (error is FileNotFoundException or DirectoryNotFoundException)
             {
+                failure = null;
                 return null;
             }
-            catch (DirectoryNotFoundException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
+                failure =
+                    "Could not read '" + path + "', so it was not rewritten: " + error.Message;
                 return null;
-            }
-            catch (IOException)
-            {
-                // If the existing file cannot be read, rewrite it and let any write failure surface.
-                return string.Empty;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return string.Empty;
             }
         }
 

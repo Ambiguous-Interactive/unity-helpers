@@ -214,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 catch (Exception exception)
                     when (exception is IOException or UnauthorizedAccessException)
                 {
-                    // A file that cannot be read has no known source, so callers leave it alone.
+                    // A file that cannot be read has no known source, like a file without a stamp.
                 }
             }
 
