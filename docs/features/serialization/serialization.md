@@ -2151,13 +2151,13 @@ to survive a clean checkout and a different machine. If staging fails, the previ
 intact. Unsupported `File.Replace` also refuses replacement and preserves the previous manifest. The tool
 does not rewrite a manifest with entries that the compiled assembly lacks, for example right after a pull,
 or with text that is not an entry, for example a merge conflict marker. It logs an error instead: repair the
-file if needed, let Unity compile it, then assign again. A merge can also leave two entries with one number,
-or two numbers for one subtype, and then the assembly does not compile (`WPROTO042`). Remove only a mapping
-of base type, subtype and tag that has never shipped in a build or save. If both mappings shipped, stop
-and reconcile the affected saves before editing the manifest. If the unshipped subtype explicitly
-declares the conflicting tag, change it to an unused number in `[WProtoSubtype(typeof(Base), tag)]`
-before recompiling. Player-only subtypes always need an explicit tag. For editor-visible subtypes,
-let Unity compile and assign again. Three rules make add / remove / re-add safe, and the tool enforces all three:
+file if needed, let Unity compile it, then assign again. A merge can also leave two entries with one
+number or two numbers for one subtype. For `WPROTO042`, follow the
+[merge recovery steps](#recover-conflicting-subtype-tags) before compiling. In particular, restore
+any explicit tag to the value shipped for that base and subtype. Only a subtype with no shipped
+assignment for that base can receive a new tag.
+
+The tool enforces these rules when adding, removing and re-adding types.
 
 - **A number is never reassigned.** An entry already in the file keeps its number even when a smaller
   one is free.
@@ -2185,15 +2185,24 @@ rather than as silent data loss.
 The numbers handed out are the smallest free ones, so a tag stays inside protobuf's one- or two-byte
 range.
 
-**After a merge, two entries can hold the same number.** The build then stops with `WPROTO042`, and
-the tool cannot help yet, because it reads the entries from the last assembly that compiled. Keep the shipped
-mapping of base type, subtype and tag. Remove only a conflicting mapping that has never shipped. If both
-shipped, stop and reconcile the affected saves first. Before recompiling, change any conflicting
-explicit tag on the unshipped subtype to an unused number, including on editor-visible types.
-For editor-visible types, let Unity compile, then run
-**Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**. For a player-only
-declaration such as one inside `#if !UNITY_EDITOR`, supply an unused number in
-`[WProtoSubtype(typeof(Base), tag)]`. Never change a number that has already shipped.
+<a id="recover-conflicting-subtype-tags"></a>
+
+**Recover conflicting subtype tags.** The assignment tool reads the last compiled assembly.
+Resolve conflicting declarations and manifest entries before asking Unity to compile again.
+
+1. Compare the base type, subtype and tag in each mapping with released builds and saved data.
+   If conflicting mappings both shipped, stop and reconcile those saves before editing the contract.
+   If you cannot establish which mappings shipped, recover the release manifests first.
+2. Keep every shipped mapping and retirement. Remove only conflicting assignments that never
+   shipped. If a subtype shipped with a tag for this base, restore that tag in any explicit
+   `[WProtoSubtype]` or `[WProtoInclude]` declaration. For example, if `Base/A/5` shipped and
+   `Base/A/7` did not, keep the entry for 5 and change A's explicit 7 back to 5.
+3. For a subtype with no shipped assignment for that base, choose an unused, unreserved tag for
+   any conflicting explicit declaration. Check active and retired assignments first. For example,
+   if `Base/A/5` shipped and a new B also declares 5, change B's tag and leave A's 5 intact.
+   Player-only declarations need an explicit tag even if the editor never sees the type.
+4. Let Unity compile, then run **Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**
+   for editor-visible types. Check the resulting manifest against the shipped mappings and commit it.
 
 Manifest ownership lookup refuses null, empty, and whitespace-only directory inputs. It preserves
 literal spaces in nonblank folder names and ignores blank assembly-definition paths.

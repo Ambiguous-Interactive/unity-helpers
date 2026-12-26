@@ -384,20 +384,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
                     return "one";
                 },
             };
+            int removedCalls = 0;
+            WJsonContractProbe removed = new()
+            {
+                Getter = () =>
+                {
+                    ++removedCalls;
+                    return "two";
+                },
+            };
             WJsonContractCollections save = new() { Items = items };
             items.Add(item);
+            items.Add(removed);
             string expected = JsonSerializer.Serialize(save, new JsonSerializerOptions(options));
             Assert.AreEqual(1, calls);
+            Assert.AreEqual(0, removedCalls);
+            Assert.IsEmpty(items);
             Assert.IsTrue(Serializer.IsJsonGenerated<WJsonContractCollections>(options));
             for (int attempt = 0; attempt < 4; ++attempt)
             {
                 items.Add(item);
+                items.Add(removed);
                 calls = 0;
                 string actual = bytes
                     ? Text(Serializer.JsonSerialize(save, options))
                     : Serializer.JsonStringify(save, options);
                 Assert.AreEqual(expected, actual);
                 Assert.AreEqual(1, calls);
+                Assert.AreEqual(0, removedCalls);
                 Assert.IsEmpty(items);
             }
         }
