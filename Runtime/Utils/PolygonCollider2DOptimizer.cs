@@ -147,30 +147,36 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return;
             }
 
-            bool changed = false;
+#if UNITY_EDITOR
+            List<PolygonColliderPath> previousOriginalPaths = _originalPaths;
+            List<PolygonColliderPath> previousAppliedPaths = _appliedPaths;
+#endif
             List<PolygonColliderPath> originalPaths = FindOriginalPaths() ?? ReadEditedPaths();
             if (!ReferenceEquals(originalPaths, _originalPaths))
             {
-#if UNITY_EDITOR
-                if (_earlierResults.Count == EarlierResultLimit)
-                {
-                    _earlierResults.RemoveAt(0);
-                }
-                _earlierResults.Add((_originalPaths, _appliedPaths));
-#endif
                 _originalPaths = Copy(originalPaths);
-                changed = true;
             }
 
             ApplyOriginalPaths();
             if (!ColliderHasPaths(_appliedPaths))
             {
                 _appliedPaths = ReadColliderPaths();
-                changed = true;
             }
 
 #if UNITY_EDITOR
             _undoCountAtLastRun = UndoCount;
+            bool originalsChanged = !ReferenceEquals(previousOriginalPaths, _originalPaths);
+            if (originalsChanged)
+            {
+                if (_earlierResults.Count == EarlierResultLimit)
+                {
+                    _earlierResults.RemoveAt(0);
+                }
+                _earlierResults.Add((previousOriginalPaths, previousAppliedPaths));
+            }
+
+            bool changed =
+                originalsChanged || !ReferenceEquals(previousAppliedPaths, _appliedPaths);
             if (changed || _latestOriginalPaths == null)
             {
                 _latestOriginalPaths = Copy(_originalPaths);

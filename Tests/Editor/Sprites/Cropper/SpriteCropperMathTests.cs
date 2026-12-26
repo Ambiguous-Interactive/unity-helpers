@@ -134,20 +134,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         {
             Vector2[] path = { new(-4f, 0f), new(0f, 4f), new(4f, 0f), new(0f, -4f) };
 
-            CollectionAssert.AreEqual(
-                new Vector2[]
-                {
-                    new(-3f, 1f),
-                    new(-1f, 3f),
-                    new(1f, 3f),
-                    new(3f, 1f),
-                    new(3f, -1f),
-                    new(1f, -3f),
-                    new(-1f, -3f),
-                    new(-3f, -1f),
-                },
-                SingleSpriteShapes.CutAtEdge(path, new Vector2(3f, 3f))
-            );
+            Vector2[] expected =
+            {
+                new(-3f, 1f),
+                new(-1f, 3f),
+                new(1f, 3f),
+                new(3f, 1f),
+                new(3f, -1f),
+                new(1f, -3f),
+                new(-1f, -3f),
+                new(-3f, -1f),
+            };
+            Vector2[] actual = SingleSpriteShapes.CutAtEdge(path, new Vector2(3f, 3f));
+
+            Assert.AreEqual(expected.Length, actual.Length);
+            for (int i = 0; i < expected.Length; ++i)
+            {
+                // Runtimes round the crossing point differently.
+                Assert.That(Vector2.Distance(expected[i], actual[i]), Is.LessThan(0.0001f));
+            }
         }
 
         [Test]

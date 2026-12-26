@@ -638,7 +638,8 @@ textures resized.
   another source with the same file name is kept and reported as an error. A file without that text, such as
   a result from version 3.8.0 or earlier, is replaced, with a warning that names it.
 - A sheet with sprite slices (**Sprite Mode** `Multiple`) is not overwritten with another size, because its
-  slices would then cut out the wrong pixels. Set an **Output Folder** and slice the result.
+  slices would then cut out the wrong pixels. Set an **Output Folder** and slice the result. One slice that
+  covers the whole image is resized with the image. Newer Unity versions make such a slice for each new sprite.
 - PNG writes are staged before replacement. A failed write reports an error rather than leaving
   a partly written PNG.
 - A failed PNG encode reports an error and leaves the original image unchanged.

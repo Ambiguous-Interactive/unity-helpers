@@ -659,6 +659,55 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
 
         [TestCase(true)]
         [TestCase(false)]
+        public void SpriteOfTheWholeImageIsResizedWithTheImage(bool sliced)
+        {
+            string path = Path.Combine(Root, $"whole{sliced}.png").SanitizePath();
+            Color32[] source = CreatePatternPng(path, 4, 6, 255);
+            if (sliced)
+            {
+                ImportWithSlices(
+                    path,
+                    new SpriteMetaData { name = "Whole", rect = new Rect(0, 0, 4, 6) }
+                );
+            }
+
+            Assert.IsTrue(DoubleSize(AssetDatabase.LoadAssetAtPath<Texture2D>(path), null, false));
+
+            AssertDoubled(path, source, 4, 6);
+            List<string> sprites = DescribeSlices(path);
+            string wholeImage = new Rect(0, 0, 8, 12).ToString();
+            foreach (string sprite in sprites)
+            {
+                StringAssert.EndsWith(wholeImage, sprite);
+            }
+            if (sliced)
+            {
+                // Editors differ in whether they make a sprite for a file that nobody sliced.
+                CollectionAssert.AreEqual(new[] { $"Whole {wholeImage}" }, sprites);
+            }
+        }
+
+        [Test]
+        public void OneSliceOfAPartOfTheImageIsKept()
+        {
+            string path = Path.Combine(Root, "part.png").SanitizePath();
+            _ = CreatePatternPng(path, 4, 4, 255);
+            ImportWithSlices(
+                path,
+                new SpriteMetaData { name = "Part", rect = new Rect(0, 0, 4, 3) }
+            );
+            byte[] sliced = File.ReadAllBytes(RelToFull(path));
+
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex($"{Regex.Escape(path)}.*was not overwritten.*slices")
+            );
+            Assert.IsFalse(DoubleSize(AssetDatabase.LoadAssetAtPath<Texture2D>(path), null, false));
+            CollectionAssert.AreEqual(sliced, File.ReadAllBytes(RelToFull(path)));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
         public void SlicedFileIsNotOverwrittenWithAnotherSize(bool inPlace)
         {
             string path = Path.Combine(Root, $"sheet{inPlace}.png").SanitizePath();
