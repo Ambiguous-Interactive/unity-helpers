@@ -604,8 +604,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
                             sameDictionary,
                             ReferenceEquals(dictionaries[worker], dictionaries[other])
                         );
-                        firstSet &= !sameSet;
-                        firstDictionary &= !sameDictionary;
+                        firstSet = firstSet && !sameSet;
+                        firstDictionary = firstDictionary && !sameDictionary;
                     }
                     if (firstSet)
                     {
