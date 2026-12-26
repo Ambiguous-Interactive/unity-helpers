@@ -1594,6 +1594,61 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskFailsOnlyTheSecondOfTwoAwaits()
+        {
+            ValueTask task = WaitCoroutine(null, null).AsValueTask();
+            Task first = Await(task);
+            Task second = Await(task);
+            yield return WaitForTask(first);
+            yield return WaitForTask(second);
+
+            Assert.IsTrue(first.IsCompletedSuccessfully);
+            Assert.IsTrue(second.Exception?.InnerException is InvalidOperationException);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskLeavesTheMainThreadForAWorker()
+        {
+            int mainThread = Environment.CurrentManagedThreadId;
+            int resumedOn = mainThread;
+            ValueTask task = WaitCoroutine(new WaitForSeconds(0.1f), null).AsValueTask();
+            Task worker = Task.Run(async () =>
+            {
+                await task.ConfigureAwait(false);
+                resumedOn = Environment.CurrentManagedThreadId;
+            });
+            yield return WaitForTask(worker);
+
+            worker.GetAwaiter().GetResult();
+            Assert.AreNotEqual(mainThread, resumedOn);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskOutlivesItsRunnerWhileItWaitsForAFrame()
+        {
+            bool hasEnded = false;
+            bool isInFrameWait = false;
+            IEnumerator Steps()
+            {
+                yield return new WaitForSeconds(0.01f);
+                isInFrameWait = true;
+                yield return null;
+                hasEnded = true;
+            }
+
+            Task task = Steps().AsTask();
+            for (int frame = 0; frame < 1000 && !isInFrameWait; ++frame)
+            {
+                yield return null;
+            }
+
+            CoroutineTaskRunner.ClearInstance();
+            yield return WaitForTask(task);
+            task.GetAwaiter().GetResult();
+            Assert.IsTrue(hasEnded);
+        }
+
+        [UnityTest]
         public IEnumerator IEnumeratorAsValueTaskRefusesAnEarlyOrSecondRead()
         {
             ValueTask task = WaitCoroutine(null, null).AsValueTask();

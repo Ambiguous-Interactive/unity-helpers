@@ -24,6 +24,9 @@ namespace WallstopStudios.UnityHelpers.Utils
     */
     internal sealed class CoroutineTaskSource : IValueTaskSource, IEnumerator
     {
+        private const string AwaitedBefore =
+            "This ValueTask was awaited before. Use AsTask on the coroutine to await it more than once.";
+
         private const int MaxFreeSources = 64;
 
         internal static bool CanRun => CanWait && SynchronizationContext.Current != null;
@@ -119,22 +122,31 @@ namespace WallstopStudios.UnityHelpers.Utils
             ValueTaskSourceOnCompletedFlags flags
         )
         {
-            // The run ends on its own context, so a caller on that context needs no scheduling.
+            // The run ends on the main thread, so a caller there that uses the same context needs no scheduling.
             bool isDirect =
-                flags == ValueTaskSourceOnCompletedFlags.None
-                || (
-                    flags == ValueTaskSourceOnCompletedFlags.UseSchedulingContext
-                    && _context == SynchronizationContext.Current
+                UnityMainThreadGuard.IsMainThread
+                && (
+                    flags == ValueTaskSourceOnCompletedFlags.None
+                    || (
+                        flags == ValueTaskSourceOnCompletedFlags.UseSchedulingContext
+                        && _context == SynchronizationContext.Current
+                    )
                 );
             Task end;
             lock (_coroutines)
             {
                 CheckVersion(token);
+                bool isAwaited = _continuation != null || _end != null;
+                if (isAwaited && flags == ValueTaskSourceOnCompletedFlags.None)
+                {
+                    throw new InvalidOperationException(AwaitedBefore);
+                }
+
                 if (_hasEnded)
                 {
                     end = Task.CompletedTask;
                 }
-                else if (isDirect)
+                else if (isDirect && !isAwaited)
                 {
                     _continuation = continuation;
                     _continuationState = state;
@@ -142,7 +154,8 @@ namespace WallstopStudios.UnityHelpers.Utils
                 }
                 else
                 {
-                    _end = new TaskCompletionSource<bool>();
+                    // A second await is a mistake that fails when it reads the result. The first one still ends.
+                    _end ??= new TaskCompletionSource<bool>();
                     end = _end.Task;
                 }
             }
@@ -200,10 +213,19 @@ namespace WallstopStudios.UnityHelpers.Utils
         internal void StopRunByUnity()
         {
             _isRunByUnity = false;
-            if (!_isStepping)
+            if (_isStepping)
             {
-                End(new TaskCanceledException());
+                return;
             }
+
+            if (_yielded == null)
+            {
+                // The next frame comes without Unity's coroutine too.
+                _context.Post(PostedStep, this);
+                return;
+            }
+
+            End(new TaskCanceledException());
         }
 
         /* Returns whether Unity's coroutine, if that made this step, has to go on. */
@@ -339,9 +361,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             if (token != _version)
             {
-                throw new InvalidOperationException(
-                    "This ValueTask was awaited before. Use AsTask to await a coroutine more than once."
-                );
+                throw new InvalidOperationException(AwaitedBefore);
             }
         }
     }
