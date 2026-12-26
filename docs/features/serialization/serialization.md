@@ -2193,15 +2193,19 @@ Resolve conflicting declarations and manifest entries before asking Unity to com
 1. Compare the base type, subtype and tag in each mapping with released builds and saved data.
    If conflicting mappings both shipped, stop and reconcile those saves before editing the contract.
    If you cannot establish which mappings shipped, recover the release manifests first.
-2. Keep every shipped mapping and retirement. Remove only conflicting assignments that never
-   shipped. If a subtype shipped with a tag for this base, restore that tag in any explicit
-   `[WProtoSubtype]` or `[WProtoInclude]` declaration. For example, if `Base/A/5` shipped and
-   `Base/A/7` did not, keep the entry for 5 and change A's explicit 7 back to 5.
-3. For a subtype with no shipped assignment for that base, choose an unused, unreserved tag for
+2. Preserve every shipped assignment and retirement. Remove a conflicting active entry only
+   after confirming that its mapping never shipped. Remove a retirement only if it blocks a
+   shipped mapping and you have confirmed that the retired subtype never shipped with that
+   number on this base. For example, if `Base/A/5` shipped and a branch retired `Base/B/5`
+   before any release used it for B, keep A's 5 and remove the retirement for B's 5.
+3. Restore each shipped subtype's tag in any explicit `[WProtoSubtype]` or `[WProtoInclude]`
+   declaration for that base. If `Base/A/5` shipped and `Base/A/7` did not, change A's explicit
+   7 back to 5.
+4. For a subtype with no shipped assignment for that base, choose an unused, unreserved tag for
    any conflicting explicit declaration. Check active and retired assignments first. For example,
    if `Base/A/5` shipped and a new B also declares 5, change B's tag and leave A's 5 intact.
    Player-only declarations need an explicit tag even if the editor never sees the type.
-4. Let Unity compile, then run **Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**
+5. Let Unity compile, then run **Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags**
    for editor-visible types. Check the resulting manifest against the shipped mappings and commit it.
 
 Manifest ownership lookup refuses null, empty, and whitespace-only directory inputs. It preserves
