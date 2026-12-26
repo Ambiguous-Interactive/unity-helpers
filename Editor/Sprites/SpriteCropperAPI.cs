@@ -901,15 +901,20 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     string secondaryTextures = DescribeSecondaryTextures(
                         AssetImporter.GetAtPath(sourcePath) as TextureImporter
                     );
+                    string croppedTextures = DescribeSecondaryTextures(
+                        AssetImporter.GetAtPath(croppedPath) as TextureImporter
+                    );
                     if (
                         secondaryTextures != null
-                        && DescribeSecondaryTextures(
-                            AssetImporter.GetAtPath(croppedPath) as TextureImporter
-                        ) == null
+                        && !string.Equals(
+                            secondaryTextures,
+                            croppedTextures,
+                            StringComparison.Ordinal
+                        )
                     )
                     {
                         conflicts.Add(
-                            $"References to '{sourcePath}' were left alone: '{croppedPath}' does not have its secondary textures ({secondaryTextures})."
+                            $"References to '{sourcePath}' were left alone: '{croppedPath}' does not have the same secondary textures ({secondaryTextures})."
                         );
                         continue;
                     }

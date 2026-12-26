@@ -581,7 +581,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             TrackAssetPath(result.OutputPath);
             StringAssert.Contains("_NormalMap", result.Warning);
             CollectionAssert.IsEmpty(
-                ReadMappedPaths(new[] { root }, null, "does not have its secondary textures")
+                ReadMappedPaths(new[] { root }, null, "does not have the same secondary textures")
+            );
+
+            AssignSecondaryTextures(
+                result.OutputPath,
+                new SecondarySpriteTexture[]
+                {
+                    new() { name = "_MaskTex", texture = normals[0].texture },
+                }
+            );
+            CollectionAssert.IsEmpty(
+                ReadMappedPaths(new[] { root }, null, "does not have the same secondary textures")
             );
 
             AssignSecondaryTextures(result.OutputPath, normals);

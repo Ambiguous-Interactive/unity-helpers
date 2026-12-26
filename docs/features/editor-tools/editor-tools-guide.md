@@ -261,7 +261,7 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
 - There is no undo, so commit before you run it.
 - The collapsed **Danger Zone** at the bottom rewrites `.prefab`, `.asset`, `.mat`, `.anim` and
   `.overrideController` files to point at the `Cropped_*` sprites. A sprite with secondary textures is left
-  out until its crop has secondary textures of its own. Scenes are not rewritten; the
+  out until its crop has secondary textures with the same names. Scenes are not rewritten; the
   console says how many were skipped, so check them before you delete a source. It makes you tick "I
   understand the risks and want to proceed." first, and it is the one action here you cannot walk
   back without version control.
