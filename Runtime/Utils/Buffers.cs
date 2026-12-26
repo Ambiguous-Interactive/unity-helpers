@@ -74,9 +74,11 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or sets the maximum number of distinct WaitForSeconds entries cached.
+        /// </summary>
+        /// <remarks>
         /// A nonpositive value removes the cap. A new positive limit immediately evicts the
         /// least recently used entries that no longer fit, even when LRU eviction is disabled.
-        /// </summary>
+        /// </remarks>
         public static int WaitInstructionMaxDistinctEntries
         {
             get => Volatile.Read(ref _waitInstructionMaxDistinctEntries);
@@ -125,9 +127,10 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Allows a new <see cref="GetWaitForSeconds"/> request to evict the least recently used
-        /// duration when the cache is full. Lowering the cache limit always takes effect immediately.
+        /// duration when the cache is full.
         /// </summary>
         /// <remarks>
+        /// Lowering the cache limit always takes effect immediately.
         /// <para>
         /// <strong>Performance Characteristics:</strong>
         /// All LRU operations (lookup, insertion, eviction, access-order update) run in O(1) time.
@@ -743,8 +746,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or creates a pool for SortedSet&lt;T&gt; instances that use the specified comparer.
-        /// The cache matches comparer instances by reference, even when distinct comparers are equal.
         /// </summary>
+        /// <remarks>Distinct comparer instances get separate pools even when they compare equal.</remarks>
         /// <param name="comparer">The comparer to use for sorting elements in the set.</param>
         /// <returns>A pool that creates SortedSet instances with the specified comparer.</returns>
         /// <exception cref="ArgumentNullException">Thrown when comparer is null.</exception>
@@ -759,8 +762,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or creates a pool for HashSet&lt;T&gt; instances that use the specified equality comparer.
-        /// The cache matches comparer instances by reference, even when distinct comparers are equal.
         /// </summary>
+        /// <remarks>Distinct comparer instances get separate pools even when they compare equal.</remarks>
         /// <param name="comparer">The equality comparer to use for determining element equality.</param>
         /// <returns>A pool that creates HashSet instances with the specified equality comparer.</returns>
         /// <exception cref="ArgumentNullException">Thrown when comparer is null.</exception>
@@ -922,8 +925,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or creates a pool for Dictionary&lt;TKey, TValue&gt; instances that use the specified equality comparer.
-        /// The cache matches comparer instances by reference, even when distinct comparers are equal.
         /// </summary>
+        /// <remarks>Distinct comparer instances get separate pools even when they compare equal.</remarks>
         /// <param name="comparer">The equality comparer to use for key equality.</param>
         /// <returns>A pool that creates Dictionary instances with the specified equality comparer.</returns>
         /// <exception cref="ArgumentNullException">Thrown when comparer is null.</exception>
@@ -943,8 +946,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or creates a pool for SortedDictionary&lt;TKey, TValue&gt; instances that use the specified comparer.
-        /// The cache matches comparer instances by reference, even when distinct comparers are equal.
         /// </summary>
+        /// <remarks>Distinct comparer instances get separate pools even when they compare equal.</remarks>
         /// <param name="comparer">The comparer to use for sorting keys.</param>
         /// <returns>A pool that creates SortedDictionary instances with the specified comparer.</returns>
         /// <exception cref="ArgumentNullException">Thrown when comparer is null.</exception>
@@ -1410,8 +1413,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return new PooledResource<T>(produced, GetUntrackedReturnAction());
             }
 
-            long rentsBeforeSample = _rentCount;
-            float currentTime = ReadClock();
+            float currentTime = ReadClock(out long rentsBeforeSample);
 
             if ((Triggers & PurgeTrigger.OnRent) != 0)
             {
@@ -1423,14 +1425,14 @@ namespace WallstopStudios.UnityHelpers.Utils
                 TryPeriodicPurge(currentTime);
             }
 
-            // Only reconcile overlapping rents so custom clocks can reset between rents.
+            // A second rent can finish between the clock read and acquisition.
             if (rentsBeforeSample != _rentCount && currentTime < _lastAccessTime)
             {
-                if (_timeProvider != null && _lastValidClockSample == currentTime)
-                {
-                    _lastValidClockSample = _lastAccessTime;
-                }
                 currentTime = _lastAccessTime;
+            }
+            if (_timeProvider != null && _lastValidClockSample < currentTime)
+            {
+                _lastValidClockSample = currentTime;
             }
             ++_rentCount;
             _lastAccessTime = currentTime;
@@ -2096,9 +2098,24 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private float ReadClock()
         {
-            return _timeProvider == null
-                ? GlobalPoolRegistry.ElapsedSeconds
-                : GlobalPoolRegistry.ReadCustomClock(_timeProvider, ref _lastValidClockSample);
+            return _timeProvider == null ? GlobalPoolRegistry.ElapsedSeconds : ReadClock(out _);
+        }
+
+        private float ReadClock(out long rentsBeforeSample)
+        {
+            rentsBeforeSample = _rentCount;
+            if (_timeProvider == null)
+            {
+                return GlobalPoolRegistry.ElapsedSeconds;
+            }
+
+            float sample = _timeProvider();
+            return GlobalPoolRegistry.ResolveCustomClock(
+                sample,
+                rentsBeforeSample != _rentCount,
+                _lastAccessTime,
+                ref _lastValidClockSample
+            );
         }
 
         private Action<T> GetUntrackedReturnAction()
@@ -2545,8 +2562,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return new PooledResource<T>(produced, GetUntrackedReturnAction());
             }
 
-            long rentsBeforeSample = Volatile.Read(ref _rentCount);
-            float currentTime = ReadClock();
+            float currentTime = ReadClock(out long rentsBeforeSample);
             PurgeTrigger currentTriggers = Triggers;
 
             if ((currentTriggers & PurgeTrigger.OnRent) != 0)
@@ -3269,19 +3285,14 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             lock (_lock)
             {
-                // Only reconcile overlapping rents so custom clocks can reset between rents.
+                // A second rent can finish between the clock read and acquisition.
                 if (rentsBeforeSample != _rentCount && currentTime < _lastAccessTime)
                 {
-                    // Keep invalid reads from restoring the stale sample after this rent.
-                    if (_timeProvider != null)
-                    {
-                        Interlocked.CompareExchange(
-                            ref _lastValidClockSample,
-                            _lastAccessTime,
-                            currentTime
-                        );
-                    }
                     currentTime = _lastAccessTime;
+                }
+                if (_timeProvider != null && _lastValidClockSample < currentTime)
+                {
+                    _lastValidClockSample = currentTime;
                 }
                 Volatile.Write(ref _lastAccessTime, currentTime);
                 Volatile.Write(ref _rentCount, _rentCount + 1);
@@ -3321,9 +3332,27 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         private float ReadClock()
         {
-            return _timeProvider == null
-                ? GlobalPoolRegistry.ElapsedSeconds
-                : GlobalPoolRegistry.ReadCustomClock(_timeProvider, ref _lastValidClockSample);
+            return _timeProvider == null ? GlobalPoolRegistry.ElapsedSeconds : ReadClock(out _);
+        }
+
+        private float ReadClock(out long rentsBeforeSample)
+        {
+            rentsBeforeSample = Volatile.Read(ref _rentCount);
+            if (_timeProvider == null)
+            {
+                return GlobalPoolRegistry.ElapsedSeconds;
+            }
+
+            float sample = _timeProvider();
+            lock (_lock)
+            {
+                return GlobalPoolRegistry.ResolveCustomClock(
+                    sample,
+                    rentsBeforeSample != _rentCount,
+                    _lastAccessTime,
+                    ref _lastValidClockSample
+                );
+            }
         }
 
         private Action<T> GetUntrackedReturnAction()

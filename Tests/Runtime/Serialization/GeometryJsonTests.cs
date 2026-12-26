@@ -473,6 +473,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             Assert.IsTrue(JsonSerializer.Deserialize<BoundingBox3D>(text, context.Options).IsEmpty);
         }
 
+        [Test]
+        public void ClosedBoxContextSelectsOneConverterForAllFourVectors()
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            FirstCornerFactory factory = new();
+            options.Converters.Insert(0, factory);
+            BoxOnlyContext context = new(options);
+            BoundingBox3D box = new(Vector3.one, Vector3.one * 3f);
+            const string Expected =
+                "{\"Center\":2,\"Size\":2,\"Volume\":8,\"IsEmpty\":false,\"min\":1,\"max\":3}";
+            Assert.AreEqual(Expected, Serializer.JsonStringify(box, context.Options));
+            Assert.AreEqual(
+                box,
+                Serializer.JsonDeserialize<BoundingBox3D>(Expected, options: context.Options)
+            );
+            Assert.AreEqual(1, factory.Probes);
+        }
+
 #if !UNITY_6000_5_OR_NEWER
         // These opt-in checks were added after the System.Text.Json 8 shipped by Unity 6.5.
         [Test]
@@ -595,6 +613,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             )
             {
                 writer.WriteNumberValue(value.x);
+            }
+        }
+
+        private sealed class FirstCornerFactory : JsonConverterFactory
+        {
+            internal int Probes { get; private set; }
+
+            public override bool CanConvert(Type typeToConvert)
+            {
+                return typeToConvert == typeof(Vector3) && ++Probes == 1;
+            }
+
+            public override JsonConverter CreateConverter(
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                return new CornerConverter();
             }
         }
 

@@ -2021,16 +2021,27 @@ namespace WallstopStudios.UnityHelpers.Utils
             TryEnforceBudgetIfNeeded();
         }
 
-        internal static float ReadCustomClock(Func<float> provider, ref float lastValidSample)
+        internal static float ResolveCustomClock(
+            float sample,
+            bool rentOverlapped,
+            float lastAccessTime,
+            ref float lastValidSample
+        )
         {
             // A NaN timestamp would prevent the purge clock from ever comparing equal.
-            float sample = provider();
             if (!global::WallstopStudios.UnityHelpers.Core.Helper.WallMath.IsFinite(sample))
             {
-                return Volatile.Read(ref lastValidSample);
+                return lastValidSample;
             }
 
-            Volatile.Write(ref lastValidSample, sample);
+            // A provider may itself rent an item. Never publish its stale result as
+            // the fallback for the next rent, even briefly during a purge callback.
+            if (rentOverlapped && sample < lastAccessTime)
+            {
+                return lastAccessTime;
+            }
+
+            lastValidSample = sample;
             return sample;
         }
 
@@ -2207,9 +2218,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             int CurrentPooledCount { get; }
 
             /// <summary>
-            /// Gets the last rent time in seconds. Default pools share a clock across item types.
-            /// Used for LRU-based purging when the global budget is exceeded.
+            /// Gets the last rent time in seconds.
             /// </summary>
+            /// <remarks>
+            /// Default pools share a clock across item types. When the global budget is exceeded,
+            /// pools with earlier rent times release items first.
+            /// </remarks>
             float LastAccessTime { get; }
 
             /// <summary>

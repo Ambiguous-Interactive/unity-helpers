@@ -69,7 +69,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 : new BoundingBox3D(min, max);
         }
 
-        private static JsonTypeInfo<(float, float)> PairInfo(JsonSerializerOptions options)
+        private static JsonTypeInfo<(float, float)> PairInfo(
+            JsonSerializerOptions options,
+            Contract<Parabola> owner
+        )
         {
             // A caller's resolver may supply a converter for just these tuple properties.
             if (
@@ -92,8 +95,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             Contract<(float, float)> pair = new(options);
             if (options.IncludeFields)
             {
-                pair.Property(nameof(ValueTuple<float, float>.Item1), static value => value.Item1);
-                pair.Property(nameof(ValueTuple<float, float>.Item2), static value => value.Item2);
+                JsonTypeInfo<float> scalar = owner.GeneratedMemberInfo<float>();
+                pair.Property(
+                    nameof(ValueTuple<float, float>.Item1),
+                    static value => value.Item1,
+                    scalar
+                );
+                pair.Property(
+                    nameof(ValueTuple<float, float>.Item2),
+                    static value => value.Item2,
+                    scalar
+                );
             }
 
             return pair.CreateInfo();
@@ -180,7 +192,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
         private static JsonTypeInfo<Parabola> CreateParabola(JsonSerializerOptions options)
         {
             Contract<Parabola> parabola = new(options);
-            JsonTypeInfo<(float, float)> pair = PairInfo(options);
+            JsonTypeInfo<(float, float)> pair = PairInfo(options, parabola);
             parabola.Property(nameof(Parabola.VertexX), static value => value.VertexX);
             parabola.Property(nameof(Parabola.Vertex), static value => value.Vertex, pair);
             parabola.Property(nameof(Parabola.XRange), static value => value.XRange, pair);
@@ -237,6 +249,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
         {
             private readonly JsonSerializerOptions _options;
             private readonly List<JsonPropertyInfo> _members = new();
+            private Dictionary<Type, JsonTypeInfo> _omittedTypes;
 
             internal Contract(JsonSerializerOptions options)
             {
@@ -338,7 +351,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 _members.Add(property);
             }
 
-            private JsonTypeInfo<TValue> GeneratedMemberInfo<TValue>()
+            internal JsonTypeInfo<TValue> GeneratedMemberInfo<TValue>()
             {
                 /* A generated context can register the geometry contract without its nested types.
                    Use the caller's converters for any members it omitted. */
@@ -352,6 +365,20 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     return null;
                 }
 
+                // Resolve omitted types once while building this contract. A factory can
+                // change its answer between the first property and the last field.
+                _omittedTypes ??= new Dictionary<Type, JsonTypeInfo>();
+                if (!_omittedTypes.TryGetValue(typeof(TValue), out JsonTypeInfo info))
+                {
+                    info = CreateMemberInfo<TValue>();
+                    _omittedTypes.Add(typeof(TValue), info);
+                }
+
+                return (JsonTypeInfo<TValue>)info;
+            }
+
+            private JsonTypeInfo<TValue> CreateMemberInfo<TValue>()
+            {
                 JsonTypeInfo<TValue> custom = SuppliedInfo<TValue>(_options);
                 if (custom != null)
                 {

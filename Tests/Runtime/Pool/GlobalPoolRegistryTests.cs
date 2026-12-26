@@ -654,6 +654,111 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void InvalidClockInPurgeKeepsTheRentMadeByTheTimeProvider(bool readStatistics)
+        {
+            GlobalPoolRegistry.BudgetEnforcementEnabled = false;
+            GlobalPoolRegistry.GlobalMaxPooledItems = 1;
+            using WallstopGenericPool<object> other = new(
+                static () => new object(),
+                options: new PoolOptions<object>
+                {
+                    TimeProvider = static () => 15f,
+                    Triggers = PurgeTrigger.Explicit,
+                }
+            );
+            using (other.Get()) { }
+
+            WallstopGenericPool<object> pool = null;
+            bool nest = false;
+            float ReadTime()
+            {
+                float sample = _currentTime;
+                if (nest)
+                {
+                    nest = false;
+                    _currentTime = 20f;
+                    using (pool.Get()) { }
+                    pool.Triggers = PurgeTrigger.OnRent;
+                    _currentTime = float.NaN;
+                }
+                return sample;
+            }
+
+            pool = new WallstopGenericPool<object>(
+                static () => new object(),
+                preWarmCount: 3,
+                options: new PoolOptions<object>
+                {
+                    TimeProvider = ReadTime,
+                    MaxPoolSize = 1,
+                    MinRetainCount = 0,
+                    WarmRetainCount = 0,
+                    UseIntelligentPurging = false,
+                    Triggers = PurgeTrigger.Explicit,
+                }
+            );
+            using (pool)
+            {
+                float observed = -1f;
+                pool.OnPurge = (_, _) =>
+                {
+                    pool.OnPurge = null;
+                    pool.Triggers = PurgeTrigger.Explicit;
+                    using (pool.Get()) { }
+                    observed = pool.LastAccessTime;
+                };
+                _currentTime = 10f;
+                nest = true;
+                if (readStatistics)
+                {
+                    pool.GetStatistics();
+                }
+                // The first rent samples 20 inside the provider. A later rent in the purge
+                // callback must never see the stale 10 as its fallback for NaN.
+                using (pool.Get()) { }
+                Assert.AreEqual(20f, observed);
+                Assert.AreEqual(20f, pool.LastAccessTime);
+                Assert.AreEqual(3, pool.GetStatistics().RentCount);
+                Assert.AreEqual(1, GlobalPoolRegistry.EnforceBudget());
+                Assert.AreEqual(0, other.CurrentPooledCount);
+                Assert.AreEqual(1, pool.CurrentPooledCount);
+
+                _currentTime = -2f;
+                using (pool.Get()) { }
+                Assert.AreEqual(-2f, pool.LastAccessTime);
+            }
+        }
+
+        [Test]
+        public void PurgeCallbackCanUseTheEnclosingRentClockSample()
+        {
+            using WallstopGenericPool<object> pool = new(
+                static () => new object(),
+                preWarmCount: 2,
+                options: new PoolOptions<object>
+                {
+                    TimeProvider = TestTimeProvider,
+                    MaxPoolSize = 1,
+                    UseIntelligentPurging = false,
+                    Triggers = PurgeTrigger.OnRent,
+                }
+            );
+            float observed = -1f;
+            pool.OnPurge = (_, _) =>
+            {
+                pool.OnPurge = null;
+                _currentTime = float.PositiveInfinity;
+                using (pool.Get()) { }
+                observed = pool.LastAccessTime;
+            };
+            _currentTime = 7f;
+            using (pool.Get()) { }
+            Assert.AreEqual(7f, observed);
+            Assert.AreEqual(7f, pool.LastAccessTime);
+        }
+
         [Test]
         public void SequentialRentsAcceptACustomClockReset()
         {

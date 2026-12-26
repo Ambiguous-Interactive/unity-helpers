@@ -30,7 +30,8 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             }
         }
 
-        /// <summary>Adds velocity without changing the position or target. An overflowing kick is ignored.</summary>
+        /// <summary>Adds velocity without changing the position or target.</summary>
+        /// <remarks>An overflowing kick is ignored.</remarks>
         public void Kick(float velocity)
         {
             if (_axis.CanKick(velocity))
@@ -39,7 +40,8 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             }
         }
 
-        /// <summary>Clamps to a degree interval and removes outward velocity. Use [350, 370] for an arc crossing zero.</summary>
+        /// <summary>Clamps to a degree interval and removes outward velocity.</summary>
+        /// <remarks>Use [350, 370] for an arc crossing zero.</remarks>
         public void Confine(float lowest, float highest)
         {
             if (float.IsFinite(lowest) && float.IsFinite(highest) && lowest <= highest)
@@ -48,8 +50,11 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             }
         }
 
-        /// <summary>Follows the shortest arc for deltaTime seconds. A jump spans the frame, so its result depends on frame length.</summary>
-        /// <remarks>Use <see cref="Reset"/> to snap or <see cref="Kick"/> for an impulse.</remarks>
+        /// <summary>Follows the shortest arc for deltaTime seconds.</summary>
+        /// <remarks>
+        /// A jump spans the frame, so its result depends on frame length.
+        /// Use <see cref="Reset"/> to snap or <see cref="Kick"/> for an impulse.
+        /// </remarks>
         public float Step(SecondOrderSettings settings, float deltaTime, float target)
         {
             return Advance(settings, deltaTime, target, null);

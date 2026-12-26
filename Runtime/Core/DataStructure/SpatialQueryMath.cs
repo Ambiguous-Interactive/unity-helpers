@@ -120,9 +120,9 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         }
 
         /// <summary>
-        /// Maximum squared distance from a point to a box. Use the same precision to
-        /// accept a whole subtree as to check a single point on the sphere.
+        /// Maximum squared distance from a point to a box.
         /// </summary>
+        /// <remarks>Use the same precision for a whole subtree as for one point on the sphere.</remarks>
         internal static double FarthestCornerDistanceSquared(
             Vector3 minimum,
             Vector3 maximum,
@@ -145,8 +145,9 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         }
 
         /// <summary>
-        /// Squared distance between two points. Double preserves the range of squared float inputs.
+        /// Squared distance between two points.
         /// </summary>
+        /// <remarks>Double preserves the range of squared float inputs.</remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static double DistanceSquared(Vector2 left, Vector2 right)
         {

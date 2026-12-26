@@ -36,7 +36,8 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             _z.Reset(rest.z);
         }
 
-        /// <summary>Adds velocity without changing the position or target. An overflowing kick is ignored.</summary>
+        /// <summary>Adds velocity without changing the position or target.</summary>
+        /// <remarks>An overflowing kick is ignored.</remarks>
         public void Kick(Vector3 velocity)
         {
             if (!_x.CanKick(velocity.x) || !_y.CanKick(velocity.y) || !_z.CanKick(velocity.z))
@@ -66,14 +67,18 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             _z.Confine(lowest.z, highest.z);
         }
 
-        /// <summary>Follows a straight target segment for deltaTime seconds. A jump spans the frame, so its result depends on frame length.</summary>
-        /// <remarks>Use <see cref="Reset"/> to snap or <see cref="Kick"/> for an impulse.</remarks>
+        /// <summary>Follows a straight target segment for deltaTime seconds.</summary>
+        /// <remarks>
+        /// A jump spans the frame, so its result depends on frame length.
+        /// Use <see cref="Reset"/> to snap or <see cref="Kick"/> for an impulse.
+        /// </remarks>
         public Vector3 Step(SecondOrderSettings settings, float deltaTime, Vector3 target)
         {
             return Advance(settings, deltaTime, target, null);
         }
 
-        /// <summary>Follows a segment ending at target at the given velocity in units per second. Pass zero for a stationary target.</summary>
+        /// <summary>Follows a segment ending at target at the given velocity in units per second.</summary>
+        /// <remarks>Pass zero for a stationary target.</remarks>
         public Vector3 Step(
             SecondOrderSettings settings,
             float deltaTime,
