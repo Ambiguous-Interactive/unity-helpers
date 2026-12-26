@@ -33,6 +33,68 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         /// <inheritdoc />
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => SupportedRules;
 
+        /// <summary>Whether a call to a string method states neither a comparison nor a culture.</summary>
+        internal static bool HasImplicitPolicy(IInvocationOperation invocation)
+        {
+            IMethodSymbol method = invocation.TargetMethod;
+            if (
+                method == null
+                || method.ContainingType == null
+                || method.ContainingType.SpecialType != SpecialType.System_String
+                || !PolicyMethods.Contains(method.Name)
+            )
+            {
+                return false;
+            }
+
+            if (
+                string.Equals(method.Name, "ToLower", StringComparison.Ordinal)
+                || string.Equals(method.Name, "ToUpper", StringComparison.Ordinal)
+            )
+            {
+                return method.Parameters.Length == 0;
+            }
+
+            if (string.Equals(method.Name, "Equals", StringComparison.Ordinal))
+            {
+                // Equals(object) is reference semantics, and Equals(value, null) is a null check.
+                if (
+                    method.Parameters.Length == 1
+                    && method.Parameters[0].Type.SpecialType != SpecialType.System_String
+                )
+                {
+                    return false;
+                }
+
+                foreach (IArgumentOperation argument in invocation.Arguments)
+                {
+                    if (IsNull(argument.Value))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            // char overloads are ordinal by definition.
+            if (
+                method.Parameters.Length != 0
+                && method.Parameters[0].Type.SpecialType == SpecialType.System_Char
+            )
+            {
+                return false;
+            }
+
+            foreach (IParameterSymbol parameter in method.Parameters)
+            {
+                if (IsComparisonOrCulture(parameter.Type))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
         private static bool IsNull(IOperation operation)
         {
             Optional<object> constant = operation.ConstantValue;
@@ -98,76 +160,21 @@ namespace WallstopStudios.UnityHelpers.Analyzers
         private static void OnInvocation(OperationAnalysisContext context)
         {
             IInvocationOperation invocation = (IInvocationOperation)context.Operation;
-            IMethodSymbol method = invocation.TargetMethod;
             if (
-                method == null
-                || method.ContainingType == null
-                || method.ContainingType.SpecialType != SpecialType.System_String
-                || !PolicyMethods.Contains(method.Name)
-            )
-            {
-                return;
-            }
-
-            if (
-                string.Equals(method.Name, "ToLower", StringComparison.Ordinal)
-                || string.Equals(method.Name, "ToUpper", StringComparison.Ordinal)
-            )
-            {
-                if (method.Parameters.Length != 0)
-                {
-                    return;
-                }
-
-                ReportInvocation(context, invocation);
-                return;
-            }
-
-            if (string.Equals(method.Name, "Equals", StringComparison.Ordinal))
-            {
-                // Equals(object) is reference semantics, and Equals(value, null) is a null check.
-                if (
-                    method.Parameters.Length == 1
-                    && method.Parameters[0].Type.SpecialType != SpecialType.System_String
+                !HasImplicitPolicy(invocation)
+                || (
+                    StringComparisonPolicyAnalyzer.HasImplicitPolicy(invocation.TargetMethod)
+                    && StringComparisonPolicyAnalyzer.IsLeftTo(
+                        UnityHelpersDiagnostics.StringMethodHasImplicitComparison,
+                        UnityHelpersDiagnostics.StringEqualityHasImplicitComparison,
+                        context
+                    )
                 )
-                {
-                    return;
-                }
-
-                foreach (IArgumentOperation argument in invocation.Arguments)
-                {
-                    if (IsNull(argument.Value))
-                    {
-                        return;
-                    }
-                }
-            }
-
-            // char overloads are ordinal by definition.
-            if (
-                method.Parameters.Length != 0
-                && method.Parameters[0].Type.SpecialType == SpecialType.System_Char
             )
             {
                 return;
             }
 
-            foreach (IParameterSymbol parameter in method.Parameters)
-            {
-                if (IsComparisonOrCulture(parameter.Type))
-                {
-                    return;
-                }
-            }
-
-            ReportInvocation(context, invocation);
-        }
-
-        private static void ReportInvocation(
-            OperationAnalysisContext context,
-            IInvocationOperation invocation
-        )
-        {
             context.ReportDiagnostic(
                 Diagnostic.Create(
                     UnityHelpersDiagnostics.StringEqualityHasImplicitComparison,

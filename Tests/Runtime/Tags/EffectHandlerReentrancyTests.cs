@@ -1441,6 +1441,108 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
         }
 
+        [Test]
+        public void SharedCosmeticThatNeverStartedIsNotRemoved()
+        {
+            (_, EffectHandler handler, _, _) = CreateEntity();
+            GameObject instanced = CreateTrackedGameObject("Instanced", typeof(CosmeticEffectData));
+            instanced.AddComponent<ReentrantCosmeticComponent>().requireInstance = true;
+            GameObject shared = CreateTrackedGameObject("Shared", typeof(CosmeticEffectData));
+            shared.AddComponent<RecordingCosmeticComponent>().requireInstance = false;
+            AttributeEffect effect = CreateEffect("RemovedWhileStarting", e =>
+            {
+                e.durationType = ModifierDurationType.Infinite;
+                e.cosmeticEffects.Add(instanced.GetComponent<CosmeticEffectData>());
+                e.cosmeticEffects.Add(shared.GetComponent<CosmeticEffectData>());
+            });
+
+            ReentrantCosmeticComponent.ApplyHook = _ => handler.RemoveAllEffects();
+            EffectHandle? removed = handler.ApplyEffect(effect);
+            Assert.IsFalse(removed.HasValue && handler.IsEffectActive(effect));
+            Assert.AreEqual(1, ReentrantCosmeticComponent.RemovedCount);
+            Assert.AreEqual(0, RecordingCosmeticComponent.AppliedCount);
+            Assert.AreEqual(0, RecordingCosmeticComponent.RemovedCount);
+
+            ReentrantCosmeticComponent.ApplyHook = null;
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            handler.RemoveEffect(handle);
+            Assert.AreEqual(1, RecordingCosmeticComponent.AppliedCount);
+            Assert.AreEqual(1, RecordingCosmeticComponent.RemovedCount);
+        }
+
+        /* The second tick is the first of the two that are still due when the effect ends. */
+        [TestCase("remove")]
+        [TestCase("refresh")]
+        [TestCase("throw")]
+        public void CallbackOfALastTickCanRemoveRefreshOrThrow(string action)
+        {
+            (_, EffectHandler handler, _, _) = CreateEntity();
+            ReentrantEffectBehavior reentrant = Track(
+                ScriptableObject.CreateInstance<ReentrantEffectBehavior>()
+            );
+            AttributeEffect effect = CreateEffect("LastTicks", e =>
+            {
+                e.duration = 3.5f;
+                e.periodicEffects.Add(
+                    new PeriodicEffectDefinition { interval = 1f, initialDelay = 1f }
+                );
+                e.behaviors.Add(reentrant);
+            });
+            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 0f).Value;
+            Assert.AreEqual(1, handler.ProcessPeriodicEffects(currentTime: 1f, deltaTime: 1f));
+
+            InvalidOperationException failure = new("last tick");
+            ReentrantEffectBehavior.PeriodicTickHook = (context, tick) =>
+            {
+                RentAndMutatePeriodicBuffer();
+                if (tick.executedTicks != 2)
+                {
+                    return;
+                }
+
+                switch (action)
+                {
+                    case "remove":
+                    {
+                        context.handler.RemoveEffect(context.handle);
+                        break;
+                    }
+                    case "refresh":
+                    {
+                        Assert.IsTrue(handler.RefreshEffect(handle, true, currentTime: 9f));
+                        break;
+                    }
+                    default:
+                    {
+                        throw failure;
+                    }
+                }
+            };
+
+            bool throws = string.Equals(action, "throw", StringComparison.Ordinal);
+            if (throws)
+            {
+                InvalidOperationException thrown = Assert.Throws<InvalidOperationException>(() =>
+                    handler.ProcessEffectExpirations(currentTime: 9f)
+                );
+                Assert.AreSame(failure, thrown);
+            }
+            else
+            {
+                handler.ProcessEffectExpirations(currentTime: 9f);
+            }
+
+            bool isActive = string.Equals(action, "refresh", StringComparison.Ordinal);
+            bool isRemovedEarly = string.Equals(action, "remove", StringComparison.Ordinal);
+            Assert.AreEqual(isRemovedEarly ? 2 : 3, ReentrantEffectBehavior.PeriodicTickCount);
+            Assert.AreEqual(isActive, handler.IsEffectActive(effect));
+            Assert.AreEqual(isActive ? 0 : 1, ReentrantEffectBehavior.RemoveCount);
+
+            handler.RemoveAllEffects();
+            Assert.AreEqual(1, ReentrantEffectBehavior.RemoveCount);
+            AssertHandlerIsIdle(handler);
+        }
+
         private AttributeEffect CreateLifecycleEffect(
             string name,
             string effectTag,

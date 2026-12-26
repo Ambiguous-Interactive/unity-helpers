@@ -558,6 +558,8 @@ bool inside = PointPolygonCheck.IsPointInsidePolygon(clickPos, vertices);
   - When a destination list is supplied to `SimplifyPrecise`, the result uses that list even for
     null, empty, one-point, or two-point inputs. Both methods also accept the input list as the
     destination, replacing its contents with the simplified path.
+  - `SimplifyPrecise` leaves out points with a `NaN` or infinite coordinate between the first and
+    last point.
 
 Example:
 
@@ -2094,6 +2096,57 @@ nongeneric and scalar overloads without callbacks. Pending cancellation in those
 consumes the source, and the coroutine finishes without throwing. Faulted tasks propagate their
 aggregate exceptions, and a
 throwing result callback runs after its source has been consumed.
+
+### Run a Coroutine as Task
+
+**The problem:** You have a coroutine, but the calling code is async.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using WallstopStudios.UnityHelpers.Core.Extension;
+
+public sealed class Menu : MonoBehaviour
+{
+    public async Task Close()
+    {
+        await FadeOut().AsTask();
+        Debug.Log("Menu closed");
+    }
+
+    private IEnumerator FadeOut()
+    {
+        yield return new WaitForSecondsRealtime(0.5f);
+        yield return HideWidgets();
+    }
+
+    private IEnumerator HideWidgets()
+    {
+        yield return null;
+    }
+}
+```
+
+`AsTask()` and `AsValueTask()` on an `IEnumerator` depend on where you call them:
+
+- **Play mode, main thread:** nested coroutines and yield instructions are waited for, as
+  `StartCoroutine` does. If the instruction never ends there, it does not end here either. A wait
+  that has ended already still continues on the next frame.
+- **`WaitForSeconds`:** takes its full time in play mode, and does not end while the game is paused
+  with `Time.timeScale` 0. Use `WaitForSecondsRealtime` in code that has to run then. Up to version
+  3.8.0, both continued after one frame.
+- **Edit mode or another thread:** yielded values are ignored. The enumerator only takes its next
+  step after each one.
+
+An exception in the coroutine or a nested one faults the task. `OperationCanceledException` cancels
+it.
+
+In play mode, `AsValueTask()` allocates nothing of its own, whatever the number of nested coroutines
+and frames. Unity allocates one `Coroutine` for a run of `WaitForSeconds`, `WaitForFixedUpdate` and
+`WaitForEndOfFrame`, and one for each other yield instruction. `AsTask()` adds one task.
+
+Await each `ValueTask` only once, because the object behind it is used again after that. Use `AsTask()`
+to await a coroutine from several places.
 
 ### Chain Continuations
 

@@ -38,8 +38,12 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// - In <see cref="Awake"/>, sets the static instance and, when <see cref="Preserve"/> is true and in play mode,
     ///   detaches while retaining its world position and rotation and calls <see cref="UnityEngine.Object.DontDestroyOnLoad(UnityEngine.Object)"/> to persist across scene loads.
     /// - In <see cref="Start"/>, detects duplicate instances and destroys the newer one.
-    /// - Instance cache is cleared before scene load via <see cref="RuntimeSingletonRegistry"/>
-    ///   without destroying live scene-authored instances.
+    /// - When play mode starts, <see cref="RuntimeSingletonRegistry"/> clears the instance cache before the
+    ///   first auto-loaded singleton is created. An instance that was created in this play session, for
+    ///   example by an auto-loader, stays. No live instance is destroyed.
+    /// - When the first scene contains a copy, it replaces an instance that was created before that scene
+    ///   loaded, so that values authored in the scene win. The older instance is destroyed. Objects of that
+    ///   scene that awake before the copy already get the copy from <see cref="Instance"/>.
     /// - Call <see cref="ClearInstance"/> to manually drop a stale reference in editor tooling or at runtime.
     ///
     /// Odin compatibility: this runtime type derives from Odin's serialized base when the
@@ -77,7 +81,14 @@ namespace WallstopStudios.UnityHelpers.Utils
         // -1 rather than 0, because frame 0 is a real frame.
         private static int _creationRefusedFrame = -1;
 
+        private static bool _isFirstSceneSearched;
+
         private bool _isPendingDestruction;
+
+        /* The play session in which this awoke, or 0 outside play mode. */
+        private int _playSession;
+
+        private bool _awokeDuringStartup;
 
 #if UNITY_EDITOR || WALLSTOP_DEVELOPMENT_BUILD
         private static bool _creationRefusedWarningLogged;
@@ -107,6 +118,11 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 if (HasInstance)
                 {
+                    if (RuntimeSingletonRegistry.IsFirstSceneLoading)
+                    {
+                        UseCopyOfFirstScene();
+                    }
+
                     return _instance;
                 }
 
@@ -184,6 +200,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             RuntimeSingletonRegistry.Register(
                 typeof(T),
                 ResetCachedInstance,
+                StartPlaySession,
                 ClearInstance,
                 () => _instance,
                 () => Resources.FindObjectsOfTypeAll<T>()
@@ -219,7 +236,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
-        /// Returns the assigned live instance without searching or creating one.
+        /// Returns the assigned live instance without searching or creating one. Only while the first scene
+        /// loads, it uses the copy in that scene, as <see cref="Instance"/> does.
         /// </summary>
         /// <param name="instance">The assigned instance, or null when absent or pending destruction.</param>
         /// <returns>Whether an assigned instance is available.</returns>
@@ -228,6 +246,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             T cached = _instance;
             if (cached != null && !cached._isPendingDestruction)
             {
+                if (RuntimeSingletonRegistry.IsFirstSceneLoading)
+                {
+                    UseCopyOfFirstScene();
+                    cached = _instance;
+                }
+
                 instance = cached;
                 return true;
             }
@@ -303,12 +327,85 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
+        private static void StartPlaySession()
+        {
+            /* Startup code of the game can run first and have created the instance already. */
+            T created =
+                HasInstance && _instance._playSession == RuntimeSingletonRegistry.PlaySession
+                    ? _instance
+                    : null;
+            ResetCachedInstance();
+            if (created != null)
+            {
+                _instance = created;
+                created._awokeDuringStartup = true;
+                Interlocked.Exchange(ref _initializeCount, 1);
+            }
+        }
+
+        /// <summary>
+        /// Uses the copy of the first scene before it awakes, so that objects which awake earlier do not keep
+        /// the instance that this copy replaces.
+        /// </summary>
+        private static void UseCopyOfFirstScene()
+        {
+            if (
+                _isFirstSceneSearched
+                || !UnityMainThreadGuard.IsMainThread
+                || !IsReplacedByFirstScene(_instance)
+            )
+            {
+                return;
+            }
+
+            // The objects of the scene are inactive until Unity activates them all, before the first one awakes.
+            bool hasInactiveCopy = false;
+            foreach (T copy in UnityObjectExtensions.FindObjectsOfTypeShim<T>(true))
+            {
+                if (copy == null || copy._isPendingDestruction || IsReplacedByFirstScene(copy))
+                {
+                    continue;
+                }
+
+                if (copy.gameObject.activeInHierarchy)
+                {
+                    ReplaceStartupInstance(copy, initializeCount: 0);
+                    return;
+                }
+
+                hasInactiveCopy = true;
+            }
+
+            _isFirstSceneSearched = !hasInactiveCopy;
+        }
+
+        private static void ReplaceStartupInstance(T copy, long initializeCount)
+        {
+            T startupInstance = _instance;
+            _instance = copy;
+            Interlocked.Exchange(ref _initializeCount, initializeCount);
+            if (copy.transform.IsChildOf(startupInstance.transform))
+            {
+                copy.transform.SetParent(null, worldPositionStays: true);
+            }
+
+            startupInstance.DestroySingletonGameObject();
+        }
+
+        private static bool IsReplacedByFirstScene(T existing)
+        {
+            return RuntimeSingletonRegistry.IsFirstSceneLoading
+                && existing._awokeDuringStartup
+                && existing._playSession == RuntimeSingletonRegistry.PlaySession;
+        }
+
         private static void ResetCachedInstance()
         {
             Interlocked.Exchange(ref _initializeCount, 0);
             _instance = null;
             // A cache reset must also clear remembered misses.
             _creationRefusedFrame = -1;
+            _isFirstSceneSearched = false;
 #if UNITY_EDITOR || WALLSTOP_DEVELOPMENT_BUILD
             _creationRefusedWarningLogged = false;
 #endif
@@ -348,11 +445,17 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
             Interlocked.Increment(ref _initializeCount);
+            _playSession = Application.isPlaying ? RuntimeSingletonRegistry.PlaySession : 0;
+            _awokeDuringStartup = Application.isPlaying && RuntimeSingletonRegistry.IsStartingUp;
             this.AssignRelationalComponents();
             if (!HasInstance)
             {
                 _instance = instance;
                 _creationRefusedFrame = -1;
+            }
+            else if (IsReplacedByFirstScene(_instance))
+            {
+                ReplaceStartupInstance(instance, initializeCount: 1);
             }
 
             if (Preserve && Application.isPlaying)

@@ -40,10 +40,10 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <param name="clearAction">The action to remove.</param>
         /// <returns><c>true</c> when the action was registered; otherwise, <c>false</c>.</returns>
         /// <remarks>
-        /// The registry is process-wide and every entry is invoked on every scene load, so anything
+        /// The registry is process-wide and every entry is invoked whenever play mode starts, so anything
         /// that registers for a bounded lifetime -- a test, a tool that installs a singleton and
         /// tears it down again -- must be able to leave. Without this, such a caller silently adds
-        /// work to every later load for the life of the domain.
+        /// work to every later start for the life of the domain.
         /// </remarks>
         internal static bool Unregister(Action clearAction)
         {
@@ -58,7 +58,10 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
-        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+        /// <summary>
+        /// Clears every registered singleton cache. SingletonAutoLoader calls this when play mode starts,
+        /// before it loads anything.
+        /// </summary>
         internal static void ClearAllInstances()
         {
             if (IsClearingInstances)

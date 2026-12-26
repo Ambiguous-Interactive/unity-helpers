@@ -3,16 +3,30 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
+    using System;
     using System.Collections.Generic;
     using NUnit.Framework;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Tests.Core;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
     public sealed class LineHelperTests : CommonTestBase
     {
+        private static double DistanceToLine(Vector2 point, Vector2 start, Vector2 end)
+        {
+            double lineX = (double)end.x - start.x;
+            double lineY = (double)end.y - start.y;
+            double pointX = (double)point.x - start.x;
+            double pointY = (double)point.y - start.y;
+            double length = Math.Sqrt(lineX * lineX + lineY * lineY);
+            return length == 0
+                ? Math.Sqrt(pointX * pointX + pointY * pointY)
+                : Math.Abs(lineX * pointY - lineY * pointX) / length;
+        }
+
         [Test]
         public void SimplifyWithNullPointsReturnsEmptyBuffer()
         {
@@ -749,6 +763,162 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             List<Vector2> result = LineHelper.Simplify(points, 0.0001f);
 
             Assert.That(result.Count, Is.GreaterThanOrEqualTo(2));
+        }
+
+        [Test]
+        [Timeout(20000)]
+        public void SimplifyPreciseFinishesForAShortLineAwayFromTheOrigin()
+        {
+            List<Vector2> points = new()
+            {
+                new Vector2(1000f, 1000.5f),
+                new Vector2(1000.25f, 1001f),
+                new Vector2(1000.5f, 1000.5f),
+            };
+
+            List<Vector2> result = LineHelper.SimplifyPrecise(points, 0.1);
+
+            Assert.That(result, Is.EqualTo(points));
+        }
+
+        [TestCase(0f, 0f, 0.02)]
+        [TestCase(150f, 150f, 0.02)]
+        [TestCase(-4096f, 2048f, 0.05)]
+        [TestCase(1000000f, -1000000f, 0.25)]
+        [TestCase(150f, 150f, 0.0)]
+        [TestCase(150f, 150f, -1.0)]
+        [Timeout(60000)]
+        public void SimplifyPreciseKeepsRandomLinesWithinTolerance(
+            float x,
+            float y,
+            double tolerance
+        )
+        {
+            PcgRandom random = new(1688);
+            double allowed = Math.Max(0, tolerance) + 1e-9;
+            for (int sample = 0; sample < 40; ++sample)
+            {
+                List<Vector2> points = new();
+                Vector2 position = new(x, y);
+                int count = random.Next(3, 80);
+                for (int index = 0; index < count; ++index)
+                {
+                    points.Add(position);
+                    if (random.Next(0, 5) != 0)
+                    {
+                        position += new Vector2(
+                            random.NextFloat(-0.05f, 0.2f),
+                            random.NextFloat(-0.1f, 0.1f)
+                        );
+                    }
+                }
+
+                List<Vector2> result = LineHelper.SimplifyPrecise(points, tolerance);
+
+                Assert.That(result[0], Is.EqualTo(points[0]));
+                int source = 0;
+                for (int kept = 1; kept < result.Count; ++kept)
+                {
+                    int next = source + 1;
+                    while (next < points.Count && !points[next].Equals(result[kept]))
+                    {
+                        ++next;
+                    }
+
+                    Assert.That(next, Is.LessThan(points.Count), "Points must keep their order.");
+                    for (int skipped = source + 1; skipped < next; ++skipped)
+                    {
+                        double distance = DistanceToLine(
+                            points[skipped],
+                            points[source],
+                            points[next]
+                        );
+                        Assert.That(distance, Is.LessThanOrEqualTo(allowed));
+                    }
+
+                    source = next;
+                }
+            }
+        }
+
+        [TestCase(-1.0)]
+        [TestCase(0.0)]
+        [TestCase(0.01)]
+        [TestCase(double.NaN)]
+        [TestCase(double.PositiveInfinity)]
+        [Timeout(20000)]
+        public void SimplifyPreciseFinishesForRepeatedAndCollinearPoints(double tolerance)
+        {
+            Vector2 repeated = new(150.125f, 150.375f);
+            Vector2 end = new(152.125f, 152.375f);
+            List<Vector2> points = new()
+            {
+                repeated,
+                repeated,
+                new Vector2(151.125f, 151.375f),
+                new Vector2(151.125f, 151.375f),
+                end,
+                end,
+            };
+
+            List<Vector2> result = LineHelper.SimplifyPrecise(points, tolerance);
+
+            Assert.That(result, Is.EqualTo(new[] { repeated, end }));
+        }
+
+        [TestCase(float.NaN, 0f)]
+        [TestCase(0f, float.NaN)]
+        [TestCase(float.PositiveInfinity, 3f)]
+        [TestCase(5f, float.NegativeInfinity)]
+        [Timeout(20000)]
+        public void SimplifyPreciseSkipsPointsThatAreNotFinite(float x, float y)
+        {
+            Vector2 corner = new(152f, 153f);
+            List<Vector2> points = new()
+            {
+                new Vector2(150f, 150f),
+                new Vector2(x, y),
+                corner,
+                new Vector2(154f, 150f),
+            };
+
+            List<Vector2> result = LineHelper.SimplifyPrecise(points, 0.1);
+
+            Assert.That(result, Is.EqualTo(new[] { points[0], corner, points[3] }));
+        }
+
+        [TestCase(float.NaN)]
+        [TestCase(float.PositiveInfinity)]
+        [Timeout(20000)]
+        public void SimplifyPreciseFinishesWhenAnEndPointIsNotFinite(float value)
+        {
+            List<Vector2> points = new()
+            {
+                new Vector2(value, value),
+                new Vector2(151f, 152f),
+                new Vector2(152f, 150f),
+            };
+
+            List<Vector2> result = LineHelper.SimplifyPrecise(points, 0.1);
+
+            Assert.That(result.Count, Is.EqualTo(2));
+            Assert.That(result[0].x, Is.EqualTo(value));
+            Assert.That(result[1], Is.EqualTo(points[2]));
+        }
+
+        [Test]
+        [Timeout(20000)]
+        public void SimplifyPreciseKeepsEveryPointOfADeepLine()
+        {
+            List<Vector2> points = new();
+            for (int index = 0; index < 5000; ++index)
+            {
+                points.Add(new Vector2(index, index % 2 == 0 ? index : -index));
+            }
+
+            List<Vector2> result = LineHelper.SimplifyPrecise(points, 0.01);
+
+            Assert.That(result, Is.EqualTo(points));
         }
     }
 }

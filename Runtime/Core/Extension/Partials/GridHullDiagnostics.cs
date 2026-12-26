@@ -20,7 +20,14 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             int orientation = DetermineConvexHullOrientation(convexHull);
             foreach (Vector2 point in maybeInside)
             {
-                if (!IsPointInsideConvexHull(convexHull, point, orientation))
+                /*
+                   A hull can keep positions that lie on an edge except for rounding. A short edge between two of
+                   them can be steep, and the line through it can cut off a large part of the inside.
+                */
+                if (
+                    !IsPointInsideConvexHull(convexHull, point, orientation)
+                    && !IsPositionInside(convexHull, point)
+                )
                 {
                     return false;
                 }

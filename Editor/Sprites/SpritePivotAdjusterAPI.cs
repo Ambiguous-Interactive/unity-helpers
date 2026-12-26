@@ -248,7 +248,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             sprite,
                             options.AlphaCutoff
                         );
-                        Vector2 currentPivot = importer.spritePivot;
+                        Vector2 currentPivot = SpritePivotCopierAPI.ResolvePivot(importer);
                         bool unchanged =
                             Mathf.Abs(currentPivot.x - newPivot.x) < PivotEpsilon
                             && Mathf.Abs(currentPivot.y - newPivot.y) < PivotEpsilon;

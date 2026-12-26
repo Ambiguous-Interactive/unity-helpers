@@ -8,9 +8,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using System.Collections.Generic;
     using System.ComponentModel;
     using DataStructure.Adapters;
-    using Helper;
     using UnityEngine;
     using Utils;
+    using WallstopStudios.UnityHelpers.Core.Math;
 #if UNITY_EDITOR
 #endif
 
@@ -101,6 +101,23 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             using PooledResource<List<FastVector3Int>> sourcePointsLease =
                 Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> sourcePoints);
             sourcePoints.AddRange(positions);
+            if (
+                TryTraceFilledArea(
+                    sourcePoints,
+                    appliedOptions,
+                    out List<FastVector3Int> tracedHull
+                )
+            )
+            {
+#if ENABLE_CONCAVE_HULL_STATS
+                int tracedCount = tracedHull.Count;
+                ConcaveHullRepairStats tracedStats = new(tracedCount, sourcePoints.Count);
+                tracedStats.MarkFinalHullCount(tracedCount);
+                TrackHullRepairStats(tracedHull, tracedStats);
+#endif
+                return tracedHull;
+            }
+
             using PooledResource<List<Vector2>> vectorPointsResource = Buffers<Vector2>.List.Get(
                 out List<Vector2> vectorPoints
             );
@@ -205,217 +222,49 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             bool includeColinearPoints
         )
         {
-            using PooledResource<List<Vector2>> ptsRes = Buffers<Vector2>.List.Get(
+            using PooledResource<List<Vector2>> pointsResource = Buffers<Vector2>.List.Get(
                 out List<Vector2> points
             );
             points.AddRange(pointsSet);
-            int pointCount = points.Count;
-            List<Vector2> hull = new(0 < pointCount ? pointCount + 1 : 0);
-            if (pointCount == 0)
-            {
-                return hull;
-            }
-
             points.Sort(Vector2LexicographicalComparison);
             DeduplicateSortedVector2(points);
-            pointCount = points.Count;
-            if (pointCount <= 2)
-            {
-                hull.AddRange(points);
-                return hull;
-            }
-            Vector2 start = points[0];
+            int pointCount = points.Count;
+            using PooledArray<Vector2> positionsResource = SystemArrayPool<Vector2>.Get(
+                pointCount,
+                out Vector2[] positions
+            );
+            points.CopyTo(positions);
+            using PooledResource<List<int>> hullIndicesResource = Buffers<int>.List.Get(
+                out List<int> hullIndices
+            );
+            Vector2ConvexHull.BuildJarvis(
+                positions,
+                pointCount,
+                start: 0,
+                includeColinearPoints,
+                hullIndices
+            );
+            return SelectHull(positions, hullIndices, includeColinearPoints);
+        }
 
-            bool allColinear = true;
-            for (int i = 1; i < pointCount - 1; ++i)
+        private static List<Vector2> SelectHull(
+            Vector2[] positions,
+            List<int> hullIndices,
+            bool includeColinearPoints
+        )
+        {
+            List<Vector2> hull = new(hullIndices.Count);
+            foreach (int index in hullIndices)
             {
-                if (AreApproximatelyColinear(start, points[^1], points[i]))
-                {
-                    continue;
-                }
-
-                allColinear = false;
-                break;
-            }
-            if (allColinear)
-            {
-                if (includeColinearPoints)
-                {
-                    hull.AddRange(points);
-                    return hull;
-                }
-                Vector2 min = start;
-                Vector2 max = start;
-                foreach (Vector2 w in points)
-                {
-                    if (w.x < min.x || (Mathf.Approximately(w.x, min.x) && w.y < min.y))
-                    {
-                        min = w;
-                    }
-                    if (max.x < w.x || (Mathf.Approximately(w.x, max.x) && max.y < w.y))
-                    {
-                        max = w;
-                    }
-                }
-                hull.Add(min);
-                if (max != min)
-                {
-                    hull.Add(max);
-                }
-                return hull;
+                hull.Add(positions[index]);
             }
 
-            hull.Capacity = Math.Max(hull.Capacity, pointCount + 1);
-            Vector2 current = start;
-            int guard = 0;
-            int guardMax = Math.Max(8, pointCount * 8);
-            do
+            if (!includeColinearPoints)
             {
-                hull.Add(current);
-                if (!includeColinearPoints)
-                {
-                    TrimTailColinear(hull);
-                }
-
-                Vector2 candidate =
-                    points[0] == current && 1 < points.Count ? points[1] : points[0];
-                foreach (Vector2 p in points)
-                {
-                    if (p == current)
-                    {
-                        continue;
-                    }
-                    double rel = Geometry.IsAPointLeftOfVectorOrOnTheLineDouble(
-                        current,
-                        candidate,
-                        p
-                    );
-                    double tolerance = ComputeAreaTolerance(current, candidate, p);
-                    if (tolerance < rel)
-                    {
-                        candidate = p;
-                    }
-                    else if (Math.Abs(rel) <= tolerance)
-                    {
-                        float distCandidate = (candidate - current).sqrMagnitude;
-                        float distP = (p - current).sqrMagnitude;
-                        if (distCandidate < distP)
-                        {
-                            candidate = p;
-                        }
-                    }
-                }
-
-                if (includeColinearPoints)
-                {
-                    using PooledResource<List<Vector2>> colinearRes = Buffers<Vector2>.List.Get(
-                        out List<Vector2> colinear
-                    );
-                    foreach (Vector2 p in points)
-                    {
-                        if (p == current || p == candidate)
-                        {
-                            continue;
-                        }
-                        double rel = Geometry.IsAPointLeftOfVectorOrOnTheLineDouble(
-                            current,
-                            candidate,
-                            p
-                        );
-                        double tolerance = ComputeAreaTolerance(current, candidate, p);
-                        if (Math.Abs(rel) <= tolerance)
-                        {
-                            colinear.Add(p);
-                        }
-                    }
-                    if (0 < colinear.Count)
-                    {
-                        SortByDistanceAscending(colinear, current);
-                        using PooledResource<HashSet<Vector2>> hullSetRes =
-                            Buffers<Vector2>.HashSet.Get(out HashSet<Vector2> hullSet);
-                        foreach (Vector2 h in hull)
-                        {
-                            hullSet.Add(h);
-                        }
-                        foreach (Vector2 p in colinear)
-                        {
-                            if (!hullSet.Contains(p))
-                            {
-                                hull.Add(p);
-                            }
-                        }
-                        current = candidate;
-                    }
-                    else
-                    {
-                        current = candidate;
-                    }
-                }
-                else
-                {
-                    current = candidate;
-                }
-
-                if (guardMax < ++guard)
-                {
-                    break;
-                }
-            } while (current != start);
-
-            if (1 < hull.Count && hull[0] == hull[^1])
-            {
-                hull.RemoveAt(hull.Count - 1);
+                Vector2ConvexHull.RemoveStraightCorners(hull);
             }
-            if (!includeColinearPoints && 2 < hull.Count)
-            {
-                PruneColinearOnHull(hull);
-            }
+
             return hull;
-        }
-
-        private static void PruneColinearOnHull(List<Vector2> hull)
-        {
-            if (hull == null || hull.Count <= 2)
-            {
-                return;
-            }
-
-            bool removed;
-            do
-            {
-                removed = false;
-                int hullCount = hull.Count;
-                for (int i = 0; 2 < hullCount && i < hullCount; ++i)
-                {
-                    int prev = (i - 1 + hullCount) % hullCount;
-                    int next = (i + 1) % hullCount;
-                    if (AreApproximatelyColinear(hull[prev], hull[i], hull[next]))
-                    {
-                        hull.RemoveAt(i);
-                        removed = true;
-                        break;
-                    }
-                }
-            } while (removed);
-        }
-
-        private static void TrimTailColinear(List<Vector2> hull)
-        {
-            if (hull == null)
-            {
-                return;
-            }
-
-            while (3 <= hull.Count)
-            {
-                int count = hull.Count;
-                if (AreApproximatelyColinear(hull[count - 3], hull[count - 2], hull[count - 1]))
-                {
-                    hull.RemoveAt(count - 2);
-                    continue;
-                }
-                break;
-            }
         }
 
         private static void TrimTailColinear(List<FastVector3Int> hull)
@@ -449,117 +298,24 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 out List<Vector2> points
             );
             points.AddRange(pointsSet);
-
             points.Sort(Vector2LexicographicalComparison);
             DeduplicateSortedVector2(points);
             int pointCount = points.Count;
-            List<Vector2> hull = new(0 < pointCount ? pointCount : 0);
-            if (pointCount <= 1)
-            {
-                hull.AddRange(points);
-                return hull;
-            }
-
-            if (2 <= pointCount)
-            {
-                Vector2 first = points[0];
-                Vector2 last = points[^1];
-                bool allColinear = true;
-                for (int i = 1; i < pointCount - 1; ++i)
-                {
-                    if (!AreApproximatelyColinear(first, last, points[i]))
-                    {
-                        allColinear = false;
-                        break;
-                    }
-                }
-                if (allColinear)
-                {
-                    if (includeColinearPoints)
-                    {
-                        hull.AddRange(points);
-                        return hull;
-                    }
-                    else
-                    {
-                        hull.Add(points[0]);
-                        if (1 < points.Count)
-                        {
-                            hull.Add(points[^1]);
-                        }
-                        return hull;
-                    }
-                }
-            }
-
-            using PooledResource<List<Vector2>> lowerRes = Buffers<Vector2>.List.Get(
-                out List<Vector2> lower
+            using PooledArray<Vector2> positionsResource = SystemArrayPool<Vector2>.Get(
+                pointCount,
+                out Vector2[] positions
             );
-            using PooledResource<List<Vector2>> upperRes = Buffers<Vector2>.List.Get(
-                out List<Vector2> upper
+            points.CopyTo(positions);
+            using PooledResource<List<int>> hullIndicesResource = Buffers<int>.List.Get(
+                out List<int> hullIndices
             );
-
-            foreach (Vector2 p in points)
-            {
-                while (2 <= lower.Count)
-                {
-                    Vector2 a = lower[^2];
-                    Vector2 b = lower[^1];
-                    double cross = Geometry.IsAPointLeftOfVectorOrOnTheLineDouble(a, b, p);
-                    double tolerance = ComputeAreaTolerance(a, b, p);
-                    bool isRightTurn = cross < -tolerance;
-                    bool isColinear = Math.Abs(cross) <= tolerance;
-                    if (isRightTurn || (!includeColinearPoints && isColinear))
-                    {
-                        lower.RemoveAt(lower.Count - 1);
-                        continue;
-                    }
-                    break;
-                }
-                lower.Add(p);
-            }
-
-            for (int i = points.Count - 1; 0 <= i; --i)
-            {
-                Vector2 p = points[i];
-                while (2 <= upper.Count)
-                {
-                    Vector2 a = upper[^2];
-                    Vector2 b = upper[^1];
-                    double cross = Geometry.IsAPointLeftOfVectorOrOnTheLineDouble(a, b, p);
-                    double tolerance = ComputeAreaTolerance(a, b, p);
-                    bool isRightTurn = cross < -tolerance;
-                    bool isColinear = Math.Abs(cross) <= tolerance;
-                    if (isRightTurn || (!includeColinearPoints && isColinear))
-                    {
-                        upper.RemoveAt(upper.Count - 1);
-                        continue;
-                    }
-                    break;
-                }
-                upper.Add(p);
-            }
-
-            int targetCapacity = Math.Max(0, lower.Count + upper.Count - 2);
-            hull.Clear();
-            if (hull.Capacity < targetCapacity)
-            {
-                hull.Capacity = targetCapacity;
-            }
-            foreach (Vector2 lowerPoint in lower)
-            {
-                hull.Add(lowerPoint);
-            }
-            int upperCount = upper.Count;
-            for (int i = 1; i < upperCount - 1; ++i)
-            {
-                hull.Add(upper[i]);
-            }
-            if (!includeColinearPoints && 2 < hull.Count)
-            {
-                PruneColinearOnHull(hull);
-            }
-            return hull;
+            Vector2ConvexHull.BuildMonotoneChain(
+                positions,
+                pointCount,
+                includeColinearPoints,
+                hullIndices
+            );
+            return SelectHull(positions, hullIndices, includeColinearPoints);
         }
 
         public enum ConcaveHullStrategy

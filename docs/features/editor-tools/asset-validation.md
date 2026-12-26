@@ -314,7 +314,10 @@ workspace height below the toolbar. The window has four tabs:
 
 Profiles and authored rules live in `ProjectSettings/UnityHelpersValidation.asset`. An edit to these
 settings that cannot be written to that file is rolled back; a save after Undo or Redo that fails is
-not. On Windows, a save waits briefly while another process holds the file open. Rule enablement
+not. A file that Unity could not load, or that changed on disk after it was loaded, is not replaced:
+repair it if needed, then restart the editor. The check runs just before the write, so a change that
+another program makes in that moment can still be lost. On Windows, a save waits briefly while another process
+holds the file open. Rule enablement
 and severity preferences are shared across profiles; each profile owns its trigger matrix and build
 gate. Changing a rule's enablement or severity immediately updates Issues, the toolbar, Scene overlay
 and Inspector status. Suppression stays applied, and removing an override restores the rule's original
@@ -392,6 +395,8 @@ Changes to scalar fields and unsaved object references invalidate a finding. Liv
 have distinct identities within the editor session, including inside cyclic managed-reference graphs.
 Reloading unchanged ordinary persistent references preserves eligibility. Managed-reference registry
 data is retained conservatively and can require a fresh scan after reload, as can unsaved references.
+
+A component that another component requires is kept, and the fix counts as failed.
 
 Scene component removal uses Unity's ordinary **Edit > Undo** history. Other supported fixes expose
 a targeted toast **Undo**. Importer fixes check asset identity and the setting they wrote; prefab

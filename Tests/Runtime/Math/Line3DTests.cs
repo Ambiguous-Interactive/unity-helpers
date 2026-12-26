@@ -7,12 +7,53 @@ namespace WallstopStudios.UnityHelpers.Tests.Math
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Core.Math;
+    using WallstopStudios.UnityHelpers.Core.Random;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
     public sealed class Line3DTests
     {
         private const float Epsilon = 0.0001f;
+
+        /* The distance to a segment has one minimum along the other one, so thirds find it. */
+        private static double FindDistanceReference(Line3D line, Line3D other)
+        {
+            double low = 0d;
+            double high = 1d;
+            for (int i = 0; i < 100; ++i)
+            {
+                double lower = low + (high - low) / 3d;
+                double upper = high - (high - low) / 3d;
+                if (DistanceAt(line, other, lower) <= DistanceAt(line, other, upper))
+                {
+                    high = upper;
+                }
+                else
+                {
+                    low = lower;
+                }
+            }
+
+            return DistanceAt(line, other, low);
+        }
+
+        private static double DistanceAt(Line3D line, Line3D other, double time)
+        {
+            double x = line.from.x + time * ((double)line.to.x - line.from.x) - other.from.x;
+            double y = line.from.y + time * ((double)line.to.y - line.from.y) - other.from.y;
+            double z = line.from.z + time * ((double)line.to.z - line.from.z) - other.from.z;
+            double toX = (double)other.to.x - other.from.x;
+            double toY = (double)other.to.y - other.from.y;
+            double toZ = (double)other.to.z - other.from.z;
+            double lengthSquared = toX * toX + toY * toY + toZ * toZ;
+            double projected =
+                lengthSquared == 0d ? 0d : (x * toX + y * toY + z * toZ) / lengthSquared;
+            double clamped = System.Math.Max(0d, System.Math.Min(1d, projected));
+            x -= clamped * toX;
+            y -= clamped * toY;
+            z -= clamped * toZ;
+            return System.Math.Sqrt(x * x + y * y + z * z);
+        }
 
         [Test]
         public void ConstructorCreatesLineWithCorrectEndpoints()
@@ -731,6 +772,88 @@ namespace WallstopStudios.UnityHelpers.Tests.Math
             Line3D line = new(new Vector3(0f, 0f, 0f), new Vector3(1f, 0f, 0f));
             BoundingBox3D bounds = new(new Vector3(10f, 10f, 10f), new Vector3(15f, 15f, 15f));
             Assert.Greater(line.DistanceToBounds(bounds), 15f);
+        }
+
+        [Test]
+        public void DistanceToLineIsTheSameFromBothSegments()
+        {
+            Line3D line = new(Vector3.zero, new Vector3(10f, 0f, 0f));
+            Line3D parallel = new(new Vector3(5f, 1f, 0f), new Vector3(8f, 1f, 0f));
+            Line3D beyond = new(new Vector3(12f, 1f, 0f), new Vector3(20f, 9f, 0f));
+
+            Assert.AreEqual(1f, line.DistanceToLine(parallel), 1e-6f);
+            Assert.AreEqual(1f, parallel.DistanceToLine(line), 1e-6f);
+            Assert.AreEqual(Mathf.Sqrt(5f), line.DistanceToLine(beyond), 1e-6f);
+            Assert.AreEqual(Mathf.Sqrt(5f), beyond.DistanceToLine(line), 1e-6f);
+        }
+
+        [Test]
+        public void ClosestPointsOfNearlyParallelSegmentsMeetAtTheirCrossing()
+        {
+            Line3D line = new(Vector3.zero, new Vector3(1_000_000_000f, 0f, 0f));
+            Line3D other = new(new Vector3(0f, 200f, 0f), new Vector3(1_000_000_000f, -200f, 0f));
+
+            Assert.IsTrue(
+                line.TryGetClosestPoints(other, out Vector3 closest, out Vector3 otherClosest)
+            );
+            Vector3 crossing = new(500_000_000f, 0f, 0f);
+            Assert.AreEqual(0f, Vector3.Distance(crossing, closest), 64f);
+            Assert.AreEqual(0f, Vector3.Distance(closest, otherClosest), 1e-4f);
+            Assert.AreEqual(0f, line.DistanceToLine(other), 1e-4f);
+        }
+
+        [Test]
+        public void ClosestPointsMatchASearchAlongBothSegments()
+        {
+            PcgRandom random = new(1692);
+            int closestPairs = 0;
+            for (int round = 0; round < 3_000; ++round)
+            {
+                Line3D line = new(NextPosition(), NextPosition());
+                Line3D other = (round % 4) switch
+                {
+                    // Parallel, and with a tiny angle between both.
+                    0 => Shift(line, NextPosition(), random.NextFloat(-2f, 2f)),
+                    1 => new Line3D(line.from + Vector3.one, line.to + Vector3.one * 1.0001f),
+                    2 => new Line3D(NextPosition(), line.to),
+                    _ => new Line3D(NextPosition(), NextPosition()),
+                };
+                if (round % 50 == 0)
+                {
+                    // A segment without length.
+                    other = new Line3D(other.from, other.from);
+                }
+
+                string context = $"round {round}: {line} and {other}";
+                double expected = FindDistanceReference(line, other);
+                Assert.AreEqual(expected, line.DistanceToLine(other), 1e-4d, context);
+                Assert.AreEqual(expected, other.DistanceToLine(line), 1e-4d, context);
+                if (line.TryGetClosestPoints(other, out Vector3 closest, out Vector3 otherClosest))
+                {
+                    double distance = Vector3.Distance(closest, otherClosest);
+                    Assert.AreEqual(expected, distance, 1e-4d, context);
+                    Assert.LessOrEqual(line.DistanceToPoint(closest), 1e-4f, context);
+                    Assert.LessOrEqual(other.DistanceToPoint(otherClosest), 1e-4f, context);
+                    ++closestPairs;
+                }
+            }
+
+            Assert.Less(1_500, closestPairs);
+
+            Vector3 NextPosition()
+            {
+                return new Vector3(
+                    random.NextFloat(-10f, 10f),
+                    random.NextFloat(-10f, 10f),
+                    random.NextFloat(-10f, 10f)
+                );
+            }
+
+            Line3D Shift(Line3D line, Vector3 offset, float length)
+            {
+                Vector3 from = line.from + offset;
+                return new Line3D(from, from + line.Direction * length);
+            }
         }
     }
 }

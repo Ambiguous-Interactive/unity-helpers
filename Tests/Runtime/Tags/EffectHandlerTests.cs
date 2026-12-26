@@ -3,12 +3,15 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Tags
 {
+    using System;
     using System.Collections;
     using System.Collections.Generic;
+    using System.Linq;
     using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Tags.Helpers;
 
@@ -25,6 +28,66 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             "\u2003",
             " shared ",
         };
+
+        /*
+           Version 3.8.0 removed an ended effect before it ran the ticks of that frame, so its count can depend on
+           where the frames fall. Returns how often each count comes up at 60 and 144 frames per second.
+        */
+        private static Dictionary<int, int> CountTicksOfVersion380(
+            float duration,
+            float delay,
+            float interval,
+            int maxTicks,
+            float startTime,
+            IRandom random
+        )
+        {
+            Dictionary<int, int> runsByTicks = new();
+            for (int run = 0; run < 10; ++run)
+            {
+                float start = startTime + random.NextFloat(0f, 10f);
+                double framesPerSecond = run % 2 == 0 ? 60d : 144d;
+                PeriodicEffectRuntimeState state = new(
+                    new PeriodicEffectDefinition
+                    {
+                        initialDelay = delay,
+                        interval = interval,
+                        maxTicks = maxTicks,
+                    },
+                    start
+                );
+                double endTime = (double)start + duration;
+                float currentTime = (float)(start + 1d / framesPerSecond);
+                for (int frame = 2; currentTime < endTime; ++frame)
+                {
+                    while (state.TryConsumeTick(currentTime)) { }
+                    currentTime = (float)(start + frame / framesPerSecond);
+                }
+
+                int ticks = state.ExecutedTicks;
+                runsByTicks[ticks] = runsByTicks.GetValueOrDefault(ticks) + 1;
+            }
+
+            return runsByTicks;
+        }
+
+        private static void RunUntil(
+            EffectHandler handler,
+            AttributeEffect effect,
+            float startTime,
+            float frameTime,
+            float seconds
+        )
+        {
+            _ = handler.ApplyEffect(effect, startTime).Value;
+            int frames = Mathf.CeilToInt(seconds / frameTime);
+            for (int frame = 1; frame <= frames; ++frame)
+            {
+                float currentTime = (float)(startTime + frame * (double)frameTime);
+                handler.ProcessEffectExpirations(currentTime);
+                _ = handler.ProcessPeriodicEffects(currentTime, frameTime);
+            }
+        }
 
         [SetUp]
         public void SetUp()
@@ -675,6 +738,331 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
             Assert.AreEqual(0, ticksAfterRemoval);
             Assert.AreEqual(afterRemoval, attributes.health.CurrentValue, 0.01f);
+        }
+
+        [Test]
+        public void EveryTickBeforeTheEndRunsOnceAndTheOneAtTheEndOnlyAsTheLastOfMaxTicks(
+            [Values(1f / 144f, 0.05f, 0.35f, 1f, 1.7f, 2f, 20f)] float frameTime,
+            [Values(0f, 5000f, 100000f)] float startTime
+        )
+        {
+            (float delay, int maxTicks, int expectedTicks)[] cases =
+            {
+                (1f, 0, 4),
+                (1f, 3, 3),
+                (1f, 4, 4),
+                (1f, 5, 5),
+                (1f, 6, 4),
+                (1f, 100, 4),
+                (0f, 0, 5),
+                (0f, 5, 5),
+                (0f, 6, 6),
+                (0f, 7, 5),
+                (0f, 100, 5),
+            };
+            foreach ((float delay, int maxTicks, int expectedTicks) in cases)
+            {
+                (_, EffectHandler handler, TestAttributesComponent attributes, _) = CreateEntity();
+                AttributeEffect effect = CreatePeriodicEffect(
+                    duration: 5f,
+                    initialDelay: delay,
+                    interval: 1f,
+                    maxTicks,
+                    value: -10f
+                );
+                RunUntil(handler, effect, startTime, frameTime, seconds: 8f);
+
+                string message = $"delay={delay} maxTicks={maxTicks}";
+                Assert.AreEqual(expectedTicks, attributes.notifications.Count, message);
+                Assert.AreEqual(100f - 10f * expectedTicks, attributes.health.CurrentValue);
+                Assert.IsFalse(handler.IsEffectActive(effect));
+            }
+        }
+
+        [TestCase(0.5f, 0.1f, 0.1f, 4, 5)]
+        [TestCase(0.3f, 0f, 0.1f, 3, 4)]
+        [TestCase(0.9f, 0f, 0.3f, 3, 4)]
+        [TestCase(1f, 0f, 1f / 3f, 3, 4)]
+        [TestCase(1f, 0f, 0.333f, 3, 4)]
+        [TestCase(1f, 0.333f, 0.333f, 2, 3)]
+        [TestCase(10f, 0f, 0.333f, 30, 31)]
+        [TestCase(1f, 0f, 0.33f, 3, 4)]
+        [TestCase(1f, 0f, 0.01f, 100, 101)]
+        [TestCase(1f, 0f, 0.5f, 2, 3)]
+        [TestCase(1f, 0f, 0.98f, 2, 2)]
+        [TestCase(1f, 0f, 0.99f, 1, 2)]
+        [TestCase(5f, 0f, 1f / 3f, 15, 16)]
+        [TestCase(1f, 0.01f, 0.01f, 99, 100)]
+        [TestCase(2.2f, 0.5f, 1f, 2, 2)]
+        [TestCase(5f, 5f, 1f, 0, 1)]
+        [TestCase(5f, 5.1f, 1f, 0, 0)]
+        [TestCase(0f, 0f, 1f, 0, 1)]
+        [TestCase(-1f, 0f, 1f, 0, 0)]
+        [TestCase(5f, 1f, float.PositiveInfinity, 1, 1)]
+        [TestCase(5f, float.PositiveInfinity, 1f, 0, 0)]
+        public void FrameLongerThanTheEffectRunsOnlyTheTicksOfItsDuration(
+            float duration,
+            float initialDelay,
+            float interval,
+            int expectedTicks,
+            int expectedTicksWithOneMoreAllowed
+        )
+        {
+            foreach (float startTime in new[] { 0f, 5000f, 100000f })
+            {
+                foreach (int maxTicks in new[] { 0, expectedTicks + 1, expectedTicks + 2, 1000 })
+                {
+                    (_, EffectHandler handler, TestAttributesComponent attributes, _) =
+                        CreateEntity();
+                    AttributeEffect effect = CreatePeriodicEffect(
+                        duration,
+                        initialDelay,
+                        interval,
+                        maxTicks,
+                        value: -1f
+                    );
+                    RunUntil(handler, effect, startTime, frameTime: 30f, seconds: 90f);
+
+                    Assert.AreEqual(
+                        maxTicks == expectedTicks + 1
+                            ? expectedTicksWithOneMoreAllowed
+                            : expectedTicks,
+                        attributes.notifications.Count,
+                        $"start={startTime} maxTicks={maxTicks}"
+                    );
+                    Assert.IsFalse(handler.IsEffectActive(effect));
+                }
+            }
+        }
+
+        [Test]
+        public void TickCountDoesNotDependOnTheFrameTime()
+        {
+            PcgRandom random = new(1690);
+            float[] startTimes = { 0f, 1234.5f, 100000f };
+            double[] steps = { 0.05d, 0.1d, 1d / 3d, 1d / 7d };
+            for (int sample = 0; sample < 1000; ++sample)
+            {
+                /* Whole numbers of steps give the expected count without rounding. */
+                double step = steps[random.Next(0, steps.Length)];
+                int durationSteps = random.Next(0, 60);
+                int delaySteps = random.Next(0, 20);
+                int intervalSteps = random.Next(1, 20);
+                int maxTicks = random.Next(0, 4) * random.Next(0, 4);
+                float startTime = startTimes[random.Next(0, startTimes.Length)];
+                double longestFrame = random.NextFloat(1f / 144f, 2f);
+                int expectedTicks =
+                    delaySteps < durationSteps
+                        ? (durationSteps - 1 - delaySteps) / intervalSteps + 1
+                        : 0;
+                bool hasTickAtTheEnd = delaySteps + expectedTicks * intervalSteps == durationSteps;
+                if (0 < maxTicks)
+                {
+                    int ticksOfDuration =
+                        hasTickAtTheEnd && maxTicks == expectedTicks + 1 ? maxTicks : expectedTicks;
+                    expectedTicks = Mathf.Min(ticksOfDuration, maxTicks);
+                }
+
+                (_, EffectHandler handler, TestAttributesComponent attributes, _) = CreateEntity();
+                AttributeEffect effect = CreatePeriodicEffect(
+                    (float)(durationSteps * step),
+                    (float)(delaySteps * step),
+                    (float)(intervalSteps * step),
+                    maxTicks,
+                    value: -1f
+                );
+                _ = handler.ApplyEffect(effect, startTime).Value;
+                double elapsed = 0d;
+                while (handler.IsEffectActive(effect))
+                {
+                    elapsed += 1d / 144d + random.NextFloat() * (longestFrame - 1d / 144d);
+                    float currentTime = (float)(startTime + elapsed);
+                    handler.ProcessEffectExpirations(currentTime);
+                    _ = handler.ProcessPeriodicEffects(currentTime, 0f);
+                }
+
+                Assert.AreEqual(
+                    expectedTicks,
+                    attributes.notifications.Count,
+                    $"sample={sample} step={step} duration={durationSteps} delay={delaySteps} interval={intervalSteps} maxTicks={maxTicks} start={startTime}"
+                );
+            }
+        }
+
+        /*
+           The accepted differences to the most frequent count of version 3.8.0. Each is one tick:
+           - MaxTicks allows exactly one more than that count, and the next tick is at the end.
+           - The next tick is due shorter than a frame of 60 per second before the end, but not at the end. 3.8.0
+             lost it in some or all runs.
+           - The last tick is at the end, but 3.8.0 had a frame in between at 144 frames per second.
+        */
+        [Test]
+        public void TickCountsMatchTheUsualOnesOfVersion380()
+        {
+            const double longestFrame = 1d / 60d;
+            PcgRandom random = new(380);
+            float[] startTimes = { 0f, 1234.5f, 20000f };
+            float[] intervals =
+            {
+                0.05f,
+                0.1f,
+                0.15f,
+                0.25f,
+                0.3f,
+                0.33f,
+                0.333f,
+                1f / 3f,
+                0.5f,
+                0.66f,
+                0.7f,
+                1f,
+            };
+            float[] delays = { 0f, 0f, 0.1f, 0.5f, 1f };
+            int samples = 0;
+            int allowedByMaxTicks = 0;
+            int lostByVersion380 = 0;
+            int leftOutAtTheEnd = 0;
+            for (int round = 0; round < 500; ++round)
+            {
+                float interval = intervals[random.Next(0, intervals.Length)];
+                bool isRandom = random.Next(0, 4) == 0;
+                float delay = isRandom
+                    ? random.NextFloat(0f, 1f)
+                    : delays[random.Next(0, delays.Length)];
+                float duration =
+                    isRandom ? random.NextFloat(0.1f, 6f)
+                    : random.Next(0, 2) == 0 ? random.Next(1, 11) * 0.5f
+                    : (float)(delay + random.Next(1, 40) * (double)interval);
+                float startTime = startTimes[random.Next(0, startTimes.Length)];
+                int unlimited = CountTicksOfVersion380(
+                        duration,
+                        delay,
+                        interval,
+                        maxTicks: 0,
+                        startTime,
+                        random
+                    )
+                    .OrderByDescending(run => run.Value)
+                    .First()
+                    .Key;
+                foreach (
+                    int maxTicks in new[]
+                    {
+                        0,
+                        unlimited / 2,
+                        unlimited,
+                        unlimited + 1,
+                        unlimited + 2,
+                        100,
+                    }
+                )
+                {
+                    Dictionary<int, int> runsByTicks = CountTicksOfVersion380(
+                        duration,
+                        delay,
+                        interval,
+                        maxTicks,
+                        startTime,
+                        random
+                    );
+                    int mostRuns = runsByTicks.Values.Max();
+                    (_, EffectHandler handler, TestAttributesComponent attributes, _) =
+                        CreateEntity();
+                    AttributeEffect effect = CreatePeriodicEffect(
+                        duration,
+                        delay,
+                        interval,
+                        maxTicks,
+                        value: -1f
+                    );
+                    _ = handler.ApplyEffect(effect, startTime).Value;
+                    float frameTime = random.NextFloat(1f / 144f, 2f);
+                    for (int frame = 1; handler.IsEffectActive(effect); ++frame)
+                    {
+                        float currentTime = (float)(startTime + frame * (double)frameTime);
+                        handler.ProcessEffectExpirations(currentTime);
+                        _ = handler.ProcessPeriodicEffects(currentTime, frameTime);
+                    }
+
+                    ++samples;
+                    int ticks = attributes.notifications.Count;
+                    if (runsByTicks.TryGetValue(ticks, out int runs) && runs == mostRuns)
+                    {
+                        continue;
+                    }
+
+                    string message =
+                        $"round={round} duration={duration:R} delay={delay:R} interval={interval:R} maxTicks={maxTicks} start={startTime} frame={frameTime}: {ticks} instead of {string.Join(", ", runsByTicks)}";
+                    int usual = runsByTicks.First(run => run.Value == mostRuns).Key;
+                    Assert.AreEqual(1, Mathf.Abs(ticks - usual), message);
+                    double extraTickDue = delay + (double)interval * (Mathf.Max(ticks, usual) - 1);
+                    double beforeTheEnd = duration - extraTickDue;
+                    double endWindow = Math.Min(longestFrame, interval * 0.05d) + 1e-5d;
+                    Assert.LessOrEqual(-1e-5d, beforeTheEnd, message);
+                    if (ticks < usual)
+                    {
+                        Assert.LessOrEqual(beforeTheEnd, endWindow, message);
+                        ++leftOutAtTheEnd;
+                    }
+                    else if (beforeTheEnd <= endWindow)
+                    {
+                        Assert.AreEqual(ticks, maxTicks, message);
+                        ++allowedByMaxTicks;
+                    }
+                    else
+                    {
+                        Assert.LessOrEqual(beforeTheEnd, longestFrame + 0.002d, message);
+                        ++lostByVersion380;
+                    }
+                }
+            }
+
+            string counts =
+                $"{samples} samples, {allowedByMaxTicks} allowed by maxTicks, {lostByVersion380} lost by 3.8.0, {leftOutAtTheEnd} left out at the end";
+            TestContext.WriteLine(counts);
+            Assert.LessOrEqual(allowedByMaxTicks, samples / 6, counts);
+            Assert.LessOrEqual(lostByVersion380, samples / 50, counts);
+            Assert.LessOrEqual(leftOutAtTheEnd, samples / 50, counts);
+        }
+
+        [Test]
+        public void SharedAndInstancedCosmeticsAreBothRemovedOnce(
+            [Values(false, true)] bool instancedFirst,
+            [Values(false, true)] bool expires
+        )
+        {
+            (GameObject entity, EffectHandler handler, _, _) = CreateEntity();
+            int initialChildCount = entity.transform.childCount;
+            CosmeticEffectData shared = CreateProbeCosmetic("Shared", requiresInstance: false);
+            CosmeticEffectData instanced = CreateCosmeticTemplate(
+                "Instanced",
+                requiresInstance: true
+            );
+            AttributeEffect effect = CreateEffect("MixedCosmetics", e =>
+            {
+                e.duration = 5f;
+                e.cosmeticEffects.Add(instancedFirst ? instanced : shared);
+                e.cosmeticEffects.Add(instancedFirst ? shared : instanced);
+            });
+
+            ProbeCosmeticComponent probe = shared.GetComponent<ProbeCosmeticComponent>();
+            EffectHandle handle = handler.ApplyEffect(effect, 0f).Value;
+            Assert.AreEqual(1, probe.appliedTargets.Count);
+            Assert.AreEqual(1, RecordingCosmeticComponent.AppliedCount);
+            Assert.AreEqual(initialChildCount + 1, entity.transform.childCount);
+
+            if (expires)
+            {
+                handler.ProcessEffectExpirations(5f);
+            }
+            else
+            {
+                handler.RemoveEffect(handle);
+            }
+
+            handler.RemoveAllEffects();
+            CollectionAssert.AreEqual(new[] { entity }, probe.removedTargets);
+            Assert.AreEqual(1, RecordingCosmeticComponent.RemovedCount);
         }
 
         [UnityTest]
@@ -1616,6 +2004,42 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(ignorePolicy, handler.IsEffectActive(effect));
             handler.ProcessEffectExpirations(16777222f);
             Assert.IsFalse(handler.IsEffectActive(effect));
+        }
+
+        private AttributeEffect CreatePeriodicEffect(
+            float duration,
+            float initialDelay,
+            float interval,
+            int maxTicks,
+            float value
+        )
+        {
+            return CreateEffect("Periodic", e =>
+            {
+                e.duration = duration;
+                PeriodicEffectDefinition definition = new()
+                {
+                    initialDelay = initialDelay,
+                    interval = interval,
+                    maxTicks = maxTicks,
+                };
+                definition.modifications.Add(
+                    new AttributeModification
+                    {
+                        attribute = nameof(TestAttributesComponent.health),
+                        action = ModificationAction.Addition,
+                        value = value,
+                    }
+                );
+                e.periodicEffects.Add(definition);
+            });
+        }
+
+        private CosmeticEffectData CreateProbeCosmetic(string name, bool requiresInstance)
+        {
+            GameObject template = CreateTrackedGameObject(name, typeof(CosmeticEffectData));
+            template.AddComponent<ProbeCosmeticComponent>().requiresInstance = requiresInstance;
+            return template.GetComponent<CosmeticEffectData>();
         }
 
         private CosmeticEffectData CreateCosmeticTemplate(

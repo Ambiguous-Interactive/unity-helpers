@@ -61,6 +61,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             );
         }
 
+        private static void ImportWithSlices(string path, params SpriteMetaData[] slices)
+        {
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Multiple;
+#pragma warning disable CS0618
+            importer.spritesheet = slices;
+#pragma warning restore CS0618
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+        }
+
+        private static List<string> DescribeSlices(string path)
+        {
+            List<string> slices = new();
+            foreach (Object asset in AssetDatabase.LoadAllAssetsAtPath(path))
+            {
+                if (asset is Sprite sprite)
+                {
+                    slices.Add($"{sprite.name} {sprite.rect}");
+                }
+            }
+            return slices;
+        }
+
         [SetUp]
         public override void BaseSetUp()
         {
@@ -233,7 +259,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         [Test]
         public void DirectApiNormalizesWindowsStyleAssetFolderPaths()
         {
-            string sourcePath = Path.Combine(Root, "windows-folder", "found.png").SanitizePath();
+            string sourcePath = Path.Combine(Root, "windows-folder", "windows-found.png")
+                .SanitizePath();
             CreatePng(sourcePath, 8, 4, Color.red);
             AssetDatabaseBatchHelper.RefreshIfNotBatching();
             byte[] originalBytes = File.ReadAllBytes(RelToFull(sourcePath));
@@ -253,7 +280,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(succeeded);
             AssetDatabaseBatchHelper.RefreshIfNotBatching();
             Texture2D output = AssetDatabase.LoadAssetAtPath<Texture2D>(
-                Path.Combine(OutRoot, "found.png").SanitizePath()
+                Path.Combine(OutRoot, "windows-found.png").SanitizePath()
             );
             Assert.IsTrue(output != null);
             Assert.That(output.width, Is.EqualTo(16));
@@ -520,6 +547,231 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             CollectionAssert.AreEqual(originalBytes, File.ReadAllBytes(RelToFull(path)));
             CollectionAssert.AreEqual(collidingBytes, File.ReadAllBytes(RelToFull(collidingPath)));
             CollectionAssert.AreEqual(outputBytes, File.ReadAllBytes(RelToFull(outPath)));
+        }
+
+        [Test]
+        public void OutputFolderKeepsAResultOfAnotherSource()
+        {
+            string source = Path.Combine(Root, "Mine", "Hero.png").SanitizePath();
+            string other = Path.Combine(Root, "Other", "Hero.png").SanitizePath();
+            string output = Path.Combine(OutRoot, "Hero.png").SanitizePath();
+            _ = CreatePatternPng(source, 4, 4, 255);
+            _ = CreatePatternPng(other, 4, 4, 0);
+            Texture2D sourceTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(source);
+            Texture2D otherTexture = AssetDatabase.LoadAssetAtPath<Texture2D>(other);
+            Assert.IsTrue(DoubleSize(sourceTexture, OutRoot, false));
+            byte[] resized = File.ReadAllBytes(RelToFull(output));
+
+            foreach (bool dryRun in new[] { true, false })
+            {
+                LogAssert.Expect(
+                    LogType.Error,
+                    new Regex(
+                        $"{Regex.Escape(output)}.*was not overwritten.*{Regex.Escape(source)}"
+                    )
+                );
+                Assert.IsFalse(DoubleSize(otherTexture, OutRoot, dryRun));
+            }
+
+            CollectionAssert.AreEqual(resized, File.ReadAllBytes(RelToFull(output)));
+        }
+
+        [Test]
+        public void OutputFolderReplacesAFileWithoutASourceWithAWarning()
+        {
+            string path = Path.Combine(Root, "older.png").SanitizePath();
+            string output = Path.Combine(OutRoot, "older.png").SanitizePath();
+            Color32[] source = CreatePatternPng(path, 4, 4, 255);
+            CreatePng(output, 6, 6, Color.red);
+            AssetDatabase.ImportAsset(output, ImportAssetOptions.ForceSynchronousImport);
+            string guid = AssetDatabase.AssetPathToGUID(output);
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex($"{Regex.Escape(output)}.*{Regex.Escape(path)}")
+            );
+            Assert.IsTrue(DoubleSize(imported, OutRoot, false));
+            Assert.AreEqual(guid, AssetDatabase.AssetPathToGUID(output));
+            AssertDoubled(output, source, 4, 4);
+            Assert.IsTrue(SpriteOutputSource.IsFrom(output, path, out _, out _));
+        }
+
+        [Test]
+        public void OutputThatIsAlsoAnInputIsNotReplaced()
+        {
+            string path = Path.Combine(Root, "both.png").SanitizePath();
+            string output = Path.Combine(OutRoot, "both.png").SanitizePath();
+            _ = CreatePatternPng(path, 4, 4, 255);
+            _ = CreatePatternPng(output, 4, 4, 0);
+            byte[] original = File.ReadAllBytes(RelToFull(output));
+
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex("Multiple textures would write to the same output")
+            );
+            Assert.IsFalse(
+                TextureResizerAPI.TryResizeTextures(
+                    new[]
+                    {
+                        AssetDatabase.LoadAssetAtPath<Texture2D>(path),
+                        AssetDatabase.LoadAssetAtPath<Texture2D>(output),
+                    },
+                    null,
+                    1,
+                    TextureResizerWizard.ResizeAlgorithm.Point,
+                    1,
+                    1f,
+                    1f,
+                    OutRoot,
+                    false
+                )
+            );
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(RelToFull(output)));
+        }
+
+        [Test]
+        public void OutputFolderReplacesAnEarlierOutputOfTheSameSource()
+        {
+            string path = Path.Combine(Root, "again.png").SanitizePath();
+            string output = Path.Combine(OutRoot, "again.png").SanitizePath();
+            _ = CreatePatternPng(path, 4, 4, 255);
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Assert.IsTrue(DoubleSize(imported, OutRoot, false));
+
+            Color32[] changed = CreatePatternPng(path, 4, 4, 0, 3);
+            imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Assert.IsTrue(DoubleSize(imported, OutRoot, false));
+
+            AssertDoubled(output, changed, 4, 4);
+        }
+
+        [Test]
+        public void MultipleModeWithoutSlicesIsResizedInPlace()
+        {
+            string path = Path.Combine(Root, "unsliced.png").SanitizePath();
+            Color32[] source = CreatePatternPng(path, 4, 4, 255);
+            ImportWithSlices(path);
+
+            Assert.IsTrue(DoubleSize(AssetDatabase.LoadAssetAtPath<Texture2D>(path), null, false));
+
+            AssertDoubled(path, source, 4, 4);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SpriteOfTheWholeImageIsResizedWithTheImage(bool sliced)
+        {
+            string path = Path.Combine(Root, $"whole{sliced}.png").SanitizePath();
+            Color32[] source = CreatePatternPng(path, 4, 6, 255);
+            if (sliced)
+            {
+                ImportWithSlices(
+                    path,
+                    new SpriteMetaData { name = "Whole", rect = new Rect(0, 0, 4, 6) }
+                );
+            }
+
+            Assert.IsTrue(DoubleSize(AssetDatabase.LoadAssetAtPath<Texture2D>(path), null, false));
+
+            AssertDoubled(path, source, 4, 6);
+            List<string> sprites = DescribeSlices(path);
+            string wholeImage = new Rect(0, 0, 8, 12).ToString();
+            foreach (string sprite in sprites)
+            {
+                StringAssert.EndsWith(wholeImage, sprite);
+            }
+            if (sliced)
+            {
+                // Editors differ in whether they make a sprite for a file that nobody sliced.
+                CollectionAssert.AreEqual(new[] { $"Whole {wholeImage}" }, sprites);
+            }
+        }
+
+        [Test]
+        public void OneSliceOfAPartOfTheImageIsKept()
+        {
+            string path = Path.Combine(Root, "part.png").SanitizePath();
+            _ = CreatePatternPng(path, 4, 4, 255);
+            ImportWithSlices(
+                path,
+                new SpriteMetaData { name = "Part", rect = new Rect(0, 0, 4, 3) }
+            );
+            byte[] sliced = File.ReadAllBytes(RelToFull(path));
+
+            LogAssert.Expect(
+                LogType.Error,
+                new Regex($"{Regex.Escape(path)}.*was not overwritten.*slices")
+            );
+            Assert.IsFalse(DoubleSize(AssetDatabase.LoadAssetAtPath<Texture2D>(path), null, false));
+            CollectionAssert.AreEqual(sliced, File.ReadAllBytes(RelToFull(path)));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SlicedFileIsNotOverwrittenWithAnotherSize(bool inPlace)
+        {
+            string path = Path.Combine(Root, $"sheet{inPlace}.png").SanitizePath();
+            string output = inPlace
+                ? path
+                : Path.Combine(OutRoot, $"sheet{inPlace}.png").SanitizePath();
+            Color32[] source = CreatePatternPng(path, 4, 4, 255);
+            Texture2D imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            if (!inPlace)
+            {
+                Assert.IsTrue(DoubleSize(imported, OutRoot, false));
+            }
+            ImportWithSlices(
+                output,
+                new SpriteMetaData { name = "Left", rect = new Rect(0, 0, 2, 4) },
+                new SpriteMetaData { name = "Right", rect = new Rect(2, 0, 2, 4) }
+            );
+            byte[] sliced = File.ReadAllBytes(RelToFull(output));
+            imported = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+
+            if (!inPlace)
+            {
+                // The same size again keeps every slice in its place.
+                List<string> slices = DescribeSlices(output);
+                Assert.That(slices, Has.Count.EqualTo(2));
+                Assert.IsTrue(DoubleSize(imported, OutRoot, false));
+                CollectionAssert.AreEqual(sliced, File.ReadAllBytes(RelToFull(output)));
+                CollectionAssert.AreEquivalent(slices, DescribeSlices(output));
+            }
+
+            foreach (bool dryRun in new[] { true, false })
+            {
+                LogAssert.Expect(
+                    LogType.Error,
+                    new Regex($"{Regex.Escape(output)}.*was not overwritten.*slices")
+                );
+                Assert.IsFalse(
+                    TextureResizerAPI.TryResizeTextures(
+                        new[] { imported },
+                        null,
+                        2,
+                        TextureResizerWizard.ResizeAlgorithm.Point,
+                        1,
+                        1f,
+                        1f,
+                        inPlace ? null : OutRoot,
+                        dryRun
+                    )
+                );
+            }
+            CollectionAssert.AreEqual(sliced, File.ReadAllBytes(RelToFull(output)));
+
+            if (inPlace)
+            {
+                // A new file has no slices that could be wrong.
+                Assert.IsTrue(DoubleSize(imported, OutRoot, false));
+                AssertDoubled(
+                    Path.Combine(OutRoot, $"sheet{inPlace}.png").SanitizePath(),
+                    source,
+                    4,
+                    4
+                );
+            }
         }
 
         [TestCase(true)]

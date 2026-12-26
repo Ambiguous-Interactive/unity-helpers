@@ -489,6 +489,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     height = texture.height;
                 }
 
+                TextureImporterSettings sourceSettings = new();
+                importer.ReadTextureSettings(sourceSettings);
+                Vector2 sourcePivot = SpritePivotCopierAPI.ResolvePivot(
+                    sourceSettings.spriteAlignment,
+                    sourceSettings.spritePivot
+                );
                 SpriteCropper.CropComputation crop = SpriteCropper.ComputeCrop(
                     pixels,
                     width,
@@ -498,7 +504,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                     options.TopPadding,
                     options.BottomPadding,
                     SpriteCropper.AlphaThreshold,
-                    importer.spritePivot,
+                    sourcePivot,
                     options.OnlyNecessary
                 );
                 if (crop.ShouldSkipNoChange)
@@ -524,22 +530,45 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 }
                 if (importLosesPixels)
                 {
-                    const string LossyImport =
-                        "its imported pixels differ from the file, because the import limits its size, compresses it or replaces its alpha";
                     if (options.OverwriteOriginals)
                     {
                         return new CropResult(
                             CropStatus.FatalError,
                             null,
-                            $"'{assetPath}' was not overwritten: {LossyImport}. Import it uncompressed at full size with alpha from the input, or write a separate file."
+                            $"'{assetPath}' was not overwritten: {SourceImageFile.LossyImport}. Import it uncompressed at full size with alpha from the input, or write a separate file."
                         );
                     }
 
-                    warning = $"'{assetPath}' was cropped at import quality: {LossyImport}.";
+                    warning =
+                        $"'{assetPath}' was cropped at import quality: {SourceImageFile.LossyImport}.";
                 }
 
-                TextureImporterSettings sourceSettings = new();
-                importer.ReadTextureSettings(sourceSettings);
+                string secondaryTextures = DescribeSecondaryTextures(importer);
+                if (secondaryTextures != null)
+                {
+                    if (options.OverwriteOriginals)
+                    {
+                        return new CropResult(
+                            CropStatus.FatalError,
+                            null,
+                            $"'{assetPath}' was not overwritten: its secondary textures ({secondaryTextures}) cover the whole image and would no longer line up. Write a separate file instead."
+                        );
+                    }
+
+                    warning = AppendWarning(
+                        warning,
+                        $"'{assetPath}' was cropped without its secondary textures ({secondaryTextures}): they cover the whole image and would not line up."
+                    );
+                }
+                importer.GetSourceTextureWidthAndHeight(out int fileWidth, out int fileHeight);
+                if (!SingleSpriteShapes.TryRead(importer, out SingleSpriteShapes shapes))
+                {
+                    warning = AppendWarning(
+                        warning,
+                        $"The custom outline and physics shape of '{assetPath}' could not be read, so check them on the crop."
+                    );
+                }
+
                 TextureImporterType sourceType = importer.textureType;
                 FilterMode sourceFilter = importer.filterMode;
                 TextureImporterCompression sourceCompression = importer.textureCompression;
@@ -718,6 +747,24 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         outputImporter.isReadable = false;
                         break;
                 }
+                if (shapes != null)
+                {
+                    // The shapes count file pixels, and the import that is cropped can be smaller than the file.
+                    Vector2 scale = new((float)width / fileWidth, (float)height / fileHeight);
+                    Vector2 center = new(0.5f, 0.5f);
+                    Vector2 cropSize = new(crop.CropWidth, crop.CropHeight);
+                    Vector2 movement =
+                        Vector2.Scale(new Vector2(width, height), center - sourcePivot)
+                        + Vector2.Scale(cropSize, crop.NewPivot - center);
+                    string shapeLoss = shapes.WriteTo(outputImporter, scale, movement, cropSize);
+                    if (shapeLoss != null)
+                    {
+                        warning = AppendWarning(
+                            warning,
+                            $"The custom physics shape of '{assetPath}' {shapeLoss}. Crop with more padding to keep all of it."
+                        );
+                    }
+                }
 
                 return new CropResult(CropStatus.Success, outputPath, null)
                 {
@@ -851,6 +898,26 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         continue;
                     }
 
+                    string secondaryTextures = DescribeSecondaryTextures(
+                        AssetImporter.GetAtPath(sourcePath) as TextureImporter
+                    );
+                    if (
+                        secondaryTextures != null
+                        && !string.Equals(
+                            secondaryTextures,
+                            DescribeSecondaryTextures(
+                                AssetImporter.GetAtPath(croppedPath) as TextureImporter
+                            ),
+                            StringComparison.Ordinal
+                        )
+                    )
+                    {
+                        conflicts.Add(
+                            $"References to '{sourcePath}' were left alone: '{croppedPath}' does not have the same secondary textures ({secondaryTextures})."
+                        );
+                        continue;
+                    }
+
                     if (originalsByCrop.TryGetValue(cropped, out Sprite firstOriginal))
                     {
                         replacements.Remove(firstOriginal);
@@ -873,6 +940,27 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 
             error = null;
             return true;
+        }
+
+        /// <summary>Names the secondary textures of a sprite, or returns null when it has none.</summary>
+        private static string DescribeSecondaryTextures(TextureImporter importer)
+        {
+            SecondarySpriteTexture[] textures =
+                importer == null ? null : importer.secondarySpriteTextures;
+            if (textures == null)
+            {
+                return null;
+            }
+
+            string names = null;
+            foreach (SecondarySpriteTexture texture in textures)
+            {
+                if (texture.texture != null)
+                {
+                    names = names == null ? texture.name : $"{names}, {texture.name}";
+                }
+            }
+            return names;
         }
 
         private static string AppendWarning(string existing, string additional)

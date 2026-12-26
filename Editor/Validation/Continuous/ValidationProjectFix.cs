@@ -202,6 +202,11 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                 int group = Undo.GetCurrentGroup();
                 Undo.SetCurrentGroupName("Remove validation component");
                 Undo.DestroyObjectImmediate(component);
+                // Unity keeps a component that another one requires, and only logs that.
+                if (component != null)
+                    throw new InvalidOperationException(
+                        $"Unity did not remove {component.GetType().Name} from '{subject.name}' in '{finding.AssetPath}'. Another component may require it; see the Console."
+                    );
                 Undo.CollapseUndoOperations(group);
                 Undo.IncrementCurrentGroup();
                 if (prefabRoot == null)

@@ -5,16 +5,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 {
     using System;
     using System.Collections;
+    using System.Collections.Generic;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
     using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
-    public sealed class BuffersWaitInstructionTests
+    public sealed class BuffersWaitInstructionTests : CommonTestBase
     {
         private IDisposable _waitInstructionScope;
+
+        private static IEnumerator MeasureRealtimeWait(float seconds, List<float> elapsed)
+        {
+            float started = Time.realtimeSinceStartup;
+            yield return Buffers.GetWaitForSecondsRealTime(seconds);
+            elapsed.Add(Time.realtimeSinceStartup - started);
+        }
 
         [SetUp]
         public void SetUp()
@@ -23,8 +33,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [TearDown]
-        public void TearDown()
+        public override void TearDown()
         {
+            base.TearDown();
             _waitInstructionScope?.Dispose();
         }
 
@@ -52,18 +63,32 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Buffers.WaitInstructionQuantizationStepSeconds = step;
             WaitForSecondsRealtime wait = Buffers.GetWaitForSecondsRealTime(seconds);
             Assert.AreEqual(seconds, wait.waitTime);
-            Assert.AreSame(wait, Buffers.TryGetWaitForSecondsRealtimePooled(seconds));
+            Assert.AreEqual(seconds, Buffers.TryGetWaitForSecondsRealtimePooled(seconds).waitTime);
         }
 
         [Test]
-        public void QuantizedFallbackUsesSameDurationAsCachedInstruction()
+        public void RealtimeWaitsAreQuantizedAndNeverCached()
         {
             Buffers.WaitInstructionQuantizationStepSeconds = 0.1f;
             Buffers.WaitInstructionMaxDistinctEntries = 1;
-            Buffers.GetWaitForSecondsRealTime(0.1f);
-            WaitForSecondsRealtime fallback = Buffers.GetWaitForSecondsRealTime(0.26f);
-            Assert.AreEqual(0.3f, fallback.waitTime, 0.000001f);
-            Assert.AreEqual(1, Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries);
+            for (int index = 1; index < 4; ++index)
+            {
+                float seconds = index * 0.1f;
+                float requested = seconds + 0.04f;
+                WaitForSecondsRealtime wait = Buffers.GetWaitForSecondsRealTime(requested);
+                WaitForSecondsRealtime pooled = Buffers.TryGetWaitForSecondsRealtimePooled(
+                    requested
+                );
+                Assert.AreEqual(seconds, wait.waitTime, 0.000001f);
+                Assert.AreEqual(seconds, pooled.waitTime, 0.000001f);
+            }
+
+            WaitInstructionCacheDiagnostics diagnostics =
+                Buffers.WaitForSecondsRealtimeCacheDiagnostics;
+            Assert.AreEqual("WaitForSecondsRealtime", diagnostics.CacheName);
+            Assert.AreEqual(0, diagnostics.DistinctEntries);
+            Assert.AreEqual(0, diagnostics.LimitRefusals);
+            Assert.AreEqual(0, diagnostics.Evictions);
         }
 
         [UnityTest]
@@ -112,40 +137,80 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             }
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void ComputedDurationsKeepTheCacheBounded(bool useRealtime)
+        [Test]
+        public void ComputedDurationsKeepTheCacheBounded()
         {
             Buffers.WaitInstructionMaxDistinctEntries = 8;
             for (int index = 0; index < 20; ++index)
             {
-                float seconds = index / 100f;
-                if (useRealtime)
-                {
-                    Assert.AreEqual(seconds, Buffers.GetWaitForSecondsRealTime(seconds).waitTime);
-                }
-                else
-                {
-                    Assert.IsTrue(Buffers.GetWaitForSeconds(seconds) != null);
-                }
+                Assert.IsTrue(Buffers.GetWaitForSeconds(index / 100f) != null);
             }
-            Assert.AreEqual(
-                8,
-                useRealtime
-                    ? Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries
-                    : Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries
-            );
+            Assert.AreEqual(8, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
         }
 
         [Test]
-        public void GetWaitForSecondsRealtimeCachesByValue()
+        public void EveryRealtimeWaitHasItsOwnInstance()
         {
-            WaitForSecondsRealtime a1 = Buffers.GetWaitForSecondsRealTime(1f);
-            WaitForSecondsRealtime a2 = Buffers.GetWaitForSecondsRealTime(1f);
-            WaitForSecondsRealtime b = Buffers.GetWaitForSecondsRealTime(2f);
+            WaitForSecondsRealtime[] waits =
+            {
+                Buffers.GetWaitForSecondsRealTime(1f),
+                Buffers.GetWaitForSecondsRealTime(1f),
+                Buffers.TryGetWaitForSecondsRealtimePooled(1f),
+                Buffers.TryGetWaitForSecondsRealtimePooled(1f),
+            };
 
-            Assert.AreSame(a1, a2);
-            Assert.AreNotSame(a1, b);
+            CollectionAssert.AllItemsAreUnique(waits);
+            foreach (WaitForSecondsRealtime wait in waits)
+            {
+                Assert.AreEqual(1f, wait.waitTime);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RealtimeWaitsThatStartTogetherEndTogether()
+        {
+            EnabledProbe runner = Track(new GameObject("Realtime waits"))
+                .AddComponent<EnabledProbe>();
+            const float seconds = 0.3f;
+            const int count = 3;
+            List<float> elapsed = new();
+            List<Coroutine> coroutines = new();
+            for (int index = 0; index < count; ++index)
+            {
+                coroutines.Add(runner.StartCoroutine(MeasureRealtimeWait(seconds, elapsed)));
+            }
+
+            Assert.AreEqual(count, coroutines.Count);
+
+            float started = Time.realtimeSinceStartup;
+            while (elapsed.Count < count && Time.realtimeSinceStartup - started < 5f)
+            {
+                yield return null;
+            }
+
+            Assert.AreEqual(count, elapsed.Count);
+            foreach (float duration in elapsed)
+            {
+                Assert.GreaterOrEqual(duration, seconds - 0.005f);
+                Assert.Less(duration, elapsed[0] + 0.1f);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator RealtimeWaitIsFullAfterAnotherOneWasStopped()
+        {
+            EnabledProbe runner = Track(new GameObject("Stopped wait"))
+                .AddComponent<EnabledProbe>();
+            const float seconds = 0.2f;
+            List<float> elapsed = new();
+            Coroutine stopped = runner.StartCoroutine(MeasureRealtimeWait(seconds, elapsed));
+            yield return null;
+            runner.StopCoroutine(stopped);
+            yield return new WaitForSecondsRealtime(seconds * 1.5f);
+
+            yield return MeasureRealtimeWait(seconds, elapsed);
+            Assert.AreEqual(1, elapsed.Count);
+            Assert.GreaterOrEqual(elapsed[0], seconds - 0.005f);
         }
 
         [TestCase(0.14f, 0.1f)]
@@ -183,90 +248,38 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.AreNotSame(first, second);
         }
 
-        [TestCase(false, 0.24f, 0.22f)]
-        [TestCase(true, 0.36f, 0.39f)]
-        public void TryGetQuantizationCollapsesDurations(
-            bool useRealtime,
-            float firstSeconds,
-            float secondSeconds
-        )
+        [TestCase(0.24f, 0.22f)]
+        public void TryGetQuantizationCollapsesDurations(float firstSeconds, float secondSeconds)
         {
             Buffers.WaitInstructionQuantizationStepSeconds = 0.1f;
             Buffers.WaitInstructionMaxDistinctEntries = 8;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.TryGetWaitForSecondsRealtimePooled(
-                    firstSeconds
-                );
-                WaitForSecondsRealtime second = Buffers.TryGetWaitForSecondsRealtimePooled(
-                    secondSeconds
-                );
+            WaitForSeconds first = Buffers.TryGetWaitForSecondsPooled(firstSeconds);
+            WaitForSeconds second = Buffers.TryGetWaitForSecondsPooled(secondSeconds);
 
-                Assert.NotNull(first);
-                Assert.AreSame(first, second);
+            Assert.NotNull(first);
+            Assert.AreSame(first, second);
 
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.IsTrue(diagnostics.IsQuantized);
-                Assert.AreEqual(1, diagnostics.DistinctEntries);
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.TryGetWaitForSecondsPooled(firstSeconds);
-                WaitForSeconds second = Buffers.TryGetWaitForSecondsPooled(secondSeconds);
-
-                Assert.NotNull(first);
-                Assert.AreSame(first, second);
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.IsTrue(diagnostics.IsQuantized);
-                Assert.AreEqual(1, diagnostics.DistinctEntries);
-            }
+            WaitInstructionCacheDiagnostics diagnostics = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.IsTrue(diagnostics.IsQuantized);
+            Assert.AreEqual(1, diagnostics.DistinctEntries);
         }
 
-        [TestCase(false, 0.24f, 0.26f)]
-        [TestCase(true, 0.34f, 0.36f)]
-        public void TryGetQuantizationSeparatesDurations(
-            bool useRealtime,
-            float firstSeconds,
-            float secondSeconds
-        )
+        [TestCase(0.24f, 0.26f)]
+        public void TryGetQuantizationSeparatesDurations(float firstSeconds, float secondSeconds)
         {
             Buffers.WaitInstructionQuantizationStepSeconds = 0.1f;
             Buffers.WaitInstructionMaxDistinctEntries = 8;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.TryGetWaitForSecondsRealtimePooled(
-                    firstSeconds
-                );
-                WaitForSecondsRealtime second = Buffers.TryGetWaitForSecondsRealtimePooled(
-                    secondSeconds
-                );
+            WaitForSeconds first = Buffers.TryGetWaitForSecondsPooled(firstSeconds);
+            WaitForSeconds second = Buffers.TryGetWaitForSecondsPooled(secondSeconds);
 
-                Assert.NotNull(first);
-                Assert.NotNull(second);
-                Assert.AreNotSame(first, second);
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+            Assert.AreNotSame(first, second);
 
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual(2, diagnostics.DistinctEntries);
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.TryGetWaitForSecondsPooled(firstSeconds);
-                WaitForSeconds second = Buffers.TryGetWaitForSecondsPooled(secondSeconds);
-
-                Assert.NotNull(first);
-                Assert.NotNull(second);
-                Assert.AreNotSame(first, second);
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual(2, diagnostics.DistinctEntries);
-            }
+            WaitInstructionCacheDiagnostics diagnostics = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(2, diagnostics.DistinctEntries);
         }
 
         [Test]
@@ -304,18 +317,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
-        public void TryGetWaitForSecondsRealtimePooledReturnsNullWhenLimitExceeded()
-        {
-            Buffers.WaitInstructionMaxDistinctEntries = 1;
-
-            WaitForSecondsRealtime cached = Buffers.TryGetWaitForSecondsRealtimePooled(0.25f);
-            WaitForSecondsRealtime shouldBeNull = Buffers.TryGetWaitForSecondsRealtimePooled(0.5f);
-
-            Assert.NotNull(cached);
-            Assert.IsTrue(shouldBeNull == null, "TryGet should return null when limit exceeded");
-        }
-
-        [Test]
         public void LruEvictsOldestDurationWhenEnabled()
         {
             Buffers.WaitInstructionUseLruEviction = true;
@@ -340,527 +341,264 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(diagnostics.IsLruEnabled);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void TryGetDoesNotTriggerEvictionWhenCacheOnly(bool useRealtime)
+        [Test]
+        public void TryGetDoesNotTriggerEvictionWhenCacheOnly()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 1;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime cached = Buffers.GetWaitForSecondsRealTime(0.1f);
-                Assert.NotNull(cached);
+            WaitForSeconds cached = Buffers.GetWaitForSeconds(0.1f);
+            Assert.NotNull(cached);
 
-                WaitForSecondsRealtime shouldBeNull = Buffers.TryGetWaitForSecondsRealtimePooled(
-                    0.2f
-                );
-                Assert.IsTrue(
-                    shouldBeNull == null,
-                    "TryGet should return null for non-cached duration"
-                );
+            WaitForSeconds shouldBeNull = Buffers.TryGetWaitForSecondsPooled(0.2f);
+            Assert.IsTrue(
+                shouldBeNull == null,
+                "TryGet should return null for non-cached duration"
+            );
 
-                WaitForSecondsRealtime shouldStillExist =
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.1f);
-                Assert.NotNull(shouldStillExist);
+            WaitForSeconds shouldStillExist = Buffers.TryGetWaitForSecondsPooled(0.1f);
+            Assert.NotNull(shouldStillExist);
 
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual(0, diagnostics.Evictions);
-            }
-            else
-            {
-                WaitForSeconds cached = Buffers.GetWaitForSeconds(0.1f);
-                Assert.NotNull(cached);
-
-                WaitForSeconds shouldBeNull = Buffers.TryGetWaitForSecondsPooled(0.2f);
-                Assert.IsTrue(
-                    shouldBeNull == null,
-                    "TryGet should return null for non-cached duration"
-                );
-
-                WaitForSeconds shouldStillExist = Buffers.TryGetWaitForSecondsPooled(0.1f);
-                Assert.NotNull(shouldStillExist);
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual(0, diagnostics.Evictions);
-            }
+            WaitInstructionCacheDiagnostics diagnostics = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(0, diagnostics.Evictions);
         }
 
-        [TestCase(false, 0.25f)]
-        [TestCase(true, 0.35f)]
-        public void TryGetPopulatesCacheWhenCapacityAvailable(bool useRealtime, float seconds)
+        [TestCase(0.25f)]
+        public void TryGetPopulatesCacheWhenCapacityAvailable(float seconds)
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 4;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime initial = Buffers.TryGetWaitForSecondsRealtimePooled(
-                    seconds
-                );
-                Assert.NotNull(initial);
+            WaitForSeconds initial = Buffers.TryGetWaitForSecondsPooled(seconds);
+            Assert.NotNull(initial);
 
-                WaitForSecondsRealtime second = Buffers.TryGetWaitForSecondsRealtimePooled(seconds);
-                Assert.AreSame(initial, second);
+            WaitForSeconds second = Buffers.TryGetWaitForSecondsPooled(seconds);
+            Assert.AreSame(initial, second);
 
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual(1, diagnostics.DistinctEntries);
-                Assert.AreEqual(0, diagnostics.Evictions);
-            }
-            else
-            {
-                WaitForSeconds initial = Buffers.TryGetWaitForSecondsPooled(seconds);
-                Assert.NotNull(initial);
-
-                WaitForSeconds second = Buffers.TryGetWaitForSecondsPooled(seconds);
-                Assert.AreSame(initial, second);
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual(1, diagnostics.DistinctEntries);
-                Assert.AreEqual(0, diagnostics.Evictions);
-            }
+            WaitInstructionCacheDiagnostics diagnostics = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(1, diagnostics.DistinctEntries);
+            Assert.AreEqual(0, diagnostics.Evictions);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void TryGetRefreshesLruOrdering(bool useRealtime)
+        [Test]
+        public void TryGetRefreshesLruOrdering()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 2;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(0.1f);
-                WaitForSecondsRealtime second = Buffers.GetWaitForSecondsRealTime(0.2f);
-                WaitForSecondsRealtime refreshed = Buffers.TryGetWaitForSecondsRealtimePooled(0.1f);
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
+            WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
+            WaitForSeconds refreshed = Buffers.TryGetWaitForSecondsPooled(0.1f);
 
-                Assert.AreSame(first, refreshed);
+            Assert.AreSame(first, refreshed);
 
-                WaitForSecondsRealtime third = Buffers.GetWaitForSecondsRealTime(0.3f);
-                Assert.NotNull(third);
+            WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
+            Assert.NotNull(third);
 
-                WaitForSecondsRealtime shouldRemain = Buffers.TryGetWaitForSecondsRealtimePooled(
-                    0.1f
-                );
-                Assert.NotNull(shouldRemain);
+            WaitForSeconds shouldRemain = Buffers.TryGetWaitForSecondsPooled(0.1f);
+            Assert.NotNull(shouldRemain);
 
-                WaitForSecondsRealtime shouldBeEvicted = Buffers.TryGetWaitForSecondsRealtimePooled(
-                    0.2f
-                );
-                Assert.IsTrue(shouldBeEvicted == null, "Entry should have been evicted from cache");
+            WaitForSeconds shouldBeEvicted = Buffers.TryGetWaitForSecondsPooled(0.2f);
+            Assert.IsTrue(shouldBeEvicted == null, "Entry should have been evicted from cache");
 
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual(1, diagnostics.Evictions);
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
-                WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
-                WaitForSeconds refreshed = Buffers.TryGetWaitForSecondsPooled(0.1f);
-
-                Assert.AreSame(first, refreshed);
-
-                WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
-                Assert.NotNull(third);
-
-                WaitForSeconds shouldRemain = Buffers.TryGetWaitForSecondsPooled(0.1f);
-                Assert.NotNull(shouldRemain);
-
-                WaitForSeconds shouldBeEvicted = Buffers.TryGetWaitForSecondsPooled(0.2f);
-                Assert.IsTrue(shouldBeEvicted == null, "Entry should have been evicted from cache");
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual(1, diagnostics.Evictions);
-            }
+            WaitInstructionCacheDiagnostics diagnostics = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(1, diagnostics.Evictions);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruEvictsMultipleEntriesInCorrectOrder(bool useRealtime)
+        [Test]
+        public void LruEvictsMultipleEntriesInCorrectOrder()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 3;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(0.1f);
-                WaitForSecondsRealtime second = Buffers.GetWaitForSecondsRealTime(0.2f);
-                WaitForSecondsRealtime third = Buffers.GetWaitForSecondsRealTime(0.3f);
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
+            WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
+            WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
 
-                Assert.NotNull(first);
-                Assert.NotNull(second);
-                Assert.NotNull(third);
-                Assert.AreEqual(3, Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries);
+            Assert.NotNull(first);
+            Assert.NotNull(second);
+            Assert.NotNull(third);
+            Assert.AreEqual(3, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
 
-                WaitForSecondsRealtime fourth = Buffers.GetWaitForSecondsRealTime(0.4f);
-                Assert.NotNull(fourth);
-                Assert.AreEqual(3, Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries);
-                Assert.AreEqual(1, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
+            WaitForSeconds fourth = Buffers.GetWaitForSeconds(0.4f);
+            Assert.NotNull(fourth);
+            Assert.AreEqual(3, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
+            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
 
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.1f) == null,
-                    "Entry 0.1f should have been evicted"
-                );
-                Assert.NotNull(Buffers.TryGetWaitForSecondsRealtimePooled(0.2f));
+            Assert.IsTrue(
+                Buffers.TryGetWaitForSecondsPooled(0.1f) == null,
+                "Entry 0.1f should have been evicted"
+            );
+            Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.2f));
 
-                WaitForSecondsRealtime fifth = Buffers.GetWaitForSecondsRealTime(0.5f);
-                Assert.NotNull(fifth);
-                Assert.AreEqual(2, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
+            WaitForSeconds fifth = Buffers.GetWaitForSeconds(0.5f);
+            Assert.NotNull(fifth);
+            Assert.AreEqual(2, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
 
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.3f) == null,
-                    "Entry 0.3f should have been evicted"
-                );
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
-                WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
-                WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
-
-                Assert.NotNull(first);
-                Assert.NotNull(second);
-                Assert.NotNull(third);
-                Assert.AreEqual(3, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
-
-                WaitForSeconds fourth = Buffers.GetWaitForSeconds(0.4f);
-                Assert.NotNull(fourth);
-                Assert.AreEqual(3, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
-                Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsPooled(0.1f) == null,
-                    "Entry 0.1f should have been evicted"
-                );
-                Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.2f));
-
-                WaitForSeconds fifth = Buffers.GetWaitForSeconds(0.5f);
-                Assert.NotNull(fifth);
-                Assert.AreEqual(2, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsPooled(0.3f) == null,
-                    "Entry 0.3f should have been evicted"
-                );
-            }
+            Assert.IsTrue(
+                Buffers.TryGetWaitForSecondsPooled(0.3f) == null,
+                "Entry 0.3f should have been evicted"
+            );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruAccessUpdatesOrderingPreventingEviction(bool useRealtime)
+        [Test]
+        public void LruAccessUpdatesOrderingPreventingEviction()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 2;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(0.1f);
-                WaitForSecondsRealtime second = Buffers.GetWaitForSecondsRealTime(0.2f);
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
+            WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
 
-                WaitForSecondsRealtime accessFirst = Buffers.GetWaitForSecondsRealTime(0.1f);
-                Assert.AreSame(first, accessFirst);
+            WaitForSeconds accessFirst = Buffers.GetWaitForSeconds(0.1f);
+            Assert.AreSame(first, accessFirst);
 
-                WaitForSecondsRealtime third = Buffers.GetWaitForSecondsRealTime(0.3f);
-                Assert.NotNull(third);
+            WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
+            Assert.NotNull(third);
 
-                Assert.NotNull(Buffers.TryGetWaitForSecondsRealtimePooled(0.1f));
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.2f) == null,
-                    "Entry 0.2f should have been evicted as least recently used"
-                );
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
-                WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
-
-                WaitForSeconds accessFirst = Buffers.GetWaitForSeconds(0.1f);
-                Assert.AreSame(first, accessFirst);
-
-                WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
-                Assert.NotNull(third);
-
-                Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.1f));
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsPooled(0.2f) == null,
-                    "Entry 0.2f should have been evicted as least recently used"
-                );
-            }
+            Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.1f));
+            Assert.IsTrue(
+                Buffers.TryGetWaitForSecondsPooled(0.2f) == null,
+                "Entry 0.2f should have been evicted as least recently used"
+            );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruWithSingleEntryCacheEvictsOnEveryNewValue(bool useRealtime)
+        [Test]
+        public void LruWithSingleEntryCacheEvictsOnEveryNewValue()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 1;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(0.1f);
-                Assert.NotNull(first);
-                Assert.AreEqual(1, Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries);
-                Assert.AreEqual(0, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
+            Assert.NotNull(first);
+            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
+            Assert.AreEqual(0, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
 
-                WaitForSecondsRealtime second = Buffers.GetWaitForSecondsRealTime(0.2f);
-                Assert.NotNull(second);
-                Assert.AreNotSame(first, second);
-                Assert.AreEqual(1, Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries);
-                Assert.AreEqual(1, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
+            WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
+            Assert.NotNull(second);
+            Assert.AreNotSame(first, second);
+            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
+            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
 
-                WaitForSecondsRealtime third = Buffers.GetWaitForSecondsRealTime(0.3f);
-                Assert.NotNull(third);
-                Assert.AreNotSame(second, third);
-                Assert.AreEqual(1, Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries);
-                Assert.AreEqual(2, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
-                Assert.NotNull(first);
-                Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
-                Assert.AreEqual(0, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-
-                WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
-                Assert.NotNull(second);
-                Assert.AreNotSame(first, second);
-                Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
-                Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-
-                WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
-                Assert.NotNull(third);
-                Assert.AreNotSame(second, third);
-                Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
-                Assert.AreEqual(2, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-            }
+            WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
+            Assert.NotNull(third);
+            Assert.AreNotSame(second, third);
+            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
+            Assert.AreEqual(2, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruDisabledDoesNotEvictAndReportsLimitHits(bool useRealtime)
+        [Test]
+        public void LruDisabledDoesNotEvictAndReportsLimitHits()
         {
             Buffers.WaitInstructionUseLruEviction = false;
             Buffers.WaitInstructionMaxDistinctEntries = 2;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(0.1f);
-                WaitForSecondsRealtime second = Buffers.GetWaitForSecondsRealTime(0.2f);
-                Assert.NotNull(first);
-                Assert.NotNull(second);
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
+            WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
+            Assert.NotNull(first);
+            Assert.NotNull(second);
 
-                WaitForSecondsRealtime third = Buffers.GetWaitForSecondsRealTime(0.3f);
-                WaitForSecondsRealtime fourth = Buffers.GetWaitForSecondsRealTime(0.4f);
-                Assert.NotNull(third);
-                Assert.NotNull(fourth);
+            WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
+            WaitForSeconds fourth = Buffers.GetWaitForSeconds(0.4f);
+            Assert.NotNull(third);
+            Assert.NotNull(fourth);
 
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual(2, diagnostics.DistinctEntries);
-                Assert.AreEqual(0, diagnostics.Evictions);
-                Assert.GreaterOrEqual(diagnostics.LimitRefusals, 2);
-                Assert.IsFalse(diagnostics.IsLruEnabled);
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
-                WaitForSeconds second = Buffers.GetWaitForSeconds(0.2f);
-                Assert.NotNull(first);
-                Assert.NotNull(second);
-
-                WaitForSeconds third = Buffers.GetWaitForSeconds(0.3f);
-                WaitForSeconds fourth = Buffers.GetWaitForSeconds(0.4f);
-                Assert.NotNull(third);
-                Assert.NotNull(fourth);
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual(2, diagnostics.DistinctEntries);
-                Assert.AreEqual(0, diagnostics.Evictions);
-                Assert.GreaterOrEqual(diagnostics.LimitRefusals, 2);
-                Assert.IsFalse(diagnostics.IsLruEnabled);
-            }
+            WaitInstructionCacheDiagnostics diagnostics = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(2, diagnostics.DistinctEntries);
+            Assert.AreEqual(0, diagnostics.Evictions);
+            Assert.GreaterOrEqual(diagnostics.LimitRefusals, 2);
+            Assert.IsFalse(diagnostics.IsLruEnabled);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruEvictionWithQuantizationEvictsQuantizedValues(bool useRealtime)
+        [Test]
+        public void LruEvictionWithQuantizationEvictsQuantizedValues()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 2;
             Buffers.WaitInstructionQuantizationStepSeconds = 0.1f;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(0.14f);
-                WaitForSecondsRealtime second = Buffers.GetWaitForSecondsRealTime(0.24f);
-                Assert.AreEqual(
-                    2,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries,
-                    "After inserting 0.14f (quantized to 0.1f) and 0.24f (quantized to 0.2f), cache should have 2 entries"
-                );
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.14f);
+            WaitForSeconds second = Buffers.GetWaitForSeconds(0.24f);
+            Assert.AreEqual(
+                2,
+                Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
+                "After inserting 0.14f (quantized to 0.1f) and 0.24f (quantized to 0.2f), cache should have 2 entries"
+            );
 
-                WaitForSecondsRealtime third = Buffers.GetWaitForSecondsRealTime(0.34f);
-                Assert.NotNull(third);
-                Assert.AreEqual(
-                    2,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries,
-                    "After inserting 0.34f (quantized to 0.3f), cache should still have 2 entries due to eviction"
-                );
-                Assert.AreEqual(
-                    1,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions,
-                    "Inserting 0.34f should have triggered exactly 1 eviction of the LRU entry (0.1f)"
-                );
+            WaitForSeconds third = Buffers.GetWaitForSeconds(0.34f);
+            Assert.NotNull(third);
+            Assert.AreEqual(
+                2,
+                Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
+                "After inserting 0.34f (quantized to 0.3f), cache should still have 2 entries due to eviction"
+            );
+            Assert.AreEqual(
+                1,
+                Buffers.WaitForSecondsCacheDiagnostics.Evictions,
+                "Inserting 0.34f should have triggered exactly 1 eviction of the LRU entry (0.1f)"
+            );
 
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.1f) == null,
-                    "0.1f should have been evicted as the LRU entry"
-                );
-                Assert.NotNull(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.2f),
-                    "0.2f should still be cached (was accessed second)"
-                );
-                Assert.NotNull(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.3f),
-                    "0.3f should be cached (was just inserted)"
-                );
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.GetWaitForSeconds(0.14f);
-                WaitForSeconds second = Buffers.GetWaitForSeconds(0.24f);
-                Assert.AreEqual(
-                    2,
-                    Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
-                    "After inserting 0.14f (quantized to 0.1f) and 0.24f (quantized to 0.2f), cache should have 2 entries"
-                );
-
-                WaitForSeconds third = Buffers.GetWaitForSeconds(0.34f);
-                Assert.NotNull(third);
-                Assert.AreEqual(
-                    2,
-                    Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
-                    "After inserting 0.34f (quantized to 0.3f), cache should still have 2 entries due to eviction"
-                );
-                Assert.AreEqual(
-                    1,
-                    Buffers.WaitForSecondsCacheDiagnostics.Evictions,
-                    "Inserting 0.34f should have triggered exactly 1 eviction of the LRU entry (0.1f)"
-                );
-
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsPooled(0.1f) == null,
-                    "0.1f should have been evicted as the LRU entry"
-                );
-                Assert.NotNull(
-                    Buffers.TryGetWaitForSecondsPooled(0.2f),
-                    "0.2f should still be cached (was accessed second)"
-                );
-                Assert.NotNull(
-                    Buffers.TryGetWaitForSecondsPooled(0.3f),
-                    "0.3f should be cached (was just inserted)"
-                );
-            }
+            Assert.IsTrue(
+                Buffers.TryGetWaitForSecondsPooled(0.1f) == null,
+                "0.1f should have been evicted as the LRU entry"
+            );
+            Assert.NotNull(
+                Buffers.TryGetWaitForSecondsPooled(0.2f),
+                "0.2f should still be cached (was accessed second)"
+            );
+            Assert.NotNull(
+                Buffers.TryGetWaitForSecondsPooled(0.3f),
+                "0.3f should be cached (was just inserted)"
+            );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void QuantizedCacheHitDoesNotTriggerEviction(bool useRealtime)
+        [Test]
+        public void QuantizedCacheHitDoesNotTriggerEviction()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 2;
             Buffers.WaitInstructionQuantizationStepSeconds = 0.1f;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(0.14f);
-                WaitForSecondsRealtime second = Buffers.GetWaitForSecondsRealTime(0.24f);
-                Assert.AreEqual(
-                    2,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries,
-                    "After inserting 0.14f->0.1f and 0.24f->0.2f, cache should have 2 entries"
-                );
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.14f);
+            WaitForSeconds second = Buffers.GetWaitForSeconds(0.24f);
+            Assert.AreEqual(
+                2,
+                Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
+                "After inserting 0.14f->0.1f and 0.24f->0.2f, cache should have 2 entries"
+            );
 
-                WaitForSecondsRealtime hitOnFirst = Buffers.GetWaitForSecondsRealTime(0.12f);
-                Assert.AreSame(
-                    first,
-                    hitOnFirst,
-                    "0.12f should quantize to 0.1f and return the same cached instance"
-                );
-                Assert.AreEqual(
-                    2,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries,
-                    "Cache hit should not change entry count"
-                );
-                Assert.AreEqual(
-                    0,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions,
-                    "Cache hit should not trigger eviction"
-                );
+            WaitForSeconds hitOnFirst = Buffers.GetWaitForSeconds(0.12f);
+            Assert.AreSame(
+                first,
+                hitOnFirst,
+                "0.12f should quantize to 0.1f and return the same cached instance"
+            );
+            Assert.AreEqual(
+                2,
+                Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
+                "Cache hit should not change entry count"
+            );
+            Assert.AreEqual(
+                0,
+                Buffers.WaitForSecondsCacheDiagnostics.Evictions,
+                "Cache hit should not trigger eviction"
+            );
 
-                WaitForSecondsRealtime hitOnSecond = Buffers.GetWaitForSecondsRealTime(0.19f);
-                Assert.AreSame(
-                    second,
-                    hitOnSecond,
-                    "0.19f should quantize to 0.2f and return the same cached instance"
-                );
-                Assert.AreEqual(
-                    0,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions,
-                    "Cache hit should not trigger eviction"
-                );
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.GetWaitForSeconds(0.14f);
-                WaitForSeconds second = Buffers.GetWaitForSeconds(0.24f);
-                Assert.AreEqual(
-                    2,
-                    Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
-                    "After inserting 0.14f->0.1f and 0.24f->0.2f, cache should have 2 entries"
-                );
-
-                WaitForSeconds hitOnFirst = Buffers.GetWaitForSeconds(0.12f);
-                Assert.AreSame(
-                    first,
-                    hitOnFirst,
-                    "0.12f should quantize to 0.1f and return the same cached instance"
-                );
-                Assert.AreEqual(
-                    2,
-                    Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
-                    "Cache hit should not change entry count"
-                );
-                Assert.AreEqual(
-                    0,
-                    Buffers.WaitForSecondsCacheDiagnostics.Evictions,
-                    "Cache hit should not trigger eviction"
-                );
-
-                WaitForSeconds hitOnSecond = Buffers.GetWaitForSeconds(0.19f);
-                Assert.AreSame(
-                    second,
-                    hitOnSecond,
-                    "0.19f should quantize to 0.2f and return the same cached instance"
-                );
-                Assert.AreEqual(
-                    0,
-                    Buffers.WaitForSecondsCacheDiagnostics.Evictions,
-                    "Cache hit should not trigger eviction"
-                );
-            }
+            WaitForSeconds hitOnSecond = Buffers.GetWaitForSeconds(0.19f);
+            Assert.AreSame(
+                second,
+                hitOnSecond,
+                "0.19f should quantize to 0.2f and return the same cached instance"
+            );
+            Assert.AreEqual(
+                0,
+                Buffers.WaitForSecondsCacheDiagnostics.Evictions,
+                "Cache hit should not trigger eviction"
+            );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void MultipleValuesInSameQuantizationBucketReturnSameInstance(bool useRealtime)
+        [Test]
+        public void MultipleValuesInSameQuantizationBucketReturnSameInstance()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 10;
@@ -868,66 +606,33 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
             float[] valuesInSameBucket = { 0.26f, 0.27f, 0.28f, 0.29f, 0.31f, 0.32f, 0.33f, 0.34f };
 
-            if (useRealtime)
+            WaitForSeconds baseline = Buffers.GetWaitForSeconds(0.3f);
+            Assert.AreEqual(
+                1,
+                Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
+                "Initial 0.3f should create exactly 1 cache entry"
+            );
+
+            foreach (float value in valuesInSameBucket)
             {
-                WaitForSecondsRealtime baseline = Buffers.GetWaitForSecondsRealTime(0.3f);
-                Assert.AreEqual(
-                    1,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries,
-                    "Initial 0.3f should create exactly 1 cache entry"
-                );
-
-                foreach (float value in valuesInSameBucket)
-                {
-                    WaitForSecondsRealtime result = Buffers.GetWaitForSecondsRealTime(value);
-                    Assert.AreSame(
-                        baseline,
-                        result,
-                        $"Value {value}f should quantize to 0.3f and return the same cached instance"
-                    );
-                }
-
-                Assert.AreEqual(
-                    1,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries,
-                    "All values should have been cache hits, entry count should still be 1"
-                );
-                Assert.AreEqual(
-                    0,
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions,
-                    "No evictions should have occurred"
+                WaitForSeconds result = Buffers.GetWaitForSeconds(value);
+                Assert.AreSame(
+                    baseline,
+                    result,
+                    $"Value {value}f should quantize to 0.3f and return the same cached instance"
                 );
             }
-            else
-            {
-                WaitForSeconds baseline = Buffers.GetWaitForSeconds(0.3f);
-                Assert.AreEqual(
-                    1,
-                    Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
-                    "Initial 0.3f should create exactly 1 cache entry"
-                );
 
-                foreach (float value in valuesInSameBucket)
-                {
-                    WaitForSeconds result = Buffers.GetWaitForSeconds(value);
-                    Assert.AreSame(
-                        baseline,
-                        result,
-                        $"Value {value}f should quantize to 0.3f and return the same cached instance"
-                    );
-                }
-
-                Assert.AreEqual(
-                    1,
-                    Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
-                    "All values should have been cache hits, entry count should still be 1"
-                );
-                Assert.AreEqual(
-                    0,
-                    Buffers.WaitForSecondsCacheDiagnostics.Evictions,
-                    "No evictions should have occurred"
-                );
-            }
+            Assert.AreEqual(
+                1,
+                Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries,
+                "All values should have been cache hits, entry count should still be 1"
+            );
+            Assert.AreEqual(
+                0,
+                Buffers.WaitForSecondsCacheDiagnostics.Evictions,
+                "No evictions should have occurred"
+            );
         }
 
         [TestCase(0.14f, 0.1f)]
@@ -960,286 +665,132 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             );
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruWithZeroMaxEntriesDisablesLimitEnforcement(bool useRealtime)
+        [Test]
+        public void LruWithZeroMaxEntriesDisablesLimitEnforcement()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 0;
 
-            if (useRealtime)
+            for (int i = 0; i < 100; ++i)
             {
-                for (int i = 0; i < 100; ++i)
-                {
-                    WaitForSecondsRealtime instance = Buffers.GetWaitForSecondsRealTime(i * 0.01f);
-                    Assert.NotNull(instance);
-                }
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual(100, diagnostics.DistinctEntries);
-                Assert.AreEqual(0, diagnostics.Evictions);
-                Assert.AreEqual(0, diagnostics.LimitRefusals);
+                WaitForSeconds instance = Buffers.GetWaitForSeconds(i * 0.01f);
+                Assert.NotNull(instance);
             }
-            else
-            {
-                for (int i = 0; i < 100; ++i)
-                {
-                    WaitForSeconds instance = Buffers.GetWaitForSeconds(i * 0.01f);
-                    Assert.NotNull(instance);
-                }
 
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual(100, diagnostics.DistinctEntries);
-                Assert.AreEqual(0, diagnostics.Evictions);
-                Assert.AreEqual(0, diagnostics.LimitRefusals);
-            }
+            WaitInstructionCacheDiagnostics diagnostics = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(100, diagnostics.DistinctEntries);
+            Assert.AreEqual(0, diagnostics.Evictions);
+            Assert.AreEqual(0, diagnostics.LimitRefusals);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void DiagnosticsReflectCacheStateAccurately(bool useRealtime)
+        [Test]
+        public void DiagnosticsReflectCacheStateAccurately()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 5;
             Buffers.WaitInstructionQuantizationStepSeconds = 0.05f;
 
-            if (useRealtime)
-            {
-                WaitInstructionCacheDiagnostics initial =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual("WaitForSecondsRealtime", initial.CacheName);
-                Assert.AreEqual(0, initial.DistinctEntries);
-                Assert.AreEqual(5, initial.MaxDistinctEntries);
-                Assert.AreEqual(0, initial.LimitRefusals);
-                Assert.AreEqual(0, initial.Evictions);
-                Assert.AreEqual(0.05f, initial.QuantizationStepSeconds, 0.001f);
-                Assert.IsTrue(initial.IsQuantized);
-                Assert.IsTrue(initial.IsLruEnabled);
+            WaitInstructionCacheDiagnostics initial = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual("WaitForSeconds", initial.CacheName);
+            Assert.AreEqual(0, initial.DistinctEntries);
+            Assert.AreEqual(5, initial.MaxDistinctEntries);
+            Assert.AreEqual(0, initial.LimitRefusals);
+            Assert.AreEqual(0, initial.Evictions);
+            Assert.AreEqual(0.05f, initial.QuantizationStepSeconds, 0.001f);
+            Assert.IsTrue(initial.IsQuantized);
+            Assert.IsTrue(initial.IsLruEnabled);
 
-                Buffers.GetWaitForSecondsRealTime(0.1f);
-                Buffers.GetWaitForSecondsRealTime(0.2f);
-                Buffers.GetWaitForSecondsRealTime(0.3f);
+            Buffers.GetWaitForSeconds(0.1f);
+            Buffers.GetWaitForSeconds(0.2f);
+            Buffers.GetWaitForSeconds(0.3f);
 
-                WaitInstructionCacheDiagnostics afterInserts =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual(3, afterInserts.DistinctEntries);
-                Assert.AreEqual(0, afterInserts.Evictions);
+            WaitInstructionCacheDiagnostics afterInserts = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(3, afterInserts.DistinctEntries);
+            Assert.AreEqual(0, afterInserts.Evictions);
 
-                string toStringResult = afterInserts.ToString();
-                Assert.IsTrue(toStringResult.Contains("WaitForSecondsRealtime"));
-                Assert.IsTrue(toStringResult.Contains("entries=3"));
-                Assert.IsTrue(toStringResult.Contains("max=5"));
-            }
-            else
-            {
-                WaitInstructionCacheDiagnostics initial = Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual("WaitForSeconds", initial.CacheName);
-                Assert.AreEqual(0, initial.DistinctEntries);
-                Assert.AreEqual(5, initial.MaxDistinctEntries);
-                Assert.AreEqual(0, initial.LimitRefusals);
-                Assert.AreEqual(0, initial.Evictions);
-                Assert.AreEqual(0.05f, initial.QuantizationStepSeconds, 0.001f);
-                Assert.IsTrue(initial.IsQuantized);
-                Assert.IsTrue(initial.IsLruEnabled);
-
-                Buffers.GetWaitForSeconds(0.1f);
-                Buffers.GetWaitForSeconds(0.2f);
-                Buffers.GetWaitForSeconds(0.3f);
-
-                WaitInstructionCacheDiagnostics afterInserts =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual(3, afterInserts.DistinctEntries);
-                Assert.AreEqual(0, afterInserts.Evictions);
-
-                string toStringResult = afterInserts.ToString();
-                Assert.IsTrue(toStringResult.Contains("WaitForSeconds"));
-                Assert.IsTrue(toStringResult.Contains("entries=3"));
-                Assert.IsTrue(toStringResult.Contains("max=5"));
-            }
+            string toStringResult = afterInserts.ToString();
+            Assert.IsTrue(toStringResult.Contains("WaitForSeconds"));
+            Assert.IsTrue(toStringResult.Contains("entries=3"));
+            Assert.IsTrue(toStringResult.Contains("max=5"));
         }
 
         [Test]
-        public void LruEvictsSeparatelyCachesForWaitForSecondsAndWaitForSecondsRealtime()
+        public void RepeatedAccessToSameKeyDoesNotEvictOrIncreaseEntryCount()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 2;
 
-            WaitForSeconds waitA = Buffers.GetWaitForSeconds(0.1f);
-            WaitForSeconds waitB = Buffers.GetWaitForSeconds(0.2f);
-            WaitForSecondsRealtime realtimeA = Buffers.GetWaitForSecondsRealTime(0.1f);
-            WaitForSecondsRealtime realtimeB = Buffers.GetWaitForSecondsRealTime(0.2f);
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
+            for (int i = 0; i < 100; ++i)
+            {
+                WaitForSeconds same = Buffers.GetWaitForSeconds(0.1f);
+                Assert.AreSame(first, same);
+            }
 
-            Assert.AreEqual(2, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
-            Assert.AreEqual(2, Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries);
-            Assert.AreEqual(0, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-            Assert.AreEqual(0, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
-
-            WaitForSeconds waitC = Buffers.GetWaitForSeconds(0.3f);
-            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-            Assert.AreEqual(0, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
-
-            WaitForSecondsRealtime realtimeC = Buffers.GetWaitForSecondsRealTime(0.3f);
-            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-            Assert.AreEqual(1, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
+            WaitInstructionCacheDiagnostics diagnostics = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(1, diagnostics.DistinctEntries);
+            Assert.AreEqual(0, diagnostics.Evictions);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void RepeatedAccessToSameKeyDoesNotEvictOrIncreaseEntryCount(bool useRealtime)
-        {
-            Buffers.WaitInstructionUseLruEviction = true;
-            Buffers.WaitInstructionMaxDistinctEntries = 2;
-
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime first = Buffers.GetWaitForSecondsRealTime(0.1f);
-                for (int i = 0; i < 100; ++i)
-                {
-                    WaitForSecondsRealtime same = Buffers.GetWaitForSecondsRealTime(0.1f);
-                    Assert.AreSame(first, same);
-                }
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsRealtimeCacheDiagnostics;
-                Assert.AreEqual(1, diagnostics.DistinctEntries);
-                Assert.AreEqual(0, diagnostics.Evictions);
-            }
-            else
-            {
-                WaitForSeconds first = Buffers.GetWaitForSeconds(0.1f);
-                for (int i = 0; i < 100; ++i)
-                {
-                    WaitForSeconds same = Buffers.GetWaitForSeconds(0.1f);
-                    Assert.AreSame(first, same);
-                }
-
-                WaitInstructionCacheDiagnostics diagnostics =
-                    Buffers.WaitForSecondsCacheDiagnostics;
-                Assert.AreEqual(1, diagnostics.DistinctEntries);
-                Assert.AreEqual(0, diagnostics.Evictions);
-            }
-        }
-
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruEvictionMaintainsCorrectOrderAfterManyOperations(bool useRealtime)
+        [Test]
+        public void LruEvictionMaintainsCorrectOrderAfterManyOperations()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 3;
 
-            if (useRealtime)
-            {
-                Buffers.GetWaitForSecondsRealTime(0.1f);
-                Buffers.GetWaitForSecondsRealTime(0.2f);
-                Buffers.GetWaitForSecondsRealTime(0.3f);
+            Buffers.GetWaitForSeconds(0.1f);
+            Buffers.GetWaitForSeconds(0.2f);
+            Buffers.GetWaitForSeconds(0.3f);
 
-                Buffers.GetWaitForSecondsRealTime(0.1f);
-                Buffers.GetWaitForSecondsRealTime(0.2f);
+            Buffers.GetWaitForSeconds(0.1f);
+            Buffers.GetWaitForSeconds(0.2f);
 
-                Buffers.GetWaitForSecondsRealTime(0.4f);
+            Buffers.GetWaitForSeconds(0.4f);
 
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.3f) == null,
-                    "Entry 0.3f should have been evicted"
-                );
-                Assert.NotNull(Buffers.TryGetWaitForSecondsRealtimePooled(0.1f));
-                Assert.NotNull(Buffers.TryGetWaitForSecondsRealtimePooled(0.2f));
-                Assert.NotNull(Buffers.TryGetWaitForSecondsRealtimePooled(0.4f));
+            Assert.IsTrue(
+                Buffers.TryGetWaitForSecondsPooled(0.3f) == null,
+                "Entry 0.3f should have been evicted"
+            );
+            Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.1f));
+            Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.2f));
+            Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.4f));
 
-                Buffers.GetWaitForSecondsRealTime(0.1f);
+            Buffers.GetWaitForSeconds(0.1f);
 
-                Buffers.GetWaitForSecondsRealTime(0.5f);
+            Buffers.GetWaitForSeconds(0.5f);
 
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0.2f) == null,
-                    "Entry 0.2f should have been evicted"
-                );
-                Assert.NotNull(Buffers.TryGetWaitForSecondsRealtimePooled(0.4f));
-                Assert.NotNull(Buffers.TryGetWaitForSecondsRealtimePooled(0.5f));
-                Assert.NotNull(Buffers.TryGetWaitForSecondsRealtimePooled(0.1f));
-            }
-            else
-            {
-                Buffers.GetWaitForSeconds(0.1f);
-                Buffers.GetWaitForSeconds(0.2f);
-                Buffers.GetWaitForSeconds(0.3f);
-
-                Buffers.GetWaitForSeconds(0.1f);
-                Buffers.GetWaitForSeconds(0.2f);
-
-                Buffers.GetWaitForSeconds(0.4f);
-
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsPooled(0.3f) == null,
-                    "Entry 0.3f should have been evicted"
-                );
-                Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.1f));
-                Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.2f));
-                Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.4f));
-
-                Buffers.GetWaitForSeconds(0.1f);
-
-                Buffers.GetWaitForSeconds(0.5f);
-
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsPooled(0.2f) == null,
-                    "Entry 0.2f should have been evicted"
-                );
-                Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.4f));
-                Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.5f));
-                Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.1f));
-            }
+            Assert.IsTrue(
+                Buffers.TryGetWaitForSecondsPooled(0.2f) == null,
+                "Entry 0.2f should have been evicted"
+            );
+            Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.4f));
+            Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.5f));
+            Assert.NotNull(Buffers.TryGetWaitForSecondsPooled(0.1f));
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruEvictionHandlesEdgeCaseDurations(bool useRealtime)
+        [Test]
+        public void LruEvictionHandlesEdgeCaseDurations()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 3;
 
-            if (useRealtime)
-            {
-                WaitForSecondsRealtime zero = Buffers.GetWaitForSecondsRealTime(0f);
-                WaitForSecondsRealtime negative = Buffers.GetWaitForSecondsRealTime(-1f);
-                WaitForSecondsRealtime large = Buffers.GetWaitForSecondsRealTime(1000f);
+            WaitForSeconds zero = Buffers.GetWaitForSeconds(0f);
+            WaitForSeconds negative = Buffers.GetWaitForSeconds(-1f);
+            WaitForSeconds large = Buffers.GetWaitForSeconds(1000f);
 
-                Assert.NotNull(zero);
-                Assert.NotNull(negative);
-                Assert.NotNull(large);
-                Assert.AreEqual(3, Buffers.WaitForSecondsRealtimeCacheDiagnostics.DistinctEntries);
+            Assert.NotNull(zero);
+            Assert.NotNull(negative);
+            Assert.NotNull(large);
+            Assert.AreEqual(3, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
 
-                WaitForSecondsRealtime another = Buffers.GetWaitForSecondsRealTime(0.5f);
-                Assert.NotNull(another);
-                Assert.AreEqual(1, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
+            WaitForSeconds another = Buffers.GetWaitForSeconds(0.5f);
+            Assert.NotNull(another);
+            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
 
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsRealtimePooled(0f) == null,
-                    "Entry 0f should have been evicted"
-                );
-            }
-            else
-            {
-                WaitForSeconds zero = Buffers.GetWaitForSeconds(0f);
-                WaitForSeconds negative = Buffers.GetWaitForSeconds(-1f);
-                WaitForSeconds large = Buffers.GetWaitForSeconds(1000f);
-
-                Assert.NotNull(zero);
-                Assert.NotNull(negative);
-                Assert.NotNull(large);
-                Assert.AreEqual(3, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
-
-                WaitForSeconds another = Buffers.GetWaitForSeconds(0.5f);
-                Assert.NotNull(another);
-                Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-
-                Assert.IsTrue(
-                    Buffers.TryGetWaitForSecondsPooled(0f) == null,
-                    "Entry 0f should have been evicted"
-                );
-            }
+            Assert.IsTrue(
+                Buffers.TryGetWaitForSecondsPooled(0f) == null,
+                "Entry 0f should have been evicted"
+            );
         }
 
         [Test]
@@ -1279,49 +830,28 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.AreSame(outerInstance, restored);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void LruEvictionCounterIncrementsCorrectly(bool useRealtime)
+        [Test]
+        public void LruEvictionCounterIncrementsCorrectly()
         {
             Buffers.WaitInstructionUseLruEviction = true;
             Buffers.WaitInstructionMaxDistinctEntries = 1;
 
             int expectedEvictions = 0;
 
-            if (useRealtime)
+            for (int i = 0; i < 10; ++i)
             {
-                for (int i = 0; i < 10; ++i)
+                Buffers.GetWaitForSeconds(i * 0.1f);
+                if (0 < i)
                 {
-                    Buffers.GetWaitForSecondsRealTime(i * 0.1f);
-                    if (0 < i)
-                    {
-                        ++expectedEvictions;
-                    }
-                    Assert.AreEqual(
-                        expectedEvictions,
-                        Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions
-                    );
+                    ++expectedEvictions;
                 }
-
-                Assert.AreEqual(9, Buffers.WaitForSecondsRealtimeCacheDiagnostics.Evictions);
+                Assert.AreEqual(
+                    expectedEvictions,
+                    Buffers.WaitForSecondsCacheDiagnostics.Evictions
+                );
             }
-            else
-            {
-                for (int i = 0; i < 10; ++i)
-                {
-                    Buffers.GetWaitForSeconds(i * 0.1f);
-                    if (0 < i)
-                    {
-                        ++expectedEvictions;
-                    }
-                    Assert.AreEqual(
-                        expectedEvictions,
-                        Buffers.WaitForSecondsCacheDiagnostics.Evictions
-                    );
-                }
 
-                Assert.AreEqual(9, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
-            }
+            Assert.AreEqual(9, Buffers.WaitForSecondsCacheDiagnostics.Evictions);
         }
 
         [Test]

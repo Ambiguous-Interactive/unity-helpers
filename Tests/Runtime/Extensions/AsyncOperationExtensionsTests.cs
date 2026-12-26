@@ -5,18 +5,125 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
 {
     using System;
     using System.Collections;
+    using System.Collections.Generic;
     using System.Linq;
     using System.Threading.Tasks;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
+    using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
+    using WallstopStudios.UnityHelpers.Utils;
+    using Is = UnityEngine.TestTools.Constraints.Is;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
     public sealed class AsyncOperationExtensionsTests : CommonTestBase
     {
+        private static Task StartAsTask(IEnumerator coroutine, bool useValueTask)
+        {
+            return useValueTask ? Await(coroutine.AsValueTask()) : coroutine.AsTask();
+        }
+
+        private static async Task Await(ValueTask task)
+        {
+            await task;
+        }
+
+        private static async Task AwaitOneAfterAnother(int count, List<string> order)
+        {
+            for (int index = 0; index < count; ++index)
+            {
+                await OuterCoroutine(order).AsValueTask();
+                order.Add("awaited");
+            }
+        }
+
+        private static void ReadResult(ValueTask task)
+        {
+            task.GetAwaiter().GetResult();
+        }
+
+        private static IEnumerator MixedWaits(MonoBehaviour owner, List<string> order)
+        {
+            yield return new WaitForSeconds(0.01f);
+            order.Add("seconds");
+            yield return new WaitForFixedUpdate();
+            order.Add("fixed update");
+            yield return null;
+            order.Add("frame");
+            yield return owner.StartCoroutine(EmptyCoroutine());
+            order.Add("finished coroutine");
+            yield return owner.StartCoroutine(InnerCoroutine(order));
+            yield return OuterCoroutine(order);
+            yield return new WaitForSeconds(0.01f);
+            order.Add("seconds");
+        }
+
+        private static IEnumerator WaitForTask(Task task)
+        {
+            float started = Time.realtimeSinceStartup;
+            while (!task.IsCompleted && Time.realtimeSinceStartup - started < 10f)
+            {
+                yield return null;
+            }
+
+            Assert.IsTrue(task.IsCompleted, "The task did not finish in 10 seconds.");
+        }
+
+        private static IEnumerator WaitCoroutine(object wait, Action onEnd)
+        {
+            yield return wait;
+            onEnd?.Invoke();
+        }
+
+        private static IEnumerator CleanUpCoroutine(object wait, List<string> order)
+        {
+            try
+            {
+                yield return wait;
+                order.Add("end");
+            }
+            finally
+            {
+                order.Add("cleanup");
+            }
+        }
+
+        private static IEnumerator EmptyCoroutine()
+        {
+            yield break;
+        }
+
+        private static IEnumerator OuterCoroutine(List<string> order)
+        {
+            order.Add("outer start");
+            yield return InnerCoroutine(order);
+            order.Add("outer end");
+        }
+
+        private static IEnumerator InnerCoroutine(List<string> order)
+        {
+            order.Add("inner start");
+            yield return null;
+            yield return new WaitForSecondsRealtime(0.05f);
+            order.Add("inner end");
+        }
+
+        private static IEnumerator FailingOuterCoroutine(Exception failure, List<string> order)
+        {
+            yield return CleanUpCoroutine(FailingInnerCoroutine(failure), order);
+            order.Add("outer end");
+        }
+
+        private static IEnumerator FailingInnerCoroutine(Exception failure)
+        {
+            yield return null;
+            throw failure;
+        }
+
         [TestCase(false, false, false)]
         [TestCase(false, false, true)]
         [TestCase(true, false, false)]
@@ -1253,6 +1360,416 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         public IEnumerator IEnumeratorAsValueTaskHandlesComplexCoroutine()
         {
             return IEnumeratorAsValueTaskHandlesComplexCoroutineAsync().AsCoroutine();
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskRunsNestedCoroutinesInOrder(
+            [Values(false, true)] bool useValueTask
+        )
+        {
+            List<string> order = new();
+            Task task = StartAsTask(OuterCoroutine(order), useValueTask);
+            yield return WaitForTask(task);
+
+            task.GetAwaiter().GetResult();
+            CollectionAssert.AreEqual(
+                new[] { "outer start", "inner start", "inner end", "outer end" },
+                order
+            );
+        }
+
+        /* Each wait is checked with the clock that ends it, so a slow frame can only make it longer. */
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskWaitsAsLongAsStartCoroutine(
+            [Values(false, true)] bool useValueTask
+        )
+        {
+            const float seconds = 0.2f;
+            const float rounding = 0.001f;
+            EnabledProbe owner = Track(new GameObject("Coroutine task"))
+                .AddComponent<EnabledProbe>();
+            Func<float> scaledTime = () => Time.time;
+            Func<float> realTime = () => Time.realtimeSinceStartup;
+            (Func<object> create, Func<float> clock)[] waits =
+            {
+                (() => new WaitForSecondsRealtime(seconds), realTime),
+                (() => new WaitForSeconds(seconds), scaledTime),
+                (() => Buffers.GetWaitForSeconds(seconds), scaledTime),
+                (
+                    () => owner.StartCoroutine(WaitCoroutine(new WaitForSeconds(seconds), null)),
+                    scaledTime
+                ),
+            };
+            float previousTimeScale = Time.timeScale;
+            Time.timeScale = 1f;
+            try
+            {
+                foreach ((Func<object> create, Func<float> clock) in waits)
+                {
+                    float started = clock();
+                    float ended = started;
+                    Task task = StartAsTask(
+                        WaitCoroutine(create(), () => ended = clock()),
+                        useValueTask
+                    );
+                    yield return WaitForTask(task);
+
+                    task.GetAwaiter().GetResult();
+                    Assert.GreaterOrEqual(ended - started, seconds - rounding);
+                }
+            }
+            finally
+            {
+                Time.timeScale = previousTimeScale;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskWaitsForSecondsWhileTheGameIsPaused(
+            [Values(false, true)] bool useValueTask
+        )
+        {
+            float previousTimeScale = Time.timeScale;
+            Time.timeScale = 0f;
+            try
+            {
+                Task task = StartAsTask(
+                    WaitCoroutine(new WaitForSeconds(0.01f), null),
+                    useValueTask
+                );
+                for (int frame = 0; frame < 10; ++frame)
+                {
+                    yield return null;
+                }
+
+                Assert.IsFalse(task.IsCompleted);
+                Time.timeScale = 1f;
+                yield return WaitForTask(task);
+                task.GetAwaiter().GetResult();
+            }
+            finally
+            {
+                Time.timeScale = previousTimeScale;
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskGivesTheFrameBackForWaitsThatEndAtOnce(
+            [Values(false, true)] bool useValueTask
+        )
+        {
+            const int steps = 50;
+            EnabledProbe owner = Track(new GameObject("Coroutine task"))
+                .AddComponent<EnabledProbe>();
+            Coroutine finished = owner.StartCoroutine(EmptyCoroutine());
+            Func<object>[] waits =
+            {
+                () => new WaitWhile(() => false),
+                () => EmptyCoroutine(),
+                () => finished,
+            };
+            foreach (Func<object> wait in waits)
+            {
+                List<int> frames = new();
+                IEnumerator Steps()
+                {
+                    for (int step = 0; step < steps; ++step)
+                    {
+                        yield return wait();
+                        frames.Add(Time.frameCount);
+                    }
+                }
+
+                Task task = StartAsTask(Steps(), useValueTask);
+                Assert.IsFalse(task.IsCompleted);
+                yield return WaitForTask(task);
+
+                task.GetAwaiter().GetResult();
+                Assert.AreEqual(steps, frames.Count);
+                // The editor can resume tasks more than once in a frame.
+                Assert.LessOrEqual(steps / 2, new HashSet<int>(frames).Count);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskMixesAllKindsOfWaits(
+            [Values(false, true)] bool useValueTask
+        )
+        {
+            EnabledProbe owner = Track(new GameObject("Coroutine task"))
+                .AddComponent<EnabledProbe>();
+            List<string> order = new();
+            Task task = StartAsTask(MixedWaits(owner, order), useValueTask);
+            yield return WaitForTask(task);
+
+            task.GetAwaiter().GetResult();
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "seconds",
+                    "fixed update",
+                    "frame",
+                    "finished coroutine",
+                    "inner start",
+                    "inner end",
+                    "outer start",
+                    "inner start",
+                    "inner end",
+                    "outer end",
+                    "seconds",
+                },
+                order
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskCanRunManyAtOnceAndOneAfterAnother()
+        {
+            const int runs = 4;
+            const int repeats = 3;
+            string[] expected = Enumerable
+                .Repeat(
+                    new[] { "outer start", "inner start", "inner end", "outer end", "awaited" },
+                    repeats
+                )
+                .SelectMany(steps => steps)
+                .ToArray();
+            List<string>[] orders = new List<string>[runs];
+            Task[] tasks = new Task[runs];
+            for (int run = 0; run < runs; ++run)
+            {
+                orders[run] = new List<string>();
+                tasks[run] = AwaitOneAfterAnother(repeats, orders[run]);
+            }
+
+            for (int run = 0; run < runs; ++run)
+            {
+                yield return WaitForTask(tasks[run]);
+                tasks[run].GetAwaiter().GetResult();
+                CollectionAssert.AreEqual(expected, orders[run]);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskDoesNotAllocateForNestedCoroutines()
+        {
+            const int warmUps = 2;
+            RepeatableCoroutine inner = new(null, 2);
+            RepeatableCoroutine outer = new(inner, 1);
+            ValueTask task = default;
+            for (int run = 0; run <= warmUps; ++run)
+            {
+                inner.Reset();
+                outer.Reset();
+                if (run < warmUps)
+                {
+                    task = outer.AsValueTask();
+                }
+                else
+                {
+                    Assert.That(
+                        () =>
+                        {
+                            task = outer.AsValueTask();
+                        },
+                        Is.Not.AllocatingGCMemory()
+                    );
+                }
+
+                for (int frame = 0; frame < 100 && !task.IsCompleted; ++frame)
+                {
+                    yield return null;
+                }
+
+                Assert.IsTrue(task.IsCompletedSuccessfully);
+                if (run < warmUps)
+                {
+                    ReadResult(task);
+                }
+                else
+                {
+                    Assert.That(() => ReadResult(task), Is.Not.AllocatingGCMemory());
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskFailsOnlyTheSecondOfTwoAwaits()
+        {
+            ValueTask task = WaitCoroutine(null, null).AsValueTask();
+            Task first = Await(task);
+            Task second = Await(task);
+            yield return WaitForTask(first);
+            yield return WaitForTask(second);
+
+            Assert.IsTrue(first.IsCompletedSuccessfully);
+            Assert.IsTrue(second.Exception?.InnerException is InvalidOperationException);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskLeavesTheMainThreadForAWorker()
+        {
+            int mainThread = Environment.CurrentManagedThreadId;
+            int resumedOn = mainThread;
+            ValueTask task = WaitCoroutine(new WaitForSeconds(0.1f), null).AsValueTask();
+            Task worker = Task.Run(async () =>
+            {
+                await task.ConfigureAwait(false);
+                resumedOn = Environment.CurrentManagedThreadId;
+            });
+            yield return WaitForTask(worker);
+
+            worker.GetAwaiter().GetResult();
+            Assert.AreNotEqual(mainThread, resumedOn);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskOutlivesItsRunnerWhileItWaitsForAFrame()
+        {
+            bool hasEnded = false;
+            bool isInFrameWait = false;
+            IEnumerator Steps()
+            {
+                yield return new WaitForSeconds(0.01f);
+                isInFrameWait = true;
+                yield return null;
+                hasEnded = true;
+            }
+
+            Task task = Steps().AsTask();
+            for (int frame = 0; frame < 1000 && !isInFrameWait; ++frame)
+            {
+                yield return null;
+            }
+
+            CoroutineTaskRunner.ClearInstance();
+            yield return WaitForTask(task);
+            task.GetAwaiter().GetResult();
+            Assert.IsTrue(hasEnded);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskRefusesAnEarlyOrSecondRead()
+        {
+            ValueTask task = WaitCoroutine(null, null).AsValueTask();
+            Assert.Throws<InvalidOperationException>(() => ReadResult(task));
+            for (int frame = 0; frame < 100 && !task.IsCompleted; ++frame)
+            {
+                yield return null;
+            }
+
+            ReadResult(task);
+            Assert.Throws<InvalidOperationException>(() => ReadResult(task));
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskWaitsForAnAsyncOperation()
+        {
+            AsyncOperation operation = CreateAsyncOperation();
+            Task task = WaitCoroutine(operation, null).AsTask();
+            yield return WaitForTask(task);
+
+            task.GetAwaiter().GetResult();
+            Assert.IsTrue(operation.isDone);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskPropagatesNestedFailures(
+            [Values(false, true)] bool useValueTask,
+            [Values(false, true)] bool cancel
+        )
+        {
+            Exception failure = cancel
+                ? new OperationCanceledException("nested")
+                : new InvalidOperationException("nested");
+            List<string> order = new();
+            Task task = StartAsTask(FailingOuterCoroutine(failure, order), useValueTask);
+            yield return WaitForTask(task);
+
+            Assert.AreEqual(cancel, task.IsCanceled);
+            Assert.AreEqual(!cancel, task.IsFaulted);
+            Exception thrown = Assert.Catch(() => task.GetAwaiter().GetResult());
+            Assert.AreEqual(failure.GetType(), thrown.GetType());
+            Assert.AreEqual("nested", thrown.Message);
+            CollectionAssert.AreEqual(new[] { "cleanup" }, order);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskOnAWorkerThreadOnlyStepsTheEnumerator()
+        {
+            int steps = 0;
+            bool nestedRan = false;
+            IEnumerator Nested()
+            {
+                nestedRan = true;
+                yield break;
+            }
+
+            IEnumerator Steps()
+            {
+                ++steps;
+                yield return Nested();
+                ++steps;
+                yield return new WaitForSecondsRealtime(60f);
+                ++steps;
+            }
+
+            Task task = Task.Run(() => Steps().AsTask());
+            yield return WaitForTask(task);
+
+            task.GetAwaiter().GetResult();
+            Assert.AreEqual(3, steps);
+            Assert.IsFalse(nestedRan);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskIsCanceledWhenItsRunnerStops(
+            [Values(false, true)] bool isOnlyDeactivated
+        )
+        {
+            List<string> order = new();
+            Task task = CleanUpCoroutine(new WaitForSeconds(600f), order).AsTask();
+            yield return null;
+            Assert.IsFalse(task.IsCompleted);
+
+            CoroutineTaskRunner runner = CoroutineTaskRunner.Instance;
+            runner.enabled = false;
+            runner.enabled = true;
+            yield return null;
+            Assert.IsFalse(task.IsCompleted);
+
+            if (isOnlyDeactivated)
+            {
+                runner.gameObject.SetActive(false);
+            }
+            else
+            {
+                CoroutineTaskRunner.ClearInstance();
+            }
+
+            yield return WaitForTask(task);
+            CoroutineTaskRunner.ClearInstance();
+            Assert.IsTrue(task.IsCanceled);
+            CollectionAssert.AreEqual(new[] { "cleanup" }, order);
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskIsCanceledWhenAWaitStartsWithoutARunner()
+        {
+            List<string> order = new();
+            IEnumerator Steps()
+            {
+                yield return null;
+                yield return CleanUpCoroutine(new WaitForSeconds(600f), order);
+                order.Add("skipped the wait");
+            }
+
+            CoroutineTaskRunner.Instance.gameObject.SetActive(false);
+            Task task = Steps().AsTask();
+            yield return WaitForTask(task);
+            CoroutineTaskRunner.ClearInstance();
+            Assert.IsTrue(task.IsCanceled);
+            CollectionAssert.AreEqual(new[] { "cleanup" }, order);
         }
 
         private async Task IEnumeratorAsValueTaskHandlesComplexCoroutineAsync()

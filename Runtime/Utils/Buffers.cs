@@ -54,7 +54,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         private const string WaitForSecondsRealtimeCacheName = "WaitForSecondsRealtime";
 
         /// <summary>
-        /// Gets or sets the quantization step (in seconds) applied to pooled WaitForSeconds/WaitForSecondsRealtime durations.
+        /// Gets or sets the quantization step (in seconds) applied to WaitForSeconds/WaitForSecondsRealtime durations.
         /// Values less than or equal to zero disable quantization.
         /// </summary>
         public static float WaitInstructionQuantizationStepSeconds
@@ -72,7 +72,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
-        /// Gets or sets the maximum number of distinct WaitForSeconds/WaitForSecondsRealtime entries cached.
+        /// Gets or sets the maximum number of distinct WaitForSeconds entries cached.
         /// A value of 0 disables the cap (unbounded cache).
         /// </summary>
         public static int WaitInstructionMaxDistinctEntries
@@ -97,14 +97,17 @@ namespace WallstopStudios.UnityHelpers.Utils
             );
 
         /// <summary>
-        /// Snapshot of the WaitForSecondsRealtime cache (distinct entries, limit hits, quantization info).
+        /// Settings that apply to WaitForSecondsRealtime. Its entry, refusal and eviction counts are always zero.
         /// </summary>
+        /// <remarks>
+        /// Realtime waits are never cached; see <see cref="GetWaitForSecondsRealTime"/>.
+        /// </remarks>
         public static WaitInstructionCacheDiagnostics WaitForSecondsRealtimeCacheDiagnostics =>
             BuildDiagnostics(
                 WaitForSecondsRealtimeCacheName,
-                GetWaitForSecondsRealtimeEntryCount(),
-                Volatile.Read(ref _waitForSecondsRealtimeLimitHits),
-                Volatile.Read(ref _waitForSecondsRealtimeEvictions)
+                distinctEntries: 0,
+                limitHits: 0,
+                evictions: 0
             );
 
         /// <summary>
@@ -171,17 +174,10 @@ namespace WallstopStudios.UnityHelpers.Utils
             float,
             WaitInstructionCacheEntry<WaitForSeconds>
         > WaitForSeconds = new();
-        internal static readonly Dictionary<
-            float,
-            WaitInstructionCacheEntry<WaitForSecondsRealtime>
-        > WaitForSecondsRealtime = new();
         internal static readonly LinkedList<float> WaitForSecondsOrder = new();
-        internal static readonly LinkedList<float> WaitForSecondsRealtimeOrder = new();
 
         internal static int _waitForSecondsLimitHits;
-        internal static int _waitForSecondsRealtimeLimitHits;
         internal static int _waitForSecondsEvictions;
-        internal static int _waitForSecondsRealtimeEvictions;
         internal static readonly object WaitInstructionCacheLock = new();
 
         private static float _waitInstructionQuantizationStepSeconds;
@@ -232,6 +228,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// Variable durations are cached by value up to the configured limit, then allocated without caching.
         /// Optional quantization applies equally to cached and uncached instructions.
         /// Setting the cache limit to zero explicitly permits unbounded growth.
+        /// Coroutines can share an instance, because it holds only its duration and never changes.
         /// </remarks>
         public static WaitForSeconds GetWaitForSeconds(float seconds)
         {
@@ -268,47 +265,26 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
-        /// Gets a bounded cached wait instruction for a constant or variable unscaled duration.
+        /// Creates a wait instruction for a constant or variable unscaled duration.
         /// </summary>
         /// <param name="seconds">The duration to wait in real seconds (unaffected by Time.timeScale).</param>
-        /// <returns>A WaitForSecondsRealtime instance that waits for the specified duration.</returns>
+        /// <returns>A WaitForSecondsRealtime instance that no other caller holds.</returns>
         /// <remarks>
-        /// Variable durations are cached by value up to the configured limit, then allocated without caching.
-        /// Optional quantization applies equally to cached and uncached instructions.
-        /// Setting the cache limit to zero explicitly permits unbounded growth.
+        /// WaitForSecondsRealtime stores when its wait ends, so coroutines cannot share an instance and
+        /// every call allocates one. A coroutine that waits often can keep its instance and yield it
+        /// again after each wait. Optional quantization applies as for <see cref="GetWaitForSeconds"/>.
         /// </remarks>
         public static WaitForSecondsRealtime GetWaitForSecondsRealTime(float seconds)
         {
-            float duration = QuantizeSeconds(seconds);
-            WaitForSecondsRealtime pooled = RentWaitInstruction(
-                WaitForSecondsRealtime,
-                WaitForSecondsRealtimeOrder,
-                wait => CreateWaitForSecondsRealtime(wait),
-                duration,
-                ref _waitForSecondsRealtimeLimitHits,
-                ref _waitForSecondsRealtimeEvictions,
-                WaitForSecondsRealtimeCacheName,
-                allowEviction: true
-            );
-            return pooled ?? new WaitForSecondsRealtime(duration);
+            return new WaitForSecondsRealtime(QuantizeSeconds(seconds));
         }
 
         /// <summary>
-        /// Attempts to retrieve a cached WaitForSecondsRealtime instance without allocating a fallback when the cache limit is reached.
-        /// Returns null if the duration would exceed the configured cache size.
+        /// Creates a WaitForSecondsRealtime instance, the same as <see cref="GetWaitForSecondsRealTime"/>. Never returns null.
         /// </summary>
         public static WaitForSecondsRealtime TryGetWaitForSecondsRealtimePooled(float seconds)
         {
-            return RentWaitInstruction(
-                WaitForSecondsRealtime,
-                WaitForSecondsRealtimeOrder,
-                wait => CreateWaitForSecondsRealtime(wait),
-                QuantizeSeconds(seconds),
-                ref _waitForSecondsRealtimeLimitHits,
-                ref _waitForSecondsRealtimeEvictions,
-                WaitForSecondsRealtimeCacheName,
-                allowEviction: false
-            );
+            return GetWaitForSecondsRealTime(seconds);
         }
 
         internal static Cache<TKey, TValue> CreateCache<TKey, TValue>()
@@ -328,11 +304,6 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static WaitForSeconds CreateWaitForSeconds(float seconds)
         {
             return new WaitForSeconds(seconds);
-        }
-
-        private static WaitForSecondsRealtime CreateWaitForSecondsRealtime(float seconds)
-        {
-            return new WaitForSecondsRealtime(seconds);
         }
 
         /// <summary>
@@ -469,18 +440,6 @@ namespace WallstopStudios.UnityHelpers.Utils
 #endif
         }
 
-        private static int GetWaitForSecondsRealtimeEntryCount()
-        {
-#if !SINGLE_THREADED
-            lock (WaitInstructionCacheLock)
-            {
-#endif
-                return WaitForSecondsRealtime.Count;
-#if !SINGLE_THREADED
-            }
-#endif
-        }
-
         private static WaitInstructionCacheDiagnostics BuildDiagnostics(
             string cacheName,
             int distinctEntries,
@@ -502,7 +461,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <summary>
         /// Stores a cached wait instruction alongside its position in the LRU ordering.
         /// </summary>
-        /// <typeparam name="TInstruction">The type of wait instruction (WaitForSeconds or WaitForSecondsRealtime).</typeparam>
+        /// <typeparam name="TInstruction">The type of wait instruction.</typeparam>
         /// <remarks>
         /// By storing the <see cref="LinkedListNode{T}"/> directly, we achieve O(1) complexity for:
         /// <list type="bullet">

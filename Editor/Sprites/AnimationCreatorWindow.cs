@@ -900,6 +900,126 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             }
         }
 
+        internal void CreateAnimations()
+        {
+            if (animationData is not { Count: > 0 })
+            {
+                this.LogError($"No animation data to create.");
+                return;
+            }
+
+            string[] searchTerms = string.IsNullOrWhiteSpace(_searchString)
+                ? Array.Empty<string>()
+                : _searchString
+                    .ToLowerInvariant()
+                    .Split(new[] { ' ', '\t', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
+
+            using PooledResource<List<AnimationData>> dataToCreateLease =
+                Buffers<AnimationData>.List.Get(out List<AnimationData> dataToCreate);
+            if (searchTerms.Length == 0)
+            {
+                dataToCreate.AddRange(animationData);
+            }
+            else
+            {
+                foreach (AnimationData data in animationData)
+                {
+                    string lowerName = (data.animationName ?? string.Empty).ToLowerInvariant();
+                    bool allMatch = true;
+                    foreach (string searchTermsElement in searchTerms)
+                    {
+                        if (lowerName.IndexOf(searchTermsElement, StringComparison.Ordinal) < 0)
+                        {
+                            allMatch = false;
+                            break;
+                        }
+                    }
+                    if (allMatch)
+                    {
+                        dataToCreate.Add(data);
+                    }
+                }
+                this.Log(
+                    $"Creating animations based on current search filter '{_searchString}'. Only {dataToCreate.Count} out of {animationData.Count} items will be processed."
+                );
+            }
+
+            if (dataToCreate.Count == 0)
+            {
+                this.LogError(
+                    $"No animation data matches the current search filter '{_searchString}'. Nothing to create."
+                );
+                return;
+            }
+
+            int totalAnimations = dataToCreate.Count;
+            int currentAnimationIndex = 0;
+            int createdCount = 0;
+            bool errorOccurred = false;
+
+            try
+            {
+                using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: false))
+                {
+                    foreach (AnimationData data in dataToCreate)
+                    {
+                        ++currentAnimationIndex;
+                        string animationName = data.animationName;
+                        if (string.IsNullOrWhiteSpace(animationName))
+                        {
+                            this.LogWarn(
+                                $"Ignoring animation data entry (original index unknown due to filtering) without an animation name."
+                            );
+                            continue;
+                        }
+
+                        Utils.EditorUi.ShowProgress(
+                            "Creating Animations",
+                            $"Processing '{animationName}' ({currentAnimationIndex}/{totalAnimations})",
+                            (float)currentAnimationIndex / totalAnimations
+                        );
+
+                        if (
+                            AnimationCreatorAPI.TryCreateAsset(
+                                data,
+                                out string finalPath,
+                                out string error
+                            )
+                        )
+                        {
+                            ++createdCount;
+                            this.Log($"Created animation at '{finalPath}'.");
+                        }
+                        else
+                        {
+                            this.LogWarn($"Ignoring animation '{animationName}': {error}");
+                        }
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                errorOccurred = true;
+                this.LogError($"An error occurred during animation creation", e);
+            }
+            finally
+            {
+                Utils.EditorUi.ClearProgress();
+                if (!errorOccurred && createdCount == totalAnimations)
+                {
+                    this.Log($"Finished creating {totalAnimations} animations.");
+                }
+                else
+                {
+                    this.LogError(
+                        $"Created {createdCount} of {totalAnimations} animations. The messages before this one name the problems."
+                    );
+                }
+
+                AssetDatabase.Refresh();
+            }
+        }
+
         private void BindSerializedState()
         {
             ReleaseSerializedState();
@@ -2238,122 +2358,6 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         MessageType.Info
                     );
                 }
-            }
-        }
-
-        private void CreateAnimations()
-        {
-            if (animationData is not { Count: > 0 })
-            {
-                this.LogError($"No animation data to create.");
-                return;
-            }
-
-            string[] searchTerms = string.IsNullOrWhiteSpace(_searchString)
-                ? Array.Empty<string>()
-                : _searchString
-                    .ToLowerInvariant()
-                    .Split(new[] { ' ', '\t', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries);
-
-            using PooledResource<List<AnimationData>> dataToCreateLease =
-                Buffers<AnimationData>.List.Get(out List<AnimationData> dataToCreate);
-            if (searchTerms.Length == 0)
-            {
-                dataToCreate.AddRange(animationData);
-            }
-            else
-            {
-                foreach (AnimationData data in animationData)
-                {
-                    string lowerName = (data.animationName ?? string.Empty).ToLowerInvariant();
-                    bool allMatch = true;
-                    foreach (string searchTermsElement in searchTerms)
-                    {
-                        if (lowerName.IndexOf(searchTermsElement, StringComparison.Ordinal) < 0)
-                        {
-                            allMatch = false;
-                            break;
-                        }
-                    }
-                    if (allMatch)
-                    {
-                        dataToCreate.Add(data);
-                    }
-                }
-                this.Log(
-                    $"Creating animations based on current search filter '{_searchString}'. Only {dataToCreate.Count} out of {animationData.Count} items will be processed."
-                );
-            }
-
-            if (dataToCreate.Count == 0)
-            {
-                this.LogError(
-                    $"No animation data matches the current search filter '{_searchString}'. Nothing to create."
-                );
-                return;
-            }
-
-            int totalAnimations = dataToCreate.Count;
-            int currentAnimationIndex = 0;
-            bool errorOccurred = false;
-
-            try
-            {
-                using (AssetDatabaseBatchHelper.BeginBatch(refreshOnDispose: false))
-                {
-                    foreach (AnimationData data in dataToCreate)
-                    {
-                        ++currentAnimationIndex;
-                        string animationName = data.animationName;
-                        if (string.IsNullOrWhiteSpace(animationName))
-                        {
-                            this.LogWarn(
-                                $"Ignoring animation data entry (original index unknown due to filtering) without an animation name."
-                            );
-                            continue;
-                        }
-
-                        Utils.EditorUi.ShowProgress(
-                            "Creating Animations",
-                            $"Processing '{animationName}' ({currentAnimationIndex}/{totalAnimations})",
-                            (float)currentAnimationIndex / totalAnimations
-                        );
-
-                        if (
-                            AnimationCreatorAPI.TryCreateAsset(
-                                data,
-                                out string finalPath,
-                                out string error
-                            )
-                        )
-                        {
-                            this.Log($"Created animation at '{finalPath}'.");
-                        }
-                        else
-                        {
-                            this.LogWarn($"Ignoring animation '{animationName}': {error}");
-                        }
-                    }
-                }
-            }
-            catch (Exception e)
-            {
-                errorOccurred = true;
-                this.LogError($"An error occurred during animation creation", e);
-            }
-            finally
-            {
-                Utils.EditorUi.ClearProgress();
-                if (!errorOccurred)
-                {
-                    this.Log($"Finished creating {totalAnimations} animations.");
-                }
-                else
-                {
-                    this.LogError($"Animation creation finished with errors. Check console.");
-                }
-
-                AssetDatabase.Refresh();
             }
         }
 

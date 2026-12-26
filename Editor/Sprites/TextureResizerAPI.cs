@@ -21,13 +21,18 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     public static class TextureResizerAPI
     {
         private const int MaxTextureSize = 16384;
+        private const string SlicesProperty = "m_SpriteSheet.m_Sprites";
+        private const string SliceRectProperty = "m_Rect";
 
         /// <summary>
         /// Resizes selected PNG textures and textures found under the supplied asset folders.
         /// </summary>
         /// <remarks>
         /// Sizes and pixels come from the PNG files, so import size limits and compression do not reduce the
-        /// result. A 16-bit PNG is not overwritten, because the result has 8 bits per channel. A dry run leaves
+        /// result. A 16-bit PNG is not overwritten, because the result has 8 bits per channel. A file in the
+        /// output folder that is known to come from another source is kept. A file with sprite slices is not
+        /// overwritten with another size, because the slices keep theirs. One slice that covers the whole
+        /// image, which newer editors make for each new sprite, gets the new size. A dry run leaves
         /// textures, importers, and files unchanged. A real run writes PNG files, which Unity Undo cannot fully
         /// reverse. A failed or canceled run may leave earlier textures resized.
         /// </remarks>
@@ -409,19 +414,67 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                     .SanitizePath();
                             }
 
+                            string fullDest = ToFullPath(finalAssetPath);
+                            bool inPlace = string.Equals(
+                                finalAssetPath,
+                                assetPath,
+                                StringComparison.OrdinalIgnoreCase
+                            );
+                            bool replacesFile = !inPlace && File.Exists(fullDest);
+                            if (
+                                replacesFile
+                                && SpriteOutputSource.TryGetOther(
+                                    finalAssetPath,
+                                    assetPath,
+                                    out string otherSource
+                                )
+                            )
+                            {
+                                ++errors;
+                                Debug.LogError(
+                                    $"'{finalAssetPath}' was not overwritten: it was made from '{otherSource}', not from the whole of '{assetPath}'. Use another output folder."
+                                );
+                                continue;
+                            }
+
+                            if (
+                                IsSlicedAtAnotherSize(
+                                    finalAssetPath,
+                                    targetW,
+                                    targetH,
+                                    out TextureImporter wholeImageSlice
+                                )
+                            )
+                            {
+                                ++errors;
+                                Debug.LogError(
+                                    $"'{finalAssetPath}' was not overwritten: its sprite slices would no longer fit a size of {targetW}x{targetH}. Use another output folder and slice the result."
+                                );
+                                continue;
+                            }
+
+                            if (
+                                replacesFile
+                                && !SpriteOutputSource.IsFrom(
+                                    finalAssetPath,
+                                    assetPath,
+                                    out _,
+                                    out _
+                                )
+                            )
+                            {
+                                Debug.LogWarning(
+                                    $"'{finalAssetPath}' does not say which source it was made from. The result of '{assetPath}' replaces it."
+                                );
+                            }
+
                             if (
                                 SourceImageFile.HasSixteenBitChannels(
                                     sourceBytes ?? SourceImageFile.ReadHeader(assetPath)
                                 )
                             )
                             {
-                                if (
-                                    string.Equals(
-                                        finalAssetPath,
-                                        assetPath,
-                                        StringComparison.OrdinalIgnoreCase
-                                    )
-                                )
+                                if (inPlace)
                                 {
                                     ++errors;
                                     Debug.LogError(
@@ -461,16 +514,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 scratch.EncodeToPNG(),
                                 sourceBytes
                             );
-                            if (
-                                string.Equals(
-                                    finalAssetPath,
-                                    assetPath,
-                                    StringComparison.OrdinalIgnoreCase
-                                )
-                            )
-                            {
-                                bytes = SpriteOutputSource.KeepStamp(bytes, assetPath);
-                            }
+                            bytes = inPlace
+                                ? SpriteOutputSource.KeepStamp(bytes, assetPath)
+                                : SpriteOutputSource.Stamp(bytes, assetPath, string.Empty);
                             if (bytes == null || bytes.Length == 0)
                             {
                                 ++errors;
@@ -478,7 +524,21 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                                 continue;
                             }
 
-                            string fullDest = ToFullPath(finalAssetPath);
+                            if (
+                                wholeImageSlice != null
+                                && !ImportSettingsSave.CanSave(
+                                    wholeImageSlice,
+                                    out string settingsError
+                                )
+                            )
+                            {
+                                ++errors;
+                                Debug.LogError(
+                                    $"'{finalAssetPath}' was not overwritten: its sprite could not get the new size. {settingsError}"
+                                );
+                                continue;
+                            }
+
                             if (
                                 !DurableFile.TryWriteAllBytes(
                                     fullDest,
@@ -493,6 +553,23 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                             }
 
                             anyChanges = true;
+                            if (
+                                wholeImageSlice != null
+                                && !TryResizeSlice(
+                                    wholeImageSlice,
+                                    targetW,
+                                    targetH,
+                                    out string sliceError
+                                )
+                            )
+                            {
+                                ++errors;
+                                Debug.LogError(
+                                    $"'{finalAssetPath}' was resized, but its sprite kept the old size. {sliceError}"
+                                );
+                                continue;
+                            }
+
                             ++resized;
                             Debug.Log(
                                 $"Resized {texture.name} from [{origW}x{origH}] to [{targetW}x{targetH}]"
@@ -527,6 +604,86 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 $"Summary: processed={processed}, resized={(dryRun ? "planned:" : string.Empty)}{resized}, skippedExt={skippedWrongExt}, skippedNoChange={skippedZeroDelta}, errors={errors}"
             );
             return errors == 0 && !canceled;
+        }
+
+        /*
+            The rectangles of a sliced sheet are in pixels of the file, so they are wrong after it changes size.
+            Since Unity 2023.1 every new sprite is a sheet, and 6000.6 gives it one slice of the whole image. That
+            slice says nothing about the pixels, so it can follow the image.
+        */
+        private static bool IsSlicedAtAnotherSize(
+            string assetPath,
+            int width,
+            int height,
+            out TextureImporter wholeImageSlice
+        )
+        {
+            if (
+                AssetImporter.GetAtPath(assetPath)
+                is not TextureImporter
+                {
+                    textureType: TextureImporterType.Sprite,
+                    spriteImportMode: SpriteImportMode.Multiple
+                } importer
+            )
+            {
+                wholeImageSlice = null;
+                return false;
+            }
+
+            importer.GetSourceTextureWidthAndHeight(out int currentWidth, out int currentHeight);
+            if (currentWidth == width && currentHeight == height)
+            {
+                wholeImageSlice = null;
+                return false;
+            }
+
+            using SerializedObject serialized = new(importer);
+            SerializedProperty slices = serialized.FindProperty(SlicesProperty);
+            int sliceCount = slices is { isArray: true } ? slices.arraySize : -1;
+            if (sliceCount == 1)
+            {
+                Rect slice = slices
+                    .GetArrayElementAtIndex(0)
+                    .FindPropertyRelative(SliceRectProperty)
+                    .rectValue;
+                if (
+                    slice.xMin <= 0f
+                    && slice.yMin <= 0f
+                    && currentWidth <= slice.xMax
+                    && currentHeight <= slice.yMax
+                )
+                {
+                    wholeImageSlice = importer;
+                    return false;
+                }
+            }
+
+            wholeImageSlice = null;
+            return sliceCount != 0;
+        }
+
+        private static bool TryResizeSlice(
+            TextureImporter importer,
+            int width,
+            int height,
+            out string error
+        )
+        {
+            using SerializedObject serialized = new(importer);
+            serialized
+                .FindProperty(SlicesProperty)
+                .GetArrayElementAtIndex(0)
+                .FindPropertyRelative(SliceRectProperty)
+                .rectValue = new Rect(0f, 0f, width, height);
+            _ = serialized.ApplyModifiedPropertiesWithoutUndo();
+            EditorUtility.SetDirty(importer);
+            return ImportSettingsSave.TrySave(
+                importer,
+                reimport: false,
+                settingsChanged: true,
+                out error
+            );
         }
 
         private static bool TryComputeFinalSize(

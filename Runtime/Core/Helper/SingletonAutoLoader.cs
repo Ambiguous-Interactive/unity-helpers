@@ -80,6 +80,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void AutoLoadSubsystemRegistration()
         {
+            // Both must finish before the first loader runs. Later resets would forget the loaded instances.
+            RuntimeSingletonRegistry.StartPlaySession();
+            ScriptableObjectSingletonRegistry.ClearAllInstances();
+
             // SubsystemRegistration re-arms loaders each session when domain reload is disabled.
             lock (_executionLock)
             {
@@ -105,11 +109,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private static void AutoLoadBeforeSceneLoad()
         {
             ExecuteForLoadType(RuntimeInitializeLoadType.BeforeSceneLoad);
+            RuntimeSingletonRegistry.BeginFirstSceneLoad();
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void AutoLoadAfterSceneLoad()
         {
+            RuntimeSingletonRegistry.EndFirstSceneLoad();
             ExecuteForLoadType(RuntimeInitializeLoadType.AfterSceneLoad);
         }
 

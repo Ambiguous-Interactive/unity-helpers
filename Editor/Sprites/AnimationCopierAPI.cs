@@ -472,7 +472,17 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                 error = "Destination clip disappeared before replacement.";
                 return new ProcessOneResult(false, eligible, error);
             }
-            FileUtil.ReplaceFile(sourceFullPath, destinationFullPath);
+            if (
+                !DurableFile.TryCopy(
+                    sourceFullPath,
+                    destinationFullPath,
+                    out Exception replaceError
+                )
+            )
+            {
+                error = $"Could not replace the destination clip: {replaceError.Message}";
+                return new ProcessOneResult(false, eligible, error);
+            }
             AssetDatabase.ImportAsset(destinationPath, ImportAssetOptions.ForceUpdate);
             return new ProcessOneResult(true, eligible, error);
         }

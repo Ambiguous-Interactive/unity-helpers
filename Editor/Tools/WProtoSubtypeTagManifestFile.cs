@@ -5,10 +5,13 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
 {
     using System;
     using System.Collections.Generic;
+    using System.Globalization;
     using System.Reflection;
+    using System.Text.RegularExpressions;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>
     /// Where an assembly's subtype tag manifest lives, what it currently says, and whether what
@@ -35,6 +38,19 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
         public const string FileName = "WProtoSubtypeTags.cs";
 
         private const string AssetsRoot = "Assets";
+        private const string RootPrefix = "global::";
+
+        private static readonly Regex UsingPattern = new Regex(
+            @"\G\s*using\s+[\w.]+\s*;",
+            RegexOptions.CultureInvariant
+        );
+
+        private static readonly Regex EntryPattern = new Regex(
+            @"\G\s*\[\s*assembly\s*:\s*(?:[\w.:]+\.)?WProto(Retired)?SubtypeTag(?:Attribute)?\s*"
+                + @"\(\s*""([^""\\]+)""\s*,\s*typeof\s*\(\s*((?:global::)?[\w.]+)\s*\)\s*,"
+                + @"\s*([0-9]+)\s*\)\s*\]",
+            RegexOptions.CultureInvariant
+        );
 
         /// <summary>
         /// The directory a predefined (asmdef-less) assembly's manifest has to live in.
@@ -576,6 +592,292 @@ namespace WallstopStudios.UnityHelpers.Editor.Tools
                 Entries(rendered),
                 StringComparison.Ordinal
             );
+        }
+
+        /// <summary>
+        /// Explains why a manifest must not be rewritten from an assembly that was not compiled from it.
+        /// </summary>
+        /// <param name="path">The manifest's path, for the message.</param>
+        /// <param name="existingText">The file's current text, or <c>null</c> when it is absent.</param>
+        /// <param name="assigned">The entries the compiled assembly assigns.</param>
+        /// <param name="retired">The entries the compiled assembly holds against reuse.</param>
+        /// <returns>The failure text, or <c>null</c> when the assembly has every entry of the file.</returns>
+        /// <remarks>
+        /// Assignment plans from the compiled assembly. An entry that only the file has, such as one
+        /// just pulled from version control, would be dropped and its number given to another type.
+        /// </remarks>
+        internal static string DescribeUncompiled(
+            string path,
+            string existingText,
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> assigned,
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> retired
+        )
+        {
+            string text = Entries(existingText);
+            int position = 0;
+            for (
+                Match import = UsingPattern.Match(text);
+                import.Success;
+                import = import.NextMatch()
+            )
+            {
+                position = import.Index + import.Length;
+            }
+
+            int entriesStart = position;
+            for (
+                Match entry = EntryPattern.Match(text, position);
+                entry.Success;
+                entry = entry.NextMatch()
+            )
+            {
+                position = entry.Index + entry.Length;
+                string subType = entry.Groups[2].Value;
+                string tag = entry.Groups[4].Value;
+                if (
+                    !int.TryParse(
+                        tag,
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out int number
+                    )
+                    || !Contains(
+                        entry.Groups[1].Success ? retired : assigned,
+                        subType,
+                        entry.Groups[3].Value,
+                        number,
+                        assigned,
+                        retired
+                    )
+                )
+                {
+                    return DescribeConflict(path, text, entriesStart, assigned, retired)
+                        ?? "'"
+                            + path
+                            + "' gives field number "
+                            + tag
+                            + " to '"
+                            + subType
+                            + "', but the compiled assembly does not have that entry. Nothing was written, "
+                            + "because the number could then be given to another type. Let Unity compile the "
+                            + "file, then assign again.";
+                }
+            }
+
+            string rest = text.Substring(position).Trim();
+            if (rest.Length == 0)
+            {
+                return null;
+            }
+
+            int lineEnd = rest.IndexOf('\n');
+            return "'"
+                + path
+                + "' cannot be read as subtype tag entries at '"
+                + (lineEnd < 0 ? rest : rest.Substring(0, lineEnd))
+                + "'. Nothing was written, because its numbers could be lost. Repair the file, let Unity "
+                + "compile it, then assign again.";
+        }
+
+        /// <summary>
+        /// Names two entries that Unity cannot compile together, which a merge can leave behind.
+        /// </summary>
+        private static string DescribeConflict(
+            string path,
+            string text,
+            int entriesStart,
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> compiledAssigned,
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> compiledRetired
+        )
+        {
+            int entryCount = 0;
+            for (
+                Match entry = EntryPattern.Match(text, entriesStart);
+                entry.Success;
+                entry = entry.NextMatch()
+            )
+            {
+                ++entryCount;
+            }
+
+            using PooledArray<WProtoSubtypeTagPlan.Entry> assignedLease =
+                SystemArrayPool<WProtoSubtypeTagPlan.Entry>.Get(
+                    entryCount,
+                    out WProtoSubtypeTagPlan.Entry[] assigned
+                );
+            using PooledArray<WProtoSubtypeTagPlan.Entry> retiredLease =
+                SystemArrayPool<WProtoSubtypeTagPlan.Entry>.Get(
+                    entryCount,
+                    out WProtoSubtypeTagPlan.Entry[] retired
+                );
+            int assignedCount = 0;
+            int retiredCount = 0;
+
+            bool SameBase(string left, string right)
+            {
+                return IsBase(left, right, compiledAssigned, compiledRetired)
+                    || IsBase(right, left, compiledAssigned, compiledRetired);
+            }
+
+            for (
+                Match entry = EntryPattern.Match(text, entriesStart);
+                entry.Success;
+                entry = entry.NextMatch()
+            )
+            {
+                if (
+                    int.TryParse(
+                        entry.Groups[4].Value,
+                        NumberStyles.None,
+                        CultureInfo.InvariantCulture,
+                        out int number
+                    )
+                )
+                {
+                    WProtoSubtypeTagPlan.Entry parsed = new WProtoSubtypeTagPlan.Entry(
+                        entry.Groups[2].Value,
+                        entry.Groups[3].Value,
+                        number
+                    );
+                    if (entry.Groups[1].Success)
+                    {
+                        retired[retiredCount++] = parsed;
+                    }
+                    else
+                    {
+                        assigned[assignedCount++] = parsed;
+                    }
+                }
+            }
+
+            for (int index = 0; index < assignedCount; ++index)
+            {
+                WProtoSubtypeTagPlan.Entry entry = assigned[index];
+                for (int earlier = 0; earlier < index; ++earlier)
+                {
+                    WProtoSubtypeTagPlan.Entry other = assigned[earlier];
+                    if (
+                        SameBase(entry.BaseTypeName, other.BaseTypeName)
+                        && (
+                            entry.Tag == other.Tag
+                            || string.Equals(
+                                entry.SubTypeName,
+                                other.SubTypeName,
+                                StringComparison.Ordinal
+                            )
+                        )
+                    )
+                    {
+                        return DescribeConflict(path, other, entry);
+                    }
+                }
+
+                for (int position = 0; position < retiredCount; ++position)
+                {
+                    WProtoSubtypeTagPlan.Entry other = retired[position];
+                    if (
+                        entry.Tag == other.Tag
+                        && SameBase(entry.BaseTypeName, other.BaseTypeName)
+                        && !string.Equals(
+                            entry.SubTypeName,
+                            other.SubTypeName,
+                            StringComparison.Ordinal
+                        )
+                    )
+                    {
+                        return DescribeConflict(path, other, entry);
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        private static string DescribeConflict(
+            string path,
+            WProtoSubtypeTagPlan.Entry first,
+            WProtoSubtypeTagPlan.Entry second
+        )
+        {
+            return "'"
+                + path
+                + "' has two entries on '"
+                + first.BaseTypeName
+                + "' that Unity cannot compile together: '"
+                + first.SubTypeName
+                + "' with "
+                + first.Tag.ToString(CultureInfo.InvariantCulture)
+                + " and '"
+                + second.SubTypeName
+                + "' with "
+                + second.Tag.ToString(CultureInfo.InvariantCulture)
+                + ". Nothing was written. Remove the entry whose number is in no shipped build or save, "
+                + "let Unity compile the file, then assign again.";
+        }
+
+        // A name without global:: can use a using directive, unless a base has that short name.
+        private static bool IsBase(
+            string writtenName,
+            string fullName,
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> compiledAssigned,
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> compiledRetired
+        )
+        {
+            string written = WithoutRootPrefix(writtenName);
+            return string.Equals(written, WithoutRootPrefix(fullName), StringComparison.Ordinal)
+                || (
+                    written.Length == writtenName.Length
+                    && fullName.EndsWith("." + writtenName, StringComparison.Ordinal)
+                    && !HasBase(compiledAssigned, writtenName)
+                    && !HasBase(compiledRetired, writtenName)
+                );
+        }
+
+        private static string WithoutRootPrefix(string name)
+        {
+            return name.StartsWith(RootPrefix, StringComparison.Ordinal)
+                ? name.Substring(RootPrefix.Length)
+                : name;
+        }
+
+        private static bool HasBase(
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> entries,
+            string baseType
+        )
+        {
+            foreach (WProtoSubtypeTagPlan.Entry entry in entries.AsValueEnumerableRequired())
+            {
+                if (string.Equals(entry.BaseTypeName, baseType, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool Contains(
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> entries,
+            string subType,
+            string baseType,
+            int tag,
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> compiledAssigned,
+            IReadOnlyList<WProtoSubtypeTagPlan.Entry> compiledRetired
+        )
+        {
+            foreach (WProtoSubtypeTagPlan.Entry entry in entries.AsValueEnumerableRequired())
+            {
+                if (
+                    entry.Tag == tag
+                    && string.Equals(entry.SubTypeName, subType, StringComparison.Ordinal)
+                    && IsBase(baseType, entry.BaseTypeName, compiledAssigned, compiledRetired)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static int CompareByAssemblyName(

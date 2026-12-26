@@ -124,12 +124,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Tools
                 Guid.NewGuid().ToString("N")
             );
             string path = Path.Combine(root, WProtoSubtypeTagAssigner.ManifestFileName);
-            Assert.IsTrue(WProtoSubtypeTagAssigner.ReadIfPresent(path) == null);
+            Assert.IsTrue(WProtoSubtypeTagAssigner.ReadIfPresent(path, out string failure) == null);
+            Assert.IsTrue(failure == null);
 
             Directory.CreateDirectory(path);
             try
             {
-                Assert.AreEqual(string.Empty, WProtoSubtypeTagAssigner.ReadIfPresent(path));
+                Assert.IsTrue(WProtoSubtypeTagAssigner.ReadIfPresent(path, out failure) == null);
+                StringAssert.Contains(path, failure);
             }
             finally
             {

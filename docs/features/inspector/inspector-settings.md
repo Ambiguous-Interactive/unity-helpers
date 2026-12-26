@@ -28,6 +28,13 @@ schedules one save of the current values after 1.25 seconds. A new save supersed
 The editor flushes a pending save before assembly reload or shutdown. Check the Console for errors
 if the file remains locked. The editor reports other write failures, such as a read-only file, immediately.
 
+The editor does not save over a settings file that Unity could not load, for example one with merge conflict
+markers, or one that changed on disk after it was loaded, for example by a pull. It keeps the file and logs
+one error. Repair or delete a file that did not load, then restart the editor. Until then the settings apply
+only in memory. After you switch branches with the editor open, restart the editor before you change a
+setting; if the error is already logged, restart the editor and change the setting again. The check runs
+just before the write, so a change that another program makes in that moment can still be lost.
+
 **Access in Unity:**
 
 1. Open Project Settings window (`Edit > Project Settings`)

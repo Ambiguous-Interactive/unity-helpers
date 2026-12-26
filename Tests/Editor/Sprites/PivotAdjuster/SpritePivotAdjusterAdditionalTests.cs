@@ -120,6 +120,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void PivotPresetIsReplacedWhenOnlyTheStoredPivotMatches()
+        {
+            string src = (Root + "/preset.png").SanitizePath();
+            CreateOpaqueLShape(src, 20, 20);
+            AssetDatabase.ImportAsset(src, ImportAssetOptions.ForceSynchronousImport);
+            TextureImporter imp = AssetImporter.GetAtPath(src) as TextureImporter;
+            Assert.IsTrue(imp != null);
+            imp.textureType = TextureImporterType.Sprite;
+            imp.spriteImportMode = SpriteImportMode.Single;
+            imp.isReadable = true;
+            imp.SaveAndReimport();
+            SpritePivotAdjusterAPI.Options options = new() { SkipUnchanged = true };
+            Assert.AreEqual(
+                1,
+                SpritePivotAdjusterAPI.Run(new[] { src }, options, applyChanges: true).Changed
+            );
+
+            imp = AssetImporter.GetAtPath(src) as TextureImporter;
+            TextureImporterSettings settings = new();
+            imp.ReadTextureSettings(settings);
+            settings.spriteAlignment = (int)SpriteAlignment.BottomCenter;
+            imp.SetTextureSettings(settings);
+            EditorUtility.SetDirty(imp);
+            imp.SaveAndReimport();
+
+            SpritePivotAdjusterAPI.Result result = SpritePivotAdjusterAPI.Run(
+                new[] { src },
+                options,
+                applyChanges: true
+            );
+
+            Assert.AreEqual(1, result.Changed);
+            Assert.AreEqual(0, result.SkippedUnchanged);
+            imp = AssetImporter.GetAtPath(src) as TextureImporter;
+            imp.ReadTextureSettings(settings);
+            Assert.AreEqual((int)SpriteAlignment.Custom, settings.spriteAlignment);
+        }
+
+        [Test]
         public void SkipsWhenTextureNotReadable()
         {
             string src = (Root + "/nonreadable.png").SanitizePath();

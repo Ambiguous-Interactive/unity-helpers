@@ -62,18 +62,10 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 throw new ArgumentNullException(nameof(pointsSet));
             }
 
-            using PooledResource<List<Vector2>> vectorPointsResource = Buffers<Vector2>.List.Get(
-                out List<Vector2> vectorPoints
-            );
-            using PooledResource<Dictionary<Vector2, FastVector3Int>> mappingResource =
-                DictionaryBuffer<Vector2, FastVector3Int>.Dictionary.Get(
-                    out Dictionary<Vector2, FastVector3Int> mapping
-                );
-
-            PopulateVectorBuffers(pointsSet, vectorPoints, mapping, out int fallbackZ);
-
-            List<Vector2> vectorHull = vectorPoints.BuildConvexHull(includeColinearPoints);
-            return ConvertVector2HullToFastVector3(vectorHull, mapping, fallbackZ);
+            using PooledResource<List<FastVector3Int>> uniquePointsResource =
+                Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> uniquePoints);
+            CollectUniqueCells(pointsSet, uniquePoints);
+            return BuildConvexHullMonotoneChain(uniquePoints, null, includeColinearPoints);
         }
 
         // Disambiguation overload to ensure List<FastVector3Int> resolves here (not via implicit Vector3Int)
@@ -198,7 +190,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 int pointsCount = points.Count;
                 for (int i = 1; i < pointsCount - 1; ++i)
                 {
-                    long cross = Turn(first, last, points[i]);
+                    long cross = Cross(first, last, points[i]);
                     if (cross != 0)
                     {
                         allColinear = false;
@@ -229,7 +221,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             {
                 while (2 <= lower.Count)
                 {
-                    long cross = Turn(lower[^2], lower[^1], p);
+                    long cross = Cross(lower[^2], lower[^1], p);
                     bool isRightTurn = cross < 0;
                     bool isColinear = cross == 0;
                     if (isRightTurn || (!includeColinearPoints && isColinear))
@@ -247,7 +239,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 Vector3Int p = points[i];
                 while (2 <= upper.Count)
                 {
-                    long cross = Turn(upper[^2], upper[^1], p);
+                    long cross = Cross(upper[^2], upper[^1], p);
                     bool isRightTurn = cross < 0;
                     bool isColinear = cross == 0;
                     if (isRightTurn || (!includeColinearPoints && isColinear))
@@ -275,15 +267,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 PruneColinearOnHull(hull);
             }
             return hull;
-
-            long Turn(Vector3Int a, Vector3Int b, Vector3Int c)
-            {
-                long abx = (long)b.x - a.x;
-                long aby = (long)b.y - a.y;
-                long acx = (long)c.x - a.x;
-                long acy = (long)c.y - a.y;
-                return abx * acy - aby * acx;
-            }
         }
 
         private static List<FastVector3Int> BuildConvexHullMonotoneChain(
@@ -318,7 +301,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 int pointsCount = points.Count;
                 for (int i = 1; i < pointsCount - 1; ++i)
                 {
-                    long cross = Turn(first, last, points[i]);
+                    long cross = Cross(first, last, points[i]);
                     if (cross != 0)
                     {
                         allColinear = false;
@@ -349,7 +332,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             {
                 while (2 <= lower.Count)
                 {
-                    long cross = Turn(lower[^2], lower[^1], p);
+                    long cross = Cross(lower[^2], lower[^1], p);
                     bool isRightTurn = cross < 0;
                     bool isColinear = cross == 0;
                     if (isRightTurn || (!includeColinearPoints && isColinear))
@@ -367,7 +350,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 FastVector3Int p = points[i];
                 while (2 <= upper.Count)
                 {
-                    long cross = Turn(upper[^2], upper[^1], p);
+                    long cross = Cross(upper[^2], upper[^1], p);
                     bool isRightTurn = cross < 0;
                     bool isColinear = cross == 0;
                     if (isRightTurn || (!includeColinearPoints && isColinear))
@@ -398,15 +381,6 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 PruneColinearOnHull(hull);
             }
             return hull;
-
-            long Turn(FastVector3Int a, FastVector3Int b, FastVector3Int c)
-            {
-                long abx = (long)b.x - a.x;
-                long aby = (long)b.y - a.y;
-                long acx = (long)c.x - a.x;
-                long acy = (long)c.y - a.y;
-                return abx * acy - aby * acx;
-            }
         }
 
         private static List<FastVector3Int> BuildConvexHullJarvis(
@@ -534,8 +508,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     }
                     else if (rel == 0)
                     {
-                        long distCandidate = DistanceSquared(current, candidate);
-                        long distP = DistanceSquared(current, p);
+                        double distCandidate = DistanceSquared(current, candidate);
+                        double distP = DistanceSquared(current, p);
                         if (distCandidate < distP)
                         {
                             candidate = p;
@@ -563,16 +537,14 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 
                     if (0 < colinear.Count)
                     {
-                        using PooledArray<float> distancesRes = SystemArrayPool<float>.Get(
-                            colinear.Count,
-                            out float[] distances
-                        );
-                        int colinearCount = colinear.Count;
-                        for (int i = 0; i < colinearCount; ++i)
+                        /* All points are sorted by x and then y, so these are in order along the edge. */
+                        if (
+                            candidate.x < current.x
+                            || (candidate.x == current.x && candidate.y < current.y)
+                        )
                         {
-                            distances[i] = DistanceSquared(current, colinear[i]);
+                            colinear.Reverse();
                         }
-                        SelectionSort(colinear, distances, colinear.Count);
 
                         using PooledResource<HashSet<FastVector3Int>> hullSetRes =
                             Buffers<FastVector3Int>.HashSet.Get(
@@ -625,41 +597,70 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             bool includeColinearPoints
         )
         {
-            using PooledResource<List<Vector2>> vectorPointsResource = Buffers<Vector2>.List.Get(
-                out List<Vector2> vectorPoints
-            );
-            using PooledResource<Dictionary<Vector2, FastVector3Int>> mappingResource =
-                DictionaryBuffer<Vector2, FastVector3Int>.Dictionary.Get(
-                    out Dictionary<Vector2, FastVector3Int> mapping
-                );
+            using PooledResource<List<FastVector3Int>> uniquePointsResource =
+                Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> uniquePoints);
+            CollectUniqueCells(pointsSet, uniquePoints);
+            if (uniquePoints.Count <= 2)
+            {
+                return new List<FastVector3Int>(uniquePoints);
+            }
 
-            PopulateVectorBuffers(pointsSet, vectorPoints, mapping, out int fallbackZ);
+            using PooledResource<List<FastVector3Int>> hullResource =
+                Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> hull);
+            BuildConvexHullJarvis(uniquePoints, null, includeColinearPoints, hull);
+            StartAtLowestCell(hull);
+            return new List<FastVector3Int>(hull);
+        }
 
-            using PooledResource<List<Vector2>> hullResource = Buffers<Vector2>.List.Get(
-                out List<Vector2> hullBuffer
-            );
-            using PooledResource<List<int>> indicesResource = Buffers<int>.List.Get(
-                out List<int> scratchIndices
-            );
-            using PooledArray<float> distancesResource = SystemArrayPool<float>.Get(
-                Math.Max(1, vectorPoints.Count),
-                out float[] scratchDistances
-            );
-            using PooledArray<bool> membershipResource = SystemArrayPool<bool>.Get(
-                Math.Max(1, vectorPoints.Count),
-                out bool[] membership
-            );
+        /* Keeps the first point of each x and y, because the hull is flat. */
+        private static void CollectUniqueCells(
+            IEnumerable<FastVector3Int> pointsSet,
+            List<FastVector3Int> uniquePoints
+        )
+        {
+            using PooledResource<HashSet<FastVector3Int>> cellsResource =
+                Buffers<FastVector3Int>.HashSet.Get(out HashSet<FastVector3Int> cells);
+            foreach (FastVector3Int point in pointsSet.AsValueEnumerableRequired())
+            {
+                if (cells.Add(new FastVector3Int(point.x, point.y, 0)))
+                {
+                    uniquePoints.Add(point);
+                }
+            }
+        }
 
-            List<Vector2> vectorHull = BuildConvexHullJarvisFallback(
-                vectorPoints,
-                hullBuffer,
-                includeColinearPoints,
-                scratchIndices,
-                scratchDistances,
-                membership
-            );
+        private static void StartAtLowestCell(List<FastVector3Int> hull)
+        {
+            int hullCount = hull.Count;
+            int lowestIndex = 0;
+            bool isLine = true;
+            for (int i = 1; i < hullCount; ++i)
+            {
+                FastVector3Int point = hull[i];
+                FastVector3Int lowest = hull[lowestIndex];
+                if (point.y < lowest.y || (point.y == lowest.y && point.x < lowest.x))
+                {
+                    lowestIndex = i;
+                }
 
-            return ConvertVector2HullToFastVector3(vectorHull, mapping, fallbackZ);
+                isLine = isLine && Cross(hull[0], hull[hullCount - 1], point) == 0;
+            }
+
+            if (lowestIndex == 0)
+            {
+                return;
+            }
+
+            if (isLine)
+            {
+                hull.Reverse();
+                return;
+            }
+
+            /* Three reversals rotate the list in place. */
+            hull.Reverse(0, lowestIndex);
+            hull.Reverse(lowestIndex, hullCount - lowestIndex);
+            hull.Reverse();
         }
 
         private static void PruneColinearOnHull(List<Vector3Int> hull, Grid grid = null)
@@ -740,7 +741,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             long firstY = (long)first.y - origin.y;
             long secondX = (long)second.x - origin.x;
             long secondY = (long)second.y - origin.y;
-            return firstX * secondY - firstY * secondX;
+            return Cross(firstX, firstY, secondX, secondY);
         }
 
         private static long Cross(
@@ -753,7 +754,30 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             long firstY = (long)first.y - origin.y;
             long secondX = (long)second.x - origin.x;
             long secondY = (long)second.y - origin.y;
-            return firstX * secondY - firstY * secondX;
+            return Cross(firstX, firstY, secondX, secondY);
+        }
+
+        /* The sign is exact for all cells. Only the value is limited, because it can need more than 64 bits. */
+        private static long Cross(long firstX, long firstY, long secondX, long secondY)
+        {
+            const double limit = 1L << 62;
+            /* Zero when each value fits in an int, and then nothing can overflow. */
+            long upperBits =
+                (firstX - int.MinValue)
+                | (firstY - int.MinValue)
+                | (secondX - int.MinValue)
+                | (secondY - int.MinValue);
+            if (upperBits >> 32 != 0)
+            {
+                double estimate = (double)firstX * secondY - (double)firstY * secondX;
+                if (limit <= Math.Abs(estimate))
+                {
+                    return estimate < 0d ? long.MinValue : long.MaxValue;
+                }
+            }
+
+            /* Each product can overflow, but their difference fits, so the overflows cancel out. */
+            return unchecked(firstX * secondY - firstY * secondX);
         }
 
         private static List<T> PrepareHullResult<T>(List<T> buffer, int capacityHint)
@@ -807,37 +831,20 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return new Vector2(world.x, world.y);
         }
 
-        private static long DistanceSquared(Vector3Int a, Vector3Int b)
+        private static double DistanceSquared(FastVector3Int a, FastVector3Int b)
         {
-            long dx = (long)b.x - a.x;
-            long dy = (long)b.y - a.y;
-            return dx * dx + dy * dy;
-        }
-
-        private static long DistanceSquared(FastVector3Int a, FastVector3Int b)
-        {
-            long dx = (long)b.x - a.x;
-            long dy = (long)b.y - a.y;
+            double dx = (double)b.x - a.x;
+            double dy = (double)b.y - a.y;
             return dx * dx + dy * dy;
         }
 
         private static bool IsPointOnSegment(Vector3Int start, Vector3Int end, Vector3Int point)
         {
-            if (Cross(start, end, point) != 0)
-            {
-                return false;
-            }
-
-            long dot =
-                ((long)point.x - start.x) * ((long)end.x - start.x)
-                + ((long)point.y - start.y) * ((long)end.y - start.y);
-            if (dot < 0)
-            {
-                return false;
-            }
-
-            long segmentLengthSquared = DistanceSquared(start, end);
-            return dot <= segmentLengthSquared;
+            return Cross(start, end, point) == 0
+                && Math.Min(start.x, end.x) <= point.x
+                && point.x <= Math.Max(start.x, end.x)
+                && Math.Min(start.y, end.y) <= point.y
+                && point.y <= Math.Max(start.y, end.y);
         }
 
         private static bool IsPointOnSegment(
@@ -846,21 +853,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             FastVector3Int point
         )
         {
-            if (Cross(start, end, point) != 0)
-            {
-                return false;
-            }
-
-            long dot =
-                ((long)point.x - start.x) * ((long)end.x - start.x)
-                + ((long)point.y - start.y) * ((long)end.y - start.y);
-            if (dot < 0)
-            {
-                return false;
-            }
-
-            long segmentLengthSquared = DistanceSquared(start, end);
-            return dot <= segmentLengthSquared;
+            return Cross(start, end, point) == 0
+                && Math.Min(start.x, end.x) <= point.x
+                && point.x <= Math.Max(start.x, end.x)
+                && Math.Min(start.y, end.y) <= point.y
+                && point.y <= Math.Max(start.y, end.y);
         }
 
         private static bool AreAllPointsOnHullEdges(

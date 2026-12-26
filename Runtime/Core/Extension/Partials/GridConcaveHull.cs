@@ -24,7 +24,12 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         )
         {
             ConcaveHullOptions appliedOptions = options ?? ConcaveHullOptions.Default;
-            List<Vector2> hull = BuildConcaveHullRaw(points, appliedOptions);
+            if (TryTraceFilledArea(points, appliedOptions, out List<Vector2> hull))
+            {
+                return hull;
+            }
+
+            hull = BuildConcaveHullRaw(points, appliedOptions);
 
             if (
                 appliedOptions.Strategy == ConcaveHullStrategy.Knn
@@ -63,6 +68,39 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                         typeof(ConcaveHullStrategy)
                     );
             }
+        }
+
+        private static bool TryTraceFilledArea(
+            IReadOnlyCollection<Vector2> points,
+            ConcaveHullOptions options,
+            out List<Vector2> hull
+        )
+        {
+            if (points == null || !AreVector2PointsAxisAligned(points))
+            {
+                hull = null;
+                return false;
+            }
+
+            using PooledResource<List<FastVector3Int>> cellsResource =
+                Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> cells);
+            using PooledResource<List<FastVector3Int>> outlineResource =
+                Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> outline);
+            ConvertVector2CollectionToFastVector3(points, cells);
+            if (!TryTraceFilledArea(cells, options, outline))
+            {
+                hull = null;
+                return false;
+            }
+
+            List<Vector2> tracedHull = new(outline.Count);
+            foreach (FastVector3Int cell in outline)
+            {
+                tracedHull.Add(new Vector2(cell.x, cell.y));
+            }
+
+            hull = tracedHull;
+            return true;
         }
 
         private static List<Vector2> RepairVector2Hull(

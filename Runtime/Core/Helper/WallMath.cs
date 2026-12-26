@@ -67,7 +67,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         /// <summary>
         /// Returns <paramref name="value"/> if it is already below <paramref name="max"/>, and
-        /// otherwise the largest representable value below it.
+        /// otherwise the largest representable value below <paramref name="max"/>.
         /// </summary>
         /// <param name="max">The exclusive upper bound</param>
         /// <param name="value">The value to bound</param>
@@ -102,12 +102,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return double.NegativeInfinity;
             }
 
-            return PreviousDouble(value);
+            return PreviousDouble(max);
         }
 
         /// <summary>
-        /// Ensures a float value is strictly less than the specified maximum by decrementing
-        /// its bit representation if necessary.
+        /// Returns <paramref name="value"/> if it is already below <paramref name="max"/>, and
+        /// otherwise the largest representable value below <paramref name="max"/>.
         /// </summary>
         /// <param name="max">The exclusive upper bound</param>
         /// <param name="value">The value to bound</param>
@@ -129,7 +129,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return float.NegativeInfinity;
             }
 
-            return PreviousFloat(value);
+            return PreviousFloat(max);
         }
 
         /// <summary>

@@ -5,15 +5,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
 {
     using System.Collections.Generic;
     using System.IO;
+    using System.Linq;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
     using UnityEngine;
+    using UnityEngine.TestTools;
+    using WallstopStudios.UnityHelpers.Editor.Settings;
     using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
+    using WallstopStudios.UnityHelpers.Tests.Core;
 
     [TestFixture]
     public sealed class ValidationWorkspaceAPITests
     {
-        private const string SettingsPath = "ProjectSettings/UnityHelpersValidation.asset";
+        private const string SettingsPath = ValidationWorkspaceSettings.SettingsPath;
         private ValidationWorkspaceSettings _settings;
         private string _originalJson;
         private byte[] _originalFile;
@@ -62,7 +67,66 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                 {
                     File.WriteAllBytes(SettingsPath, _originalFile);
                 }
+                SettingsAssetPersistenceTestAccess.NoteRestored(SettingsPath);
             }
+        }
+
+        [TestCase(null)]
+        [TestCase(nameof(ValidationWorkspaceSettings.frameBudget))]
+        public void FileThatDoesNotLoadIsKeptAfterUndo(string conflictedField)
+        {
+            string saved = File.ReadAllText(SettingsPath);
+            string broken = SettingsAssetPersistenceTestAccess.AddConflict(saved, conflictedField);
+            Assert.AreNotEqual(saved, broken);
+            // Unity reports the file it cannot parse as well.
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                File.WriteAllText(SettingsPath, broken);
+                SettingsAssetPersistenceTestAccess.ForgetLoaded(SettingsPath);
+                Object.DestroyImmediate(_settings); // UNH-SUPPRESS UNH001: Unity loads the singleton again from its file.
+                _settings = ValidationWorkspaceSettings.instance;
+                using (EditorLogScope logs = new())
+                {
+                    _settings.SaveAfterUndo();
+                    _settings.SaveAfterUndo();
+                    Assert.AreEqual(
+                        1,
+                        logs.Errors.Count(record => record.Condition.Contains(SettingsPath))
+                    );
+                }
+
+                Assert.IsFalse(_settings.TrySetFrameBudget(12, out string error));
+                StringAssert.Contains(SettingsPath, error);
+                Assert.AreEqual(broken, File.ReadAllText(SettingsPath));
+            }
+            finally
+            {
+                LogAssert.ignoreFailingMessages = false;
+            }
+        }
+
+        [Test]
+        public void FileChangedAfterLoadIsKept()
+        {
+            string newer = File.ReadAllText(SettingsPath) + "# newer\n";
+            File.WriteAllText(SettingsPath, newer);
+
+            // There is nothing to save, so this is not a conflict.
+            _settings.SaveAfterUndo();
+            LogAssert.NoUnexpectedReceived();
+            Assert.AreEqual(newer, File.ReadAllText(SettingsPath));
+
+            Assert.IsFalse(_settings.TrySetFrameBudget(12, out string error));
+            StringAssert.Contains(SettingsPath, error);
+            Assert.AreEqual(8, _settings.FrameBudgetMilliseconds);
+
+            _settings.frameBudget = 12;
+            LogAssert.Expect(LogType.Error, new Regex(Regex.Escape(SettingsPath)));
+            _settings.SaveAfterUndo();
+            _settings.SaveAfterUndo();
+            LogAssert.NoUnexpectedReceived();
+            Assert.AreEqual(newer, File.ReadAllText(SettingsPath));
         }
 
         [Test]

@@ -1153,7 +1153,7 @@ factory asks that registry before it reaches for reflection. `Deque<TheirStruct>
 `WALLSTOP_DISABLE_GENERATED_JSON_CONVERTERS` to turn the declarations off if your build never
 serializes one of these to JSON and you would rather not compile the closures.
 
-Two boundaries are worth knowing:
+Three boundaries are worth knowing:
 
 - **An assembly that does not reference `System.Text.Json` gets no registrations.** The registration
   names a `JsonConverter`, so emitting one there would be `CS0012` in generated code. This is the
@@ -1165,6 +1165,11 @@ Two boundaries are worth knowing:
   `ObjectDefaultConverter<T>`, which System.Text.Json also builds with `MakeGenericType`. Give such a
   type its own converter, or serialize it with WallstopProto, which generates a formatter per
   closure for exactly this reason.
+- **In Unity 2021.3 IL2CPP players, some package types cannot be saved as JSON.** System.Text.Json
+  builds the converter of a type with a constructor by reflection, and that code is missing there.
+  This affects the random generators, `Line2D`, `Line3D`, `Parabola`, `Circle`, `Sphere`,
+  `BoundingBox3D`, `Attribute` and `AttributeModification`. Saving or loading one throws. Copy the
+  values into a class of your own there, or use a Mono player or Unity 2022.3 or newer.
 
 Registering the container's converter is necessary but not sufficient on its own. A converter that
 delegates to `JsonSerializer.Deserialize<List<T>>` makes System.Text.Json resolve that list through
@@ -2046,9 +2051,13 @@ into a player -- gets `WPROTO041` as an **error**, and `WProtoSubtypeTagBuildGat
 
 **Commit the manifest.** It is the wire contract, exactly as a `[WProtoMember]` number is, and it has
 to survive a clean checkout and a different machine. If staging fails, the previous manifest stays
-intact. Unsupported `File.Replace` also refuses replacement and preserves the previous manifest. Three rules
-make add / remove / re-add safe, and
-the tool enforces all three:
+intact. Unsupported `File.Replace` also refuses replacement and preserves the previous manifest. The tool
+does not rewrite a manifest with entries that the compiled assembly lacks, for example right after a pull,
+or with text that is not an entry, for example a merge conflict marker. It logs an error instead: repair the
+file if needed, let Unity compile it, then assign again. A merge can also leave two entries with one number,
+or two numbers for one subtype, and then the assembly does not compile (`WPROTO042`). Remove the entry
+whose number is in no shipped build or save, let Unity compile, then assign again to give its subtype a new
+number. Three rules make add / remove / re-add safe, and the tool enforces all three:
 
 - **A number is never reassigned.** An entry already in the file keeps its number even when a smaller
   one is free.

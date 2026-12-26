@@ -14,6 +14,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Tags;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
 
     /// <summary>
@@ -116,12 +117,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [TestCaseSource(nameof(Generators))]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void GeneratorsResumeTheirSequence(Action verify)
         {
             verify();
         }
 
         [Test]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void UnityRandomResumesItsSequence()
         {
             UnityRandom random = new(42);
@@ -129,12 +132,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [TestCaseSource(nameof(Values))]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void ValuesKeepTheirData(Action verify)
         {
             verify();
         }
 
         [Test]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void AttributesKeepTheirValues()
         {
             Attribute health = new(baseValue: 100f, currentValue: 125f);
@@ -146,6 +151,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void FastJsonWritesOnlyWhatALoadNeeds()
         {
             string json = Encoding.UTF8.GetString(
@@ -155,6 +161,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void EmptyFastSavesFromOlderVersionsStillLoad()
         {
             byte[] empty = Encoding.UTF8.GetBytes("{}");

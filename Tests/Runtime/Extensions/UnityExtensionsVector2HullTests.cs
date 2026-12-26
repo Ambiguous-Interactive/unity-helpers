@@ -177,6 +177,85 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             }
         }
 
+        /* Whole number reference: an edge is a pair of points without a point on its right side. */
+        private static HashSet<(int x, int y)> FindHullReference(
+            HashSet<(int x, int y)> points,
+            bool includeColinearPoints
+        )
+        {
+            HashSet<(int x, int y)> hull = new();
+            foreach ((int x, int y) from in points)
+            {
+                foreach ((int x, int y) to in points)
+                {
+                    if (from == to)
+                    {
+                        continue;
+                    }
+
+                    bool isEdge = true;
+                    List<(int x, int y)> onEdge = new();
+                    foreach ((int x, int y) point in points)
+                    {
+                        long cross = Cross(from, to, point);
+                        isEdge = isEdge && 0 <= cross;
+                        if (cross == 0)
+                        {
+                            onEdge.Add(point);
+                        }
+                    }
+
+                    if (!isEdge)
+                    {
+                        continue;
+                    }
+
+                    if (includeColinearPoints)
+                    {
+                        hull.UnionWith(onEdge);
+                        continue;
+                    }
+
+                    onEdge.Sort();
+                    _ = hull.Add(onEdge[0]);
+                    _ = hull.Add(onEdge[^1]);
+                }
+            }
+
+            return hull;
+        }
+
+        private static long Cross((int x, int y) from, (int x, int y) to, (int x, int y) point)
+        {
+            return ((long)to.x - from.x) * ((long)point.y - from.y)
+                - ((long)to.y - from.y) * ((long)point.x - from.x);
+        }
+
+        /// <summary>
+        /// Finds how far the furthest position is outside of a counterclockwise convex hull.
+        /// </summary>
+        private static double FindFurthestOutside(List<Vector2> hull, List<Vector2> positions)
+        {
+            double furthest = 0d;
+            Vector2 from = hull[^1];
+            foreach (Vector2 to in hull)
+            {
+                double x = (double)to.x - from.x;
+                double y = (double)to.y - from.y;
+                double length = System.Math.Sqrt(x * x + y * y);
+                foreach (Vector2 position in positions)
+                {
+                    double cross =
+                        x * ((double)position.y - from.y) - y * ((double)position.x - from.x);
+                    furthest = System.Math.Max(furthest, -cross / length);
+                }
+
+                from = to;
+            }
+
+            return furthest;
+        }
+
         private static List<FastVector3Int> ConvertVector2CollectionToFast(
             IEnumerable<Vector2> points
         )
@@ -780,6 +859,403 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             List<Vector2> hull = circle.BuildConvexHull(includeColinearPoints: false);
             float area = ComputeSignedArea(hull);
             Assert.Greater(area, 0f, "Convex hull should use counter-clockwise winding.");
+        }
+
+        [Test]
+        public void ConvexHullKeepsTheCornersOfASquareAwayFromTheOrigin(
+            [Values(0f, 700f, -5000f, 100000f)] float offset,
+            [Values(true, false)] bool includeColinearPoints,
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            Vector2[] square =
+            {
+                new(offset, offset),
+                new(offset + 2f, offset),
+                new(offset + 2f, offset + 2f),
+                new(offset, offset + 2f),
+            };
+
+            List<Vector2> hull = square.BuildConvexHull(includeColinearPoints, algorithm);
+
+            Assert.That(hull, Is.EquivalentTo(square));
+        }
+
+        [Test]
+        public void ConvexHullKeepsEveryCornerOfARoundShapeAwayFromTheOrigin(
+            [Values(0f, 300f, -4000f, 50000f)] float offset,
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            const int sides = 32;
+            List<Vector2> circle = new();
+            for (int i = 0; i < sides; ++i)
+            {
+                double angle = 2d * System.Math.PI * i / sides;
+                circle.Add(
+                    new Vector2(
+                        (float)(offset + 10d * System.Math.Cos(angle)),
+                        (float)(offset + 10d * System.Math.Sin(angle))
+                    )
+                );
+            }
+
+            List<Vector2> hull = circle.BuildConvexHull(includeColinearPoints: false, algorithm);
+
+            Assert.That(hull, Is.EquivalentTo(circle));
+        }
+
+        [Test]
+        public void ConvexHullMatchesAWholeNumberReferenceAnywhere(
+            [Values(true, false)] bool includeColinearPoints,
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            PcgRandom random = new(1692);
+            foreach (int round in Enumerable.Range(0, 400))
+            {
+                // Quarter units check fractions; every position is exact as a float.
+                bool useQuarters = round % 2 == 1;
+                float scale = useQuarters ? 0.25f : 1f;
+                int furthest = useQuarters ? 4_000 : 1_000_000;
+                int offsetX = random.Next(-furthest, furthest);
+                int offsetY = random.Next(-furthest, furthest);
+                int size = random.Next(1, 12);
+                HashSet<(int x, int y)> cells = new();
+                List<Vector2> positions = new();
+                int pointCount = random.Next(1, 24);
+                for (int i = 0; i < pointCount; ++i)
+                {
+                    int x = random.Next(0, size + 1);
+                    int y = random.Next(0, size + 1);
+                    (int x, int y) cell = (offsetX + x, offsetY + y);
+                    _ = cells.Add(cell);
+                    // Some positions come twice.
+                    int copies = random.Next(1, 3);
+                    for (int copy = 0; copy < copies; ++copy)
+                    {
+                        positions.Add(new Vector2(cell.x * scale, cell.y * scale));
+                    }
+                }
+
+                List<Vector2> hull = positions.BuildConvexHull(includeColinearPoints, algorithm);
+
+                HashSet<(int x, int y)> expected = FindHullReference(cells, includeColinearPoints);
+                if (cells.Count == 1)
+                {
+                    expected.UnionWith(cells);
+                }
+
+                string context =
+                    $"round {round}: {string.Join(" ", cells)} gave {string.Join(" ", hull)}";
+                IEnumerable<Vector2> expectedPositions = expected.Select(cell => new Vector2(
+                    cell.x * scale,
+                    cell.y * scale
+                ));
+                Assert.That(hull, Is.EquivalentTo(expectedPositions), context);
+                for (int i = 0; i < hull.Count; ++i)
+                {
+                    Vector2 from = hull[i] / scale;
+                    Vector2 middle = hull[(i + 1) % hull.Count] / scale;
+                    Vector2 to = hull[(i + 2) % hull.Count] / scale;
+                    long turn = Cross(
+                        ((int)from.x, (int)from.y),
+                        ((int)middle.x, (int)middle.y),
+                        ((int)to.x, (int)to.y)
+                    );
+                    // The Jarvis march goes clockwise.
+                    bool isClockwise = algorithm == UnityExtensions.ConvexHullAlgorithm.Jarvis;
+                    Assert.LessOrEqual(0, isClockwise ? -turn : turn, context);
+                }
+            }
+        }
+
+        [Test]
+        public void ConvexHullOfWholeCellsMatchesTheReferenceAnywhere(
+            [Values(true, false)] bool includeColinearPoints,
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            PcgRandom random = new(1693);
+            foreach (int round in Enumerable.Range(0, 300))
+            {
+                int offsetX = random.Next(-1_000_000_000, 1_000_000_000);
+                int offsetY = random.Next(-1_000_000_000, 1_000_000_000);
+                int size = random.Next(1, 12);
+                int pointCount = random.Next(3, 24);
+                List<FastVector3Int> positions = new();
+                for (int i = 0; i < pointCount; ++i)
+                {
+                    int x = random.Next(0, size + 1);
+                    int y = random.Next(0, size + 1);
+                    positions.Add(new FastVector3Int(offsetX + x, offsetY + y, 0));
+                }
+
+                HashSet<(int x, int y)> cells = positions
+                    .Select(cell => (cell.x, cell.y))
+                    .ToHashSet();
+                if (cells.Count < 2)
+                {
+                    continue;
+                }
+
+                List<FastVector3Int> hull =
+                    algorithm == UnityExtensions.ConvexHullAlgorithm.Jarvis
+                        ? positions.BuildConvexHull(includeColinearPoints, algorithm)
+                        : positions.BuildConvexHull(includeColinearPoints);
+
+                Assert.That(
+                    hull.Select(cell => (cell.x, cell.y)),
+                    Is.EquivalentTo(FindHullReference(cells, includeColinearPoints)),
+                    $"round {round}: {string.Join(" ", positions)}"
+                );
+            }
+        }
+
+        [Test]
+        public void ConvexHullOfOnePositionThatIsNotFiniteIsThatPosition(
+            [Values(float.NaN, float.PositiveInfinity, float.NegativeInfinity)] float x,
+            [Values(1, 3)] int copies,
+            [Values(true, false)] bool includeColinearPoints,
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            Vector2 position = new(x, 1f);
+            List<Vector2> hull = Enumerable
+                .Repeat(position, copies)
+                .BuildConvexHull(includeColinearPoints, algorithm);
+
+            Assert.AreEqual(1, hull.Count);
+            Assert.AreEqual(position.x, hull[0].x);
+            Assert.AreEqual(position.y, hull[0].y);
+        }
+
+        [Test]
+        public void ConvexHullLeavesNoPositionOfARoundShapeOutside(
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            const int sides = 2000;
+            const double center = 300d;
+            const double radius = 10d;
+            const double tolerance = (center + radius) / (1 << 20);
+            List<Vector2> circle = new();
+            for (int i = 0; i < sides; ++i)
+            {
+                double angle = 2d * System.Math.PI * i / sides;
+                circle.Add(
+                    new Vector2(
+                        (float)(center + radius * System.Math.Cos(angle)),
+                        (float)(center + radius * System.Math.Sin(angle))
+                    )
+                );
+            }
+
+            List<Vector2> hull = circle.BuildConvexHull(includeColinearPoints: false, algorithm);
+            if (algorithm == UnityExtensions.ConvexHullAlgorithm.Jarvis)
+            {
+                // The Jarvis march goes clockwise.
+                hull.Reverse();
+            }
+
+            Assert.LessOrEqual(FindFurthestOutside(hull, circle), tolerance);
+        }
+
+        [TestCase(UnityExtensions.ConvexHullAlgorithm.MonotoneChain, 16000)]
+        [TestCase(UnityExtensions.ConvexHullAlgorithm.Jarvis, 2000)]
+        public void ConvexHullOfALongEdgeThatIsAlmostStraightIsValid(
+            UnityExtensions.ConvexHullAlgorithm algorithm,
+            int steps
+        )
+        {
+            const double largestCoordinate = 1d;
+            const double tolerance = largestCoordinate / (1 << 20);
+            Vector2 top = new(0.5f, 1f);
+            List<Vector2> positions = new() { top };
+            for (int i = 0; i <= steps; ++i)
+            {
+                double x = (double)i / steps;
+                double fromMiddle = x - 0.5d;
+                positions.Add(new Vector2((float)x, (float)(3.2e-6d * fromMiddle * fromMiddle)));
+            }
+
+            List<Vector2> hull = positions.BuildConvexHull(includeColinearPoints: false, algorithm);
+            if (algorithm == UnityExtensions.ConvexHullAlgorithm.Jarvis)
+            {
+                // The Jarvis march goes clockwise.
+                hull.Reverse();
+            }
+
+            int hullCount = hull.Count;
+            Assert.LessOrEqual(hullCount, steps / 100);
+            Assert.AreEqual(hullCount, hull.Distinct().Count());
+            Assert.That(hull, Is.SubsetOf(positions));
+            Assert.That(hull, Has.Member(top));
+            Assert.That(hull, Has.Member(positions[1]));
+            Assert.That(hull, Has.Member(positions[^1]));
+            Assert.LessOrEqual(FindFurthestOutside(hull, positions), tolerance);
+        }
+
+        [Test]
+        public void ConvexHullKeepsARoundedPositionWhereALongEdgeCrossesAnAxis(
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            // The coordinates near the axis are small, but the edge is as inexact there as at its ends.
+            Vector2[] positions =
+            {
+                new(-1000.5f, 0.001f),
+                new(-0.5f, 0f),
+                new(0.5f, 0.0005f),
+                new(1.5f, 0f),
+                new(1000.5f, 0.001f),
+                new(0.5f, 1000f),
+            };
+
+            List<Vector2> hull = positions.BuildConvexHull(includeColinearPoints: true, algorithm);
+
+            Assert.That(hull, Is.EquivalentTo(positions));
+        }
+
+        [Test]
+        public void ARoundedEdgePositionDoesNotCutOffTheInsideOfAConvexHull(
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            // The hull keeps the third position, which makes a short steep edge to the fourth one.
+            Vector2[] positions =
+            {
+                new(-1000.5f, 0f),
+                new(1000.5f, 0f),
+                new(0f, 0.0005f),
+                new(0.000001f, 0f),
+                new(0f, 1000f),
+            };
+            List<Vector2> hull = positions.BuildConvexHull(includeColinearPoints: true, algorithm);
+            Assert.That(hull, Is.EquivalentTo(positions));
+
+            Assert.IsTrue(hull.IsConvexHullInsideConvexHull(new List<Vector2> { new(-500f, 1f) }));
+            Assert.IsTrue(hull.IsConvexHullInsideConvexHull(new List<Vector2> { new(500f, 1f) }));
+            Assert.IsFalse(
+                hull.IsConvexHullInsideConvexHull(new List<Vector2> { new(-500f, -1f) })
+            );
+            Assert.IsFalse(hull.IsConvexHullInsideConvexHull(new List<Vector2> { new(500f, -1f) }));
+            Assert.That(hull, Is.EquivalentTo(positions), "The test does not change the hull.");
+        }
+
+        [Test]
+        public void ConcaveHullKnnDoesNotRunBackOverItself()
+        {
+            Vector2[] positions = { new(1, 0), new(0, 0), new(3, 1), new(0, 2), new(0, 3) };
+
+            List<Vector2> hull = positions.BuildConcaveHullKnn(nearestNeighbors: 3);
+
+            Assert.That(
+                hull,
+                Is.EqualTo(CreateVector2List((0, 2), (0, 0), (1, 0), (3, 1), (0, 3)))
+            );
+        }
+
+        [TestCase(1f, 0f)]
+        [TestCase(2f, 0f)]
+        [TestCase(0f, 3f)]
+        [TestCase(1.5f, 1.5f)]
+        public void ConcaveHullKnnOfPositionsOnALineIsTheTwoEnds(float stepX, float stepY)
+        {
+            List<Vector2> positions = Enumerable
+                .Range(0, 7)
+                .Select(step => new Vector2(step * stepX, step * stepY))
+                .ToList();
+
+            List<Vector2> hull = positions.BuildConcaveHullKnn(nearestNeighbors: 3);
+
+            Assert.That(hull, Is.EqualTo(new[] { positions[0], positions[^1] }));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void JarvisHullOfTwoCellsKeepsTheirOrder(bool includeColinearPoints)
+        {
+            FastVector3Int[] cells = { new(5, 3, 0), new(1, 1, 0) };
+
+            List<FastVector3Int> hull = cells.BuildConvexHull(
+                includeColinearPoints,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            );
+
+            Assert.That(hull, Is.EqualTo(cells));
+        }
+
+        [Test]
+        public void ConvexHullOfCellsOverTheWholeIntRangeIsExact(
+            [Values(true, false)] bool useGrid,
+            [Values(true, false)] bool includeColinearPoints,
+            [Values(
+                UnityExtensions.ConvexHullAlgorithm.MonotoneChain,
+                UnityExtensions.ConvexHullAlgorithm.Jarvis
+            )]
+                UnityExtensions.ConvexHullAlgorithm algorithm
+        )
+        {
+            const int low = int.MinValue;
+            const int high = int.MaxValue;
+            FastVector3Int[] corners =
+            {
+                new(low, low, 0),
+                new(high, low, 0),
+                new(high, high, 0),
+                new(low, high, 0),
+            };
+            List<FastVector3Int> cells = new(corners)
+            {
+                new FastVector3Int(0, 0, 0),
+                new FastVector3Int(low + 1, high - 1, 0),
+                new FastVector3Int(high - 1, high - 1, 0),
+            };
+            FastVector3Int onEdge = new(low, 7, 0);
+            cells.Add(onEdge);
+            Grid grid = Track(new GameObject("Hull grid")).AddComponent<Grid>();
+
+            List<FastVector3Int> hull = useGrid
+                ? cells.BuildConvexHull(grid, includeColinearPoints, algorithm)
+                : cells.BuildConvexHull(includeColinearPoints, algorithm);
+
+            IEnumerable<FastVector3Int> expected = includeColinearPoints
+                ? corners.Append(onEdge)
+                : corners;
+            Assert.That(hull, Is.EquivalentTo(expected));
         }
     }
 }

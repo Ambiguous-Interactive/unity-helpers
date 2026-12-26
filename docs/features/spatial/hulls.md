@@ -28,6 +28,8 @@ Illustration:
   - Can capture shape detail; may exclude sparse outliers.
   - Parameterized by k (neighbors) or alpha (radius) controlling “concavity”.
   - May create holes or self-intersections if not constrained; validate output.
+  - A filled tile area gives its outline with the default options: tiles that touch side by side, without gaps or enclosed holes. Each tile on the outline comes at most once, and no edges cross. The outline is exact where the area is at least two tiles wide. At the bend of a part that is one tile wide, it can cut across an empty tile. For example, an L of the tiles (0,2), (0,1), (0,0), (1,0), (2,0) and (3,0) encloses the empty tile (1,1). The outline is counterclockwise and starts at the lowest, then leftmost tile (leftmost, then lowest for up to four tiles). A straight row gives its two ends.
+  - Two kinds of tile areas have no such guarantee, so validate them: an area with an enclosed hole can return inner tiles, and a winding path that is one tile wide can return an outline with edges that cross.
 
 Illustration:
 
@@ -108,6 +110,7 @@ Import the `Spatial Structures - 2D and 3D` sample from Package Manager to get a
 - Opt into boundary retention by passing `includeColinearPoints: true` to `BuildConvexHull` (gridless) or its grid-aware overloads.
 - Concave hulls inherit the pruned convex frontier; enabling collinear inclusion widens the seed set and can improve fidelity for dense edge sampling.
 - Dense collinear samples collapse to the true corners deterministically for both grid-aware and gridless hulls.
+- Whole-number positions are compared exactly while each coordinate is between -16,777,216 and 16,777,216. Farther out, a corner that is almost straight can count as part of an edge. With fractions, a position counts as part of an edge when it is closer to it than about one millionth of the largest coordinate, which covers rotated and rounded input. A small shape far away from the origin can therefore lose corners: at a coordinate of 100,000 the limit is 0.1. Build the hull near the origin and move it afterwards if that matters.
 
 ```csharp
 List<FastVector3Int> cornersOnly = gridPoints.BuildConvexHull(grid, includeColinearPoints: false);

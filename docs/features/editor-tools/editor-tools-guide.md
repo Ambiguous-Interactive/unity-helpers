@@ -128,9 +128,15 @@ Assets/UI/Backgrounds/
 `.jpg` and `.jpeg` sources stay JPEG; every other format is written as PNG. Re-running at the same
 radius appends `_1`, `_2` and so on rather than overwriting.
 
-The tool temporarily enables `Read/Write` and uses uncompressed import data while processing each
-source. It restores both settings after that texture succeeds or fails, and shows one completion
-summary for the whole batch. Small images and one-row or one-column passes avoid worker scheduling;
+PNG and JPEG sources are blurred from the file itself, so the copy keeps the full size of the file even
+when **Max Size** or **Non-Power of 2** changes the import. Other formats, files with more than
+4096 × 4096 pixels, and images whose **Alpha Source** setting replaces the alpha in the file, are read
+through their importer. For those
+the tool temporarily enables `Read/Write` and uses uncompressed import data, and restores both
+settings after that texture succeeds or fails. A copy made from a smaller or changed import, or from
+a 16-bit PNG, is still written, with a warning.
+
+One completion summary covers the whole batch. Small images and one-row or one-column passes avoid worker scheduling;
 larger images retain parallel processing. The new blurred files are permanent project changes and
 are not covered by Unity's undo history.
 
@@ -155,8 +161,8 @@ The API accepts radii from `1` through `200` and reports invalid or unreadable s
 `error`. It does not change importer settings or write files.
 
 For the same file output as the window, call `ImageBlurAPI.TryWriteAsset` with a project texture and
-radius. It temporarily makes the source readable, restores its importer,
-writes a uniquely named image beside it using the Unity project directory, and imports the result.
+radius. It reads the source in the same way, writes a uniquely named image beside it using the Unity
+project directory, and imports the result.
 An occupied output name is preserved and the next numbered name is used, including when another
 process creates the file while the blur is being written.
 New output files are published from a complete staged image in the same directory. A failed
@@ -192,6 +198,12 @@ PNG and JPEG sources are cropped from the file itself, and padding counts file p
 imports at a smaller **Max Size** or compressed therefore keeps its full resolution. The result has 8
 bits per channel, and a color profile in the file is not copied to it.
 Large sprites scan alpha in parallel to keep batch cropping responsive.
+
+A custom outline and physics shape are kept and move with the pivot, so colliders keep their place. Both are cut
+at the edge of the new image. When that shortens or removes a physics shape, a warning names the sprite; crop it with
+more padding to keep all of it. Secondary textures, such as a normal map, cover the whole source image and
+would not line up with a crop. A separate file is therefore written without them, with a warning, and
+**Overwrite Originals** reports an error and leaves such a sprite alone.
 
 1. Drop `Assets/Sprites/Characters` into **Input directories**.
 2. Leave **Sprite Name Regex** at `.*`, or narrow it (`^player_`) to crop one character.
@@ -249,7 +261,8 @@ pass `overwriteOriginals: true` to make `ReplaceReferences` reject that combinat
   skipped — run [Sprite Sheet Extractor](#sprite-sheet-extractor) first if you need them split.
 - There is no undo, so commit before you run it.
 - The collapsed **Danger Zone** at the bottom rewrites `.prefab`, `.asset`, `.mat`, `.anim` and
-  `.overrideController` files to point at the `Cropped_*` sprites. Scenes are not rewritten; the
+  `.overrideController` files to point at the `Cropped_*` sprites. A sprite with secondary textures is left
+  out until its crop has secondary textures with the same names. Scenes are not rewritten; the
   console says how many were skipped, so check them before you delete a source. It makes you tick "I
   understand the risks and want to proceed." first, and it is the one action here you cannot walk
   back without version control.
@@ -621,6 +634,12 @@ textures resized.
 - Invalid sizing settings and output-name collisions are rejected before any source, importer, or
   destination file changes. Texture names are compared without regard to case because Unity asset
   paths must remain portable across project platforms.
+- Each result in the **Output Folder** carries a small text with the GUID and path of its source. A result of
+  another source with the same file name is kept and reported as an error. A file without that text, such as
+  a result from version 3.8.0 or earlier, is replaced, with a warning that names it.
+- A sheet with sprite slices (**Sprite Mode** `Multiple`) is not overwritten with another size, because its
+  slices would then cut out the wrong pixels. Set an **Output Folder** and slice the result. One slice that
+  covers the whole image is resized with the image. Newer Unity versions make such a slice for each new sprite.
 - PNG writes are staged before replacement. A failed write reports an error rather than leaving
   a partly written PNG.
 - A failed PNG encode reports an error and leaves the original image unchanged.
@@ -792,7 +811,9 @@ before frame 2. This groups the sprites by name and writes the clips.
 4. Click **Auto-Parse Matched Sprites into Animations**. You get one entry per group under
    **Animation Data**.
 5. Set **FPS** and **Loop** per clip.
-6. Click **Create Animations**.
+6. Click **Create Animations**. The console ends with the number of clips that were written. When an entry
+   has no name, no valid frame or cannot be saved, that is an error, for example
+   `Created 7 of 8 animations`, and the warnings before it give the reasons.
 
 These naming patterns are detected without any configuration:
 
@@ -905,7 +926,8 @@ working.
 
 Unsaved edits to a source clip are saved before it is copied. Deleting an unchanged source clip
 saves the destination clip first. If either save fails, that clip counts as failed and neither file
-is replaced or deleted.
+is replaced or deleted. A replacement is written to a temporary file first, so when it fails, for example
+because the disk is full, the destination keeps its old contents and the clip counts as failed.
 
 Copying a new clip uses Unity's `AssetDatabase.CopyAsset`, which also saves your other unsaved assets.
 Replacing or deleting clips leaves them unsaved.
@@ -1680,8 +1702,16 @@ button that simplifies the outline in place.
 
 Raise **Tolerance** until the silhouette starts to visibly change, then back off one step. `0.1`–`0.5`
 is the usual working range; above `2.0` you are trading shape for point count. Set **Tolerance** to
-`0` and click **Optimize** to restore the original outline — the component keeps it. **Optimize** is
-also recorded as an `Optimize Polygon Collider` undo step.
+`0` to restore the original outline — the component keeps it.
+
+You can edit the collider again at any time. An edited or added path then becomes the one that the
+component keeps and simplifies. The paths you did not change keep their detail. The component picks up
+the edit when you click **Optimize**, change **Tolerance** or load the scene. After an Undo of collider
+edits, it also brings back the outline it kept before them, for up to 32 edits since the last script reload.
+An edit that draws exactly such an earlier outline again has the same effect.
+
+A changed **Tolerance** and **Optimize** are each recorded as an `Optimize Polygon Collider` undo step
+that also restores the collider.
 
 See [PolygonCollider2DOptimizer](../inspector/utility-components.md#polygoncollider2doptimizer) for
 the component.
@@ -2118,6 +2148,10 @@ remember.
 
 Move `GameSettings.asset` somewhere else by hand and the next domain reload moves it back — the
 attribute is the source of truth for where it lives.
+
+On load the package also deletes empty folders below `Assets/Resources/Wallstop Studios`. A folder counts
+as empty only when nothing is left in it on disk, so a hidden file such as `.gitkeep`, or a folder such as
+`Source~`, keeps it.
 
 See [Singleton Utilities](../utilities/singletons.md) for the runtime base class, its lookup order
 and Odin compatibility.

@@ -124,6 +124,11 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
         protected virtual bool SupportsSorting => false;
 
+        /// <summary>
+        /// Gets whether the live storage is the package's own set type.
+        /// </summary>
+        private protected virtual bool HasOwnStorage => false;
+
         internal bool PreserveSerializedEntries => _preserveSerializedEntries;
 
         bool ICollection<T>.IsReadOnly => _set.IsReadOnly;
@@ -159,6 +164,10 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         // Takes over from _newItemsOrder when a removal would have to search a long list.
         [NonSerialized]
         private AdditionIndex<T> _additionIndex;
+
+        // Counts finished saves, so that a save notices one that a comparer made in the meantime.
+        [NonSerialized]
+        private int _finishedSaves;
 
         /// <summary>
         /// Initializes an empty set. Required for protobuf deserialization.
@@ -203,6 +212,26 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 #if !WALLSTOP_PROTO_ONLY
             ProtobufUnityModel.EnsureInitialized();
 #endif
+        }
+
+        private static bool TryRefreshInOrder<TItems>(T[] saved, TItems items)
+            where TItems : struct, IEnumerator<T>
+        {
+            int index = 0;
+            while (items.MoveNext())
+            {
+                T item = items.Current;
+                if (!SavedEntryOrder.IsIdentical(saved[index], item))
+                {
+                    return false;
+                }
+
+                // Equal numbers can differ, as 0 and -0 do.
+                saved[index] = item;
+                ++index;
+            }
+
+            return true;
         }
 
         private static void LogNullEntrySkip(int index)
@@ -705,7 +734,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             if (_preserveSerializedEntries && _items != null && !_itemsDirty)
             {
                 // Keep duplicate and null entries visible so the Inspector can report them.
-                if (!_hasDuplicatesOrNulls && !TryRefreshSerializedItems())
+                if (!_hasDuplicatesOrNulls)
                 {
                     SyncSerializedItemsPreservingOrder();
                 }
@@ -724,6 +753,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             int count = _set.Count;
             _items = new T[count];
             _set.CopyTo(_items, 0);
+            ++_finishedSaves;
             ClearAdditions();
             _preserveSerializedEntries = true;
             _itemsDirty = false;
@@ -911,75 +941,76 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
         private IComparer<T> LiveOrdering()
         {
-            return _set is SortedSet<T> sortedSet ? sortedSet.Comparer : null;
-        }
-
-        private void CopyLiveItemsTo(List<T> live)
-        {
-            /*
-               HashSet and SortedSet enumerate by value (including the shipped storage subclass);
-               other set shapes only offer the interface enumerator.
-            */
-            if (_set is HashSet<T> hashSet)
-            {
-                foreach (T item in hashSet)
-                {
-                    live.Add(item);
-                }
-            }
-            else if (_set is SortedSet<T> sortedSet)
-            {
-                foreach (T item in sortedSet)
-                {
-                    live.Add(item);
-                }
-            }
-            else
-            {
-                foreach (T item in _set)
-                {
-                    live.Add(item);
-                }
-            }
+            // Another storage may enumerate its items in an order of its own.
+            return EnumeratesLikeCopyTo() && _set is SortedSet<T> sortedSet
+                ? sortedSet.Comparer
+                : null;
         }
 
         /// <summary>
-        /// Refreshes serialized items without duplicates when the set still holds each of them.
+        /// Tests for a storage that cannot have replaced the enumerator of its base type.
         /// </summary>
-        /// <returns><c>false</c> when the full comparison has to decide.</returns>
+        private bool EnumeratesLikeCopyTo()
+        {
+            Type storage = _set.GetType();
+            return storage == typeof(HashSet<T>)
+                || storage == typeof(SortedSet<T>)
+                || HasOwnStorage;
+        }
+
+        /// <summary>
+        /// Copies at most <paramref name="capacity"/> live items.
+        /// </summary>
+        /// <returns>The number of copied items.</returns>
+        private int CopyLiveItemsTo(T[] live, int capacity)
+        {
+            if (EnumeratesLikeCopyTo())
+            {
+                _set.CopyTo(live, 0);
+                return capacity;
+            }
+
+            // A storage of another kind may not support CopyTo, or may count other items.
+            int count = 0;
+            foreach (T item in _set)
+            {
+                if (count == capacity)
+                {
+                    break;
+                }
+
+                live[count] = item;
+                ++count;
+            }
+
+            return count;
+        }
+
+        /// <summary>
+        /// Handles the usual save, in which the saved items are the live items in the same order.
+        /// </summary>
         private bool TryRefreshSerializedItems()
         {
-            HashSet<T> hashSet = _set as HashSet<T>;
-            SortedSet<T> sortedSet = _set as SortedSet<T>;
-            if ((hashSet == null && sortedSet == null) || _items.Length != _set.Count)
+            T[] saved = _items;
+            int count = _set.Count;
+            if (count == 0 || saved.Length != count)
+            {
+                return count == saved.Length;
+            }
+
+            if (!EnumeratesLikeCopyTo())
             {
                 return false;
             }
 
-            for (int index = 0; index < _items.Length; ++index)
-            {
-                T item = _items[index];
-                // The full comparison finds null without the comparer, which may refuse it.
-                if (SavedEntryOrder.IsNull(item))
-                {
-                    return false;
-                }
-
-                T live;
-                bool found =
-                    hashSet != null
-                        ? hashSet.TryGetValue(item, out live)
-                        : sortedSet.TryGetValue(item, out live);
-                // Two saved items can be equal to one live item only if one of them is another instance.
-                if (!found || (!ObjectsTypeTraits<T>.IsValueType && !ReferenceEquals(item, live)))
-                {
-                    return false;
-                }
-
-                _items[index] = live;
-            }
-
-            return true;
+            // A sorted set allocates for each walk, so check first that the saved order can be the live order.
+            return _set is HashSet<T> hashSet
+                ? SavedEntryOrder.HasIdentity<T>(hashSet.Comparer)
+                    && TryRefreshInOrder(saved, hashSet.GetEnumerator())
+                : _set is SortedSet<T> sortedSet
+                    && SavedEntryOrder.HasIdentity<T>(sortedSet.Comparer)
+                    && SavedEntryOrder.IsIdentical(saved[0], sortedSet.Min)
+                    && TryRefreshInOrder(saved, sortedSet.GetEnumerator());
         }
 
         /// <summary>
@@ -987,27 +1018,44 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         /// </summary>
         private void SyncSerializedItemsPreservingOrder()
         {
-            using PooledResource<List<T>> liveLease = Buffers<T>.List.Get(out List<T> live);
-            using PooledResource<List<int>> orderLease = Buffers<int>.List.Get(out List<int> order);
-            CopyLiveItemsTo(live);
+            if (TryRefreshSerializedItems())
+            {
+                ++_finishedSaves;
+                ClearAdditions();
+                return;
+            }
+
+            int finishedSaves = _finishedSaves;
+            T[] saved = _items;
+            int capacity = _set.Count;
+            using PooledArray<T> liveLease = SystemArrayPool<T>.Get(capacity, out T[] live);
+            using PooledArray<int> orderLease = SystemArrayPool<int>.Get(capacity, out int[] order);
+            int count = CopyLiveItemsTo(live, capacity);
             ListAdditions();
             bool sameMembers = SavedEntryOrder.Resolve(
                 live,
+                count,
                 LiveEquality(),
                 LiveOrdering(),
-                _items,
+                saved,
                 _newItemsOrder,
                 order
             );
 
-            int count = order.Count;
-            T[] items = sameMembers ? _items : new T[count];
+            if (finishedSaves != _finishedSaves)
+            {
+                // A comparer saved this set, and that save has the newer items.
+                return;
+            }
+
+            T[] items = sameMembers ? saved : new T[count];
             for (int index = 0; index < count; ++index)
             {
                 items[index] = live[order[index]];
             }
 
             _items = items;
+            ++_finishedSaves;
             ClearAdditions();
         }
 
@@ -1431,6 +1479,8 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
         /// <inheritdoc />
         protected override IEqualityComparer<T> SetComparer => Set.Comparer;
+
+        private protected override bool HasOwnStorage => Set is StorageSet;
 
 #if !WALLSTOP_PROTO_ONLY
         static SerializableHashSet()

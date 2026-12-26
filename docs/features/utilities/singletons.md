@@ -22,6 +22,10 @@ This package includes two lightweight, production‑ready singleton helpers that
 - Add `[AutoLoadSingleton]` to any `RuntimeSingleton<T>` or `ScriptableObjectSingleton<T>` to have it instantiated automatically.
 - The editor’s Attribute Metadata generator discovers those attributes (via `TypeCache`) and serializes the type name + load phase into `AttributeMetadataCache`. No manual registration or code-generation is required.
 - At runtime (play mode only), `SingletonAutoLoader` reads the serialized entries and uses reflection to touch each singleton’s `Instance` during the configured `RuntimeInitializeLoadType` (default `BeforeSplashScreen`).
+- If the first scene contains an active copy of a `RuntimeSingleton<T>`, that copy becomes `Instance`, also for objects that awake before it, and the instance that was created before the scene loaded is destroyed. Values authored in the first scene therefore win.
+- A copy that awakes later, for example in the second scene, is destroyed as a duplicate. In 3.8.0 it stayed if nothing had read `Instance` before.
+- `HasInstance` is already `true` while the first scene loads, unless the load phase is `AfterSceneLoad`.
+- Do not keep a reference to an auto-loaded `RuntimeSingleton<T>` from before the first scene if that scene has a copy or creates one while it awakes; read `Instance` again.
 - Prefer auto-loading only for global services/data that every scene requires; optional or level-specific systems should still call `Instance` manually.
 - Example:
 
@@ -123,11 +127,14 @@ Contents
 - `HasInstance` lets you check for an existing instance without creating one.
 - `TryGetInstance(out T instance)` returns the assigned live instance in one call. It returns
   `false` and a managed `null` when the cache is empty, destroyed, or pending destruction. It
-  never searches the scene, creates a GameObject, or enters the main-thread creation guard.
+  never creates a GameObject or enters the main-thread creation guard. It searches only while the first
+  scene loads, for the copy in that scene that replaces an auto-loaded instance.
 - `Preserve` (virtual, default `true`) controls `DontDestroyOnLoad`.
 - `CreationPolicy` reports whether on-demand creation is allowed; see [Controlling on-demand creation](#controlling-on-demand-creation).
-- Handles duplicate detection and cleans up the instance reference on destroy. Before scene load, the
-  static cache resets without destroying live components, so scene-authored values remain available.
+- Handles duplicate detection and cleans up the instance reference on destroy. When play mode starts, the
+  static cache resets without destroying live components. The reset runs before the first auto-loaded
+  singleton is created, also when domain reload is disabled. A copy in the first scene replaces an
+  instance that was created before that scene loaded, so scene-authored values remain available.
 
 `ClearInstance()` runs on the main thread and destroys the current snapshot of active and inactive
 instances. It stops their coroutines before requesting destruction and resets the cache even when
@@ -718,7 +725,7 @@ public void SettingsWithCustomValuesWork()
 
 - Multiple ScriptableObject assets found: a warning is logged and the first by name is used. Resolve by keeping only one asset in Resources or by letting the auto‑creator relocate the correct one.
 - `Instance` returns null for ScriptableObject: Ensure the asset exists under `Resources/` and the type name or custom path matches.
-- Domain reloads: Both singletons clear cached instances before scene load.
+- Domain reloads: Both singletons clear cached instances when play mode starts, before anything is auto-loaded, so disabled domain reload works too.
 - Leaked GameObjects in tests: Use `UnityObjectTrackingTestBase` and register each created object with its tracking helpers; `AutoCreationScope.Disabled()` only controls dispatcher instances and does not clean up arbitrary GameObjects.
 
 ## Related Docs

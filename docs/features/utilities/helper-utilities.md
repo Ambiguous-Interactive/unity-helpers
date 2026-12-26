@@ -136,7 +136,7 @@ for the same type has found it.
 
 ## Coroutine Wait Pools
 
-Unity allocates a new `WaitForSeconds`/`WaitForSecondsRealtime` every time you yield with a literal. `Buffers.GetWaitForSeconds(...)` and `Buffers.GetWaitForSecondsRealTime(...)` pool those instructions to reduce coroutine allocations. With the default limit the cache is bounded, so large ranges of durations (randomized cooldowns, tweens, etc.) cannot accumulate thousands of cached instances.
+Yielding `new WaitForSeconds(...)` allocates every time. `Buffers.GetWaitForSeconds(...)` returns a shared instruction for each duration instead. With the default limit the cache is bounded, so large ranges of durations (randomized cooldowns, tweens, etc.) cannot accumulate thousands of cached instances.
 
 Constant, computed, and random finite durations are supported. With the default settings, the cache
 uses the exact float value and retains at most 512 distinct durations; further values allocate a
@@ -149,15 +149,28 @@ float delaySeconds = random.NextFloatInRange(minimumDelay, maximumDelay);
 yield return Buffers.GetWaitForSeconds(delaySeconds);
 ```
 
+`WaitForSecondsRealtime` stores when its wait ends, so two coroutines cannot share one.
+`Buffers.GetWaitForSecondsRealTime(...)` therefore returns a new instance on every call. To avoid that
+allocation in a loop, keep one instance per coroutine and yield it again after each wait:
+
+```csharp
+WaitForSecondsRealtime wait = Buffers.GetWaitForSecondsRealTime(0.5f);
+while (isMenuOpen)
+{
+    RefreshClock();
+    yield return wait;
+}
+```
+
 **New pooling policy knobs (Runtime 2.2.1+):**
 
-| Setting                                                                                    | Default   | Purpose                                                                                                                                                                                         |
-| ------------------------------------------------------------------------------------------ | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Buffers.WaitInstructionMaxDistinctEntries`                                                | `512`     | Upper bound on distinct cached durations. Set to `0` to disable the cap, or tighten it for editor/dev builds. When the limit is reached the cache stops growing (or evicts, if LRU is enabled). |
-| `Buffers.WaitInstructionQuantizationStepSeconds`                                           | `0` (off) | Rounds requested durations to the nearest step before caching. Useful when you can tolerate millisecond snapping (e.g., `.005f` → `.01f`).                                                      |
-| `Buffers.WaitInstructionUseLruEviction`                                                    | `false`   | When true, the cache becomes an LRU: it evicts the least recently used duration whenever it hits the max entry count instead of rejecting new ones. Diagnostics expose the eviction count.      |
-| `Buffers.TryGetWaitForSecondsPooled(float seconds)` / `TryGetWaitForSecondsRealtimePooled` | n/a       | Returns the cached instruction or `null` if the request would exceed the cap. Use this when you want to detect “unsafe” usages and allocate manually instead.                                   |
-| `Buffers.WaitForSecondsCacheDiagnostics` / `.WaitForSecondsRealtimeCacheDiagnostics`       | snapshot  | Exposes `DistinctEntries`, `MaxDistinctEntries`, `LimitRefusals`, and whether quantization is active so you can surface metrics in your own tooling.                                            |
+| Setting                                             | Default   | Purpose                                                                                                                                                                                                                           |
+| --------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Buffers.WaitInstructionMaxDistinctEntries`         | `512`     | Upper bound on distinct cached durations. Set to `0` to disable the cap, or tighten it for editor/dev builds. When the limit is reached the cache stops growing (or evicts, if LRU is enabled).                                   |
+| `Buffers.WaitInstructionQuantizationStepSeconds`    | `0` (off) | Rounds requested durations to the nearest step before caching. Useful when you can tolerate millisecond snapping (e.g., `.005f` → `.01f`).                                                                                        |
+| `Buffers.WaitInstructionUseLruEviction`             | `false`   | When true, the cache becomes an LRU: it evicts the least recently used duration whenever it hits the max entry count instead of rejecting new ones. Diagnostics expose the eviction count.                                        |
+| `Buffers.TryGetWaitForSecondsPooled(float seconds)` | n/a       | Returns the cached instruction or `null` if the request would exceed the cap. Use this when you want to detect “unsafe” usages and allocate manually instead. `TryGetWaitForSecondsRealtimePooled` always returns a new instance. |
+| `Buffers.WaitForSecondsCacheDiagnostics`            | snapshot  | Exposes `DistinctEntries`, `MaxDistinctEntries`, `LimitRefusals`, and whether quantization is active so you can surface metrics in your own tooling. The counts of `WaitForSecondsRealtimeCacheDiagnostics` are always zero.      |
 
 > ⚙️ **Project-wide defaults:** Open the **Coroutine Wait Instruction Buffers** foldout under **Project Settings ▸ Wallstop Studios ▸ Unity Helpers** to edit these knobs. The settings asset lives at `Resources/Wallstop Studios/Unity Helpers/UnityHelpersBufferSettings.asset`, ships with your build, and automatically applies on script/domain reload or when a player starts (unless your code overrides the values at runtime). Use **Apply Defaults Now** to push the current sliders into the active domain or **Capture Current Values** to snapshot whatever `Buffers` is using in play mode.
 >
@@ -299,32 +312,32 @@ if (textures.TryTake(16, out Texture2D texture))
 
 **Problem it solves:** Shooting a bullet at where an enemy _is_ misses if they're moving. You need to aim at where they _will be_.
 
+<!-- doc-sample: compiles -->
+
 ```csharp
+using UnityEngine;
 using WallstopStudios.UnityHelpers.Core.Helper;
 
-Vector2 enemyPos = enemy.transform.position;
-Vector2 enemyVelocity = enemy.GetComponent<Rigidbody2D>().velocity;
-Vector2 turretPos = turret.transform.position;
-float bulletSpeed = 20f;
-
-Vector2? aimPosition = Helpers.PredictCurrentTarget(
-    enemyPos,
-    enemyVelocity,
-    turretPos,
-    bulletSpeed
-);
-
-if (aimPosition.HasValue)
+public sealed class Turret : MonoBehaviour
 {
-    // Aim at aimPosition to hit the moving target
-    Vector2 aimDirection = (aimPosition.Value - turretPos).normalized;
-    FireProjectile(aimDirection, bulletSpeed);
-}
-else
-{
-    // Target is too fast, can't hit
+    [SerializeField] private float projectileSpeed = 20f;
+
+    public Vector2 GetAimDirection(GameObject enemy, Vector2 enemyVelocity)
+    {
+        Vector2 turretPosition = transform.position;
+        Vector2 aimPoint = enemy.PredictCurrentTarget(
+            turretPosition,
+            projectileSpeed,
+            predictiveFiring: true,
+            enemyVelocity
+        );
+        return (aimPoint - turretPosition).normalized;
+    }
 }
 ```
+
+The result is the first position where the projectile meets the target. When the projectile can never reach the target,
+for example because the target moves away faster, the result is the current position of the target.
 
 **When to use:**
 

@@ -6971,7 +6971,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
                         _originalName = sprite.name,
                         _outputName = sprite.name,
                         _rect = sprite.rect,
-                        _pivot = importer.spritePivot,
+                        _pivot = SpritePivotCopierAPI.ResolvePivot(importer),
                         _border = sprite.border,
                         _sortIndex = 0,
                         _isSelected = true,

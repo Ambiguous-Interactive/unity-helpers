@@ -11,6 +11,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
     using UnityEditor.SceneManagement;
     using UnityEngine;
     using UnityEngine.SceneManagement;
+    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
     using WallstopStudios.UnityHelpers.Tests.Core;
@@ -201,6 +202,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
                     .GetComponentsInChildren<Rigidbody>()
                     .Length
             );
+        }
+
+        [Test]
+        public void ComponentThatUnityKeepsIsReportedAsAFailure()
+        {
+            GameObject root = Track(new GameObject("Jointed"));
+            root.AddComponent<Rigidbody>().mass = 20;
+            root.AddComponent<FixedJoint>();
+            string path = _folder + "/Jointed.prefab";
+            Assert.IsTrue(PrefabUtility.SaveAsPrefabAsset(root, path) != null);
+            byte[] saved = File.ReadAllBytes(path);
+            ValidationWorkspaceSettings.RuleDefinition rule = Rule();
+            ValidationProjectFix.Request[] requests =
+            {
+                new ValidationProjectFix.Request(rule, Scan(path, rule)[0]),
+            };
+            List<string> failures = new List<string>();
+
+            // Unity logs that FixedJoint requires the body; the text depends on its version.
+            LogAssert.ignoreFailingMessages = true;
+            List<Action> undo = ValidationProjectFix.ApplyMany(requests, failures);
+            LogAssert.ignoreFailingMessages = false;
+
+            Assert.IsEmpty(undo);
+            Assert.AreEqual(1, failures.Count);
+            StringAssert.Contains(nameof(Rigidbody), failures[0]);
+            StringAssert.Contains(path, failures[0]);
+            CollectionAssert.AreEqual(saved, File.ReadAllBytes(path));
         }
 
         [Test]

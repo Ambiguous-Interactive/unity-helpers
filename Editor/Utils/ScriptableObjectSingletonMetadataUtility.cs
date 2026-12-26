@@ -503,24 +503,12 @@ namespace WallstopStudios.UnityHelpers.Editor.Utils
                         continue;
                     }
 
-                    string[] contents = AssetDatabase.FindAssets(string.Empty, new[] { folder });
-                    if (contents == null || contents.Length == 0)
+                    if (!EmptyAssetFolder.TryDelete(folder))
                     {
-                        if (AssetDatabase.DeleteAsset(folder))
-                        {
-                            string parent = Path.GetDirectoryName(folder);
-                            if (parent != null)
-                            {
-                                folder = parent.SanitizePath();
-                            }
-                            else
-                            {
-                                break;
-                            }
-                            continue;
-                        }
+                        break;
                     }
-                    break;
+
+                    folder = Path.GetDirectoryName(folder)?.SanitizePath();
                 }
             }
             catch (Exception e)

@@ -1750,6 +1750,221 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             );
         }
 
+        [TestCase(true, false, "N.Assigned")]
+        [TestCase(false, true, "N.Retired")]
+        [TestCase(false, false, "N.Assigned")]
+        public void AManifestWithAnEntryTheAssemblyLacksIsNotRewritten(
+            bool hasRetired,
+            bool hasAssigned,
+            string missing
+        )
+        {
+            WProtoSubtypeTagPlan.Entry[] assigned =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Assigned", "N.Base", 4),
+            };
+            WProtoSubtypeTagPlan.Entry[] retired =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Retired", "N.Base", 5),
+            };
+            string pulled = WProtoSubtypeTagPlan
+                .Create(new[] { Declare("N.Assigned", "N.Base") }, NoEntries, assigned, retired)
+                .Render("Some.Assembly");
+
+            Assert.IsNull(
+                WProtoSubtypeTagManifestFile.DescribeUncompiled("A.cs", pulled, assigned, retired)
+            );
+            string refusal = WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                "A.cs",
+                pulled,
+                hasAssigned ? assigned : NoEntries,
+                hasRetired ? retired : NoEntries
+            );
+            StringAssert.Contains("'A.cs'", refusal);
+            StringAssert.Contains("'" + missing + "'", refusal);
+        }
+
+        [TestCase("<<<<<<< HEAD")]
+        [TestCase("#if SOME_DEFINE")]
+        [TestCase("[assembly: WProtoSubtypeTag(\"N.Other\", typeof(N.Base), Number)]")]
+        [TestCase("[assembly: WProtoSubtypeTag(\"N.Other\", typeof(N.Base)")]
+        public void AManifestThatIsNotOnlyEntriesIsNotRewritten(string line)
+        {
+            WProtoSubtypeTagPlan.Entry[] assigned =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Sub", "N.Base", 4),
+            };
+            string entry = "[assembly: WProtoSubtypeTag(\"N.Sub\", typeof(N.Base), 4)]";
+
+            foreach (string text in new[] { line + "\r\n" + entry, entry + "\r\n" + line })
+            {
+                string refusal = WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                    "A.cs",
+                    text,
+                    assigned,
+                    NoEntries
+                );
+                StringAssert.Contains("'" + line + "'", refusal);
+            }
+        }
+
+        [TestCase("WProtoSubtypeTag(\"N.Merged\", typeof(N.Base), 4)", "'N.Merged' with 4")]
+        [TestCase("WProtoSubtypeTag(\"N.Sub\", typeof(N.Base), 6)", "'N.Sub' with 6")]
+        [TestCase("WProtoSubtypeTag(\"N.Merged\", typeof(N.Base), 5)", "'N.Merged' with 5")]
+        [TestCase("WProtoSubtypeTag(\"N.Merged\", typeof(Base), 4)", "'N.Merged' with 4")]
+        [TestCase("WProtoSubtypeTag(\"N.Merged\", typeof(global::N.Base), 4)", "'N.Merged' with 4")]
+        public void AMergeThatGivesOneNumberTwiceSaysWhichEntryToRemove(string line, string named)
+        {
+            WProtoSubtypeTagPlan.Entry[] assigned =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Sub", "N.Base", 4),
+            };
+            WProtoSubtypeTagPlan.Entry[] retired =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Retired", "N.Base", 5),
+            };
+            string own =
+                "[assembly: WProtoSubtypeTag(\"N.Sub\", typeof(N.Base), 4)]\n"
+                + "[assembly: WProtoRetiredSubtypeTag(\"N.Retired\", typeof(N.Base), 5)]";
+            string merged = "[assembly: " + line + "]";
+
+            foreach (string text in new[] { own + "\n" + merged, merged + "\n" + own })
+            {
+                string refusal = WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                    "A.cs",
+                    text,
+                    assigned,
+                    retired
+                );
+                StringAssert.Contains(named, refusal);
+                StringAssert.Contains("Remove the entry", refusal);
+            }
+        }
+
+        [TestCase("Game.Items.Shape", TestName = "ABaseThatMovedIntoANamespaceIsNotRewritten")]
+        [TestCase("Shape", TestName = "ABaseThatHasTheShortNameItselfIsNotRewritten")]
+        public void AnEntryOnAnotherBaseIsNotRewritten(string baseName)
+        {
+            WProtoSubtypeTagPlan.Entry[] assigned =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Sub", "Items.Shape", 4),
+                new WProtoSubtypeTagPlan.Entry("N.Other", "Shape", 5),
+            };
+
+            string refusal = WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                "A.cs",
+                "[assembly: WProtoSubtypeTag(\"N.Sub\", typeof(" + baseName + "), 4)]",
+                assigned,
+                NoEntries
+            );
+
+            StringAssert.Contains("'N.Sub'", refusal);
+            StringAssert.Contains("Let Unity compile", refusal);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void TwoBasesWithOneShortNameAreNotAMergeConflict(bool shortBaseIsRetired)
+        {
+            WProtoSubtypeTagPlan.Entry[] onShort =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Circle", "Shape", 1),
+            };
+            WProtoSubtypeTagPlan.Entry onLong = new WProtoSubtypeTagPlan.Entry(
+                "N.Square",
+                "Game.Shape",
+                1
+            );
+            string own =
+                (
+                    shortBaseIsRetired
+                        ? "[assembly: WProtoRetiredSubtypeTag"
+                        : "[assembly: WProtoSubtypeTag"
+                )
+                + "(\"N.Circle\", typeof(Shape), 1)]\n"
+                + "[assembly: WProtoSubtypeTag(\"N.Square\", typeof(Game.Shape), 1)]";
+
+            string refusal = WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                "A.cs",
+                own + "\n[assembly: WProtoSubtypeTag(\"N.New\", typeof(Game.Shape), 2)]",
+                shortBaseIsRetired ? new[] { onLong } : new[] { onShort[0], onLong },
+                shortBaseIsRetired ? onShort : NoEntries
+            );
+
+            StringAssert.Contains("'N.New'", refusal);
+            StringAssert.Contains("Let Unity compile", refusal);
+            StringAssert.DoesNotContain("Remove the entry", refusal);
+        }
+
+        [Test]
+        public void ARootedBaseIsNotALongerBaseWithTheSameEnding()
+        {
+            WProtoSubtypeTagPlan.Entry[] assigned =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Old", "Outer.N.Base", 4),
+            };
+            string own = "[assembly: WProtoSubtypeTag(\"N.Old\", typeof(Outer.N.Base), 4)]\n";
+
+            foreach (string subType in new[] { "N.New", "N.Old" })
+            {
+                string refusal = WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                    "A.cs",
+                    own
+                        + "[assembly: WProtoSubtypeTag(\""
+                        + subType
+                        + "\", typeof(global::N.Base), 4)]",
+                    assigned,
+                    NoEntries
+                );
+
+                StringAssert.Contains("'" + subType + "'", refusal);
+                StringAssert.Contains("Let Unity compile", refusal);
+                StringAssert.DoesNotContain("Remove the entry", refusal);
+            }
+        }
+
+        [Test]
+        public void ANewEntryWithItsOwnNumberOnlyNeedsACompile()
+        {
+            // A type can take a new number while its old one stays retired.
+            string refusal = WProtoSubtypeTagManifestFile.DescribeUncompiled(
+                "A.cs",
+                "[assembly: WProtoRetiredSubtypeTag(\"N.Sub\", typeof(N.Base), 4)]\n"
+                    + "[assembly: WProtoSubtypeTag(\"N.Sub\", typeof(N.Base), 5)]\n"
+                    + "[assembly: WProtoSubtypeTag(\"N.Sub\", typeof(N.Other), 5)]",
+                NoEntries,
+                NoEntries
+            );
+
+            StringAssert.Contains("Let Unity compile", refusal);
+            StringAssert.DoesNotContain("Remove the entry", refusal);
+        }
+
+        [TestCase(null)]
+        [TestCase("")]
+        [TestCase("// only a comment\r\n\r\n")]
+        [TestCase("[assembly: WProtoSubtypeTag(\"N.Sub\", typeof(N.Base), 4)]")]
+        [TestCase(
+            "using N;\r\nusing X.Y;\r\n\r\n[assembly: WProtoSubtypeTagAttribute(\"N.Sub\", typeof(Base), 4)]"
+        )]
+        [TestCase(
+            "[assembly: global::X.WProtoSubtypeTag(\"N.Sub\", typeof(global::N.Base), 4)] // kept\r\n",
+            false
+        )]
+        public void AManifestTheAssemblyHasCompletelyIsRewritten(string text, bool readable = true)
+        {
+            WProtoSubtypeTagPlan.Entry[] assigned =
+            {
+                new WProtoSubtypeTagPlan.Entry("N.Sub", "N.Base", 4),
+            };
+
+            Assert.AreEqual(
+                readable,
+                WProtoSubtypeTagManifestFile.DescribeUncompiled("A.cs", text, assigned, NoEntries)
+                    == null
+            );
+        }
+
         [Test]
         public void AdoptingThePackageWritesNoManifestIntoAProjectThatInventsNoNumbers()
         {

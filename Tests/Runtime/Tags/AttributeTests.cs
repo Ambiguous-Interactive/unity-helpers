@@ -4,9 +4,12 @@
 namespace WallstopStudios.UnityHelpers.Tests.Tags
 {
     using System;
+    using System.Collections.Generic;
     using NUnit.Framework;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Tags;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
 
     [TestFixture]
@@ -57,6 +60,44 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     throw new ArgumentOutOfRangeException(nameof(action), action, null);
                 }
             }
+        }
+
+        private static AttributeModification OverrideWith(float value)
+        {
+            return new AttributeModification
+            {
+                attribute = "health",
+                action = ModificationAction.Override,
+                value = value,
+            };
+        }
+
+        private static float Evaluate(
+            float value,
+            List<(EffectHandle handle, AttributeModification modification)> entries
+        )
+        {
+            foreach ((_, AttributeModification modification) in entries)
+            {
+                value +=
+                    modification.action == ModificationAction.Addition ? modification.value : 0f;
+            }
+
+            foreach ((_, AttributeModification modification) in entries)
+            {
+                value *=
+                    modification.action == ModificationAction.Multiplication
+                        ? modification.value
+                        : 1f;
+            }
+
+            foreach ((_, AttributeModification modification) in entries)
+            {
+                value =
+                    modification.action == ModificationAction.Override ? modification.value : value;
+            }
+
+            return value;
         }
 
         [SetUp]
@@ -321,6 +362,90 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
         }
 
         [Test]
+        public void LastOverrideWinsAfterAnEarlierOneIsRemoved()
+        {
+            Attribute attribute = new(5f);
+            EffectHandle first = ApplyOverride(attribute, 10f);
+            EffectHandle second = ApplyOverride(attribute, 20f);
+            Assert.IsTrue(attribute.RemoveAttributeModification(first));
+
+            EffectHandle third = ApplyOverride(attribute, 30f);
+            Assert.AreEqual(30f, attribute.CurrentValue);
+
+            Assert.IsTrue(attribute.RemoveAttributeModification(third));
+            Assert.AreEqual(20f, attribute.CurrentValue);
+            Assert.IsFalse(attribute.RemoveAttributeModification(third));
+
+            Assert.IsTrue(attribute.RemoveAttributeModification(second));
+            Assert.AreEqual(5f, attribute.CurrentValue);
+        }
+
+        [Test]
+        public void LaterOverrideOfAnEarlierHandleWins()
+        {
+            Attribute attribute = new(5f);
+            EffectHandle first = ApplyOverride(attribute, 10f);
+            EffectHandle second = ApplyOverride(attribute, 20f);
+            attribute.ApplyAttributeModification(OverrideWith(30f), first);
+            Assert.AreEqual(30f, attribute.CurrentValue);
+
+            Assert.IsTrue(attribute.RemoveAttributeModification(first));
+            Assert.AreEqual(20f, attribute.CurrentValue);
+            Assert.IsTrue(attribute.RemoveAttributeModification(second));
+        }
+
+        [Test]
+        public void ModificationsApplyInApplicationOrderAfterAnyRemoval()
+        {
+            PcgRandom random = new(1690);
+            for (int sample = 0; sample < 200; ++sample)
+            {
+                Attribute attribute = new(100f);
+                List<(EffectHandle handle, AttributeModification modification)> expected = new();
+                AttributeEffect effect = Track(ScriptableObject.CreateInstance<AttributeEffect>());
+                for (int step = 0; step < 30; ++step)
+                {
+                    if (0 < expected.Count && random.Next(0, 5) < 2)
+                    {
+                        EffectHandle removed = expected[random.Next(0, expected.Count)].handle;
+                        expected.RemoveAll(entry => entry.handle.Equals(removed));
+                        Assert.IsTrue(attribute.RemoveAttributeModification(removed));
+                    }
+                    else
+                    {
+                        AttributeModification modification = new()
+                        {
+                            attribute = "health",
+                            action = ActionFor("AMO"[random.Next(0, 3)]),
+                            value = random.NextFloat(0.5f, 2f),
+                        };
+                        EffectHandle handle = EffectHandle.CreateInstance(effect);
+                        expected.Add((handle, modification));
+                        attribute.ApplyAttributeModification(modification, handle);
+                    }
+
+                    Assert.AreEqual(Evaluate(100f, expected), attribute.CurrentValue);
+                }
+            }
+        }
+
+        [Test]
+        public void ApplyingAndRemovingAModificationAllocatesNothingOnceWarm()
+        {
+            ThreadAllocationCounter.IgnoreWhenUnavailable();
+            Attribute attribute = new(5f);
+            _ = attribute.Add(1f);
+            Assert.IsTrue(attribute.RemoveAttributeModification(attribute.Add(2f)));
+
+            long allocated = ThreadAllocationCounter.MinimumAllocatedBytes(() =>
+                _ = attribute.RemoveAttributeModification(attribute.Add(2f))
+            );
+
+            Assert.AreEqual(0, allocated);
+            Assert.AreEqual(6f, attribute.CurrentValue);
+        }
+
+        [Test]
         public void ArithmeticHelpersThrowWhenValueIsNotFinite()
         {
             Attribute attribute = new(5f);
@@ -329,6 +454,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.Throws<ArgumentException>(() => attribute.Subtract(float.PositiveInfinity));
             Assert.Throws<ArgumentException>(() => attribute.Multiply(float.NegativeInfinity));
             Assert.Throws<ArgumentException>(() => attribute.Divide(float.PositiveInfinity));
+        }
+
+        private EffectHandle ApplyOverride(Attribute attribute, float value)
+        {
+            AttributeEffect effect = Track(ScriptableObject.CreateInstance<AttributeEffect>());
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            attribute.ApplyAttributeModification(OverrideWith(value), handle);
+            return handle;
         }
     }
 }

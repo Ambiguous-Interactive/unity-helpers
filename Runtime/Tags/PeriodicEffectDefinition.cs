@@ -23,6 +23,11 @@ namespace WallstopStudios.UnityHelpers.Tags
     /// <see cref="PeriodicEffectDefinition.maxTicks"/> is reached or the effect ends.
     /// </para>
     /// <para>
+    /// Every tick that is due before the end of the effect's duration runs once, at any frame rate. A tick at
+    /// the end runs only when it is the last one that <see cref="PeriodicEffectDefinition.maxTicks"/> allows.
+    /// At the end means less than 1/60 second and less than 5% of the interval before it.
+    /// </para>
+    /// <para>
     /// Definitions are processed in list order and maintain independent runtime state per
     /// <see cref="EffectHandle"/>, enabling designers to mix damage-over-time, heal-over-time,
     /// or custom triggers alongside bespoke <see cref="EffectBehavior"/> implementations.

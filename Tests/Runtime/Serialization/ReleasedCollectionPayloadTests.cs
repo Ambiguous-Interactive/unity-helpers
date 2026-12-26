@@ -172,6 +172,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [TestCaseSource(nameof(VectorBufferPayloads))]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void VectorBuffersLoad(string payload, int capacity, Vector3[] entries)
         {
             VerifyBuffer(payload, capacity, entries);

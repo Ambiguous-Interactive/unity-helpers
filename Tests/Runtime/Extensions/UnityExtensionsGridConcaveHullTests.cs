@@ -334,6 +334,147 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             ).SetName("ConcaveHullRepairStressSamples.MultipleLargeCavities");
         }
 
+        /* Grows random tiles from one tile and then fills every hole. */
+        private static HashSet<(int x, int y)> CreateFilledArea(IRandom random, int tileCount)
+        {
+            HashSet<(int x, int y)> tiles = new() { (0, 0) };
+            List<(int x, int y)> order = new() { (0, 0) };
+            while (order.Count < tileCount)
+            {
+                (int x, int y) = order[random.Next(order.Count)];
+                (int x, int y) next = random.Next(4) switch
+                {
+                    0 => (x + 1, y),
+                    1 => (x - 1, y),
+                    2 => (x, y + 1),
+                    _ => (x, y - 1),
+                };
+                if (tiles.Add(next))
+                {
+                    order.Add(next);
+                }
+            }
+
+            int left = tiles.Min(tile => tile.x) - 1;
+            int right = tiles.Max(tile => tile.x) + 1;
+            int bottom = tiles.Min(tile => tile.y) - 1;
+            int top = tiles.Max(tile => tile.y) + 1;
+            HashSet<(int x, int y)> outside = new() { (left, bottom) };
+            Queue<(int x, int y)> pending = new(outside);
+            while (pending.TryDequeue(out (int x, int y) tile))
+            {
+                (int x, int y) = tile;
+                foreach (
+                    (int x, int y) next in new[] { (x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1) }
+                )
+                {
+                    if (
+                        left <= next.x
+                        && next.x <= right
+                        && bottom <= next.y
+                        && next.y <= top
+                        && !tiles.Contains(next)
+                        && outside.Add(next)
+                    )
+                    {
+                        pending.Enqueue(next);
+                    }
+                }
+            }
+
+            for (int x = left; x <= right; ++x)
+            {
+                for (int y = bottom; y <= top; ++y)
+                {
+                    if (!outside.Contains((x, y)))
+                    {
+                        _ = tiles.Add((x, y));
+                    }
+                }
+            }
+
+            return tiles;
+        }
+
+        private static long Cross(FastVector3Int from, FastVector3Int to, FastVector3Int point)
+        {
+            return ((long)to.x - from.x) * ((long)point.y - from.y)
+                - ((long)to.y - from.y) * ((long)point.x - from.x);
+        }
+
+        private static bool IsOnEdge(FastVector3Int from, FastVector3Int to, FastVector3Int point)
+        {
+            return Cross(from, to, point) == 0
+                && Mathf.Min(from.x, to.x) <= point.x
+                && point.x <= Mathf.Max(from.x, to.x)
+                && Mathf.Min(from.y, to.y) <= point.y
+                && point.y <= Mathf.Max(from.y, to.y);
+        }
+
+        private static void AssertIsSimpleOutline(
+            List<FastVector3Int> hull,
+            HashSet<(int x, int y)> tiles,
+            string context
+        )
+        {
+            Assert.That(hull, Is.Unique, context);
+            int hullCount = hull.Count;
+            for (int i = 0; i < hullCount; ++i)
+            {
+                FastVector3Int from = hull[i];
+                FastVector3Int to = hull[(i + 1) % hullCount];
+                Assert.IsTrue(tiles.Contains((from.x, from.y)), context);
+                for (int j = i + 1; j < hullCount; ++j)
+                {
+                    FastVector3Int otherFrom = hull[j];
+                    FastVector3Int otherTo = hull[(j + 1) % hullCount];
+                    bool isNeighbor = j == i + 1 || (i == 0 && j == hullCount - 1);
+                    bool touches =
+                        IsOnEdge(from, to, otherFrom)
+                        || IsOnEdge(from, to, otherTo)
+                        || IsOnEdge(otherFrom, otherTo, from)
+                        || IsOnEdge(otherFrom, otherTo, to);
+                    bool crosses =
+                        Cross(from, to, otherFrom) < 0 != Cross(from, to, otherTo) < 0
+                        && Cross(otherFrom, otherTo, from) < 0 != Cross(otherFrom, otherTo, to) < 0;
+                    Assert.IsTrue(
+                        isNeighbor || (!touches && !crosses),
+                        $"{from}-{to} meets {otherFrom}-{otherTo}. {context}"
+                    );
+                }
+            }
+
+            foreach ((int x, int y) in tiles)
+            {
+                FastVector3Int tile = new(x, y, 0);
+                bool isOnOutline = false;
+                bool isInside = false;
+                for (int i = 0; i < hullCount; ++i)
+                {
+                    FastVector3Int from = hull[i];
+                    FastVector3Int to = hull[(i + 1) % hullCount];
+                    isOnOutline = isOnOutline || IsOnEdge(from, to, tile);
+                    if (from.y <= y != to.y <= y)
+                    {
+                        isInside = isInside != ((from.y < to.y) == (0 < Cross(from, to, tile)));
+                    }
+                }
+
+                Assert.IsTrue(isOnOutline || isInside, $"{tile} is outside. {context}");
+                bool isSurrounded = true;
+                for (int offset = 0; offset < 9; ++offset)
+                {
+                    (int x, int y) neighbor = (x + offset % 3 - 1, y + offset / 3 - 1);
+                    isSurrounded = isSurrounded && tiles.Contains(neighbor);
+                }
+
+                Assert.IsFalse(
+                    isSurrounded && hull.Contains(tile),
+                    $"{tile} is in the middle of the tiles. {context}"
+                );
+            }
+        }
+
         private static List<FastVector3Int> CreatePointList(params (int x, int y)[] coords)
         {
             return coords.Select(tuple => FV(tuple.x, tuple.y)).ToList();
@@ -1221,6 +1362,180 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             }
 
             return points;
+        }
+
+        [Test]
+        public void ConcaveHullOfASolidBlockIsItsOutline(
+            [Values(
+                UnityExtensions.ConcaveHullStrategy.Knn,
+                UnityExtensions.ConcaveHullStrategy.EdgeSplit
+            )]
+                UnityExtensions.ConcaveHullStrategy strategy
+        )
+        {
+            HashSet<(int x, int y)> tiles = new();
+            for (int x = 0; x < 5; ++x)
+            {
+                for (int y = 0; y < 5; ++y)
+                {
+                    _ = tiles.Add((x, y));
+                }
+            }
+
+            List<FastVector3Int> positions = tiles.Select(tile => FV(tile.x, tile.y)).ToList();
+
+            List<FastVector3Int> hull = positions.BuildConcaveHull(
+                UnityExtensions.ConcaveHullOptions.Default.WithStrategy(strategy)
+            );
+
+            Assert.AreEqual(16, hull.Count, string.Join(" ", hull));
+            AssertIsSimpleOutline(hull, tiles, string.Join(" ", hull));
+        }
+
+        [Test]
+        public void ConcaveHullOfAFilledAreaIsASimpleOutline(
+            [Values(
+                UnityExtensions.ConcaveHullStrategy.Knn,
+                UnityExtensions.ConcaveHullStrategy.EdgeSplit
+            )]
+                UnityExtensions.ConcaveHullStrategy strategy,
+            [Values(true, false)] bool useGrid
+        )
+        {
+            Grid grid = CreateGrid(out GameObject _);
+            UnityExtensions.ConcaveHullOptions options =
+                UnityExtensions.ConcaveHullOptions.Default.WithStrategy(strategy);
+            PcgRandom random = new(1692);
+            foreach (int round in Enumerable.Range(0, 200))
+            {
+                HashSet<(int x, int y)> tiles = CreateFilledArea(random, random.Next(4, 60));
+                bool isStraight =
+                    tiles.Select(tile => tile.x).Distinct().Count() == 1
+                    || tiles.Select(tile => tile.y).Distinct().Count() == 1;
+                if (isStraight)
+                {
+                    continue;
+                }
+
+                List<FastVector3Int> positions = tiles.Select(tile => FV(tile.x, tile.y)).ToList();
+
+                List<FastVector3Int> hull = useGrid
+                    ? positions.BuildConcaveHull(grid, options)
+                    : positions.BuildConcaveHull(options);
+
+                string context =
+                    $"round {round}: {string.Join(" ", tiles)} gave {string.Join(" ", hull)}";
+                AssertIsSimpleOutline(hull, tiles, context);
+            }
+        }
+
+        [Test]
+        public void ConcaveHullOfAFilledAreaStartsAtTheLowestTileAndGoesCounterclockwise(
+            [Values(
+                UnityExtensions.ConcaveHullStrategy.Knn,
+                UnityExtensions.ConcaveHullStrategy.EdgeSplit
+            )]
+                UnityExtensions.ConcaveHullStrategy strategy,
+            [Values(2, 3, 5)] int width,
+            [Values(2, 3, 7)] int height,
+            [Values(true, false)] bool isReversed
+        )
+        {
+            List<FastVector3Int> tiles = new();
+            for (int x = 0; x < width; ++x)
+            {
+                for (int y = 0; y < height; ++y)
+                {
+                    tiles.Add(FV(x - 1, y - 1));
+                }
+            }
+
+            if (isReversed)
+            {
+                tiles.Reverse();
+            }
+
+            UnityExtensions.ConcaveHullOptions options =
+                UnityExtensions.ConcaveHullOptions.Default.WithStrategy(strategy);
+            List<FastVector3Int> hull = tiles.BuildConcaveHull(options);
+            List<Vector2> vectorHull = tiles
+                .Select(tile => new Vector2(tile.x, tile.y))
+                .ToList()
+                .BuildConcaveHull(options);
+
+            List<FastVector3Int> expected = new();
+            for (int x = 0; x < width; ++x)
+            {
+                expected.Add(FV(x - 1, -1));
+            }
+
+            for (int y = 1; y < height; ++y)
+            {
+                expected.Add(FV(width - 2, y - 1));
+            }
+
+            for (int x = width - 2; 0 <= x; --x)
+            {
+                expected.Add(FV(x - 1, height - 2));
+            }
+
+            for (int y = height - 2; 1 <= y; --y)
+            {
+                expected.Add(FV(-1, y - 1));
+            }
+
+            Assert.That(hull, Is.EqualTo(expected));
+            Assert.That(
+                vectorHull,
+                Is.EqualTo(expected.Select(tile => new Vector2(tile.x, tile.y)))
+            );
+        }
+
+        [Test]
+        public void ConcaveHullOfUpToFourTilesStartsAtTheLeftmostTile(
+            [Values(
+                UnityExtensions.ConcaveHullStrategy.Knn,
+                UnityExtensions.ConcaveHullStrategy.EdgeSplit
+            )]
+                UnityExtensions.ConcaveHullStrategy strategy
+        )
+        {
+            UnityExtensions.ConcaveHullOptions options =
+                UnityExtensions.ConcaveHullOptions.Default.WithStrategy(strategy);
+
+            Assert.That(
+                CreatePointList((1, 0), (2, 0), (1, 1), (0, 1)).BuildConcaveHull(options),
+                Is.EqualTo(CreatePointList((0, 1), (1, 0), (2, 0), (1, 1)))
+            );
+            Assert.That(
+                CreatePointList((1, 1), (1, 0), (0, 1)).BuildConcaveHull(options),
+                Is.EqualTo(CreatePointList((0, 1), (1, 0), (1, 1)))
+            );
+        }
+
+        [Test]
+        public void ConcaveHullOfAStraightRowIsItsTwoEnds(
+            [Values(
+                UnityExtensions.ConcaveHullStrategy.Knn,
+                UnityExtensions.ConcaveHullStrategy.EdgeSplit
+            )]
+                UnityExtensions.ConcaveHullStrategy strategy,
+            [Values(true, false)] bool isVertical,
+            [Values(2, 4, 5, 20)] int length
+        )
+        {
+            List<FastVector3Int> row = Enumerable
+                .Range(0, length)
+                .Select(step => isVertical ? FV(3, step) : FV(step, 3))
+                .ToList();
+            FastVector3Int[] ends = { row[0], row[^1] };
+            row.Reverse();
+
+            List<FastVector3Int> hull = row.BuildConcaveHull(
+                UnityExtensions.ConcaveHullOptions.Default.WithStrategy(strategy)
+            );
+
+            Assert.That(hull, Is.EqualTo(ends));
         }
 
         /// <summary>

@@ -119,6 +119,51 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         }
 
         [Test]
+        public void OutlineInsideTheImageIsNotChanged()
+        {
+            Vector2[] path = { new(-2f, -1f), new(0f, 1f), new(2f, -1f) };
+
+            CollectionAssert.AreEqual(
+                path,
+                SingleSpriteShapes.CutAtEdge(path, new Vector2(2f, 1f))
+            );
+        }
+
+        [Test]
+        public void OutlineIsCutAtTheEdgeOfTheImage()
+        {
+            Vector2[] path = { new(-4f, 0f), new(0f, 4f), new(4f, 0f), new(0f, -4f) };
+
+            Vector2[] expected =
+            {
+                new(-3f, 1f),
+                new(-1f, 3f),
+                new(1f, 3f),
+                new(3f, 1f),
+                new(3f, -1f),
+                new(1f, -3f),
+                new(-1f, -3f),
+                new(-3f, -1f),
+            };
+            Vector2[] actual = SingleSpriteShapes.CutAtEdge(path, new Vector2(3f, 3f));
+
+            Assert.AreEqual(expected.Length, actual.Length);
+            for (int i = 0; i < expected.Length; ++i)
+            {
+                // Runtimes round the crossing point differently.
+                Assert.That(Vector2.Distance(expected[i], actual[i]), Is.LessThan(0.0001f));
+            }
+        }
+
+        [Test]
+        public void OutlineOutsideTheImageIsRemoved()
+        {
+            Vector2[] path = { new(5f, 5f), new(5f, 7f), new(7f, 5f) };
+
+            CollectionAssert.IsEmpty(SingleSpriteShapes.CutAtEdge(path, new Vector2(3f, 3f)));
+        }
+
+        [Test]
         public void ParallelAndSequentialScansProduceIdenticalBounds()
         {
             const int Width = 8;

@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
 #if UNITY_EDITOR
     using System.Collections.Generic;
     using System.IO;
+    using System.Text;
     using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
@@ -81,12 +82,89 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             return importer;
         }
 
+        private static void AssignSecondaryTextures(string path, SecondarySpriteTexture[] textures)
+        {
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            importer.secondarySpriteTextures = textures;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+        }
+
         private static SpriteCropperAPI.CropResult CropInto(string path, string outputFolder)
         {
             return SpriteCropperAPI.Crop(
                 path,
                 new SpriteCropperAPI.CropOptions { OutputFolder = outputFolder }
             );
+        }
+
+        // Shapes can only be drawn in the Sprite Editor or through an optional package.
+        private static void WriteShape(string path, string property, params Vector2[] points)
+        {
+            string metaPath = RelToFull(path) + ".meta";
+            string meta = File.ReadAllText(metaPath).Replace("\r", string.Empty);
+            string empty = $"\n    {property}: []\n";
+            StringAssert.Contains(empty, meta);
+            StringBuilder shape = new($"\n    {property}:\n");
+            int length = points.Length;
+            for (int i = 0; i < length; ++i)
+            {
+                string indent = i == 0 ? "    - - " : "      - ";
+                shape.Append(
+                    System.FormattableString.Invariant(
+                        $"{indent}{{x: {points[i].x}, y: {points[i].y}}}\n"
+                    )
+                );
+            }
+            File.WriteAllText(metaPath, meta.Replace(empty, shape.ToString()));
+            AssetDatabase.ImportAsset(
+                path,
+                ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport
+            );
+        }
+
+        private static List<Vector2> ReadPhysicsShape(string path)
+        {
+            Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            Assert.IsTrue(sprite != null);
+            Assert.AreEqual(1, sprite.GetPhysicsShapeCount());
+            List<Vector2> points = new();
+            _ = sprite.GetPhysicsShape(0, points);
+            return points;
+        }
+
+        private static void AssertPhysicsShape(string path, List<Vector2> expected, float scale)
+        {
+            List<Vector2> actual = ReadPhysicsShape(path);
+            Assert.AreEqual(expected.Count, actual.Count);
+            for (int i = 0; i < expected.Count; ++i)
+            {
+                Assert.AreEqual(expected[i].x * scale, actual[i].x, 0.001f);
+                Assert.AreEqual(expected[i].y * scale, actual[i].y, 0.001f);
+            }
+        }
+
+        private static void AssertPixelBounds(
+            string path,
+            IEnumerable<Vector2> points,
+            float width,
+            float height
+        )
+        {
+            Sprite sprite = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+            Vector2 min = Vector2.positiveInfinity;
+            Vector2 max = Vector2.negativeInfinity;
+            foreach (Vector2 point in points)
+            {
+                Vector2 pixel = point * sprite.pixelsPerUnit + sprite.pivot;
+                min = Vector2.Min(min, pixel);
+                max = Vector2.Max(max, pixel);
+            }
+            Assert.AreEqual(0f, min.x, 0.01f);
+            Assert.AreEqual(0f, min.y, 0.01f);
+            Assert.AreEqual(width, max.x, 0.01f);
+            Assert.AreEqual(height, max.y, 0.01f);
         }
 
         private static List<string> ReadMappedPaths(
@@ -318,6 +396,216 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Texture2D output = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             Assert.That(output.width, Is.EqualTo(192));
             Assert.That(output.height, Is.EqualTo(192));
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void PhysicsShapeStaysAtTheSameDistanceFromThePivot(bool overwrite)
+        {
+            string path = $"{Root}/physics{overwrite}.png";
+            WriteOffCenterSprite(path);
+            WriteShape(
+                path,
+                "physicsShape",
+                new Vector2(-40f, -30f),
+                new Vector2(-10f, 10f),
+                new Vector2(20f, -30f)
+            );
+            List<Vector2> expected = ReadPhysicsShape(path);
+            Assert.AreEqual(3, expected.Count, "The source must have the custom shape.");
+
+            SpriteCropperAPI.CropResult result = SpriteCropperAPI.Crop(
+                path,
+                new SpriteCropperAPI.CropOptions { OverwriteOriginals = overwrite }
+            );
+
+            Assert.AreEqual(SpriteCropperAPI.CropStatus.Success, result.Status, result.Error);
+            Assert.IsTrue(result.Warning == null, result.Warning);
+            TrackAssetPath(result.OutputPath);
+            Sprite cropped = AssetDatabase.LoadAssetAtPath<Sprite>(result.OutputPath);
+            Assert.AreEqual(new Vector2(70f, 66f), cropped.rect.size);
+            AssertPhysicsShape(result.OutputPath, expected, 1f);
+        }
+
+        [Test]
+        public void PhysicsShapeIsCutAtTheEdgeOfTheCropWithAWarning()
+        {
+            string path = $"{Root}/physicsLarge.png";
+            WriteOffCenterSprite(path);
+            WriteShape(
+                path,
+                "physicsShape",
+                new Vector2(-60f, -60f),
+                new Vector2(-60f, 60f),
+                new Vector2(60f, 60f),
+                new Vector2(60f, -60f)
+            );
+
+            SpriteCropperAPI.CropResult result = CropInto(path, null);
+
+            Assert.AreEqual(SpriteCropperAPI.CropStatus.Success, result.Status, result.Error);
+            StringAssert.Contains("cut at its edge", result.Warning);
+            TrackAssetPath(result.OutputPath);
+            AssertPixelBounds(result.OutputPath, ReadPhysicsShape(result.OutputPath), 70f, 66f);
+        }
+
+        [Test]
+        public void PhysicsShapeOutsideTheCropIsRemovedWithItsOwnWarning()
+        {
+            string path = $"{Root}/physicsOutside.png";
+            WriteOffCenterSprite(path);
+            WriteShape(
+                path,
+                "physicsShape",
+                new Vector2(40f, 40f),
+                new Vector2(40f, 60f),
+                new Vector2(60f, 60f)
+            );
+
+            SpriteCropperAPI.CropResult result = CropInto(path, null);
+
+            Assert.AreEqual(SpriteCropperAPI.CropStatus.Success, result.Status, result.Error);
+            StringAssert.Contains("default shape", result.Warning);
+            TrackAssetPath(result.OutputPath);
+        }
+
+        [Test]
+        public void PhysicsShapeIsScaledWhenTheImportIsSmallerThanTheFile()
+        {
+            string path = $"{Root}/physicsLimited.png";
+            WriteOffCenterSprite(path);
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            // Only an image whose alpha the import replaces is cropped from its import.
+            importer.alphaSource = TextureImporterAlphaSource.FromGrayScale;
+            importer.maxTextureSize = 64;
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            WriteShape(
+                path,
+                "physicsShape",
+                new Vector2(-40f, -30f),
+                new Vector2(-10f, 10f),
+                new Vector2(20f, -30f)
+            );
+            List<Vector2> expected = ReadPhysicsShape(path);
+
+            SpriteCropperAPI.CropResult result = CropInto(path, null);
+
+            Assert.AreEqual(SpriteCropperAPI.CropStatus.Success, result.Status, result.Error);
+            TrackAssetPath(result.OutputPath);
+            AssertPhysicsShape(result.OutputPath, expected, 0.5f);
+        }
+
+        [Test]
+        public void CustomOutlineIsKeptAndCutAtTheEdgeOfTheCrop()
+        {
+            string path = $"{Root}/outlined.png";
+            WriteOffCenterSprite(path);
+            // The left half of the opaque pixels, with a margin that the crop removes.
+            WriteShape(
+                path,
+                "outline",
+                new Vector2(-56f, -50f),
+                new Vector2(-56f, 40f),
+                new Vector2(-13f, 40f),
+                new Vector2(-13f, -50f)
+            );
+
+            SpriteCropperAPI.CropResult result = CropInto(path, null);
+
+            Assert.AreEqual(SpriteCropperAPI.CropStatus.Success, result.Status, result.Error);
+            Assert.IsTrue(result.Warning == null, result.Warning);
+            TrackAssetPath(result.OutputPath);
+            Sprite cropped = AssetDatabase.LoadAssetAtPath<Sprite>(result.OutputPath);
+            AssertPixelBounds(result.OutputPath, cropped.vertices, 35f, 66f);
+        }
+
+        [Test]
+        public void PivotPresetIsUsedInsteadOfTheStoredCustomPivot()
+        {
+            string path = $"{Root}/bottom.png";
+            WriteOffCenterSprite(path);
+            TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
+            Assert.IsTrue(importer != null);
+            TextureImporterSettings settings = new();
+            importer.ReadTextureSettings(settings);
+            settings.spriteAlignment = (int)SpriteAlignment.BottomCenter;
+            settings.spritePivot = new Vector2(0.5f, 0.5f);
+            importer.SetTextureSettings(settings);
+            EditorUtility.SetDirty(importer);
+            importer.SaveAndReimport();
+            Assert.AreEqual(
+                new Vector2(64f, 0f),
+                AssetDatabase.LoadAssetAtPath<Sprite>(path).pivot
+            );
+
+            SpriteCropperAPI.CropResult result = CropInto(path, null);
+
+            Assert.AreEqual(SpriteCropperAPI.CropStatus.Success, result.Status, result.Error);
+            TrackAssetPath(result.OutputPath);
+            Vector2 pivot = AssetDatabase.LoadAssetAtPath<Sprite>(result.OutputPath).pivot;
+            Assert.AreEqual(48f, pivot.x, 0.01f);
+            Assert.AreEqual(-24f, pivot.y, 0.01f);
+        }
+
+        [Test]
+        public void SecondaryTexturesAreNotLostWithoutAMessage()
+        {
+            string root = $"{Root}/{System.Guid.NewGuid():N}";
+            string path = $"{root}/lit.png";
+            string normalPath = $"{root}/normal.png";
+            WriteSprite(path, 3);
+            WriteSprite(normalPath, 0);
+            SecondarySpriteTexture[] normals =
+            {
+                new()
+                {
+                    name = "_NormalMap",
+                    texture = AssetDatabase.LoadAssetAtPath<Texture2D>(normalPath),
+                },
+            };
+            AssignSecondaryTextures(path, normals);
+            byte[] original = File.ReadAllBytes(RelToFull(path));
+
+            SpriteCropperAPI.CropResult refused = SpriteCropperAPI.Crop(
+                path,
+                new SpriteCropperAPI.CropOptions { OverwriteOriginals = true }
+            );
+            Assert.AreEqual(SpriteCropperAPI.CropStatus.FatalError, refused.Status);
+            StringAssert.Contains("_NormalMap", refused.Error);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(RelToFull(path)));
+
+            SpriteCropperAPI.CropResult result = CropInto(path, null);
+            Assert.AreEqual(SpriteCropperAPI.CropStatus.Success, result.Status, result.Error);
+            TrackAssetPath(result.OutputPath);
+            StringAssert.Contains("_NormalMap", result.Warning);
+            CollectionAssert.IsEmpty(
+                ReadMappedPaths(new[] { root }, null, "does not have the same secondary textures")
+            );
+
+            AssignSecondaryTextures(
+                result.OutputPath,
+                new SecondarySpriteTexture[]
+                {
+                    new() { name = "_MaskTex", texture = normals[0].texture },
+                }
+            );
+            CollectionAssert.IsEmpty(
+                ReadMappedPaths(new[] { root }, null, "does not have the same secondary textures")
+            );
+
+            AssignSecondaryTextures(result.OutputPath, normals);
+            Dictionary<Sprite, Sprite> replacements = new();
+            Assert.IsTrue(
+                SpriteCropperAPI.TryBuildReplacementMap(
+                    new[] { root },
+                    replacements,
+                    out string error
+                ),
+                error
+            );
+            Assert.AreEqual(1, replacements.Count);
         }
 
         [TestCase(true)]
@@ -819,6 +1107,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
             TrackAssetPath(path);
             _ = ImportAsSprite(path, compression);
+        }
+
+        /// <summary>Writes a 128x128 sprite with 70x66 opaque pixels that are 16 from the left and 24 from the bottom.</summary>
+        private void WriteOffCenterSprite(string path)
+        {
+            CreatePngWithOpaqueRect(path, 128, 128, 16, 24, 70, 66, Color.white);
+            AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+            _ = ImportAsSprite(path, TextureImporterCompression.Uncompressed);
         }
 
         private void WriteSprite(string path, int margin)
