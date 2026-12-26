@@ -78,7 +78,7 @@ Key reasons and scenarios:
   - Result impact: points exactly on max edges or at floating‑point limits can be included by one structure and excluded by the other in rare cases.
 
 - Range (sphere) queries
-  - KdTree3D and OctTree3D compare squared distances in double precision. A point on the sphere is included. Both trees prune a node when its nearest point is outside the sphere and accept it in full when its farthest corner is inside or on the sphere. Using doubles reduces rounding near the boundary. At extreme differences of scale, distinct distances can still round to the same value.
+  - KdTree3D and OctTree3D compare squared distances in double precision. A point on the sphere is included. Both trees skip nodes outside the sphere’s bounding box. They accept a whole node only when its farthest corner lies inside or on the sphere and its nearest point lies strictly beyond any positive inner exclusion radius. Using doubles reduces rounding near the boundary. At extreme differences of scale, distinct distances can still round to the same value.
 
 - Balanced vs unbalanced KdTree3D
   - Balanced uses median selection; unbalanced uses quick splits by node center. Both apply equivalent per‑point checks, but leaf grouping and bounding boxes differ. The two layouts can visit different numbers of nodes for the same query.
