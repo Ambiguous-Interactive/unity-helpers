@@ -520,14 +520,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             WallstopGenericPool<Dictionary<Value<ulong>, int>>[] dictionaries =
                 new WallstopGenericPool<Dictionary<Value<ulong>, int>>[workerCount];
 
+            // Race the first pool requests with the exact same key. Racing the first
+            // Default reads can produce several distinct comparer objects on Unity.
+            EqualityComparer<Value<ulong>> comparer = EqualityComparer<Value<ulong>>.Default;
             RunTogether(workerCount, (worker, barrier) =>
             {
                 Meet(barrier);
-                sets[worker] = SetBuffers<Value<ulong>>.GetHashSetPool(
-                    EqualityComparer<Value<ulong>>.Default
-                );
+                sets[worker] = SetBuffers<Value<ulong>>.GetHashSetPool(comparer);
                 dictionaries[worker] = DictionaryBuffer<Value<ulong>, int>.GetDictionaryPool(
-                    EqualityComparer<Value<ulong>>.Default
+                    comparer
                 );
             });
 
@@ -540,6 +541,78 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             }
             Assert.AreEqual(1, SetBuffers<Value<ulong>>.HashSetPoolCount);
             Assert.AreEqual(1, DictionaryBuffer<Value<ulong>, int>.DictionaryPoolCount);
+        }
+
+        [Test]
+        public void ConcurrentDefaultComparerReadsUseEachReturnedInstance()
+        {
+            const int WorkerCount = 4;
+            EqualityComparer<Value<ushort>>[] setKeys = new EqualityComparer<Value<ushort>>[
+                WorkerCount
+            ];
+            EqualityComparer<Value<ushort>>[] dictionaryKeys = new EqualityComparer<Value<ushort>>[
+                WorkerCount
+            ];
+            WallstopGenericPool<HashSet<Value<ushort>>>[] sets = new WallstopGenericPool<
+                HashSet<Value<ushort>>
+            >[WorkerCount];
+            WallstopGenericPool<Dictionary<Value<ushort>, int>>[] dictionaries =
+                new WallstopGenericPool<Dictionary<Value<ushort>, int>>[WorkerCount];
+
+            RunTogether(WorkerCount, (worker, barrier) =>
+            {
+                Meet(barrier);
+                setKeys[worker] = EqualityComparer<Value<ushort>>.Default;
+                sets[worker] = SetBuffers<Value<ushort>>.GetHashSetPool(setKeys[worker]);
+                dictionaryKeys[worker] = EqualityComparer<Value<ushort>>.Default;
+                dictionaries[worker] = DictionaryBuffer<Value<ushort>, int>.GetDictionaryPool(
+                    dictionaryKeys[worker]
+                );
+            });
+
+            int setCount = 0;
+            int dictionaryCount = 0;
+            for (int worker = 0; worker < WorkerCount; ++worker)
+            {
+                using PooledResource<HashSet<Value<ushort>>> setLease = sets[worker]
+                    .Get(out HashSet<Value<ushort>> set);
+                using PooledResource<Dictionary<Value<ushort>, int>> dictionaryLease = dictionaries[
+                    worker
+                ]
+                    .Get(out Dictionary<Value<ushort>, int> dictionary);
+                Assert.AreSame(setKeys[worker], set.Comparer);
+                Assert.AreSame(dictionaryKeys[worker], dictionary.Comparer);
+                bool firstSet = true;
+                bool firstDictionary = true;
+                for (int other = 0; other < worker; ++other)
+                {
+                    bool sameSet = ReferenceEquals(setKeys[worker], setKeys[other]);
+                    bool sameDictionary = ReferenceEquals(
+                        dictionaryKeys[worker],
+                        dictionaryKeys[other]
+                    );
+                    Assert.AreEqual(sameSet, ReferenceEquals(sets[worker], sets[other]));
+                    Assert.AreEqual(
+                        sameDictionary,
+                        ReferenceEquals(dictionaries[worker], dictionaries[other])
+                    );
+                    firstSet &= !sameSet;
+                    firstDictionary &= !sameDictionary;
+                }
+                if (firstSet)
+                {
+                    ++setCount;
+                }
+                if (firstDictionary)
+                {
+                    ++dictionaryCount;
+                }
+            }
+            Assert.AreEqual(setCount, SetBuffers<Value<ushort>>.HashSetPoolCount);
+            Assert.AreEqual(
+                dictionaryCount,
+                DictionaryBuffer<Value<ushort>, int>.DictionaryPoolCount
+            );
         }
 #endif
 
