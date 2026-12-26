@@ -3,15 +3,18 @@
 
 namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 {
+    using System;
     using System.Collections.Generic;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
 
-    internal sealed class StackedShowIfTarget : ScriptableObject
+    internal sealed class StackedShowIfTarget : StackedShowIfBase
     {
         public const string MissingMember = "NoSuchMember";
 
-        public bool first;
+        public int Calls { get; private set; }
+
+        public bool FailingGetter => throw new InvalidOperationException(nameof(FailingGetter));
 
         public bool second;
 
@@ -51,5 +54,33 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         public List<int> list = new();
 
         public StackedShowIfNested nested = new();
+
+        [WShowIf(nameof(FailingGetter), WShowIfComparison.IsNotNull)]
+        public int guardedByGetter;
+
+        [WShowIf(nameof(FailingMethod))]
+        public int guardedByMethod;
+
+        [WShowIf(nameof(FailingMethod))]
+        [WShowIf(nameof(first))]
+        public int failureBeforeFlag;
+
+        [WShowIf(nameof(first))]
+        [WShowIf(nameof(FailingMethod))]
+        public int flagBeforeFailure;
+
+        [WShowIf(nameof(ExitInspector))]
+        public int exits;
+
+        public bool FailingMethod()
+        {
+            ++Calls;
+            throw new InvalidOperationException(nameof(FailingMethod));
+        }
+
+        public bool ExitInspector()
+        {
+            throw new ExitGUIException();
+        }
     }
 }

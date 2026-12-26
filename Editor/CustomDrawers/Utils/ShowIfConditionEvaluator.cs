@@ -9,6 +9,8 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
     using System.Collections.Generic;
     using System.Globalization;
     using System.Reflection;
+    using System.Runtime.ExceptionServices;
+    using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
@@ -34,6 +36,11 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
             | BindingFlags.FlattenHierarchy;
 
         private const int MaxConditionsCacheSize = 2000;
+
+        private static readonly Dictionary<(Type type, string member), MemberInfo> MemberCache =
+            new();
+        private static readonly Dictionary<(Type type, string member), bool> ReportedFailures =
+            new();
 
         private static readonly Dictionary<Type, MethodInfo> CompareToMethodCache = new();
 
@@ -592,9 +599,131 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
             return conditions;
         }
 
+        // Resolve by metadata so choosing between the local and root objects never invokes user code.
+        internal static MemberInfo ResolveMember(Type type, string memberName)
+        {
+            (Type, string) key = (type, memberName);
+            if (
+                !EditorCacheHelper.TryGetFromBoundedLRUCache(
+                    MemberCache,
+                    key,
+                    out MemberInfo member
+                )
+            )
+            {
+                member = FindMember(type, memberName);
+                EditorCacheHelper.AddToBoundedCache(
+                    MemberCache,
+                    key,
+                    member,
+                    MaxConditionsCacheSize
+                );
+            }
+
+            return member;
+        }
+
+        internal static bool EvaluateReflectedCondition(
+            object owner,
+            WShowIfAttribute condition,
+            Func<object, string, object> readValue
+        )
+        {
+            object value;
+            try
+            {
+                value = readValue(owner, condition.conditionField);
+            }
+            catch (Exception exception)
+            {
+                // Reflection wraps exceptions from user code. Unity must still receive its GUI exit signal.
+                Exception cause = exception;
+                while (
+                    cause is TargetInvocationException invocation
+                    && invocation.InnerException != null
+                )
+                {
+                    cause = invocation.InnerException;
+                }
+
+                if (cause is ExitGUIException)
+                {
+                    ExceptionDispatchInfo.Capture(cause).Throw();
+                }
+
+                // Retry on later draws, but avoid flooding the Console on each layout and repaint.
+                (Type, string) key = (owner.GetType(), condition.conditionField);
+                if (!ReportedFailures.ContainsKey(key))
+                {
+                    EditorCacheHelper.AddToBoundedCache(
+                        ReportedFailures,
+                        key,
+                        true,
+                        MaxConditionsCacheSize
+                    );
+                    Debug.LogWarning(
+                        $"WShowIf condition '{condition.conditionField}' on {owner.GetType().FullName} threw {cause.GetType().Name}: {cause.Message}. Ignoring this condition."
+                    );
+                }
+
+                return true;
+            }
+
+            return !TryEvaluateCondition(value, condition, out bool shouldShow) || shouldShow;
+        }
+
         internal static void ClearCache()
         {
             ConditionsCache.Clear();
+            MemberCache.Clear();
+            ReportedFailures.Clear();
+        }
+
+        private static MemberInfo FindMember(Type type, string memberName)
+        {
+            const BindingFlags flags = MemberBindingFlags | BindingFlags.DeclaredOnly;
+            string backingFieldName = SerializedMemberNames.BackingFieldFor(memberName);
+            for (Type current = type; current != null; current = current.BaseType)
+            {
+                FieldInfo field = current.GetField(memberName, flags);
+                if (field != null)
+                {
+                    return field;
+                }
+
+                PropertyInfo property = current.GetProperty(
+                    memberName,
+                    flags,
+                    null,
+                    null,
+                    Type.EmptyTypes,
+                    null
+                );
+                if (property != null && property.CanRead)
+                {
+                    return property;
+                }
+
+                MethodInfo method = current.GetMethod(
+                    memberName,
+                    flags,
+                    null,
+                    Type.EmptyTypes,
+                    null
+                );
+                if (method != null)
+                {
+                    return method;
+                }
+
+                field = current.GetField(backingFieldName, flags);
+                if (field != null)
+                {
+                    return field;
+                }
+            }
+
+            return null;
         }
 
         /// <summary>

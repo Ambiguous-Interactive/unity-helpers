@@ -12,6 +12,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
     {
         public bool SameFlag => flag;
 
+        public int Calls { get; private set; }
+
         public bool flag;
 
         [WShowIf(nameof(flag))]
@@ -20,6 +22,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         [WShowIf(nameof(SameFlag))]
         public int dependentOnProperty;
 
+        [WShowIf(nameof(ReadFlag))]
+        public int dependentOnMethod;
+
+        [WShowIf(nameof(SameFlag))]
+        [WShowIf(nameof(ListShowIfTarget.rootOnly))]
+        public int dependentOnBoth;
+
+        [WShowIf(nameof(ListShowIfTarget.RootComputed))]
+        public int dependentOnRootProperty;
+
         [WShowIf(nameof(ListShowIfTarget.rootOnly))]
         public int dependentOnRoot;
 
@@ -27,5 +39,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         public List<int> values = new();
 
         public List<ListShowIfLeaf> leaves = new();
+
+        public bool ReadFlag()
+        {
+            ++Calls;
+            return flag;
+        }
     }
 }

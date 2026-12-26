@@ -67,8 +67,10 @@ public class WeaponConfig : MonoBehaviour
 throw `ArgumentException` when the attribute is constructed. Use `nameof` for direct members.
 The name is preserved exactly, so whitespace around a member name is not trimmed.
 
-In a nested class or struct, also inside a list, a condition uses the member next to the field first and then
-one of the same name on the component or asset.
+For a field in a nested class, struct, list or array element, each condition first looks for a member on
+the object that owns the field. A local computed property or method takes precedence over a serialized
+field with the same name on the component or asset. If the local object has no such member, the
+condition looks on the component or asset instead.
 
 ---
 
@@ -346,9 +348,13 @@ public class Enemy : MonoBehaviour
 
 **Supported:**
 
-- Public fields
-- Public properties (with getter)
-- Public methods returning bool/int/float/enum/string/object (no parameters)
+- Instance fields, including private fields declared on a base class
+- Readable instance properties
+- Parameterless instance methods that return a value
+
+Keep getters and methods free of side effects. The Inspector can read them during both layout and repaint.
+If a getter or method throws, Unity and Odin report a warning and ignore that condition for the draw.
+Other conditions on the same field can still hide it. The Inspector retries the failing member on later draws.
 
 ---
 
@@ -637,7 +643,7 @@ public class GraphicsSettings : MonoBehaviour
 **Solutions:**
 
 1. Ensure the condition field exists and is spelled correctly
-2. A condition may be `private`. A private property or method of a base class is not found: make it `protected`
+2. Check for a member of the same name on the nested object or its base classes, including private members
 3. For properties, ensure they have a getter
 4. For methods, ensure they take no parameters and return a value
 

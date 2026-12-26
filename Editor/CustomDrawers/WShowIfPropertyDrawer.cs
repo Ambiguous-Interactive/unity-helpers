@@ -45,41 +45,23 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         /// </summary>
         private const int MaxConditionPropertyCacheSize = 10000;
 
-        /// <summary>
-        /// Maximum number of field info cache entries.
-        /// This cache stores FieldInfo lookups to avoid repeated reflection.
-        /// </summary>
-        private const int MaxFieldInfoCacheSize = 2000;
-
-        /// <summary>
-        /// Maximum number of member info cache entries.
-        /// This cache stores MemberInfo (FieldInfo, PropertyInfo, MethodInfo) lookups
-        /// to avoid repeated reflection in ResolveMemberAccessor.
-        /// </summary>
-        private const int MaxMemberInfoCacheSize = 2000;
-
+        private static readonly Func<object, string, object> ReadCondition = ReadConditionValue;
+        private static readonly char[] MemberPathSeparators = { '.', '[' };
         private static readonly Dictionary<
             Type,
             Dictionary<string, Func<object, object>>
         > CachedAccessors = new();
         private static readonly object[] EmptyParameters = Array.Empty<object>();
         private static readonly Dictionary<
-            (int serializedObjectHash, long instanceId, string propertyPath, string conditionField),
-            SerializedProperty
+            (
+                int serializedObjectHash,
+                long instanceId,
+                string propertyPath,
+                Type ownerType,
+                string conditionField
+            ),
+            (SerializedProperty property, bool onRoot)
         > ConditionPropertyCache = new();
-        private static readonly Dictionary<
-            (Type ownerType, string fieldName),
-            FieldInfo
-        > FieldInfoCache = new();
-
-        /// <summary>
-        /// Cache for MemberInfo lookups (FieldInfo, PropertyInfo, MethodInfo) keyed by type and member name.
-        /// Uses LRU eviction when <see cref="MaxMemberInfoCacheSize"/> is reached.
-        /// </summary>
-        private static readonly Dictionary<
-            (Type type, string memberName),
-            MemberInfo
-        > MemberInfoCache = new();
 
         [ThreadStatic]
         private static object[] _singleIndexArgs;
@@ -100,9 +82,10 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return true;
             }
 
-            _ = property.GetEnclosingObject(out FieldInfo fieldInfo);
+            object owner = property.GetEnclosingObject(out FieldInfo fieldInfo);
             return EvaluateShowConditions(
                 property,
+                owner,
                 ShowIfConditionEvaluator.GetConditions(fieldInfo)
             );
         }
@@ -115,20 +98,19 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         {
             CachedAccessors.Clear();
             ConditionPropertyCache.Clear();
-            FieldInfoCache.Clear();
-            MemberInfoCache.Clear();
             ShowIfConditionEvaluator.ClearCache();
             _lastConditionCacheFrame = -1;
         }
 
         private static bool EvaluateShowConditions(
             SerializedProperty property,
+            object owner,
             WShowIfAttribute[] conditions
         )
         {
             foreach (WShowIfAttribute condition in conditions)
             {
-                if (!EvaluateShowCondition(property, condition))
+                if (!EvaluateShowCondition(property, owner, condition))
                 {
                     return false;
                 }
@@ -139,39 +121,32 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 
         private static bool EvaluateShowCondition(
             SerializedProperty property,
+            object owner,
             WShowIfAttribute showIf
         )
         {
-            if (
-                TryGetConditionProperty(
-                    property,
-                    showIf.conditionField,
-                    out SerializedProperty conditionProperty
-                )
-            )
+            (SerializedProperty serialized, bool onRoot) = GetConditionProperty(
+                property,
+                owner?.GetType(),
+                showIf.conditionField
+            );
+            if (serialized != null)
             {
-                if (TryEvaluateCondition(conditionProperty, showIf, out bool serializedResult))
-                {
-                    return serializedResult;
-                }
-
-                return true;
+                return !TryEvaluateCondition(serialized, showIf, out bool result) || result;
             }
 
-            object enclosingObject = property.GetEnclosingObject(out _);
-            if (enclosingObject == null)
-            {
-                return true;
-            }
-
-            Type ownerType = enclosingObject.GetType();
-            Func<object, object> accessor = GetAccessor(ownerType, showIf.conditionField);
-            object fieldValue = accessor(enclosingObject);
-            return !ShowIfConditionEvaluator.TryEvaluateCondition(
-                    fieldValue,
+            object source = onRoot ? property.serializedObject.targetObject : owner;
+            return source == null
+                || ShowIfConditionEvaluator.EvaluateReflectedCondition(
+                    source,
                     showIf,
-                    out bool reflectedResult
-                ) || reflectedResult;
+                    ReadCondition
+                );
+        }
+
+        private static object ReadConditionValue(object owner, string conditionField)
+        {
+            return GetAccessor(owner.GetType(), conditionField)(owner);
         }
 
         private static bool IsArrayElement(SerializedProperty property)
@@ -244,10 +219,10 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             return serializedObject.FindProperty(backingPath);
         }
 
-        private static bool TryGetConditionProperty(
+        private static (SerializedProperty property, bool onRoot) GetConditionProperty(
             SerializedProperty property,
-            string conditionField,
-            out SerializedProperty conditionProperty
+            Type ownerType,
+            string conditionField
         )
         {
             int currentFrame = Time.frameCount;
@@ -262,10 +237,11 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             int serializedObjectHash = serializedObject?.GetHashCode() ?? 0;
             long instanceId = target != null ? target.GetUnityObjectId() : 0;
             string propertyPath = property.propertyPath ?? string.Empty;
-            (int, long, string, string) cacheKey = (
+            (int, long, string, Type, string) cacheKey = (
                 serializedObjectHash,
                 instanceId,
                 propertyPath,
+                ownerType,
                 conditionField
             );
 
@@ -273,32 +249,47 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 EditorCacheHelper.TryGetFromBoundedLRUCache(
                     ConditionPropertyCache,
                     cacheKey,
-                    out conditionProperty
+                    out (SerializedProperty property, bool onRoot) cached
                 )
             )
             {
-                return conditionProperty != null;
+                return cached;
             }
 
-            // The member next to the field comes first: the root object can have another one with the same name.
-            int separatorIndex = propertyPath.LastIndexOf('.');
+            // For a collection element its attributes belong to the collection field.
+            int fieldEnd = propertyPath.EndsWith("]", StringComparison.Ordinal)
+                ? propertyPath.LastIndexOf(".Array.data[", StringComparison.Ordinal)
+                : propertyPath.Length;
+            int separator = fieldEnd <= 0 ? -1 : propertyPath.LastIndexOf('.', fieldEnd - 1);
             SerializedProperty found =
-                separatorIndex < 0
+                separator < 0
                     ? null
                     : FindPropertyOrBackingField(
                         serializedObject,
-                        propertyPath.Substring(0, separatorIndex + 1) + conditionField
+                        propertyPath.Substring(0, separator + 1) + conditionField
                     );
-            found ??= FindPropertyOrBackingField(serializedObject, conditionField);
+
+            // A computed sibling takes precedence over a serialized field on the root.
+            bool onRoot = separator < 0;
+            if (found == null && !onRoot && ownerType != null)
+            {
+                int end = conditionField.IndexOfAny(MemberPathSeparators);
+                string firstMember = end < 0 ? conditionField : conditionField.Substring(0, end);
+                onRoot = ShowIfConditionEvaluator.ResolveMember(ownerType, firstMember) == null;
+            }
+
+            if (onRoot)
+            {
+                found = FindPropertyOrBackingField(serializedObject, conditionField);
+            }
 
             EditorCacheHelper.AddToBoundedCache(
                 ConditionPropertyCache,
                 cacheKey,
-                found,
+                (found, onRoot),
                 MaxConditionPropertyCacheSize
             );
-            conditionProperty = found;
-            return conditionProperty != null;
+            return (found, onRoot);
         }
 
         private static Func<object, object> GetAccessor(Type ownerType, string memberPath)
@@ -418,74 +409,9 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             };
         }
 
-        /// <summary>
-        /// Gets a cached MemberInfo (FieldInfo, PropertyInfo, or MethodInfo) for the specified type and member name.
-        /// Uses LRU eviction when cache capacity is reached.
-        /// </summary>
-        /// <param name="type">The type to search for the member.</param>
-        /// <param name="memberName">The name of the member to find.</param>
-        /// <param name="flags">The binding flags for the member lookup.</param>
-        /// <returns>The cached or newly resolved MemberInfo, or null if not found.</returns>
-        private static MemberInfo GetCachedMemberInfo(
-            Type type,
-            string memberName,
-            BindingFlags flags
-        )
-        {
-            (Type, string) key = (type, memberName);
-            if (
-                EditorCacheHelper.TryGetFromBoundedLRUCache(
-                    MemberInfoCache,
-                    key,
-                    out MemberInfo cached
-                )
-            )
-            {
-                return cached;
-            }
-
-            MemberInfo memberInfo = type.GetField(memberName, flags);
-            if (memberInfo == null)
-            {
-                memberInfo = type.GetProperty(memberName, flags);
-            }
-
-            if (memberInfo == null)
-            {
-                memberInfo = type.GetMethod(memberName, flags, null, Type.EmptyTypes, null);
-            }
-
-            // Serialized auto-properties require a generated backing-field lookup after the authored name.
-            if (memberInfo == null)
-            {
-                memberInfo = type.GetField(
-                    SerializedMemberNames.BackingFieldFor(memberName),
-                    flags
-                );
-            }
-
-            if (memberInfo != null)
-            {
-                EditorCacheHelper.AddToBoundedCache(
-                    MemberInfoCache,
-                    key,
-                    memberInfo,
-                    MaxMemberInfoCacheSize
-                );
-            }
-
-            return memberInfo;
-        }
-
         private static MemberAccessor ResolveMemberAccessor(Type type, string memberName)
         {
-            BindingFlags flags =
-                BindingFlags.Instance
-                | BindingFlags.Public
-                | BindingFlags.NonPublic
-                | BindingFlags.FlattenHierarchy;
-
-            MemberInfo memberInfo = GetCachedMemberInfo(type, memberName, flags);
+            MemberInfo memberInfo = ShowIfConditionEvaluator.ResolveMember(type, memberName);
             if (memberInfo == null)
             {
                 return MemberAccessor.Invalid;
@@ -785,14 +711,15 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             }
 
             // A drawer between two conditions, such as Range, ends the chain, so each drawer checks them all.
+            object owner = property.GetEnclosingObject(out _);
             WShowIfAttribute[] conditions = ShowIfConditionEvaluator.GetConditions(fieldInfo);
             if (1 < conditions.Length)
             {
-                return EvaluateShowConditions(property, conditions);
+                return EvaluateShowConditions(property, owner, conditions);
             }
 
             return attribute is not WShowIfAttribute showIf
-                || EvaluateShowCondition(property, showIf);
+                || EvaluateShowCondition(property, owner, showIf);
         }
 
         private bool ShouldShowInternal(SerializedProperty property)

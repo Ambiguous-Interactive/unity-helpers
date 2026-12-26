@@ -128,6 +128,74 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
         }
 
         [Test]
+        public void APrivateFieldAndItsPrivateConditionCanBeInherited([Values] bool first)
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            target.first = first;
+
+            AssertVisibility(target, StackedShowIfBase.PrivateField, first);
+        }
+
+        [TestCase(
+            nameof(StackedShowIfTarget.guardedByGetter),
+            nameof(StackedShowIfTarget.FailingGetter)
+        )]
+        [TestCase(
+            nameof(StackedShowIfTarget.guardedByMethod),
+            nameof(StackedShowIfTarget.FailingMethod)
+        )]
+        public void AThrowingConditionWarnsOnceAndLeavesTheFieldVisible(
+            string field,
+            string condition
+        )
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            WShowIfPropertyDrawer.ClearCache();
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex($"WShowIf condition '{condition}'.*InvalidOperationException")
+            );
+
+            AssertVisibility(target, field, true);
+        }
+
+        [Test]
+        public void AThrowingConditionDoesNotOverrideAFollowingFalseCondition()
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            WShowIfPropertyDrawer.ClearCache();
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex($"WShowIf condition '{nameof(StackedShowIfTarget.FailingMethod)}'")
+            );
+
+            AssertVisibility(target, nameof(StackedShowIfTarget.failureBeforeFlag), false);
+        }
+
+        [Test]
+        public void AFalseConditionSkipsTheNextPredicate()
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+
+            AssertVisibility(target, nameof(StackedShowIfTarget.flagBeforeFailure), false);
+            Assert.AreEqual(0, target.Calls);
+        }
+
+        [Test]
+        public void AConditionCanExitTheInspector()
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            using SerializedObject serialized = new(target);
+            SerializedProperty property = serialized.FindProperty(
+                nameof(StackedShowIfTarget.exits)
+            );
+
+            Assert.Throws<ExitGUIException>(() =>
+                WShowIfPropertyDrawer.ShouldShowProperty(property)
+            );
+        }
+
+        [Test]
         public void ACustomInspectorHidesTheWholeList([Values] bool first, [Values] bool second)
         {
             StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();

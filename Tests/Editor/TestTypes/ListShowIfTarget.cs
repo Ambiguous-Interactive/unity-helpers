@@ -9,6 +9,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 
     internal sealed class ListShowIfTarget : ScriptableObject
     {
+        [field: SerializeField]
+        public bool SameFlag { get; set; }
+
+        [field: SerializeField]
+        public bool ReadFlag { get; set; }
+
+        public bool RootComputed => rootOnly;
+
         public bool flag;
 
         public bool rootOnly;

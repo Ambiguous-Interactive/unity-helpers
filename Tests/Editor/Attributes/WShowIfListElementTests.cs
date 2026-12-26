@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
 {
     using NUnit.Framework;
     using UnityEditor;
+    using WallstopStudios.UnityHelpers.Editor.CustomDrawers;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Editor.TestTypes;
 
@@ -68,6 +69,46 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
 
             string path = $"{Element(Items, 0)}.{nameof(ListShowIfElement.dependentOnRoot)}";
             Assert.AreEqual(rootOnly, IsVisible(target, path));
+        }
+
+        [Test]
+        public void ComputedSiblingsWinOverSerializedRootProperties([Values] bool local)
+        {
+            ListShowIfTarget target = CreateScriptableObject<ListShowIfTarget>();
+            target.SameFlag = !local;
+            target.ReadFlag = !local;
+            ListShowIfElement item = new() { flag = local };
+            target.items.Add(item);
+            using SerializedObject serialized = new(target);
+            string element = Element(Items, 0);
+
+            SerializedProperty method = serialized.FindProperty(
+                $"{element}.{nameof(ListShowIfElement.dependentOnMethod)}"
+            );
+            Assert.AreEqual(local, WShowIfPropertyDrawer.ShouldShowProperty(method));
+            Assert.AreEqual(1, item.Calls);
+            Assert.AreEqual(
+                local,
+                IsVisible(target, $"{element}.{nameof(ListShowIfElement.dependentOnProperty)}")
+            );
+        }
+
+        [Test]
+        public void RootAndLocalConditionsCanBeCombined([Values] bool local, [Values] bool root)
+        {
+            ListShowIfTarget target = CreateScriptableObject<ListShowIfTarget>();
+            target.rootOnly = root;
+            target.items.Add(new ListShowIfElement { flag = local });
+            string element = Element(Items, 0);
+
+            Assert.AreEqual(
+                local && root,
+                IsVisible(target, $"{element}.{nameof(ListShowIfElement.dependentOnBoth)}")
+            );
+            Assert.AreEqual(
+                root,
+                IsVisible(target, $"{element}.{nameof(ListShowIfElement.dependentOnRootProperty)}")
+            );
         }
 
         [Test]
