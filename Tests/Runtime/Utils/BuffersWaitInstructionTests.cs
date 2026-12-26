@@ -665,6 +665,103 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             );
         }
 
+        [TestCase(false, 0)]
+        [TestCase(true, 0)]
+        [TestCase(false, 4)]
+        [TestCase(true, 4)]
+        public void LoweringWaitLimitKeepsRecentQuantizedDurations(bool useLru, int startingLimit)
+        {
+            Buffers.WaitInstructionUseLruEviction = useLru;
+            Buffers.WaitInstructionMaxDistinctEntries = startingLimit;
+            Buffers.WaitInstructionQuantizationStepSeconds = 0.25f;
+            WaitForSeconds first = Buffers.GetWaitForSeconds(0.24f);
+            Buffers.GetWaitForSeconds(0.5f);
+            Buffers.GetWaitForSeconds(0.75f);
+            WaitForSeconds fourth = Buffers.GetWaitForSeconds(1f);
+            Assert.AreSame(first, Buffers.TryGetWaitForSecondsPooled(0.26f));
+
+            Buffers.WaitInstructionMaxDistinctEntries = 2;
+
+            WaitInstructionCacheDiagnostics trimmed = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(2, trimmed.MaxDistinctEntries);
+            Assert.AreEqual(2, trimmed.DistinctEntries);
+            Assert.AreEqual(2, trimmed.Evictions);
+            Assert.AreEqual(0, trimmed.LimitRefusals);
+            Assert.AreSame(first, Buffers.TryGetWaitForSecondsPooled(0.25f));
+            Assert.AreSame(fourth, Buffers.TryGetWaitForSecondsPooled(1f));
+            Assert.IsTrue(Buffers.TryGetWaitForSecondsPooled(0.5f) == null);
+
+            WaitForSeconds next = Buffers.GetWaitForSeconds(2f);
+            WaitInstructionCacheDiagnostics after = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(2, after.DistinctEntries);
+            Assert.AreEqual(useLru ? 3 : 2, after.Evictions);
+            Assert.AreEqual(useLru ? 1 : 2, after.LimitRefusals);
+            Assert.AreSame(fourth, Buffers.TryGetWaitForSecondsPooled(1f));
+            if (useLru)
+            {
+                Assert.AreSame(next, Buffers.TryGetWaitForSecondsPooled(2f));
+            }
+            else
+            {
+                Assert.AreSame(first, Buffers.TryGetWaitForSecondsPooled(0.25f));
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(-1)]
+        [TestCase(int.MinValue)]
+        public void NonpositiveWaitLimitAllowsGrowthUntilNextPositiveLimit(int unlimited)
+        {
+            Buffers.WaitInstructionMaxDistinctEntries = 1;
+            WaitForSeconds first = Buffers.GetWaitForSeconds(1f);
+            Buffers.WaitInstructionMaxDistinctEntries = unlimited;
+            Assert.AreEqual(0, Buffers.WaitInstructionMaxDistinctEntries);
+            Buffers.GetWaitForSeconds(2f);
+            Buffers.GetWaitForSeconds(3f);
+            Assert.AreSame(first, Buffers.TryGetWaitForSecondsPooled(1f));
+
+            Buffers.WaitInstructionMaxDistinctEntries = 1;
+            Buffers.WaitInstructionMaxDistinctEntries = 1;
+            Buffers.WaitInstructionMaxDistinctEntries = int.MaxValue;
+
+            WaitInstructionCacheDiagnostics after = Buffers.WaitForSecondsCacheDiagnostics;
+            Assert.AreEqual(1, after.DistinctEntries);
+            Assert.AreEqual(2, after.Evictions);
+            Assert.AreEqual(0, after.LimitRefusals);
+            Assert.AreSame(first, Buffers.TryGetWaitForSecondsPooled(1f));
+            Assert.IsTrue(Buffers.TryGetWaitForSecondsPooled(2f) != null);
+        }
+
+#if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
+        [Test]
+        public void ConcurrentWaitResizesKeepSnapshotsWithinTheLimit()
+        {
+            Buffers.WaitInstructionUseLruEviction = true;
+            Buffers.WaitInstructionMaxDistinctEntries = 32;
+            int overLimit = 0;
+            System.Threading.Tasks.Parallel.For(0, 1024, index =>
+            {
+                if (index % 3 == 0)
+                {
+                    Buffers.WaitInstructionMaxDistinctEntries = index % 2 == 0 ? 1 : 32;
+                }
+                else
+                {
+                    Buffers.GetWaitForSeconds(index);
+                }
+                WaitInstructionCacheDiagnostics snapshot = Buffers.WaitForSecondsCacheDiagnostics;
+                if (snapshot.MaxDistinctEntries < snapshot.DistinctEntries)
+                {
+                    System.Threading.Interlocked.Increment(ref overLimit);
+                }
+            });
+
+            Buffers.WaitInstructionMaxDistinctEntries = 1;
+            Assert.AreEqual(0, overLimit);
+            Assert.AreEqual(1, Buffers.WaitForSecondsCacheDiagnostics.DistinctEntries);
+        }
+#endif
+
         [Test]
         public void LruWithZeroMaxEntriesDisablesLimitEnforcement()
         {

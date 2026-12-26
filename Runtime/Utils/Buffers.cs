@@ -74,15 +74,32 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or sets the maximum number of distinct WaitForSeconds entries cached.
-        /// A value of 0 disables the cap (unbounded cache).
+        /// A nonpositive value removes the cap. A new positive limit immediately evicts the
+        /// least recently used entries that no longer fit, even when LRU eviction is disabled.
         /// </summary>
         public static int WaitInstructionMaxDistinctEntries
         {
             get => Volatile.Read(ref _waitInstructionMaxDistinctEntries);
             set
             {
-                int sanitized = value < 0 ? 0 : value;
-                Volatile.Write(ref _waitInstructionMaxDistinctEntries, sanitized);
+                int sanitized = Math.Max(0, value);
+#if !SINGLE_THREADED
+                lock (WaitInstructionCacheLock)
+                {
+#endif
+                    if (0 < sanitized)
+                    {
+                        TrimWaitInstructionCache(
+                            WaitForSeconds,
+                            WaitForSecondsOrder,
+                            sanitized,
+                            ref _waitForSecondsEvictions
+                        );
+                    }
+                    Volatile.Write(ref _waitInstructionMaxDistinctEntries, sanitized);
+#if !SINGLE_THREADED
+                }
+#endif
             }
         }
 
@@ -90,12 +107,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// Snapshot of the WaitForSeconds cache (distinct entries, limit hits, quantization info).
         /// </summary>
         public static WaitInstructionCacheDiagnostics WaitForSecondsCacheDiagnostics =>
-            BuildDiagnostics(
-                WaitForSecondsCacheName,
-                GetWaitForSecondsEntryCount(),
-                Volatile.Read(ref _waitForSecondsLimitHits),
-                Volatile.Read(ref _waitForSecondsEvictions)
-            );
+            GetWaitForSecondsDiagnostics();
 
         /// <summary>
         /// Settings that apply to WaitForSecondsRealtime. Its entry, refusal and eviction counts are always zero.
@@ -112,7 +124,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             );
 
         /// <summary>
-        /// Enables or disables LRU eviction when the cache reaches the max distinct entry count. When enabled, the oldest entries are removed and reused instead of refusing new durations.
+        /// Allows a new <see cref="GetWaitForSeconds"/> request to evict the least recently used
+        /// duration when the cache is full. Lowering the cache limit always takes effect immediately.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -357,26 +370,17 @@ namespace WallstopStudios.UnityHelpers.Utils
                     return entry._value;
                 }
 
-                bool useLru =
-                    allowEviction
-                    && WaitInstructionUseLruEviction
-                    && 0 < WaitInstructionMaxDistinctEntries;
-                if (useLru && WaitInstructionMaxDistinctEntries <= cache.Count)
+                int maximum = WaitInstructionMaxDistinctEntries;
+                if (0 < maximum && maximum <= cache.Count)
                 {
-                    if (order.First != null)
+                    if (!allowEviction || !WaitInstructionUseLruEviction)
                     {
-                        float evictKey = order.First.Value;
-                        order.RemoveFirst();
-                        if (cache.Remove(evictKey))
-                        {
-                            Interlocked.Increment(ref evictionCount);
-                        }
+                        ReportCacheLimit(cacheName, ref limitHits);
+                        return null;
                     }
-                }
-                else if (!CanCacheNewEntry(cache.Count))
-                {
-                    ReportCacheLimit(cacheName, ref limitHits);
-                    return null;
+
+                    int retained = maximum - 1;
+                    TrimWaitInstructionCache(cache, order, retained, ref evictionCount);
                 }
 
                 LinkedListNode<float> node = order.AddLast(quantized);
@@ -411,10 +415,22 @@ namespace WallstopStudios.UnityHelpers.Utils
             return float.IsInfinity(quantized) ? seconds : quantized;
         }
 
-        private static bool CanCacheNewEntry(int currentCount)
+        private static void TrimWaitInstructionCache<TInstruction>(
+            Dictionary<float, WaitInstructionCacheEntry<TInstruction>> cache,
+            LinkedList<float> order,
+            int retained,
+            ref int evictionCount
+        )
         {
-            int maxEntries = WaitInstructionMaxDistinctEntries;
-            return maxEntries <= 0 || currentCount < maxEntries;
+            while (retained < cache.Count && order.First != null)
+            {
+                float evictKey = order.First.Value;
+                order.RemoveFirst();
+                if (cache.Remove(evictKey))
+                {
+                    Interlocked.Increment(ref evictionCount);
+                }
+            }
         }
 
         private static void ReportCacheLimit(string cacheName, ref int limitHits)
@@ -431,13 +447,18 @@ namespace WallstopStudios.UnityHelpers.Utils
 #endif
         }
 
-        private static int GetWaitForSecondsEntryCount()
+        private static WaitInstructionCacheDiagnostics GetWaitForSecondsDiagnostics()
         {
 #if !SINGLE_THREADED
             lock (WaitInstructionCacheLock)
             {
 #endif
-                return WaitForSeconds.Count;
+                return BuildDiagnostics(
+                    WaitForSecondsCacheName,
+                    WaitForSeconds.Count,
+                    _waitForSecondsLimitHits,
+                    _waitForSecondsEvictions
+                );
 #if !SINGLE_THREADED
             }
 #endif
