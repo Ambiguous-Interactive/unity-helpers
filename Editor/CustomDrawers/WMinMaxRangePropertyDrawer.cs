@@ -334,8 +334,13 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                     ),
                 static (item, edit) =>
                 {
-                    (double x, double y) = VisibleRange(item, edit.minimum, edit.maximum);
-                    edit.shift = Math.Max(edit.minimum - x, Math.Min(edit.maximum - y, edit.shift));
+                    edit.shift = ConstrainShift(
+                        item,
+                        edit.minimum,
+                        edit.maximum,
+                        edit.shift,
+                        VisibleRange(item, edit.minimum, edit.maximum)
+                    );
                     return edit;
                 }
             );
@@ -355,7 +360,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             return x <= y ? (x, y) : (y, x);
         }
 
-        private static void Shift(
+        private static double ConstrainShift(
             SerializedProperty property,
             double minimum,
             double maximum,
@@ -368,10 +373,25 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             shift = Math.Max(left, Math.Min(right, shift));
             if (!IsWhole(property) && shift != left && shift != right)
             {
-                // Use one representable displacement. Two half-step ties can collapse a narrow float interval.
+                // Both endpoints must be able to move by the same step, even across a power of two.
                 shift = (float)(visible.start + shift) - visible.start;
+                shift = (float)(visible.end + shift) - visible.end;
                 shift = Math.Max(left, Math.Min(right, shift));
             }
+            return shift;
+        }
+
+        private static void Shift(
+            SerializedProperty property,
+            double minimum,
+            double maximum,
+            double shift,
+            (double start, double end) visible
+        )
+        {
+            double left = minimum - visible.start;
+            double right = maximum - visible.end;
+            shift = ConstrainShift(property, minimum, maximum, shift, visible);
             if (shift != 0d)
             {
                 // Set the exact stop when adding a large offset would lose the smaller bound.

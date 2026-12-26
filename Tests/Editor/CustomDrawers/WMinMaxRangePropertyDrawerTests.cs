@@ -270,6 +270,53 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
         }
 
         [Test]
+        public void RepeatedDragsAcrossAPowerOfTwoKeepBothHandlesTogether()
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.range = new Vector2(16777152f, 16777280f);
+            WMinMaxRangeAttribute range = new(16777088f, 16777344f);
+            using SerializedObject selection = new(target);
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.range));
+
+            // Above 2^24 only even whole numbers are representable. The lower end can still move by one.
+            for (int i = 1; i <= 64; ++i)
+            {
+                float shown = target.range.x - range.Min;
+                WMinMaxRangePropertyDrawer.ApplySliderChange(
+                    property,
+                    range,
+                    (shown, shown + 128f),
+                    (64f + i, 192f + i)
+                );
+                selection.ApplyModifiedProperties();
+                Assert.AreEqual(128f, target.range.y - target.range.x, $"Step {i}");
+            }
+            Assert.AreEqual(new Vector2(16777216f, 16777344f), target.range);
+        }
+
+        [Test]
+        public void TheWholeSelectionUsesARepresentableMove()
+        {
+            MinMaxRangeTarget first = CreateScriptableObject<MinMaxRangeTarget>();
+            MinMaxRangeTarget second = CreateScriptableObject<MinMaxRangeTarget>();
+            first.range = new Vector2(16777104f, 16777184f);
+            second.range = new Vector2(16777232f, 16777312f);
+            WMinMaxRangeAttribute range = new(16777088f, 16777344f);
+            using SerializedObject selection = new(new Object[] { first, second });
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.range));
+
+            WMinMaxRangePropertyDrawer.ApplySliderChange(property, range, (16f, 96f), (17f, 97f));
+            selection.ApplyModifiedProperties();
+            Assert.AreEqual(new Vector2(16777104f, 16777184f), first.range);
+            Assert.AreEqual(new Vector2(16777232f, 16777312f), second.range);
+
+            WMinMaxRangePropertyDrawer.ApplySliderChange(property, range, (16f, 96f), (18f, 98f));
+            selection.ApplyModifiedProperties();
+            Assert.AreEqual(new Vector2(16777106f, 16777186f), first.range);
+            Assert.AreEqual(new Vector2(16777234f, 16777314f), second.range);
+        }
+
+        [Test]
         public void MovingSeveralRangesPreservesEachWidthAndUndo()
         {
             MinMaxRangeTarget first = CreateScriptableObject<MinMaxRangeTarget>();
