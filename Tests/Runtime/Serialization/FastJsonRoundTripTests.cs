@@ -485,7 +485,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 _rejected = rejected;
             }
 
-            public override string ConvertName(string name) => name == _rejected ? null : name;
+            public override string ConvertName(string name) =>
+                string.Equals(name, _rejected, StringComparison.Ordinal) ? null : name;
         }
 
         private sealed class RefuseNames : JsonNamingPolicy
