@@ -81,11 +81,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
            System.Text.Json. Supply the closed metadata explicitly for reflection-free players. */
         private abstract class Number<T> : WJsonCodec<T>
         {
-            internal sealed override bool ChecksElementDepth(JsonSerializerOptions options)
-            {
-                return options.NumberHandling != JsonNumberHandling.Strict;
-            }
-
             // The options gate allows only two flags, so at most four entries per numeric type.
             private static readonly ConcurrentDictionary<
                 JsonNumberHandling,
@@ -113,6 +108,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                     handling,
                     JsonMetadataServices.CreateValueInfo<T>(options, converter)
                 );
+            }
+
+            internal sealed override bool ChecksElementDepth(JsonSerializerOptions options)
+            {
+                return options.NumberHandling != JsonNumberHandling.Strict;
             }
         }
 

@@ -162,32 +162,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
         }
 
-        /// <inheritdoc />
-        internal sealed override bool ChecksElementDepth(JsonSerializerOptions options) => true;
-
-        /// <inheritdoc />
-        internal sealed override void WriteValue(
-            Utf8JsonWriter writer,
-            T value,
-            JsonSerializerOptions options
-        )
-        {
-            if (value == null)
-            {
-                writer.WriteNullValue();
-                return;
-            }
-
-            writer.WriteStartObject();
-            foreach (int member in _writeOrder)
-            {
-                writer.WritePropertyName(_encodedNames[member]);
-                WriteMember(member, ref value, writer, options);
-            }
-
-            writer.WriteEndObject();
-        }
-
         /// <summary>Lists the members in declaration order, properties before fields.</summary>
         protected abstract WJsonMember[] DescribeMembers();
 
@@ -212,6 +186,35 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             Utf8JsonWriter writer,
             JsonSerializerOptions options
         );
+
+        /// <inheritdoc />
+        internal sealed override bool ChecksElementDepth(JsonSerializerOptions options)
+        {
+            return true;
+        }
+
+        /// <inheritdoc />
+        internal sealed override void WriteValue(
+            Utf8JsonWriter writer,
+            T value,
+            JsonSerializerOptions options
+        )
+        {
+            if (value == null)
+            {
+                writer.WriteNullValue();
+                return;
+            }
+
+            writer.WriteStartObject();
+            foreach (int member in _writeOrder)
+            {
+                writer.WritePropertyName(_encodedNames[member]);
+                WriteMember(member, ref value, writer, options);
+            }
+
+            writer.WriteEndObject();
+        }
 
         internal override void Bind(WJsonCodecContext context)
         {

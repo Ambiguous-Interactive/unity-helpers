@@ -13,11 +13,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     [EditorBrowsable(EditorBrowsableState.Never)]
     public abstract class WJsonCodec
     {
-        // System.Text.Json skips the per-element converter depth check only when a
-        // collection can write its elements directly.
-        internal virtual bool ChecksElementDepth(JsonSerializerOptions options) => false;
-
         private protected WJsonCodec() { }
+
+        // Collections can write some scalars without entering a converter per element.
+        internal virtual bool ChecksElementDepth(JsonSerializerOptions options)
+        {
+            return false;
+        }
 
         internal abstract object ReadObject(
             ref Utf8JsonReader reader,

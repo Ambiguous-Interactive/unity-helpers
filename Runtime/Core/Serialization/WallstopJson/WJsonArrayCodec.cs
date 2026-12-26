@@ -8,8 +8,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 
     internal sealed class WJsonArrayCodec<T> : WJsonCodec<T[]>
     {
-        internal override bool ChecksElementDepth(JsonSerializerOptions options) => true;
-
         private readonly WJsonCodec<T> _element;
 
         internal WJsonArrayCodec(WJsonCodec<T> element)
@@ -50,6 +48,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
 
             throw WJsonCodecs.Declined();
+        }
+
+        internal override bool ChecksElementDepth(JsonSerializerOptions options)
+        {
+            return true;
         }
 
         /// <inheritdoc />

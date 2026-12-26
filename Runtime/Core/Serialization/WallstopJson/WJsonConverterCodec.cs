@@ -13,7 +13,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
     {
         private readonly JsonConverter<T> _converter;
         private readonly bool _handlesNull;
-
         private readonly bool _checksElementDepth;
 
         internal WJsonConverterCodec(JsonConverter<T> converter, bool checksElementDepth = false)
@@ -21,11 +20,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             _checksElementDepth = checksElementDepth;
             _converter = converter;
             _handlesNull = converter.HandleNull;
-        }
-
-        internal override bool ChecksElementDepth(JsonSerializerOptions options)
-        {
-            return _checksElementDepth;
         }
 
         private static bool Consumed(
@@ -66,6 +60,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             }
 
             return value;
+        }
+
+        internal override bool ChecksElementDepth(JsonSerializerOptions options)
+        {
+            return _checksElementDepth;
         }
 
         /// <inheritdoc />

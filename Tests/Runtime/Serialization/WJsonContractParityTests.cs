@@ -379,8 +379,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             }
 
             StringAssert.Contains(nameof(WJsonContractProbe.Before), Write());
-            // Reflection freezes its options. A generated write without reflection can
-            // leave this same instance mutable, including its converter list.
+            // Reflection freezes the options. Generated writes can leave them mutable.
             if (options.IsReadOnly)
             {
                 options = new JsonSerializerOptions(options);

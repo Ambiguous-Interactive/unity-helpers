@@ -152,8 +152,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             };
             Assert.AreEqual(JsonSerializer.Serialize(value, options), Write(value, options));
 
-            // Numeric collections with nonstandard number handling use the converter
-            // for each element, which checks depth even for a scalar.
+            // Nondefault number handling sends each scalar through a depth check.
             JsonSerializerOptions named = new JsonSerializerOptions(options)
             {
                 NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
