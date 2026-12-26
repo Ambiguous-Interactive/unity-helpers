@@ -287,8 +287,9 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 
             // Delayed: the first digit of a longer number must not already push the other end.
             EditorGUI.BeginChangeCheck();
+            // The unlabeled double overload passes null to Unity's prefix renderer on repaint.
             double edited =
-                double.IsNaN(shown) ? EditorGUI.DelayedDoubleField(position, shown)
+                double.IsNaN(shown) ? EditorGUI.DelayedDoubleField(position, GUIContent.none, shown)
                 : IsWhole(property) ? (double)EditorGUI.DelayedIntField(position, (int)shown)
                 : EditorGUI.DelayedFloatField(position, (float)shown);
             if (EditorGUI.EndChangeCheck() && edited != shown)
