@@ -36,6 +36,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
 
         [TestCase(nameof(ListShowIfElement.dependent))]
         [TestCase(nameof(ListShowIfElement.dependentOnProperty))]
+        [TestCase(nameof(ListShowIfElement.dependentOnMethod))]
         public void AFieldOfAnElementFollowsTheConditionOfItsElement(string field)
         {
             ListShowIfTarget target = CreateScriptableObject<ListShowIfTarget>();
@@ -72,7 +73,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
         }
 
         [Test]
-        public void ComputedSiblingsWinOverSerializedRootProperties([Values] bool local)
+        public void ComputedPropertiesAndTheParameterlessOverloadWinOverRootProperties(
+            [Values] bool local
+        )
         {
             ListShowIfTarget target = CreateScriptableObject<ListShowIfTarget>();
             target.SameFlag = !local;

@@ -45,5 +45,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
             ++Calls;
             return flag;
         }
+
+        public bool ReadFlag<T>()
+        {
+            return !flag;
+        }
+
+        public bool ReadFlag(int index)
+        {
+            return !flag;
+        }
+
+        public bool RootComputed<T>()
+        {
+            return !flag;
+        }
     }
 }

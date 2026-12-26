@@ -349,8 +349,8 @@ public class Enemy : MonoBehaviour
 **Supported:**
 
 - Instance fields, including private fields declared on a base class
-- Readable instance properties
-- Parameterless instance methods that return a value
+- Readable instance properties without index parameters
+- Non-generic, parameterless instance methods that return a value. If a method has overloads, only this form is eligible.
 
 Keep getters and methods free of side effects. The Inspector can read them during both layout and repaint.
 If a getter or method throws, Unity and Odin report a warning and ignore that condition for the draw.

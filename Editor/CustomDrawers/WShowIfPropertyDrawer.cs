@@ -432,14 +432,6 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 
             if (memberInfo is MethodInfo methodInfo)
             {
-                if (methodInfo.ReturnType == typeof(void))
-                {
-                    Debug.LogWarning(
-                        $"WShowIf member '{memberName}' on {type.FullName} returns void and cannot be used as a condition."
-                    );
-                    return MemberAccessor.Invalid;
-                }
-
                 Func<object, object[], object> invoker = ReflectionHelpers.GetMethodInvoker(
                     methodInfo
                 );

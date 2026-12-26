@@ -691,29 +691,44 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils
                     return field;
                 }
 
-                PropertyInfo property = current.GetProperty(
-                    memberName,
-                    flags,
-                    null,
-                    null,
-                    Type.EmptyTypes,
-                    null
-                );
-                if (property != null && property.CanRead)
+                // The default binder cannot distinguish Predicate() from Predicate<T>() by parameters alone.
+                MethodInfo predicate = null;
+                foreach (
+                    MemberInfo member in current.GetMember(
+                        memberName,
+                        MemberTypes.Property | MemberTypes.Method,
+                        flags
+                    )
+                )
                 {
-                    return property;
+                    if (!string.Equals(member.Name, memberName, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    if (
+                        member is PropertyInfo property
+                        && property.CanRead
+                        && property.GetIndexParameters().Length == 0
+                    )
+                    {
+                        return property;
+                    }
+
+                    if (
+                        member is MethodInfo method
+                        && !method.ContainsGenericParameters
+                        && method.ReturnType != typeof(void)
+                        && method.GetParameters().Length == 0
+                    )
+                    {
+                        predicate = method;
+                    }
                 }
 
-                MethodInfo method = current.GetMethod(
-                    memberName,
-                    flags,
-                    null,
-                    Type.EmptyTypes,
-                    null
-                );
-                if (method != null)
+                if (predicate != null)
                 {
-                    return method;
+                    return predicate;
                 }
 
                 field = current.GetField(backingFieldName, flags);

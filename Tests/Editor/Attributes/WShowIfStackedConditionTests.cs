@@ -136,6 +136,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             AssertVisibility(target, StackedShowIfBase.PrivateField, first);
         }
 
+        [Test]
+        public void GenericAndParameterizedOverloadsDoNotHideAPrivateBasePredicate(
+            [Values] bool first
+        )
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            target.first = first;
+
+            AssertVisibility(target, nameof(StackedShowIfBase.inheritedMethod), first);
+        }
+
         [TestCase(
             nameof(StackedShowIfTarget.guardedByGetter),
             nameof(StackedShowIfTarget.FailingGetter)

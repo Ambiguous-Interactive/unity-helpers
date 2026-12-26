@@ -10,14 +10,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
     {
         public const string PrivateField = nameof(_inherited);
 
+        protected const string InheritedProperty = nameof(AllowInherited);
+
         public int Inherited => _inherited;
 
         private bool AllowInherited => first;
 
         public bool first;
 
+        [WShowIf(nameof(CanShowInherited))]
+        public int inheritedMethod;
+
         [SerializeField]
         [WShowIf(nameof(AllowInherited))]
         private int _inherited;
+
+        private bool CanShowInherited()
+        {
+            return first;
+        }
     }
 }

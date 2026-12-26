@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 {
     using System;
     using System.Collections.Generic;
+    using System.Runtime.CompilerServices;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
 
@@ -15,6 +16,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
         public int Calls { get; private set; }
 
         public bool FailingGetter => throw new InvalidOperationException(nameof(FailingGetter));
+
+        [IndexerName(InheritedProperty)]
+        public bool this[int index] => !first;
+
+        [IndexerName(InheritedProperty)]
+        public bool this[string key] => !first;
 
         public bool second;
 
@@ -71,6 +78,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.TestTypes
 
         [WShowIf(nameof(ExitInspector))]
         public int exits;
+
+        public void CanShowInherited()
+        {
+            throw new InvalidOperationException(nameof(CanShowInherited));
+        }
+
+        public bool CanShowInherited<T>()
+        {
+            return !first;
+        }
+
+        public bool CanShowInherited(int index)
+        {
+            return !first;
+        }
 
         public bool FailingMethod()
         {

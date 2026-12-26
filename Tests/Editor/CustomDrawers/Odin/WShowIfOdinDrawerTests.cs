@@ -1435,6 +1435,43 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.CustomDrawers
                 )
             );
             Assert.AreEqual(1, element.Calls);
+
+            WShowIfAttribute rootProperty = new(nameof(ListShowIfTarget.RootComputed));
+            Assert.AreEqual(
+                root,
+                WShowIfOdinDrawer.ShouldShow(
+                    element,
+                    rootProperty,
+                    Array.Empty<WShowIfAttribute>(),
+                    target
+                )
+            );
+        }
+
+        [Test]
+        public void IndexersAndInapplicableOverloadsDoNotHidePrivateBaseMembers([Values] bool first)
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            target.first = first;
+            foreach (
+                string field in new[]
+                {
+                    StackedShowIfBase.PrivateField,
+                    nameof(StackedShowIfBase.inheritedMethod),
+                }
+            )
+            {
+                WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                    typeof(StackedShowIfTarget),
+                    field
+                );
+                Assert.AreEqual(1, conditions.Length, field);
+                Assert.AreEqual(
+                    first,
+                    WShowIfOdinDrawer.ShouldShow(target, conditions[0], conditions),
+                    field
+                );
+            }
         }
 
         [TestCase(

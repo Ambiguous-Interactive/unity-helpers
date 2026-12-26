@@ -127,7 +127,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return propertyInfo.GetValue(target);
             }
 
-            if (memberInfo is MethodInfo methodInfo && methodInfo.ReturnType != typeof(void))
+            if (memberInfo is MethodInfo methodInfo)
             {
                 return methodInfo.Invoke(target, null);
             }
