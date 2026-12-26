@@ -50,6 +50,9 @@ returns compact bytes even with Pretty options.
 Custom converters and metadata resolvers still control their own contracts through System.Text.Json.
 These types belong to the editor assembly, so they add no generated code to a player build.
 
+The [package inventory](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/json-routes.md)
+lists the other saved formats, converters and fallbacks.
+
 ## Programmatic window operations
 
 This inventory covers the 21 `EditorWindow` and `ScriptableWizard` types in the package.

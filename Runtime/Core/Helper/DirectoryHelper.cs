@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System;
     using System.IO;
     using System.Runtime.CompilerServices;
+    using System.Text.Json;
     using UnityEngine;
 #if UNITY_EDITOR
     using UnityEditor;
@@ -314,7 +315,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// </summary>
         /// <param name="relativePath">The path relative to the package root (e.g., "Editor/Styles/MyStyle.uss").</param>
         /// <param name="sourceFilePath">Leave as default to use the calling script's path. This parameter is automatically filled by the compiler.</param>
-        /// <returns>A Unity-loadable path, or empty when the path cannot be resolved or an external package has a blank ID.</returns>
+        /// <returns>A Unity-loadable path, or empty when the path cannot be resolved or an external package has no usable ID.</returns>
         public static string ResolvePackageAssetPath(
             string relativePath,
             [CallerFilePath] string sourceFilePath = ""
@@ -340,8 +341,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return string.Empty;
             }
 
-            string packageId = ReadPackageIdFromRoot(packageRootAbsolute);
-
             string normalizedPath = relativePath.SanitizePath().Trim('/');
             string targetPathAbsolute = Path.Combine(
                     packageRootAbsolute,
@@ -358,9 +357,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return projectPath;
             }
 
-            if (string.IsNullOrWhiteSpace(packageId))
+            // Project paths need no package ID. For external checkouts the decoded
+            // name occupies a single segment, even when the manifest uses escapes.
+            string packageId = ReadPackageIdFromRoot(packageRootAbsolute);
+            if (string.IsNullOrEmpty(packageId) || packageId[packageId.Length - 1] == '.')
             {
                 return string.Empty;
+            }
+
+            // Check the decoded name on every host, including characters Windows treats
+            // as path syntax. Keep mixed-case and non-ASCII letters in existing projects.
+            foreach (char character in packageId)
+            {
+                if (!char.IsLetterOrDigit(character) && character is not ('.' or '-' or '_'))
+                {
+                    return string.Empty;
+                }
             }
 
             return normalizedPath.Length == 0
@@ -369,7 +381,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         /// <summary>
-        /// Reads the package ID ("name" field) from a package.json file in the specified directory.
+        /// Reads the top-level <c>name</c> string in a package.json file.
+        /// Nested names such as the author do not identify the package.
         /// </summary>
         /// <param name="packageRootPath">The absolute path to the package root containing package.json.</param>
         /// <returns>The package ID, or empty string if not found or could not be read.</returns>
@@ -383,34 +396,27 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             string packageJsonPath = Path.Combine(packageRootPath, "package.json");
             try
             {
-                string json = File.ReadAllText(packageJsonPath);
-                // Read the package name without adding a runtime JSON-library dependency.
-                const string nameKey = "\"name\"";
-                int nameIndex = json.IndexOf(nameKey, StringComparison.Ordinal);
-                if (nameIndex < 0)
+                const string nameKey = "name";
+                JsonDocumentOptions options = new()
+                {
+                    CommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true,
+                };
+                using JsonDocument manifest = JsonDocument.Parse(
+                    File.ReadAllText(packageJsonPath),
+                    options
+                );
+                JsonElement root = manifest.RootElement;
+                if (
+                    root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty(nameKey, out JsonElement id)
+                    || id.ValueKind != JsonValueKind.String
+                )
                 {
                     return string.Empty;
                 }
 
-                int colonIndex = json.IndexOf(':', nameIndex + nameKey.Length);
-                if (colonIndex < 0)
-                {
-                    return string.Empty;
-                }
-
-                int firstQuote = json.IndexOf('"', colonIndex + 1);
-                if (firstQuote < 0)
-                {
-                    return string.Empty;
-                }
-
-                int secondQuote = json.IndexOf('"', firstQuote + 1);
-                if (secondQuote < 0)
-                {
-                    return string.Empty;
-                }
-
-                return json.Substring(firstQuote + 1, secondQuote - firstQuote - 1);
+                return id.GetString() ?? string.Empty;
             }
             catch
             {

@@ -41,7 +41,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         private static int _nextKnownSceneSlot;
 
         /// <summary>
-        /// Converts a Vector3 to a JSON-formatted string representation.
+        /// Formats the coordinates of a Vector3 with invariant culture for display.
+        /// For a JSON document, use <c>Serializer.JsonStringify(vector)</c>.
         /// </summary>
         public static string ToJsonString(this Vector3 vector)
         {
@@ -49,7 +50,8 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         }
 
         /// <summary>
-        /// Converts a Vector2 to a JSON-formatted string representation.
+        /// Formats the coordinates of a Vector2 with invariant culture for display.
+        /// For a JSON document, use <c>Serializer.JsonStringify(vector)</c>.
         /// </summary>
         public static string ToJsonString(this Vector2 vector)
         {

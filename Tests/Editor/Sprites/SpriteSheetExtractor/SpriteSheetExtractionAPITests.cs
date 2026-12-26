@@ -1977,6 +1977,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             }
         }
 
+        [TestCase("1", AutoDetectionAlgorithm.AutoBest, TestName = "WindowSheet.V1.KeepsBytes")]
+        [TestCase("2", AutoDetectionAlgorithm.UniformGrid, TestName = "WindowSheet.V2.KeepsBytes")]
+        public void WindowLeavesOlderSheetsIntactOnLoadAndFailedSave(
+            string version,
+            AutoDetectionAlgorithm expectedAlgorithm
+        )
+        {
+            string path = ToFullPath(SpriteSheetConfig.GetConfigPath(Source));
+            Assert.IsFalse(File.Exists(path));
+            Assert.IsFalse(File.Exists(path + ".meta"));
+            string stored =
+                "{\"version\":"
+                + version
+                + ",\"algorithm\":2,\"pivotMode\":\"Custom\",\"expectedSpriteCount\":12,"
+                + "\"snapToTextureDivisor\":false,\"extra\":[{}]}";
+            try
+            {
+                File.WriteAllText(path, stored, Encoding.UTF8);
+                byte[] original = File.ReadAllBytes(path);
+                SpriteSheetExtractor window = Track(
+                    ScriptableObject.CreateInstance<SpriteSheetExtractor>()
+                );
+                SpriteSheetExtractor.SpriteSheetEntry entry = new() { _assetPath = Source };
+                Assert.IsTrue(window.LoadConfig(entry));
+                SpriteSheetConfig loaded = entry._loadedConfig;
+                Assert.AreEqual(SpriteSheetConfig.CurrentVersion, loaded.version);
+                Assert.AreEqual(expectedAlgorithm, entry._autoDetectionAlgorithmOverride);
+                Assert.AreEqual(12, entry._expectedSpriteCountOverride);
+                Assert.That(entry._snapToTextureDivisorOverride, Is.True);
+                Assert.IsFalse(entry._useGlobalSettings);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+
+                entry._customPivotOverride = new Vector2(float.NaN, 0.5f);
+                LogAssert.Expect(LogType.Error, new Regex("Failed to save config for"));
+                Assert.IsFalse(window.SaveConfig(entry));
+                Assert.AreSame(loaded, entry._loadedConfig);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
+                File.Delete(path);
+                File.Delete(path + ".meta");
+            }
+        }
+
         [TestCase(null, false, true, TestName = "ConfigHash.Absent.Nonstale")]
         [TestCase(null, false, false, TestName = "ConfigHash.Null.Nonstale")]
         [TestCase("", false, false, TestName = "ConfigHash.Empty.Nonstale")]

@@ -1196,9 +1196,12 @@ Unity prefers forward slashes. Use this for cross-platform paths.
 `DirectoryHelper.ResolvePackageAssetPath` returns an AssetDatabase path for package-relative
 content, including local packages referenced from an external checkout. Assets installations
 retain their `Assets/` path; embedded, cached and external packages use `Packages/<package-id>/`.
-An external checkout with a missing or whitespace-only package identifier returns an empty path.
-`FindAbsolutePathToDirectory` uses the same resolver for directories in this package; an empty
-directory resolves the package root, while a null or whitespace-only directory returns an empty path.
+For external checkouts, `DirectoryHelper.ReadPackageIdFromRoot` reads the top-level `name`
+string in `package.json`, even when an author name appears first. JSON escapes are decoded.
+The path resolver returns an empty path if the manifest is unreadable or the external ID
+is empty, ends in a period, or uses characters other than letters, digits, hyphens,
+underscores and periods. It keeps the original spelling. For new packages, follow
+[Unity's lowercase naming rules](https://docs.unity3d.com/2021.3/Documentation/Manual/cus-naming.html).
 
 **Create directories safely:**
 

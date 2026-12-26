@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `[WJsonContract]` to let `Serializer` read and write the JSON of a `partial` class or struct with generated code instead of reflection. The JSON stays the same, and types that generated code cannot match keep using reflection ([guide](./docs/features/serialization/serialization.md#generated-json-code), [#561](https://github.com/Ambiguous-Interactive/unity-helpers/issues/561)).
+- Add `[WJsonContract]` to generate JSON readers and writers for `partial` classes and structs. Existing formats and reflection fallbacks stay available, and registering a type keeps converter selection unchanged for other byte writes ([guide](./docs/features/serialization/serialization.md#generated-json-code), [#561](https://github.com/Ambiguous-Interactive/unity-helpers/issues/561), [#1767](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1767)).
 - Add [second-order springs](./docs/features/utilities/math-and-extensions.md#second-order-springs) to follow numbers, vectors and angles, with adjustable frequency, damping and response to target velocity ([#1721](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1721)).
 - Add `[RequiresGraphicsDevice]` and `GraphicsDevice.IgnoreWhenMissing()` to [guard rendering tests](./docs/contributing/testing-patterns.md#require-a-graphics-device) when Unity has no graphics device. Pass `-requireGraphicsDevice` to fail those tests when a device is required ([#1725](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1725)).
 - Add `AllocationMeasurement` to [check the bytes and allocation events of one action](./docs/contributing/testing-patterns.md#measure-one-action) and fail a test when its counters miss a known allocation ([#1722](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1722)).
@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix the Fast JSON sample saving an empty object. It now reloads and checks all four fields. Old empty saves contain no values to recover ([guide](./docs/features/serialization/serialization.md#read-only-data-in-fast-mode), [#1762](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1762)).
+- Fix package asset paths using an author name when it appears before the package name in `package.json` ([guide](./docs/features/utilities/helper-utilities.md#directory-utilities), [#1766](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1766)).
 - Keep finite `NextFloat` and `NextDouble` draws below the exclusive upper bound without consuming extra draws ([#1750](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1750)).
 - Fix the hull sample scene losing its `Grid` when opened. Press Play to see both hulls ([guide](./docs/features/spatial/hulls.md#gridless-vs-grid-aware-quickstart), [#1720](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1720)).
 - Fix a bad profiler reading spoiling the mean and longest frame in `FrameBenchmark`. The report now excludes readings over 60 seconds and counts them for each counter ([guide](./docs/features/utilities/frame-benchmark.md#the-four-series), [#1710](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1710)).
