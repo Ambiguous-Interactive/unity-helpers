@@ -77,8 +77,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 : throw WJsonCodecs.Declined();
         }
 
-        // Quoted numbers and non-finite floats use the same built-in number handling as
-        // System.Text.Json. Supply the closed metadata explicitly for reflection-free players.
+        /* Quoted numbers and non-finite floats use the same built-in number handling as
+           System.Text.Json. Supply the closed metadata explicitly for reflection-free players. */
         private static class Number<T>
         {
             // The options gate allows only two flags, so at most four entries per numeric type.
@@ -99,6 +99,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
 
                 JsonSerializerOptions options = new()
                 {
+                    // Only a scalar is written here. The calling codec and writer own the graph depth.
+                    MaxDepth = int.MaxValue,
                     NumberHandling = handling,
                     TypeInfoResolver = JsonTypeInfoResolver.Combine(),
                 };

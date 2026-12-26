@@ -172,8 +172,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             JsonSerializerOptions options
         )
         {
-            // System.Text.Json's depth boundary depends on the values at that level.
-            // Delegate before touching the object if its shape could reach that boundary.
+            /* System.Text.Json's depth boundary depends on the values at that level.
+               Delegate before touching the object if its shape could reach that boundary. */
             if (WJsonCodecContext.EffectiveMaxDepth(options) <= codec.ContainerDepth)
             {
                 return false;
@@ -209,8 +209,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 return plan.TryGetCodec(type, options, out codec);
             }
 
-            // Normally reflection handles cold or mutable options. Without that fallback,
-            // bind for this call only so later option changes cannot leave a stale codec.
+            /* Normally reflection handles cold or mutable options. Without that fallback,
+               bind for this call only so later option changes cannot leave a stale codec. */
             codec = JsonSerializer.IsReflectionEnabledByDefault ? null : Build(type, options);
             return codec != null;
         }

@@ -302,8 +302,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             catch (InvalidOperationException error)
                 when (error.InnerException is DecoderFallbackException)
             {
-                // System.Text.Json replaces invalid UTF-8 in property names with U+FFFD.
-                // Bind rejects names containing that character, so this name cannot match.
+                /* System.Text.Json replaces invalid UTF-8 in property names with U+FFFD.
+                   Bind rejects names containing that character, so this name cannot match. */
                 return NoMember;
             }
 

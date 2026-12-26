@@ -370,6 +370,52 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         }
 
         [Test]
+        public void NamedNumbersHonorTheWritersDepthLimit([Values(63, 64, 65, 99)] int depth)
+        {
+            const int Limit = 100;
+            JsonSerializerOptions options = new JsonSerializerOptions
+            {
+                MaxDepth = Limit,
+                NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+            };
+            WJsonCodecContext context = new WJsonCodecContext(options);
+
+            string AtDepth(bool generated)
+            {
+                ArrayBufferWriter<byte> buffer = new ArrayBufferWriter<byte>();
+                using Utf8JsonWriter writer = new Utf8JsonWriter(
+                    buffer,
+                    new JsonWriterOptions { MaxDepth = Limit }
+                );
+                for (int i = 0; i < depth; ++i)
+                {
+                    writer.WriteStartArray();
+                }
+
+                if (generated)
+                {
+                    context.Scalar<double>().Write(writer, double.NaN, options);
+                    context.Scalar<float>().Write(writer, float.NegativeInfinity, options);
+                }
+                else
+                {
+                    JsonSerializer.Serialize(writer, double.NaN, options);
+                    JsonSerializer.Serialize(writer, float.NegativeInfinity, options);
+                }
+
+                for (int i = 0; i < depth; ++i)
+                {
+                    writer.WriteEndArray();
+                }
+
+                writer.Flush();
+                return Encoding.UTF8.GetString(buffer.WrittenSpan);
+            }
+
+            Assert.AreEqual(AtDepth(false), AtDepth(true));
+        }
+
+        [Test]
         public void ManyThreadsShareAPlan()
         {
             JsonSerializerOptions options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
