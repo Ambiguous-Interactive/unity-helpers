@@ -6,6 +6,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
     using System;
     using System.Collections.Generic;
     using NUnit.Framework;
+    using Unity.Collections;
+    using Unity.Jobs;
     using UnityEngine.Scripting;
     using WallstopStudios.UnityHelpers.Core.Random;
 
@@ -53,6 +55,179 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                 50.0,
                 $"Low bits from {label} were not uniform (chi-square {chiSquare:F2})."
             );
+        }
+
+        private static void AssertSeededStreams(long seed)
+        {
+            const int DrawCount = 256;
+            PcgRandom uints = new(seed);
+            PcgRandom ulongs = new(seed);
+            PcgRandom floats = new(seed);
+            PcgRandom bools = new(seed);
+            NativePcgRandom nativeUints = new(seed: seed);
+            NativePcgRandom nativeUlongs = nativeUints;
+            NativePcgRandom nativeFloats = nativeUints;
+            NativePcgRandom nativeBools = nativeUints;
+            for (int i = 0; i < DrawCount; ++i)
+            {
+                if (uints.NextUint() != nativeUints.NextUint())
+                {
+                    Assert.Fail($"NextUint diverged for seed {seed} at draw {i}.");
+                }
+                if (ulongs.NextUlong() != nativeUlongs.NextUlong())
+                {
+                    Assert.Fail($"NextUlong diverged for seed {seed} at draw {i}.");
+                }
+                int expected = BitConverter.SingleToInt32Bits(floats.NextFloat());
+                int actual = BitConverter.SingleToInt32Bits(nativeFloats.NextFloat());
+                if (expected != actual)
+                {
+                    Assert.Fail($"NextFloat diverged for seed {seed} at draw {i}.");
+                }
+                if (bools.NextBool() != nativeBools.NextBool())
+                {
+                    Assert.Fail($"NextBool diverged for seed {seed} at draw {i}.");
+                }
+            }
+        }
+
+        private static void AssertContinuation(PcgRandom managed, ref NativePcgRandom native)
+        {
+            const int FlipsAcrossTwoRefills = 65;
+            for (int i = 0; i < FlipsAcrossTwoRefills; ++i)
+            {
+                Assert.AreEqual(managed.NextBool(), native.NextBool());
+                Assert.AreEqual(managed.NextUint(), native.NextUint());
+                Assert.AreEqual(managed.NextUlong(), native.NextUlong());
+                Assert.AreEqual(
+                    BitConverter.SingleToInt32Bits(managed.NextFloat()),
+                    BitConverter.SingleToInt32Bits(native.NextFloat())
+                );
+                Assert.AreEqual(
+                    BitConverter.DoubleToInt64Bits(managed.NextDouble()),
+                    BitConverter.DoubleToInt64Bits(native.NextDouble())
+                );
+            }
+        }
+
+        [Test]
+        public void ScheduledJobResumesTheSavedBitBuffer()
+        {
+            PcgRandom managed = new(long.MinValue + 17);
+            managed.NextBool();
+            using NativeArray<uint> draws = new(96, Allocator.TempJob);
+            DrawJob job = new()
+            {
+                stream = new NativePcgRandom(managed.InternalState),
+                draws = draws,
+            };
+            job.Schedule().Complete();
+            for (int i = 0; i < draws.Length; ++i)
+            {
+                uint expected = managed.NextBool() ? managed.NextUint() : 0u;
+                Assert.AreEqual(expected, draws[i], $"Job stream diverged at draw {i}.");
+            }
+        }
+
+        [TestCase(0L)]
+        [TestCase(1L)]
+        [TestCase(-1L)]
+        [TestCase((long)int.MinValue)]
+        [TestCase((long)int.MaxValue)]
+        [TestCase(long.MinValue)]
+        [TestCase(long.MaxValue)]
+        public void LongSeedMatchesManagedPcg(long seed)
+        {
+            AssertSeededStreams(seed);
+        }
+
+        [Test]
+        public void RandomLongSeedsMatchManagedPcg()
+        {
+            SplitMix64 seeds = new(0x1234_5678_9ABC_DEF0UL);
+            for (int i = 0; i < 1_000; ++i)
+            {
+                long seed = unchecked((long)seeds.NextUlong());
+                AssertSeededStreams(seed);
+            }
+        }
+
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(17)]
+        [TestCase(31)]
+        [TestCase(32)]
+        [TestCase(33)]
+        public void SnapshotResumesInBothDirections(int flips)
+        {
+            PcgRandom managed = new(0x1234_5678_9ABC_DEF0L);
+            for (int i = 0; i < flips; ++i)
+            {
+                managed.NextBool();
+            }
+            RandomState saved = managed.InternalState;
+            NativePcgRandom native = new(random: saved);
+            Assert.AreEqual(saved, native.InternalState);
+            AssertContinuation(managed, ref native);
+
+            RandomState advanced = native.InternalState;
+            Assert.AreEqual(managed.InternalState, advanced);
+            NativePcgRandom copy = new(advanced);
+            Assert.AreEqual(native, copy);
+            PcgRandom resumed = new(advanced);
+            AssertContinuation(resumed, ref native);
+        }
+
+        [TestCase(int.MinValue)]
+        [TestCase(-1)]
+        [TestCase(0)]
+        [TestCase(32)]
+        [TestCase(33)]
+        [TestCase(int.MaxValue)]
+        public void SnapshotRepairsBitCountAndEvenIncrementLikeManagedPcg(int bitCount)
+        {
+            RandomState saved = new(
+                ulong.MaxValue,
+                42,
+                payload: new byte[] { 1, 2, 3 },
+                bitBuffer: 0xA5A5A5A5u,
+                bitCount: bitCount
+            );
+            PcgRandom managed = new(saved);
+            NativePcgRandom native = new(saved);
+            Assert.AreEqual(managed.InternalState, native.InternalState);
+            AssertContinuation(managed, ref native);
+        }
+
+        [Test]
+        public void DefaultSnapshotUsesTheEffectiveIncrement()
+        {
+            NativePcgRandom native = default;
+            RandomState saved = native.InternalState;
+            Assert.AreEqual(1UL, saved.State2);
+            PcgRandom managed = new(saved);
+            AssertContinuation(managed, ref native);
+        }
+
+        [Test]
+        public void SnapshotKeepsCoinFlipsAndDropsManagedOnlyCaches()
+        {
+            PcgRandom managed = new(42);
+            managed.NextBool();
+            managed.NextByte();
+            managed.NextGaussian();
+            RandomState saved = managed.InternalState;
+            Assert.IsTrue(saved.Gaussian.HasValue);
+            Assert.AreEqual(3, saved.ByteCount);
+            NativePcgRandom native = new(saved);
+            RandomState expected = new(
+                saved.State1,
+                saved.State2,
+                bitBuffer: saved.BitBuffer,
+                bitCount: saved.BitCount
+            );
+            Assert.AreEqual(expected, native.InternalState);
+            AssertContinuation(managed, ref native);
         }
 
         // PCG needs an odd increment for full period; output statistics can miss this structural defect.
@@ -335,6 +510,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         // Pre-fix reference vectors prove increment normalization preserves already valid streams.
         [Test]
         [TestCase(
+            5,
+            new uint[]
+            {
+                56961158u,
+                108204315u,
+                2643497219u,
+                77952904u,
+                3585778297u,
+                499607346u,
+                1037952926u,
+                551795403u,
+            },
+            TestName = "SeededStreamIsUnchangedFive"
+        )]
+        [TestCase(
             12345,
             new uint[]
             {
@@ -470,6 +660,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             }
 
             Assert.IsTrue(diverged, "Two differently seeded generators produced identical output.");
+        }
+
+        private struct DrawJob : IJob
+        {
+            public NativePcgRandom stream;
+            public NativeArray<uint> draws;
+
+            public void Execute()
+            {
+                for (int i = 0; i < draws.Length; ++i)
+                {
+                    draws[i] = stream.NextBool() ? stream.NextUint() : 0u;
+                }
+            }
         }
     }
 }

@@ -78,10 +78,10 @@ Key reasons and scenarios:
   - Result impact: points exactly on max edges or at floating‑point limits can be included by one structure and excluded by the other in rare cases.
 
 - Range (sphere) queries
-  - Both trees use exact per‑point distance checks. However, their traversal pruning and “node fully contained in sphere” checks differ (sphere vs AABB overlap/containment and different numeric guards). For points close to the query radius, minor numeric differences can alter inclusion.
+  - KdTree3D and OctTree3D compare squared distances in double precision. A point on the sphere is included. Both trees skip nodes outside the sphere’s bounding box. They accept a whole node only when its farthest corner lies inside or on the sphere and its nearest point lies strictly beyond any positive inner exclusion radius. Using doubles reduces rounding near the boundary. At extreme differences of scale, distinct distances can still round to the same value.
 
 - Balanced vs unbalanced KdTree3D
-  - Balanced uses median selection; unbalanced uses quick splits by node center. Both apply equivalent per‑point checks, but leaf grouping and bounding boxes differ. Near boundary edges, leaf‑level fast paths (e.g., when a node is fully contained) can diverge, leading to differences at exact boundaries.
+  - Balanced uses median selection; unbalanced uses quick splits by node center. Both apply equivalent per‑point checks, but leaf grouping and bounding boxes differ. The two layouts can visit different numbers of nodes for the same query.
 
 ## 3D: RTree3D Semantics
 
@@ -128,21 +128,22 @@ The partitioning behaviour is available under a name that says what it does. `RT
 
 ### Invalid Input
 
-| Input                                                       | Result                                                                                                                                                                |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Negative radius                                             | Cleared, empty                                                                                                                                                        |
-| `NaN` radius                                                | Cleared, empty                                                                                                                                                        |
-| Zero radius                                                 | Exact matches only (distance 0)                                                                                                                                       |
-| Zero radius on `RTree2D` / `RTree3D`                        | Elements whose box the query point touches, and only those: the distance to an element's box is compared exactly, with no epsilon widening the circle                 |
-| `+Infinity` radius                                          | Every eligible element, without walking the grid                                                                                                                      |
-| Non-finite query center                                     | Cleared, empty                                                                                                                                                        |
-| Bounds with a `NaN` edge, or a max below its min            | Cleared, empty                                                                                                                                                        |
-| Zero-size bounds                                            | The elements sitting on it — for the R-trees, every element whose box touches the point, which for `p => new Bounds(p, Vector3.zero)` is `p`                          |
-| `count <= 0` for nearest-neighbor                           | Cleared, empty                                                                                                                                                        |
-| A radius above ~1.8446744e19                                | The exact answer: squaring one saturates `float`, so the distance filter falls back to double precision rather than admitting everything                              |
-| A stored NaN coordinate                                     | Immutable trees exclude the entry from the index while retaining the original `elements` snapshot and source insertion identity.                                      |
-| An infinite stored coordinate in an immutable tree          | Excluded from the index without hiding finite siblings. Point positions must be finite; R-tree bounds must have finite, ordered edges, including their z edges in 2D. |
-| A tree `boundary` with a `NaN` edge, or a max below its min | Ignored, as if it were null: `QuadTree2D` and `OctTree3D` compute their bounds from the points instead                                                                |
+| Input                                                       | Result                                                                                                                                                                      |
+| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Negative radius                                             | Cleared, empty                                                                                                                                                              |
+| `NaN` radius                                                | Cleared, empty                                                                                                                                                              |
+| Zero radius                                                 | Exact matches only (distance 0)                                                                                                                                             |
+| Zero radius on `RTree2D` / `RTree3D`                        | Elements whose box the query point touches, and only those: the distance to an element's box is compared exactly, with no epsilon widening the circle                       |
+| `+Infinity` radius                                          | Every eligible element, without walking the grid                                                                                                                            |
+| Non-finite query center                                     | Cleared, empty                                                                                                                                                              |
+| Bounds with a `NaN` edge, or a max below its min            | Cleared, empty                                                                                                                                                              |
+| Zero-size bounds                                            | The elements sitting on it — for the R-trees, every element whose box touches the point, which for `p => new Bounds(p, Vector3.zero)` is `p`                                |
+| `count <= 0` for nearest-neighbor                           | Cleared, empty                                                                                                                                                              |
+| A radius whose square is zero or subnormal                  | Double precision separates nearby positions even when their squared distances round to the same float                                                                       |
+| A finite radius                                             | The outer boundary includes equality. A positive inner boundary excludes it. Squared distances use double precision for both, including when a float square would overflow. |
+| A stored NaN coordinate                                     | Immutable trees exclude the entry from the index while retaining the original `elements` snapshot and source insertion identity.                                            |
+| An infinite stored coordinate in an immutable tree          | Excluded from the index without hiding finite siblings. Point positions must be finite; R-tree bounds must have finite, ordered edges, including their z edges in 2D.       |
+| A tree `boundary` with a `NaN` edge, or a max below its min | Ignored, as if it were null: `QuadTree2D` and `OctTree3D` compute their bounds from the points instead                                                                      |
 
 Filtering does not renumber source identities or remove entries from the public `elements` snapshot.
 The transformer is evaluated once per source element; an entirely invalid source builds an empty index.

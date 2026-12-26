@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using System;
     using System.Collections.Concurrent;
     using System.Collections.Generic;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>
     /// Extension methods for dictionary types providing additional functionality for retrieving, adding, and manipulating dictionary entries.
@@ -577,7 +578,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// <remarks>
         /// Returns true if both dictionaries are the same reference or both are null.
         /// Returns false if only one is null or if they have different counts.
-        /// Returns true for empty dictionaries with matching counts.
+        /// Returns true for empty dictionaries with matching counts. Two null values compare equal.
+        /// Both dictionaries must find all entries in the other under their own key comparisons.
+        /// For concrete dictionaries each pair of keys must also agree under both comparers.
         /// Null handling: Handles null dictionaries gracefully, returning true only if both are null.
         /// Thread-safe: Yes, as it only reads from the dictionaries.
         /// Performance: O(n) where n is the size of the dictionaries.
@@ -608,9 +611,56 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return true;
             }
 
+            if (!MatchesEntries(dictionary, other))
+            {
+                return false;
+            }
+
+            if (dictionary is Dictionary<K, V> left && other is Dictionary<K, V> right)
+            {
+                return ReferenceEquals(left.Comparer, right.Comparer)
+                    || KeysMatchInPairs(left, right);
+            }
+
+            return MatchesEntries(other, dictionary);
+        }
+
+        private static bool KeysMatchInPairs<K, V>(Dictionary<K, V> left, Dictionary<K, V> right)
+        {
+            // Two successful lookup passes can still match different pairs of equal-valued keys.
+            using PooledResource<HashSet<K>> lease = SetBuffers<K>
+                .GetHashSetPool(left.Comparer)
+                .Get(out HashSet<K> keys);
+            foreach (KeyValuePair<K, V> entry in left)
+            {
+                keys.Add(entry.Key);
+            }
+
+            foreach (KeyValuePair<K, V> entry in right)
+            {
+                if (
+                    !keys.TryGetValue(entry.Key, out K paired)
+                    || !right.Comparer.Equals(paired, entry.Key)
+                )
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static bool MatchesEntries<K, V>(
+            IReadOnlyDictionary<K, V> dictionary,
+            IReadOnlyDictionary<K, V> other
+        )
+            where V : IEquatable<V>
+        {
+            EqualityComparer<V> values = EqualityComparer<V>.Default;
             foreach (KeyValuePair<K, V> entry in dictionary.AsValueDictionaryEnumerableRequired())
             {
-                if (!other.TryGetValue(entry.Key, out V value) || !entry.Value.Equals(value))
+                if (
+                    !other.TryGetValue(entry.Key, out V value) || !values.Equals(entry.Value, value)
+                )
                 {
                     return false;
                 }

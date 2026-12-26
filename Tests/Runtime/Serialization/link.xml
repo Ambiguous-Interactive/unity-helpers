@@ -58,6 +58,38 @@
       preserve="all"
     />
     <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.GeometryJsonTests/PlayerSave"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.FastJsonRoundTripTests/AccessSave"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.FastJsonRoundTripTests/Checkpoint"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.FastJsonRoundTripTests/FieldSave"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.FastJsonRoundTripTests/InheritedSave"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.FastJsonRoundTripTests/SaveBase"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.FastJsonRoundTripTests/NamedSave"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.FastJsonRoundTripTests/ProgressSave"
+      preserve="all"
+    />
+    <type
       fullname="WallstopStudios.UnityHelpers.Tests.Serialization.ProtoInterfaceResolutionEdgeTests/AbstractBase"
       preserve="all"
     />
@@ -119,6 +151,18 @@
     />
     <type
       fullname="WallstopStudios.UnityHelpers.Tests.Serialization.SerializationMutationTests/MutationSample"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.SerializerExceptionContractTests/ConstructorLink"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.SerializerExceptionContractTests/ConstructorSave"
+      preserve="all"
+    />
+    <type
+      fullname="WallstopStudios.UnityHelpers.Tests.Serialization.SerializerExceptionContractTests/Link"
       preserve="all"
     />
     <type

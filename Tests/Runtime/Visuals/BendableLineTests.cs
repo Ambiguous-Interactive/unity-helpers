@@ -531,27 +531,45 @@ namespace WallstopStudios.UnityHelpers.Tests.Visuals
         {
             BendableLine line = CreateLine();
             Assert.IsTrue(line.TryRefresh());
-            line.AnimationDuration = 1000f;
-            line.End = new Vector2(8f, 0f);
-            line.AnimateLine(true, true);
-            double startedAt = Time.timeAsDouble;
-            yield return null;
-            yield return null;
-            Assert.IsTrue(line.TryRefresh());
-            Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(4f).And.LessThan(8f));
+            // Two uncapped player frames can move the endpoint by less than half a float step.
+            const float frameSeconds = 0.125f;
+            float previousCaptureDeltaTime = Time.captureDeltaTime;
+            try
+            {
+                Time.captureDeltaTime = frameSeconds;
+                yield return null;
+                yield return null;
+                line.AnimationDuration = 8f * frameSeconds;
+                line.End = new Vector2(8f, 0f);
+                line.AnimateLine(true, true);
+                double startedAt = Time.timeAsDouble;
+                yield return null;
+                yield return null;
+                Assert.IsTrue(line.TryRefresh());
+                Assert.That(line.CurrentEnd.Value.x, Is.GreaterThan(4f).And.LessThan(8f));
 
-            line.SetEndImmediate(new Vector2(8f, 0f));
-            Assert.IsTrue(line.TryRefresh());
-            Assert.AreEqual(new Vector2(8f, 0f), line.End);
-            AssertNear(new Vector2(8f, 0f), line.CurrentEnd.Value);
-            float fraction = (float)((Time.timeAsDouble - startedAt) / line.AnimationDuration);
-            Assert.That(line.Progress, Is.EqualTo(fraction).Within(0.000001f));
+                float fraction = (float)((Time.timeAsDouble - startedAt) / line.AnimationDuration);
+                Assert.That(
+                    line.CurrentEnd.Value.x,
+                    Is.EqualTo(4f + 4f * fraction).Within(0.00001f)
+                );
 
-            yield return null;
-            yield return null;
-            Assert.IsTrue(line.TryRefresh());
-            AssertNear(new Vector2(8f, 0f), line.CurrentEnd.Value);
-            Assert.That(line.Progress, Is.GreaterThan(fraction).And.LessThan(1f));
+                line.SetEndImmediate(new Vector2(8f, 0f));
+                Assert.IsTrue(line.TryRefresh());
+                Assert.AreEqual(new Vector2(8f, 0f), line.End);
+                AssertNear(new Vector2(8f, 0f), line.CurrentEnd.Value);
+                Assert.That(line.Progress, Is.EqualTo(fraction).Within(0.000001f));
+
+                yield return null;
+                yield return null;
+                Assert.IsTrue(line.TryRefresh());
+                AssertNear(new Vector2(8f, 0f), line.CurrentEnd.Value);
+                Assert.That(line.Progress, Is.GreaterThan(fraction).And.LessThan(1f));
+            }
+            finally
+            {
+                Time.captureDeltaTime = previousCaptureDeltaTime;
+            }
         }
 
         [UnityTest]

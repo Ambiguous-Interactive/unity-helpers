@@ -20,10 +20,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <summary>protobuf-net binary format.</summary>
         Protobuf = 1,
 
-        /// <summary>System.Text.Json (standard options).</summary>
+        /// <summary>System.Text.Json through the standard methods, including custom options.</summary>
         Json = 2,
 
-        /// <summary>System.Text.Json (fast/strict options).</summary>
+        /// <summary>System.Text.Json through <c>JsonSerializeFast</c> or <c>JsonDeserializeFast</c>.</summary>
         JsonFast = 3,
 
         /// <summary>Legacy <c>BinaryFormatter</c>.</summary>
@@ -71,7 +71,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     }
 
     /// <summary>
-    /// Single root exception for every failure surfaced by <see cref="Serializer"/>.
+    /// Base type for the serialization errors reported by <see cref="Serializer"/>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -82,11 +82,16 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     /// use the matching <c>TryXxx</c> overloads.
     /// </para>
     /// <para>
-    /// Other methods can also pass on the original exception. The direct writers <c>JsonSerialize</c>,
-    /// <c>JsonSerializeFast</c>, <c>JsonStringify</c>, <c>ProtoSerialize</c> and <c>BinarySerialize</c> do so
-    /// for a value that the underlying library or a callback refuses. <c>WriteToJsonFile</c> and
-    /// <c>WriteToJsonFileAsync</c> do so for the same reason or for a file system error, and
-    /// <c>ReadFromJsonFile</c> and <c>ReadFromJsonFileAsync</c> for a file system error.
+    /// Direct writers report codec rejections as <see cref="SerializationCorruptDataException"/>
+    /// and preserve the original cause as <see cref="Exception.InnerException"/>. JSON wraps
+    /// <c>JsonException</c> and <c>NotSupportedException</c>. Legacy protobuf wraps
+    /// <c>ProtoException</c>, <c>InvalidOperationException</c> and <c>NotSupportedException</c>.
+    /// Binary wraps <c>SerializationException</c> and <c>NotSupportedException</c>. These rules
+    /// also apply when a callback reports one of the same exceptions to the writer.
+    /// </para>
+    /// <para>
+    /// Direct writers can still pass on other errors such as argument validation, JSON getter
+    /// failures and cancellation. JSON file methods keep file system exceptions unchanged.
     /// </para>
     /// <para>
     /// Designed for zero allocation on the happy path: the <see cref="Message"/> property is composed

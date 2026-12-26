@@ -1671,6 +1671,13 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
+        // LRU compares timestamps across generic pool types, so they must share an epoch.
+        internal static float ElapsedSeconds =>
+            (float)
+                global::WallstopStudios.UnityHelpers.Core.Helper.StopwatchTimestamp.SecondsSince(
+                    RegistryStartTimestamp
+                );
+
         internal static readonly object RegistryLock = new object();
         internal static readonly List<PoolRegistration> RegisteredPools =
             new List<PoolRegistration>();
@@ -1685,8 +1692,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static float _budgetEnforcementIntervalSeconds =
             DefaultBudgetEnforcementIntervalSeconds;
 
-        private static readonly System.Diagnostics.Stopwatch RegistryStopwatch =
-            System.Diagnostics.Stopwatch.StartNew();
+        private static readonly long RegistryStartTimestamp =
+            System.Diagnostics.Stopwatch.GetTimestamp();
 
         /// <summary>
         /// Registers a pool with the global registry.
@@ -1868,7 +1875,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return 0;
             }
 
-            float currentTime = (float)RegistryStopwatch.Elapsed.TotalSeconds;
+            float currentTime = ElapsedSeconds;
             float interval = BudgetEnforcementIntervalSeconds;
             float lastEnforcement = Volatile.Read(ref _lastBudgetEnforcementTime);
 
@@ -2012,6 +2019,30 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
             TryEnforceBudgetIfNeeded();
+        }
+
+        internal static float ResolveCustomClock(
+            float sample,
+            bool rentOverlapped,
+            float lastAccessTime,
+            ref float lastValidSample
+        )
+        {
+            // A NaN timestamp would prevent the purge clock from ever comparing equal.
+            if (!global::WallstopStudios.UnityHelpers.Core.Helper.WallMath.IsFinite(sample))
+            {
+                return lastValidSample;
+            }
+
+            /* A provider may itself rent an item. Never publish its stale result as
+               the fallback for the next rent, even briefly during a purge callback. */
+            if (rentOverlapped && sample < lastAccessTime)
+            {
+                return lastAccessTime;
+            }
+
+            lastValidSample = sample;
+            return sample;
         }
 
         private static void RemoveRegistrationAt(int index)
@@ -2187,9 +2218,12 @@ namespace WallstopStudios.UnityHelpers.Utils
             int CurrentPooledCount { get; }
 
             /// <summary>
-            /// Gets the time (in seconds since pool creation or epoch) when the pool was last accessed.
-            /// Used for LRU-based purging when the global budget is exceeded.
+            /// Gets the last rent time in seconds.
             /// </summary>
+            /// <remarks>
+            /// Default pools share a clock across item types. When the global budget is exceeded,
+            /// pools with earlier rent times release items first.
+            /// </remarks>
             float LastAccessTime { get; }
 
             /// <summary>

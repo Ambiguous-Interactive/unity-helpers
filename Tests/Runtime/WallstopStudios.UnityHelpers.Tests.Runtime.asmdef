@@ -5,6 +5,7 @@
     "UnityEditor.TestRunner",
     "UnityEngine.TestRunner",
     "WallstopStudios.UnityHelpers",
+    "WallstopStudios.UnityHelpers.TestSupport",
     "WallstopStudios.UnityHelpers.Tests.Runtime.Random",
     "WallstopStudios.UnityHelpers.Tests.Core",
     "WallstopStudios.UnityHelpers.ConsumerMigration"

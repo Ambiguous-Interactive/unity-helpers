@@ -267,12 +267,6 @@
     "reason": "Legacy GUID text is persisted payload; whitespace cannot parse as a GUID."
   },
   {
-    "path": "Runtime/Core/Serialization/Serializer.cs",
-    "sites": ["propertyName?.Name"],
-    "category": "serialized",
-    "reason": "Serialized property names are exact persisted identities."
-  },
-  {
     "path": "Runtime/Core/Serialization/WallstopProto/WProtoSizes.cs",
     "sites": ["value"],
     "category": "payload",

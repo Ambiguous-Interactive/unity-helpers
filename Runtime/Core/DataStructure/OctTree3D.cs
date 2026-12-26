@@ -229,7 +229,6 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 return elementsInRange;
             }
 
-            Sphere querySphere = new(position, range);
             BoundingBox3D queryBounds = BoundingBox3D.FromClosedBoundsInclusiveMax(
                 new Bounds(position, new Vector3(range * 2f, range * 2f, range * 2f))
             );
@@ -245,15 +244,9 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
 
             Entry[] entries = _entries;
             int[] indices = _indices;
-            float rangeSquared = range * range;
+            double rangeSquared = (double)range * range;
             bool hasMinimumRange = 0f < minimumRange;
-            float minimumRangeSquared = minimumRange * minimumRange;
-            Sphere minimumSphere = hasMinimumRange ? new Sphere(position, minimumRange) : default;
-            bool exactComparison =
-                SpatialQueryMath.SquareSaturates(range)
-                || (hasMinimumRange && SpatialQueryMath.SquareSaturates(minimumRange));
-            double exactRangeSquared = (double)range * range;
-            double exactMinimumRangeSquared = (double)minimumRange * minimumRange;
+            double minimumRangeSquared = (double)minimumRange * minimumRange;
 
             while (nodesToVisit.TryPop(out OctTreeNode currentNode))
             {
@@ -267,55 +260,32 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                     continue;
                 }
 
-                // Large radii overflow the float-based containment shortcut; compare individual distances in double.
+                Vector3 nodeMin = currentNode.boundary.min;
+                Vector3 nodeMax = currentNode.boundary.max;
                 bool nodeFullyContained =
-                    !exactComparison && querySphere.Overlaps(currentNode.boundary);
+                    SpatialQueryMath.FarthestCornerDistanceSquared(nodeMin, nodeMax, position)
+                    <= rangeSquared;
 
                 if (currentNode.isTerminal || nodeFullyContained)
                 {
                     int start = currentNode._startIndex;
                     int end = start + currentNode._count;
 
-                    if (nodeFullyContained)
+                    bool includeWholeNode =
+                        nodeFullyContained
+                        && (
+                            !hasMinimumRange
+                            || minimumRangeSquared
+                                < SpatialQueryMath.DistanceSquaredToBox(nodeMin, nodeMax, position)
+                        );
+                    if (includeWholeNode)
                     {
-                        if (!hasMinimumRange)
+                        for (int i = start; i < end; ++i)
                         {
-                            for (int i = start; i < end; ++i)
+                            Entry entry = entries[indices[i]];
+                            if (!SpatialQueryMath.IsNaN(entry.position))
                             {
-                                Entry entry = entries[indices[i]];
-                                if (!SpatialQueryMath.IsNaN(entry.position))
-                                {
-                                    elementsInRange.Add(entry.value);
-                                }
-                            }
-                        }
-                        else
-                        {
-                            bool nodeFullyOutsideMinimum = !minimumSphere.Intersects(
-                                currentNode.boundary
-                            );
-                            if (nodeFullyOutsideMinimum)
-                            {
-                                for (int i = start; i < end; ++i)
-                                {
-                                    Entry entry = entries[indices[i]];
-                                    if (!SpatialQueryMath.IsNaN(entry.position))
-                                    {
-                                        elementsInRange.Add(entry.value);
-                                    }
-                                }
-                            }
-                            else
-                            {
-                                for (int i = start; i < end; ++i)
-                                {
-                                    Entry entry = entries[indices[i]];
-                                    float squareDistance = (entry.position - position).sqrMagnitude;
-                                    if (minimumRangeSquared < squareDistance)
-                                    {
-                                        elementsInRange.Add(entry.value);
-                                    }
-                                }
+                                elementsInRange.Add(entry.value);
                             }
                         }
                     }
@@ -324,33 +294,16 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                         for (int i = start; i < end; ++i)
                         {
                             Entry entry = entries[indices[i]];
-                            if (exactComparison)
-                            {
-                                double exactDistance = SpatialQueryMath.DistanceSquared(
-                                    entry.position,
-                                    position
-                                );
-                                if (!(exactDistance <= exactRangeSquared))
-                                {
-                                    continue;
-                                }
-
-                                if (hasMinimumRange && exactDistance <= exactMinimumRangeSquared)
-                                {
-                                    continue;
-                                }
-
-                                elementsInRange.Add(entry.value);
-                                continue;
-                            }
-
-                            float squareDistance = (entry.position - position).sqrMagnitude;
-                            if (!(squareDistance <= rangeSquared))
+                            double distanceSquared = SpatialQueryMath.DistanceSquared(
+                                entry.position,
+                                position
+                            );
+                            if (!(distanceSquared <= rangeSquared))
                             {
                                 continue;
                             }
 
-                            if (hasMinimumRange && squareDistance <= minimumRangeSquared)
+                            if (hasMinimumRange && distanceSquared <= minimumRangeSquared)
                             {
                                 continue;
                             }

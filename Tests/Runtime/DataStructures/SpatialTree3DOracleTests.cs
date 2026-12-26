@@ -145,6 +145,15 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         private static IEnumerable<RangeQuery> RangeQueries()
         {
             yield return new RangeQuery(Vector3.zero, 0f, 0f);
+            yield return new RangeQuery(Vector3.zero, 1e-24f, 0f);
+            yield return new RangeQuery(Vector3.zero, 0.3f, 0f);
+            yield return new RangeQuery(Vector3.zero, 0.3f, 1e-24f);
+            yield return new RangeQuery(Vector3.zero, 0.3f, 0.25f);
+            yield return new RangeQuery(Vector3.zero, 1f, 0.25f);
+            yield return new RangeQuery(Vector3.zero, 1f, 0.3f);
+            yield return new RangeQuery(Vector3.zero, 1e-20f, 0f);
+            yield return new RangeQuery(Vector3.zero, 2e-24f, 0.5e-24f);
+            yield return new RangeQuery(Vector3.zero, 1f, 1e-24f);
             yield return new RangeQuery(new Vector3(2f, 2f, 2f), 0f, 0f);
             yield return new RangeQuery(Vector3.zero, 1f, 0f);
             yield return new RangeQuery(Vector3.zero, 2f, 0f);
@@ -189,6 +198,8 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             yield return new Corpus("duplicates", DuplicateCorpus());
             yield return new Corpus("grid", GridCorpus());
             yield return new Corpus("negative", NegativeCorpus());
+            yield return new Corpus("tiny", SpatialQueryOracle.TinyDistanceSamples());
+            yield return new Corpus("rounded", SpatialQueryOracle.RoundedBoundarySamples());
             yield return new Corpus("huge", HugeCorpus());
         }
 

@@ -341,8 +341,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             Exception expected = Assert.Catch(() => JsonSerializer.Serialize(save, options));
             for (int attempt = 0; attempt < 4; ++attempt)
             {
-                Exception failure = Assert.Catch(() => Serializer.JsonStringify(save, options));
-                Assert.AreEqual(expected.GetType(), failure.GetType());
+                SerializationCorruptDataException failure =
+                    Assert.Throws<SerializationCorruptDataException>(() =>
+                        Serializer.JsonStringify(save, options)
+                    );
+                Assert.AreEqual(SerializationFormat.Json, failure.Format);
+                Assert.AreEqual(SerializationOperation.Serialize, failure.Operation);
+                Assert.AreEqual(SerializationStage.Encode, failure.Stage);
+                Assert.AreEqual(expected.GetType(), failure.InnerException.GetType());
             }
         }
 

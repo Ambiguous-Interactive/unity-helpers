@@ -16,6 +16,31 @@ namespace WallstopStudios.UnityHelpers.Tests.TestUtils
     /// </summary>
     internal static class SpatialQueryOracle
     {
+        // The positions are normal floats. Their squares round to zero or to the same subnormal.
+        internal static Sample[] TinyDistanceSamples()
+        {
+            return new[]
+            {
+                new Sample(Vector3.zero, 0, 0),
+                new Sample(new Vector3(1e-24f, 0f, 0f), 1, 1),
+                new Sample(new Vector3(2e-24f, 0f, 0f), 2, 2),
+                new Sample(new Vector3(1e-20f, 0f, 0f), 3, 3),
+                new Sample(new Vector3(1.000001e-20f, 0f, 0f), 4, 4),
+            };
+        }
+
+        // The first distance rounds down onto the radius in float. The second rounds up beyond it.
+        internal static Sample[] RoundedBoundarySamples()
+        {
+            return new[]
+            {
+                new Sample(new Vector3(0.6f, 0.8f, 0f), 0, 0),
+                new Sample(new Vector3(0.00072f, 0.29999915f, 0f), 1, 1),
+                new Sample(new Vector3(1f, 0f, 0f), 2, 2),
+                new Sample(new Vector3(0f, 0.3f, 0f), 3, 3),
+            };
+        }
+
         internal static List<int> WithinRadius2D(
             IReadOnlyList<Sample> samples,
             Vector2 center,

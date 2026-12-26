@@ -948,6 +948,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 new(typeof(Bounds), new Bounds(Vector3.one, Vector3.one * 2f)),
                 new(typeof(BoundsInt), new BoundsInt(Vector3Int.one, Vector3Int.one * 2)),
                 new(typeof(BoundingSphere), new BoundingSphere(Vector3.one, 2f)),
+                FuzzTarget.Geometry(new BoundingBox3D(Vector3.zero, Vector3.one)),
+                FuzzTarget.Geometry(new Circle(Vector2.one, 3f)),
+                FuzzTarget.Geometry(new Sphere(Vector3.one, 2f)),
+                FuzzTarget.Geometry(new Line2D(Vector2.zero, Vector2.one)),
+                FuzzTarget.Geometry(new Line3D(Vector3.zero, Vector3.one)),
+                FuzzTarget.Geometry(new Parabola(maxHeight: 3f, length: 8f)),
                 new(typeof(Plane), new Plane(Vector3.up, 3f)),
                 new(typeof(Ray), new Ray(Vector3.zero, Vector3.forward)),
                 new(typeof(Ray2D), new Ray2D(Vector2.zero, Vector2.right)),
@@ -1010,7 +1016,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [TestCaseSource(nameof(Targets))]
         public void MalformedPayloadsAreReportedAsJsonException(FuzzTarget target)
         {
-            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            JsonSerializerOptions options = target.CreateOptions();
             StringBuilder failures = new();
             int failureCount = 0;
             int accepted = 0;
@@ -1134,7 +1140,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [TestCaseSource(nameof(Targets))]
         public void AcceptedPayloadsSurviveTheirOwnReEncoding(FuzzTarget target)
         {
-            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            JsonSerializerOptions options = target.CreateOptions();
 
             foreach (string payload in Corpus(target))
             {
@@ -1241,7 +1247,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         [TestCaseSource(nameof(Targets))]
         public void AReadableConverterReadsBackTheValueItWrote(FuzzTarget target)
         {
-            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            JsonSerializerOptions options = target.CreateOptions();
             string written = target.Seeds[0];
 
             if (!target.ReadSupported)
@@ -1291,7 +1297,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 return;
             }
 
-            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            JsonSerializerOptions options = target.CreateOptions();
             int acceptedSeedCount = 0;
 
             foreach (string seed in target.Seeds.AsValueEnumerableRequired())
@@ -1691,11 +1697,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     if (_seeds == null)
                     {
                         string[] built = new string[_alternateSeeds.Length + 1];
-                        built[0] = JsonSerializer.Serialize(
-                            _seed,
-                            Type,
-                            Serializer.CreateNormalJsonOptions()
-                        );
+                        built[0] = JsonSerializer.Serialize(_seed, Type, CreateOptions());
                         Array.Copy(_alternateSeeds, 0, built, 1, _alternateSeeds.Length);
                         _seeds = built;
                     }
@@ -1703,6 +1705,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 }
             }
 
+            private bool _usePresetMetadata;
             private readonly object _seed;
             private readonly string[] _alternateSeeds;
             private string[] _seeds;
@@ -1731,9 +1734,27 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 return new FuzzTarget(type, seed) { ReadSupported = false };
             }
 
+            internal static FuzzTarget Geometry<T>(T seed)
+            {
+                return new FuzzTarget(typeof(T), seed) { _usePresetMetadata = true };
+            }
+
             public override string ToString()
             {
                 return Name;
+            }
+
+            internal JsonSerializerOptions CreateOptions()
+            {
+                JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+                if (_usePresetMetadata)
+                {
+                    /* Let Serializer select its geometry contracts. Then call System.Text.Json
+                       directly so the exception wrapper cannot hide a converter failure. */
+                    _ = Serializer.JsonStringify(_seed, options);
+                }
+
+                return options;
             }
         }
 

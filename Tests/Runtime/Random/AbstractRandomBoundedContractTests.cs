@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
     using System.Collections.Generic;
     using System.Numerics;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
 
@@ -706,15 +707,69 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             Assert.IsFalse(random.TryNextDouble(1.0, maximum, out double value));
             Assert.AreEqual(default(double), value);
             Assert.AreEqual(2, random.UintCalls);
+            // The original arithmetic rounds onto the excluded endpoint for this draw.
+            Assert.AreEqual(maximum, 1.0 + random.NextDouble() * (maximum - 1.0));
+            Assert.AreEqual(1.0, random.NextDouble(1.0, maximum));
             Assert.AreEqual(
-                maximum,
-                random.NextDouble(1.0, maximum),
-                "Legacy rounding and its stream remain unchanged."
+                6,
+                random.UintCalls,
+                "Correcting rounding must not consume another draw."
             );
 
             random.SetConstant(0u);
             Assert.IsTrue(random.TryNextDouble(1.0, maximum, out double minimum));
             Assert.AreEqual(1.0, minimum);
+        }
+
+        [TestCase(16777216f, 16777218f)]
+        [TestCase(-1f, -0.99999994f)]
+        public void AdjacentFloatBoundsHaveOnlyOneAnswer(float low, float high)
+        {
+            ScriptedRandom random = new();
+            random.SetConstant(uint.MaxValue);
+            Assert.AreEqual(low, random.NextFloat(low, high));
+            Assert.AreEqual(low, random.NextFloatInRange(low, high));
+            Assert.AreEqual(2, random.UintCalls);
+        }
+
+        [TestCase(1d, 1.0000000000000002d)]
+        [TestCase(-1d, -0.9999999999999999d)]
+        public void AdjacentDoubleBoundsHaveOnlyOneAnswer(double low, double high)
+        {
+            ScriptedRandom random = new();
+            random.SetConstant(uint.MaxValue);
+            Assert.AreEqual(low, random.NextDouble(low, high));
+            Assert.AreEqual(low, random.NextDoubleInRange(low, high));
+            Assert.AreEqual(4, random.UintCalls);
+        }
+
+        [Test]
+        public void WideFloatRangeKeepsTheExclusiveEndpointAfterNarrowing()
+        {
+            ScriptedRandom random = new();
+            random.SetConstant(uint.MaxValue);
+            float expected = BitConverter.Int32BitsToSingle(
+                BitConverter.SingleToInt32Bits(float.MaxValue) - 1
+            );
+            Assert.AreEqual(expected, random.NextFloat(float.MinValue, float.MaxValue));
+            Assert.AreEqual(2, random.UintCalls);
+        }
+
+        [Test]
+        public void FiniteBoundsKeepInRangeDrawsAndContinuation()
+        {
+            PcgRandom random = new(2L);
+            PcgRandom control = new(2L);
+            Assert.AreEqual(16777216f, random.NextFloat(16777216f, 16777218f));
+            control.NextFloat();
+            for (int i = 0; i < 128; ++i)
+            {
+                Assert.AreEqual(control.NextDouble() * 10d, random.NextDouble(10d));
+                Assert.AreEqual(control.NextFloat() * 8f, random.NextFloat(8f));
+                Assert.AreEqual(-2f + control.NextFloat() * 4f, random.NextFloat(-2f, 2f));
+                Assert.AreEqual(-8d + control.NextDouble() * 16d, random.NextDouble(-8d, 8d));
+            }
+            Assert.AreEqual(control.NextUint(), random.NextUint());
         }
 
         [TestCase(1, 3221225472u)]

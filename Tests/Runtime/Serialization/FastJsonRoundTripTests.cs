@@ -6,6 +6,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using System;
     using System.Collections.Generic;
     using System.Text;
+    using System.Text.Json;
+    using System.Text.Json.Nodes;
     using System.Text.Json.Serialization;
     using NUnit.Framework;
     using UnityEngine;
@@ -13,13 +15,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using WallstopStudios.UnityHelpers.Core.Math;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
+    using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
     using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
 
     /// <summary>
-    /// Fast JSON leaves out fields and read-only properties, so package types whose data lives in
-    /// them have to ask for it.
+    /// Fast JSON keeps read-only collections. A read-only scalar or field needs an explicit annotation.
     /// </summary>
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -73,6 +75,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             yield return Value(new Circle(new Vector2(1f, -2f), 3f));
             yield return Value(new Sphere(low, 2f));
             yield return Value(new BoundingBox3D(low, high));
+            yield return Value(BoundingBox3D.Empty).SetName("FastJson.Keeps.EmptyBoundingBox3D");
+            yield return Value(new BoundingBox3D(Vector3.zero, Vector3.zero))
+                .SetName("FastJson.Keeps.FlatBoundingBox3DAtZero");
+        }
+
+        private static IEnumerable<TestCaseData> AttributeValues()
+        {
             yield return Value(
                 new AttributeModification("Health", ModificationAction.Multiplication, 1.5f)
             );
@@ -116,6 +125,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             }
         }
 
+        private static void CheckRegisteredNullConverter<T>()
+        {
+            // Only the test's private element type uses this closure. Reuse it across repeated runs.
+            Type type = typeof(Deque<T>);
+            if (!WJsonConverterRegistry.TryGet(type, out JsonConverter converter))
+            {
+                converter = new NullDequeConverter<T>();
+                Assert.IsTrue(WJsonConverterRegistry.TryRegister(type, converter));
+            }
+            Assert.IsInstanceOf<NullDequeConverter<T>>(converter);
+            AssertWrites<Deque<T>>(null, Serializer.CreateNormalJsonOptions(), "\"empty\"");
+            byte[] bytes = Serializer.JsonSerializeFast<Deque<T>>(null);
+            Assert.AreEqual("\"empty\"", Encoding.UTF8.GetString(bytes));
+        }
+
+        private static void AssertWrites<T>(T value, JsonSerializerOptions options, string expected)
+        {
+            Assert.AreEqual(expected, Serializer.JsonStringify(value, options));
+            CollectionAssert.AreEqual(
+                Encoding.UTF8.GetBytes(expected),
+                Serializer.JsonSerialize(value, options)
+            );
+        }
+
         [TestCaseSource(nameof(Generators))]
         [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void GeneratorsResumeTheirSequence(Action verify)
@@ -132,8 +165,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [TestCaseSource(nameof(Values))]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void ValuesKeepTheirData(Action verify)
+        {
+            verify();
+        }
+
+        [TestCaseSource(nameof(AttributeValues))]
+        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
+        public void AttributeModificationsKeepTheirData(Action verify)
         {
             verify();
         }
@@ -151,7 +190,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void FastJsonWritesOnlyWhatALoadNeeds()
         {
             string json = Encoding.UTF8.GetString(
@@ -169,8 +207,22 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 new PcgRandom(default(RandomState)).InternalState,
                 Serializer.JsonDeserializeFast<PcgRandom>(empty).InternalState
             );
-            Assert.AreEqual(default(Line2D), Serializer.JsonDeserializeFast<Line2D>(empty));
             Assert.AreEqual(0f, Serializer.JsonDeserializeFast<Attribute>(empty).BaseValue);
+        }
+
+        [Test]
+        public void EmptyGeometrySavesFromOlderVersionsLoadOnlyWhenTheDefaultIsValid()
+        {
+            byte[] empty = Encoding.UTF8.GetBytes("{}");
+            Assert.AreEqual(default(Line2D), Serializer.JsonDeserializeFast<Line2D>(empty));
+            Assert.AreEqual(default(Line3D), Serializer.JsonDeserializeFast<Line3D>(empty));
+            Assert.AreEqual(default(Circle), Serializer.JsonDeserializeFast<Circle>(empty));
+            Assert.AreEqual(default(Sphere), Serializer.JsonDeserializeFast<Sphere>(empty));
+            Assert.AreEqual(
+                BoundingBox3D.Empty,
+                Serializer.JsonDeserializeFast<BoundingBox3D>(empty)
+            );
+            Assert.IsFalse(Serializer.TryJsonDeserializeFast(empty, out Parabola _));
         }
 
         [Test]
@@ -180,6 +232,421 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 Serializer.JsonSerializeFast(new Checkpoint(level: 3, seed: 7))
             );
             Assert.AreEqual("{\"Level\":3,\"seed\":7}", json);
+        }
+
+        [Test]
+        public void FastWritersKeepReadOnlyCollectionsAndConditionalValues()
+        {
+            ProgressSave value = new(new List<string> { "56" });
+            const string Expected =
+                "{\"Progress\":[\"56\"],\"Codes\":[\"a\"],\"Map\":{\"key\":\"b\"},\"Stage\":56}";
+            AssertWrites(value, Serializer.CreateFastJsonOptions(), Expected);
+            CollectionAssert.AreEqual(
+                Encoding.UTF8.GetBytes(Expected),
+                Serializer.JsonSerializeFast(value)
+            );
+            JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
+            options.Converters.Insert(0, new RejectArrayConverter());
+            AssertWrites(value, options, Expected);
+        }
+
+        [Test]
+        public void WritersKeepPrivateGettersAndIgnoredMembersOutOfSaves()
+        {
+            AccessSave value = new(56);
+            const string Expected = "{\"Allowed\":56,\"Rank\":57,\"Included\":58}";
+            AssertWrites(value, Serializer.CreateNormalJsonOptions(), Expected);
+            AssertWrites(value, Serializer.CreateFastJsonOptions(), Expected);
+#if !UNITY_6000_5_OR_NEWER
+            JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
+            options.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWriting;
+            AssertWrites(value, options, Expected);
+#endif
+            CollectionAssert.AreEqual(
+                Encoding.UTF8.GetBytes(Expected),
+                Serializer.JsonSerializeFast(value)
+            );
+        }
+
+        [Test]
+        public void WritersKeepExplicitNamesAndApplyPoliciesOnlyToUnnamedMembers()
+        {
+            NamedSave value = new(56);
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.PropertyNamingPolicy = new PrefixNames();
+            AssertWrites(
+                value,
+                options,
+                "{\"GOLD_COUNT\":56,\"\":57,\"custom_Score\":58,\"BONUS\":59}"
+            );
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void NullSavesUseTheConverterExactlyOncePerWrite(bool fast)
+        {
+            JsonSerializerOptions options = fast
+                ? Serializer.CreateFastJsonOptions()
+                : Serializer.CreateNormalJsonOptions();
+            NullSaveConverter converter = new();
+            options.Converters.Insert(0, converter);
+            const string Missing = "\"missing\"";
+            Assert.AreEqual(Missing, Serializer.JsonStringify<NamedSave>(null, options));
+            Assert.AreEqual(1, converter.Writes);
+            byte[] bytes = Serializer.JsonSerialize<NamedSave>(null, options);
+            Assert.AreEqual(Missing, Encoding.UTF8.GetString(bytes));
+            Assert.AreEqual(2, converter.Writes);
+            byte[] buffer = { 17, 23 };
+            int written = Serializer.JsonSerialize<NamedSave>(null, options, ref buffer);
+            Assert.AreEqual(Missing, Encoding.UTF8.GetString(buffer, 0, written));
+            Assert.AreEqual(3, converter.Writes);
+
+            converter.Reject = true;
+            byte[] previous = (byte[])buffer.Clone();
+            SerializationCorruptDataException error =
+                Assert.Throws<SerializationCorruptDataException>(() =>
+                    Serializer.JsonSerialize<NamedSave>(null, options, ref buffer)
+                );
+            Assert.IsInstanceOf<JsonException>(error.InnerException);
+            Assert.AreEqual(4, converter.Writes);
+            Assert.AreEqual(1, converter.Claims);
+            CollectionAssert.AreEqual(previous, buffer);
+            Assert.AreEqual(
+                "null",
+                Encoding.UTF8.GetString(Serializer.JsonSerialize<NamedSave>(null))
+            );
+            Assert.AreEqual(
+                "null",
+                Encoding.UTF8.GetString(Serializer.JsonSerializeFast<NamedSave>(null))
+            );
+        }
+
+        [Test]
+        public void ByteWriterLetsTheSerializerSelectTheNullConverterOnFirstUse()
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            NullSaveConverter converter = new();
+            options.Converters.Add(converter);
+            byte[] bytes = Serializer.JsonSerialize<NamedSave>(null, options);
+            Assert.AreEqual("\"missing\"", Encoding.UTF8.GetString(bytes));
+            Assert.AreEqual(1, converter.Claims);
+            Assert.AreEqual(1, converter.Writes);
+            Assert.AreEqual("\"missing\"", Serializer.JsonStringify<NamedSave>(null, options));
+            Assert.AreEqual(1, converter.Claims);
+            Assert.AreEqual(2, converter.Writes);
+        }
+
+        [Test]
+        public void RegisteredCollectionConverterCanRepresentNullSaves()
+        {
+            CheckRegisteredNullConverter<NamedSave>();
+        }
+
+        [Test]
+        public void WritersRespectReadOnlyFieldRules()
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.IgnoreReadOnlyFields = true;
+            AssertWrites(new FieldSave(56), options, "{\"Labels\":[\"a\"],\"Score\":56}");
+            AssertWrites(new FieldSave(0), options, "{\"Labels\":[\"a\"]}");
+        }
+
+        [Test]
+        public void WritersPropagateNamingPolicyFailuresAndKeepTheCallerBuffer()
+        {
+            NamedSave value = new(56);
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.PropertyNamingPolicy = new RefuseNames();
+            byte[] buffer = { 1, 2, 3 };
+            SerializationCorruptDataException text =
+                Assert.Throws<SerializationCorruptDataException>(() =>
+                    Serializer.JsonStringify(value, options)
+                );
+            SerializationCorruptDataException bytes =
+                Assert.Throws<SerializationCorruptDataException>(() =>
+                    Serializer.JsonSerialize(value, options, ref buffer)
+                );
+            Assert.IsInstanceOf<JsonException>(text.InnerException);
+            Assert.IsInstanceOf<JsonException>(bytes.InnerException);
+            AssertInvalidName(new Checkpoint(3, 7), nameof(Checkpoint.NextLevel));
+            AssertInvalidName(new AccessSave(56), nameof(AccessSave.Hidden));
+            AssertInvalidName(new AccessSave(56), nameof(AccessSave.Skipped));
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, buffer);
+
+            void AssertInvalidName<T>(T save, string name)
+            {
+                JsonSerializerOptions fast = Serializer.CreateFastJsonOptions();
+                fast.PropertyNamingPolicy = new RejectName(name);
+                Assert.Throws<InvalidOperationException>(() =>
+                    Serializer.JsonStringify(save, fast)
+                );
+                Assert.Throws<InvalidOperationException>(() =>
+                    Serializer.JsonSerialize(save, fast, ref buffer)
+                );
+            }
+        }
+
+        [Test]
+        public void WritersRespectHiddenMembersAndPrivateBaseOptIns()
+        {
+            InheritedSave value = new(56);
+            const string Expected = "{\"Gold\":56,\"PrivateScore\":57}";
+            AssertWrites(value, Serializer.CreateNormalJsonOptions(), Expected);
+            AssertWrites(value, Serializer.CreateFastJsonOptions(), Expected);
+            CollectionAssert.AreEqual(
+                Encoding.UTF8.GetBytes(Expected),
+                Serializer.JsonSerializeFast(value)
+            );
+        }
+
+        private class SaveBase
+        {
+            public int Gold { get; set; }
+            public int Secret { get; set; } = 10;
+            public virtual int Excluded => 11;
+
+            [JsonInclude]
+            private int PrivateScore { get; set; } = 57;
+        }
+
+        private sealed class InheritedSave : SaveBase
+        {
+            public new int Secret
+            {
+                private get => throw new InvalidOperationException();
+                set { }
+            }
+
+            [JsonIgnore]
+            public override int Excluded => throw new InvalidOperationException();
+
+            private new int Gold { get; set; } = 12;
+
+            public InheritedSave(int gold)
+            {
+                base.Gold = gold;
+            }
+        }
+
+        private sealed class ProgressSave
+        {
+            public List<string> Progress { get; }
+            public IReadOnlyList<string> Codes { get; } = new[] { "a" };
+            public Dictionary<string, string> Map { get; } = new() { { "key", "b" } };
+
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+            public int Stage => 56;
+
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+            public string Hint => null;
+
+            public int Calculated
+            {
+                get => throw new InvalidOperationException();
+                private set { }
+            }
+
+            [JsonInclude]
+            public string ReadOnly => throw new InvalidOperationException();
+
+            public byte[] Binary => throw new InvalidOperationException();
+            public JsonArray Array => throw new InvalidOperationException();
+            public JsonObject Object => throw new InvalidOperationException();
+
+            public ProgressSave(List<string> progress)
+            {
+                Progress = progress;
+            }
+        }
+
+        private sealed class AccessSave
+        {
+            [JsonIgnore]
+            public int Skipped => throw new InvalidOperationException();
+
+            [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+            public int Hidden
+            {
+                private get => throw new InvalidOperationException();
+                set { }
+            }
+
+            public List<string> HiddenList
+            {
+                private get => throw new InvalidOperationException();
+                set { }
+            }
+
+            [JsonInclude]
+            public int Allowed { private get; set; }
+
+            [JsonInclude]
+            public int Rank { get; private set; }
+
+#if !UNITY_6000_5_OR_NEWER
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]
+            public int Omitted { get; set; }
+#endif
+
+            [JsonInclude]
+            private int Included { get; set; }
+
+            public AccessSave(int allowed)
+            {
+                Allowed = allowed;
+                Rank = allowed + 1;
+                Included = allowed + 2;
+            }
+        }
+
+        private sealed class NamedSave
+        {
+            [JsonPropertyName("GOLD_COUNT")]
+            public int Gold { get; set; }
+
+            [JsonPropertyName("")]
+            public int Health { get; set; }
+
+            public int Score { get; set; }
+
+            [JsonPropertyName("BONUS")]
+            public readonly int Bonus;
+
+            public NamedSave(int gold)
+            {
+                Gold = gold;
+                Health = gold + 1;
+                Score = gold + 2;
+                Bonus = gold + 3;
+            }
+        }
+
+        private sealed class FieldSave
+        {
+            public readonly string[] Labels = { "a" };
+
+            [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+            public readonly int Score;
+
+            public readonly int Ordinary;
+
+            public FieldSave(int score)
+            {
+                Score = score;
+                Ordinary = score + 1;
+            }
+        }
+
+        private sealed class PrefixNames : JsonNamingPolicy
+        {
+            public override string ConvertName(string name)
+            {
+                return "custom_" + name;
+            }
+        }
+
+        private sealed class NullDequeConverter<T> : JsonConverter<Deque<T>>
+        {
+            public override bool HandleNull => true;
+
+            public override Deque<T> Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                throw new NotSupportedException();
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                Deque<T> value,
+                JsonSerializerOptions options
+            )
+            {
+                writer.WriteStringValue(value == null ? "empty" : "present");
+            }
+        }
+
+        private sealed class NullSaveConverter : JsonConverter<NamedSave>
+        {
+            public override bool HandleNull => true;
+            public int Claims { get; private set; }
+            public int Writes { get; private set; }
+            public bool Reject { get; set; }
+
+            public override bool CanConvert(Type typeToConvert)
+            {
+                if (typeToConvert != typeof(NamedSave))
+                {
+                    return false;
+                }
+
+                ++Claims;
+                return Claims == 1;
+            }
+
+            public override NamedSave Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                throw new NotSupportedException();
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                NamedSave value,
+                JsonSerializerOptions options
+            )
+            {
+                ++Writes;
+                if (Reject)
+                {
+                    throw new JsonException("A save is required.");
+                }
+                writer.WriteStringValue(value == null ? "missing" : "present");
+            }
+        }
+
+        private sealed class RejectArrayConverter : JsonConverterFactory
+        {
+            public override bool CanConvert(Type typeToConvert)
+            {
+                return typeToConvert == typeof(string[]);
+            }
+
+            public override JsonConverter CreateConverter(
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                throw new InvalidOperationException();
+            }
+        }
+
+        private sealed class RejectName : JsonNamingPolicy
+        {
+            private readonly string _rejected;
+
+            public RejectName(string rejected)
+            {
+                _rejected = rejected;
+            }
+
+            public override string ConvertName(string name)
+            {
+                return string.Equals(name, _rejected, StringComparison.Ordinal) ? null : name;
+            }
+        }
+
+        private sealed class RefuseNames : JsonNamingPolicy
+        {
+            public override string ConvertName(string name)
+            {
+                throw new JsonException();
+            }
         }
 
         /* An IL2CPP player writes such a class with the package's own writer. */

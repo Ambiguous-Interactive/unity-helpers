@@ -37,6 +37,84 @@ one contiguous window when the action exposes no state size to assert.
 Run a retained-allocation positive control before interpreting a zero count. The count is events,
 not allocated bytes; neither helper makes an unsupported player measurable.
 
+### Measure one action
+
+Use `AllocationMeasurement` from `WallstopStudios.UnityHelpers.TestSupport` to budget a single
+call, including its first-run cost. For a method group, `AllocationMeasurement.Of(PressTheButton)`
+invokes the method once and returns the completed measurement. To measure code in place, open
+a window and stop it before building a diagnostic or running any assertions.
+
+```csharp
+using (AllocationMeasurement measured = AllocationMeasurement.Start())
+{
+    PressTheButton();
+    measured.Stop();
+    Assert.LessOrEqual(measured.Bytes, 512L, measured.Describe());
+}
+```
+
+Each window starts with a fresh 4,096-byte array. The helper checks for at least 4,096 allocated
+bytes and a current-thread `GC.Alloc` event, then clears the event samples and takes a new
+byte reading. The array, recorder setup and delegate creation stay outside the action.
+Allocations inside the window include object headers, alignment and any runtime work.
+
+`Events` counts allocations on the measuring thread. `Bytes` uses the same thread when its
+managed byte counter sees the control. IL2CPP players and runtimes with an inert thread
+counter use Unity's `GC Allocated In Frame` counter when available. That counter includes
+**all threads**. Check `UsesFrameCounter` or `Describe()` to see the scope. The helper rejects
+a frame reading when the all-thread and current-thread allocation event counts differ.
+
+By default a missed control fails the test before the action starts. Use
+`BlindCounterPolicy.Inconclusive` or `BlindCounterPolicy.Ignore` to request those NUnit
+outcomes explicitly. With `BlindCounterPolicy.Report`, the action still runs once.
+Check `CanSee` and use `Describe()` to report the reason before reading the result.
+Reading `Bytes` or `Events` on an open or invalid measurement fails the test.
+
+Keep each window on Unity's main thread within a single frame. Windows cannot overlap.
+`Stop()` fails on a frame change, inconsistent counters or an overflow of the 16,384 event
+slots. For a multi-frame operation, measure each frame separately. A `using` block releases
+the recorder even when the action throws. Repeated stops and disposals are harmless.
+
+### Require a graphics device
+
+Rendering or reading pixels on a machine without a graphics device can stop Unity before
+it writes the test results. Import `WallstopStudios.UnityHelpers.TestSupport` and apply
+`[RequiresGraphicsDevice]` to each test that needs graphics. For example, if
+`ReadPreviewPixel()` renders the preview and samples its center, guard the entire test.
+
+```csharp
+[Test]
+[RequiresGraphicsDevice]
+public void PreviewShowsTheSelectedColor()
+{
+    Assert.AreEqual(Color.blue, ReadPreviewPixel());
+}
+```
+
+When `SystemInfo.graphicsDeviceType` is `GraphicsDeviceType.Null`, NUnit ignores the test
+before `SetUp` and `UnitySetUp`. Apply the attribute to the **class** to guard every case
+and its shared `OneTimeSetUp`. Keep graphics calls out of test discovery, including test case
+sources. With a device, tests run normally, including in `-batchmode`.
+
+If only one branch needs graphics, call `GraphicsDevice.IgnoreWhenMissing()` immediately
+before its first graphics operation. This can ignore the whole test after setup has run.
+It adds no category. Standalone players using `-nographics` can omit material texture state.
+Keep geometry, UV, animation and lifecycle assertions in separate tests so they still run
+there. Check texture state in a graphics-enabled batch player as well.
+
+On a machine that must run the graphics tests, omit `-nographics` and pass the standalone,
+case-sensitive switch `-requireGraphicsDevice` to the process running the tests. Both guards
+then **fail** a test that needs a missing device. NUnit may label a discovery failure
+`Invalid`. The attribute preserves an existing `NotRunnable` discovery state and its reason.
+When Unity blocks a whole fixture, it reports the fixture's outcome for every selected case.
+Run with a device to see individual failures.
+
+Use `-testCategory GraphicsDevice` to select attributed tests. Check the results file for
+the expected cases and their passing results. Unity Test Framework 1.1.33 can overlook a
+method category when its fixture already has another category. For reliable selection,
+keep categories on the methods of a mixed fixture or group the graphics tests in their
+own attributed fixture.
+
 ## Run script checks through Python
 
 Use `npm run lint:repo -- --only <id>` or `npm run validate:tests:fast -- --only <id>`
@@ -72,11 +150,6 @@ Comments and literal text do not declare types or suppress findings. The check r
 listed direct Unity base classes; it does not resolve arbitrary user-defined inheritance chains.
 The compatibility test launcher accepts `-TestFilter` for a pytest name expression; it preserves
 the pytest exit status, including an empty selection.
-
-Standalone players using `-nographics` can omit material texture state. Keep geometry, UV,
-animation, and lifecycle assertions active in those players. Texture-state inspections require
-the Editor or a graphics backend other than `GraphicsDeviceType.Null`; qualify those assertions
-with a graphics-enabled batch player as well.
 
 ## Isolated migration compiler tests
 

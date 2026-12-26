@@ -42,8 +42,31 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             SetBuffers<UnboundedProbe>.SortedSetCache.Clear();
             SetBuffers<StableProbe>.HashSetCache.Clear();
             SetBuffers<StableProbe>.SortedSetCache.Clear();
+            SetBuffers<DictionaryProbe>.HashSetCache.Clear();
+            SetBuffers<DictionaryProbe>.SortedSetCache.Clear();
             DictionaryBuffer<DictionaryProbe, int>.DictionaryCache.Clear();
             DictionaryBuffer<DictionaryProbe, int>.SortedDictionaryCache.Clear();
+        }
+
+        private static void CheckIndependentPools<T>(
+            System.Func<ModeComparer, WallstopGenericPool<T>> get,
+            System.Func<ModeComparer, bool> has,
+            System.Func<ModeComparer, bool> destroy
+        )
+        {
+            ModeComparer first = new();
+            ModeComparer second = new();
+            WallstopGenericPool<T> original = get(first);
+            Assert.IsFalse(has(second));
+            Assert.IsFalse(destroy(second));
+            WallstopGenericPool<T> other = get(second);
+            Assert.AreNotSame(original, other);
+            Assert.AreSame(original, get(first));
+            Assert.IsTrue(destroy(second));
+            Assert.IsFalse(has(second));
+            Assert.IsTrue(has(first));
+            Assert.AreSame(original, get(first));
+            Assert.IsTrue(destroy(first));
         }
 
         [SetUp]
@@ -198,6 +221,97 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.AreEqual(1, SetBuffers<StableProbe>.HashSetPoolCount);
         }
 
+        [TestCase(0)]
+        [TestCase(2)]
+        public void EqualComparerInstancesOwnIndependentPools(int bound)
+        {
+            Buffers.ComparerPoolMaxDistinctEntries = bound;
+            CheckIndependentPools<HashSet<DictionaryProbe>>(
+                SetBuffers<DictionaryProbe>.GetHashSetPool,
+                SetBuffers<DictionaryProbe>.HasHashSetPool,
+                SetBuffers<DictionaryProbe>.DestroyHashSetPool
+            );
+            CheckIndependentPools<SortedSet<DictionaryProbe>>(
+                SetBuffers<DictionaryProbe>.GetSortedSetPool,
+                SetBuffers<DictionaryProbe>.HasSortedSetPool,
+                SetBuffers<DictionaryProbe>.DestroySortedSetPool
+            );
+            CheckIndependentPools<Dictionary<DictionaryProbe, int>>(
+                DictionaryBuffer<DictionaryProbe, int>.GetDictionaryPool,
+                DictionaryBuffer<DictionaryProbe, int>.HasDictionaryPool,
+                DictionaryBuffer<DictionaryProbe, int>.DestroyDictionaryPool
+            );
+            CheckIndependentPools<SortedDictionary<DictionaryProbe, int>>(
+                DictionaryBuffer<DictionaryProbe, int>.GetSortedDictionaryPool,
+                DictionaryBuffer<DictionaryProbe, int>.HasSortedDictionaryPool,
+                DictionaryBuffer<DictionaryProbe, int>.DestroySortedDictionaryPool
+            );
+        }
+
+        [TestCase(0)]
+        [TestCase(2)]
+        public void ChangingFirstComparerBeforeRentKeepsBothKeysInSecondPool(int bound)
+        {
+            Buffers.ComparerPoolMaxDistinctEntries = bound;
+            ModeComparer first = new();
+            ModeComparer second = new();
+            WallstopGenericPool<Dictionary<DictionaryProbe, int>> firstPool = DictionaryBuffer<
+                DictionaryProbe,
+                int
+            >.GetDictionaryPool(first);
+            WallstopGenericPool<Dictionary<DictionaryProbe, int>> secondPool = DictionaryBuffer<
+                DictionaryProbe,
+                int
+            >.GetDictionaryPool(second);
+            first.GroupAll = true;
+
+            using PooledResource<Dictionary<DictionaryProbe, int>> lease = secondPool.Get(
+                out Dictionary<DictionaryProbe, int> map
+            );
+            DictionaryProbe left = new() { Id = 1 };
+            DictionaryProbe right = new() { Id = 2 };
+            map[left] = 1;
+            map[right] = 2;
+            Assert.AreEqual(2, map.Count);
+            Assert.AreSame(second, map.Comparer);
+            Assert.AreSame(
+                firstPool,
+                DictionaryBuffer<DictionaryProbe, int>.GetDictionaryPool(first)
+            );
+        }
+
+        private sealed class ModeComparer
+            : IComparer<DictionaryProbe>,
+                IEqualityComparer<DictionaryProbe>
+        {
+            public bool GroupAll { get; set; }
+
+            public override bool Equals(object obj)
+            {
+                return obj is ModeComparer other && GroupAll == other.GroupAll;
+            }
+
+            public override int GetHashCode()
+            {
+                return GroupAll.GetHashCode();
+            }
+
+            public int Compare(DictionaryProbe left, DictionaryProbe right)
+            {
+                return GroupAll ? 0 : left.Id.CompareTo(right.Id);
+            }
+
+            public bool Equals(DictionaryProbe left, DictionaryProbe right)
+            {
+                return Compare(left, right) == 0;
+            }
+
+            public int GetHashCode(DictionaryProbe key)
+            {
+                return GroupAll ? 0 : key.Id;
+            }
+        }
+
         private sealed class ProbeEqualityComparer
             : IEqualityComparer<HashSetProbe>,
                 IEqualityComparer<LruProbe>,
@@ -283,7 +397,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
 
         private sealed class SortedSetProbe { }
 
-        private sealed class DictionaryProbe { }
+        private sealed class DictionaryProbe
+        {
+            public int Id { get; set; }
+        }
 
         private sealed class UnboundedProbe { }
 

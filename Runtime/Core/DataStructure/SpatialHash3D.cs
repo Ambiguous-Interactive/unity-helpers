@@ -88,9 +88,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         private static void AppendWithinRadius(
             List<Entry> entries,
             Vector3 position,
-            float radiusSquared,
-            bool exactComparison,
-            double exactRadiusSquared,
+            double radiusSquared,
             bool exactDistance,
             HashSet<T> seen,
             List<T> results
@@ -98,24 +96,12 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         {
             foreach (Entry entry in entries)
             {
-                if (exactComparison)
+                if (
+                    exactDistance
+                    && radiusSquared < SpatialQueryMath.DistanceSquared(entry.position, position)
+                )
                 {
-                    double exactDistanceSquared = SpatialQueryMath.DistanceSquared(
-                        entry.position,
-                        position
-                    );
-                    if (exactRadiusSquared < exactDistanceSquared)
-                    {
-                        continue;
-                    }
-                }
-                else if (exactDistance)
-                {
-                    float distanceSquared = (entry.position - position).sqrMagnitude;
-                    if (radiusSquared < distanceSquared)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 if (seen != null && !seen.Add(entry.item))
@@ -367,9 +353,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         {
             long cellRadius = SpatialQueryMath.CellRadiusFor(radius, _cellSize);
             FastVector3Int centerCell = GetCell(position);
-            float radiusSquared = radius * radius;
-            bool exactComparison = exactDistance && SpatialQueryMath.SquareSaturates(radius);
-            double exactRadiusSquared = (double)radius * radius;
+            double radiusSquared = (double)radius * radius;
             long span = SpatialQueryMath.SpanForRadius(cellRadius);
 
             if (SpatialQueryMath.DenseScanIsCheaper(span, span, span, _grid.Count))
@@ -398,8 +382,6 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                                 bucket.Entries,
                                 position,
                                 radiusSquared,
-                                exactComparison,
-                                exactRadiusSquared,
                                 exactDistance,
                                 seen,
                                 results
@@ -433,8 +415,6 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                     kvp.Value.Entries,
                     position,
                     radiusSquared,
-                    exactComparison,
-                    exactRadiusSquared,
                     exactDistance,
                     seen,
                     results

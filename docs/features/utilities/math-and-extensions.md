@@ -10,6 +10,7 @@ This guide summarizes the math primitives and extension helpers in this package 
 Contents
 
 - [Numeric helpers](#numeric-helpers): Positive modulo, wrapped arithmetic, approximate equality, clamping
+  - [Second-order springs](#second-order-springs) for motion that follows a target
 - [Geometry](#geometry): Lines, ranges, parabolas, point-in-polygon, polyline simplification
 - [Unity extensions](#unity-extensions): Rect/Bounds conversions, RectTransform bounds, camera bounds, bounds aggregation
 - [Color utilities](#color-utilities): Averaging (LAB/HSV/Weighted/Dominant), hex conversion
@@ -82,6 +83,73 @@ bool close = 0.1f.Approximately(0.10001f, 0.0001f); // true
 
 - Generic `Clamp`
   - `Clamp<T>(min, max)` works for any `IComparable<T>`.
+
+### Second-order springs
+
+A spring follows a moving target and can overshoot it. Use `SecondOrderFloat` for a single
+value, `SecondOrderVector2` or `SecondOrderVector3` for a position and `SecondOrderAngle`
+for a heading in degrees. Store the spring in a mutable field so its position, velocity
+and previous target persist between frames. A new spring starts at zero. Call `Reset`
+once to start elsewhere.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Math;
+
+SecondOrderSettings tuning = new(3f, 0.3f, 0.5f);
+SecondOrderVector2 follower = default;
+follower.Reset(Vector2.zero);
+
+// First frame of a target moving right at 3 units per second.
+Vector2 next = follower.Step(tuning, 0.1f, new Vector2(0.3f, 0f));
+// next.x is about 0.139336
+```
+
+You can share one serializable `SecondOrderSettings` instance across many springs. Each
+property limits its value when read, leaving the serialized value intact. NaN uses the
+default. Infinities use the nearest limit.
+
+| Setting     | Range        | Default | Effect                                                                    |
+| ----------- | ------------ | ------- | ------------------------------------------------------------------------- |
+| `Frequency` | 0.01–1000 Hz | 3 Hz    | Higher frequencies follow the target faster.                              |
+| `Damping`   | 0–100        | 1       | Zero sustains oscillation, 1 is critical and higher values settle slowly. |
+| `Response`  | -10 to 10    | 0       | With damping, negative values pull back and positive values react sooner. |
+
+`Step` takes seconds and returns the new position. The three-argument overload assumes
+the target moved in a straight line from its previous sample over that time. With constant
+velocity and unchanged tuning, subdividing the same path gives the same result up to
+rounding. **A sampled jump spans the first frame**, so its result depends on frame length.
+For example, start at zero and use the tuning above for a tenth of a second. Compare one
+step with ten or a hundred equal steps covering that same interval. The table shows the
+spring's final position.
+
+| Target                                | One step | Ten steps | A hundred steps |
+| ------------------------------------- | -------: | --------: | --------------: |
+| Moves uniformly from 0 to 0.3         | 0.139336 |  0.139336 |        0.139336 |
+| First sample is 1 and stays there     | 0.464453 |  0.988548 |        1.035946 |
+| Held at 1 with explicit zero velocity | 0.953979 |  0.953979 |        0.953979 |
+
+If you know the target velocity in units per second, pass it as a fourth argument.
+It defines a straight segment ending at the target. Both overloads save that endpoint
+for the next sample and allocate no managed memory after warmup.
+
+- `Reset(rest)` snaps to a new position, clears velocity and starts the next segment there.
+- `Kick(velocity)` adds an impulse without moving the target.
+- `Confine(lowest, highest)` clamps each component and removes only outward velocity at a limit.
+  Inverted limits leave the spring unchanged.
+- `SecondOrderAngle` wraps positions into `[0, 360)` and uses the shortest arc between samples.
+  A half turn goes in the positive direction. Supply degrees per second to follow complete turns.
+  Each step also uses the shortest offset to the target. If the spring falls more than half a turn
+  behind, a new sample can change which direction it follows. Use `Confine(350f, 370f)` to allow
+  ten degrees on either side of zero.
+
+Keep the tuning steady when comparing frame rates. Abruptly switching between very low and very
+high frequencies with little damping can amplify rounding errors over many turns.
+
+Missing settings, nonpositive time and nonfinite motion inputs leave the spring unchanged.
+A step that overflows resets the whole spring to its target. A kick that overflows has no effect.
 
 <a id="geometry"></a>
 
@@ -1292,7 +1360,10 @@ var merged = defaults.Merge(overrides);
 // Result: { ["health"] = 150, ["mana"] = 50 }
 ```
 
-**Deep equality:**
+`ContentEquals` checks that each dictionary can find every entry in the other using its own
+key comparer. For two `Dictionary<TKey, TValue>` instances, the same pairs of keys must match
+under both comparers. Two null values compare equal. If only one dictionary ignores case, a key
+spelled differently in the two dictionaries makes the result false in either direction.
 
 ```csharp
 // Compare dictionary contents (not just references)

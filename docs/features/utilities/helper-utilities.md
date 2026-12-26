@@ -166,9 +166,9 @@ while (isMenuOpen)
 
 | Setting                                             | Default   | Purpose                                                                                                                                                                                                                           |
 | --------------------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Buffers.WaitInstructionMaxDistinctEntries`         | `512`     | Upper bound on distinct cached durations. Set to `0` to disable the cap, or tighten it for editor/dev builds. When the limit is reached the cache stops growing (or evicts, if LRU is enabled).                                   |
+| `Buffers.WaitInstructionMaxDistinctEntries`         | `512`     | A positive limit keeps only the most recently used durations that fit. Lowering it evicts older entries immediately, even with LRU off. Zero or a negative value removes the limit.                                               |
 | `Buffers.WaitInstructionQuantizationStepSeconds`    | `0` (off) | Rounds requested durations to the nearest step before caching. Useful when you can tolerate millisecond snapping (e.g., `.005f` → `.01f`).                                                                                        |
-| `Buffers.WaitInstructionUseLruEviction`             | `false`   | When true, the cache becomes an LRU: it evicts the least recently used duration whenever it hits the max entry count instead of rejecting new ones. Diagnostics expose the eviction count.                                        |
+| `Buffers.WaitInstructionUseLruEviction`             | `false`   | When the cache is full, a new `GetWaitForSeconds` request evicts the least recently used duration if enabled. Otherwise it returns an uncached wait. Diagnostics count evictions on requests and on limit changes.                |
 | `Buffers.TryGetWaitForSecondsPooled(float seconds)` | n/a       | Returns the cached instruction or `null` if the request would exceed the cap. Use this when you want to detect “unsafe” usages and allocate manually instead. `TryGetWaitForSecondsRealtimePooled` always returns a new instance. |
 | `Buffers.WaitForSecondsCacheDiagnostics`            | snapshot  | Exposes `DistinctEntries`, `MaxDistinctEntries`, `LimitRefusals`, and whether quantization is active so you can surface metrics in your own tooling. The counts of `WaitForSecondsRealtimeCacheDiagnostics` are always zero.      |
 
@@ -983,6 +983,10 @@ work to Unity's synchronization context and runs one item at a time. The constru
 delegates can yield between frames. CPU-heavy synchronous work consumes main-thread frame time.
 
 #### Background workers
+
+Both worker modes start on the default task scheduler. If you construct a pool on a custom or
+exclusive scheduler, that scheduler can finish its own task without waiting for a worker queued
+behind it. A work item must return before its own pool can finish shutting down.
 
 The optional `noWorkWaitTime` controls how long an idle worker waits for a signal. Invalid delays
 use the default one-second interval, so a mistaken negative or oversized timeout cannot stop the

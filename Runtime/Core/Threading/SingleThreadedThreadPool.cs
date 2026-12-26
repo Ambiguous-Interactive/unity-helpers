@@ -134,7 +134,14 @@ namespace WallstopStudios.UnityHelpers.Core.Threading
 
             _workerTask = runInBackground
                 ? Task.Run(DoWorkAsync)
-                : Task.Factory.StartNew(DoWorkAsync, TaskCreationOptions.LongRunning).Unwrap();
+                : Task
+                    .Factory.StartNew(
+                        DoWorkAsync,
+                        CancellationToken.None,
+                        TaskCreationOptions.LongRunning,
+                        TaskScheduler.Default
+                    )
+                    .Unwrap();
 #endif
         }
 

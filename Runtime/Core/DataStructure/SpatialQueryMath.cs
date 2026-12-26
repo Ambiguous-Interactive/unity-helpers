@@ -120,21 +120,34 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         }
 
         /// <summary>
-        /// True when squaring a finite value saturates float. Above roughly 1.8446744e19 the
-        /// square is positive infinity, and so is the squared distance to anything further out, so
-        /// the <c>rangeSquared &lt; distanceSquared</c> filter every range query applies compares
-        /// two infinities and admits an element it should reject.
+        /// Maximum squared distance from a point to a box.
         /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool SquareSaturates(float value)
+        /// <remarks>Use the same precision for a whole subtree as for one point on the sphere.</remarks>
+        internal static double FarthestCornerDistanceSquared(
+            Vector3 minimum,
+            Vector3 maximum,
+            Vector3 point
+        )
         {
-            return float.IsFinite(value) && float.IsPositiveInfinity(value * value);
+            double x = Math.Max(
+                Math.Abs((double)minimum.x - point.x),
+                Math.Abs((double)maximum.x - point.x)
+            );
+            double y = Math.Max(
+                Math.Abs((double)minimum.y - point.y),
+                Math.Abs((double)maximum.y - point.y)
+            );
+            double z = Math.Max(
+                Math.Abs((double)minimum.z - point.z),
+                Math.Abs((double)maximum.z - point.z)
+            );
+            return (x * x) + (y * y) + (z * z);
         }
 
         /// <summary>
-        /// Squared distance between two points, in double. Double never saturates for float
-        /// inputs, so this separates the pair that <see cref="SquareSaturates"/> reports on.
+        /// Squared distance between two points.
         /// </summary>
+        /// <remarks>Double preserves the range of squared float inputs.</remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static double DistanceSquared(Vector2 left, Vector2 right)
         {

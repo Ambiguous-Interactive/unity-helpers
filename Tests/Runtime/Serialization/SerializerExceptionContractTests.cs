@@ -5,16 +5,24 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 {
     using System;
     using System.Collections.Generic;
+    using System.IO;
+    using System.Runtime.Serialization;
+    using System.Text;
+    using System.Text.Json;
+    using System.Text.Json.Serialization;
+    using System.Threading;
+    using System.Threading.Tasks;
     using NUnit.Framework;
     using ProtoBuf;
+    using WallstopStudios.UnityHelpers.Core.DataStructure;
+    using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using Serializer = WallstopStudios.UnityHelpers.Core.Serialization.Serializer;
 
     /// <summary>
-    /// Regression tests covering the exception contract on every public deserialize entry point.
-    /// Locks in the screenshot bug fix: <c>new MemoryStream(null)</c> can never surface again, and
-    /// every failure surfaces as a <see cref="SerializationFailureException"/> (or a documented subclass)
-    /// — never a leaked framework exception (<c>ProtoException</c>, <c>JsonException</c>, etc.).
+    /// Regression tests covering the typed failures on reads and writes.
+    /// In particular, null input must never reach <c>new MemoryStream(null)</c>.
+    /// Codec rejections keep their original causes, and unrelated callback errors pass through.
     /// </summary>
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -43,6 +51,74 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
 #pragma warning restore CS0618
             yield return new TestCaseData(value, SerializationType.Protobuf);
             yield return new TestCaseData(new Failing(), SerializationType.Json);
+        }
+
+        private static Link ExcessivelyDeepValue()
+        {
+            const int ExcessiveDepth = 70;
+            Link root = new();
+            Link current = root;
+            for (int depth = 0; depth < ExcessiveDepth; ++depth)
+            {
+                current.Child = new Link();
+                current = current.Child;
+            }
+
+            return root;
+        }
+
+        private static SerializationCorruptDataException AssertEncodeFailure<T, TCause>(
+            SerializationFormat format,
+            TestDelegate write
+        )
+            where TCause : Exception
+        {
+            SerializationCorruptDataException error =
+                Assert.Throws<SerializationCorruptDataException>(write);
+            Assert.AreEqual(format, error.Format);
+            Assert.AreEqual(SerializationOperation.Serialize, error.Operation);
+            Assert.AreEqual(SerializationStage.Encode, error.Stage);
+            Assert.AreEqual(typeof(T), error.DeclaredType);
+            Assert.IsInstanceOf<TCause>(error.InnerException);
+            return error;
+        }
+
+        private static void AssertGetterFailure<T>(
+            SerializationFormat format,
+            Exception cause,
+            TestDelegate write
+        )
+        {
+#if ENABLE_IL2CPP || (UNITY_WEBGL && !UNITY_EDITOR)
+            if (cause is SerializationFailureException)
+            {
+                Assert.AreSame(cause, Assert.Catch(write));
+                return;
+            }
+
+            SerializationCorruptDataException error = AssertEncodeFailure<T, Exception>(
+                format,
+                write
+            );
+            Assert.AreSame(cause, error.InnerException);
+#else
+            // System.Text.Json can surface the getter through its own reflection wrapper.
+            Assert.AreSame(cause, Assert.Catch(write).GetBaseException());
+#endif
+        }
+
+        private static void AssertMissingProtobufContract<T>(T value, bool forceRuntimeType)
+        {
+            byte[] buffer = { 1, 2, 3 };
+            byte[] original = buffer;
+            AssertEncodeFailure<T, InvalidOperationException>(SerializationFormat.Protobuf, () =>
+                Serializer.ProtoSerialize(value, forceRuntimeType)
+            );
+            AssertEncodeFailure<T, InvalidOperationException>(SerializationFormat.Protobuf, () =>
+                Serializer.ProtoSerialize(value, ref buffer, forceRuntimeType)
+            );
+            Assert.AreSame(original, buffer);
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, buffer);
         }
 
         private static void AssertOnlySerializationFailure(TestDelegate action)
@@ -278,6 +354,330 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        public void BinaryWritersPreserveTheFormatterFailure()
+        {
+            NotSerializable value = new();
+            byte[] buffer = { 1, 2, 3 };
+            AssertEncodeFailure<NotSerializable, SerializationException>(
+                SerializationFormat.Binary,
+                () => Serializer.BinarySerialize(value)
+            );
+            AssertEncodeFailure<NotSerializable, SerializationException>(
+                SerializationFormat.Binary,
+                () => Serializer.BinarySerialize(value, ref buffer)
+            );
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, buffer);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProtobufWritersReportAMissingContract(bool forceRuntimeType)
+        {
+            AssertMissingProtobufContract(new NotSerializable(), forceRuntimeType);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void ProtobufWritersReportAMissingCollectionItemContract(bool forceRuntimeType)
+        {
+            NotSerializable[] items = { new NotSerializable() };
+            AssertMissingProtobufContract(new Deque<NotSerializable>(items), forceRuntimeType);
+            AssertMissingProtobufContract(
+                new CyclicBuffer<NotSerializable>(4, items),
+                forceRuntimeType
+            );
+        }
+
+        [Test]
+        public void ProtobufCollectionPreparationPreservesAnExistingFailure()
+        {
+            RefusingComparer comparer = new();
+            SerializableHashSet<NotSerializable> set = new(comparer) { new NotSerializable() };
+            set.OnBeforeSerialize();
+            set.Add(new NotSerializable());
+            comparer.Failure = new SerializationInputException(
+                SerializationFormat.Protobuf,
+                SerializationOperation.Serialize,
+                typeof(NotSerializable),
+                "item",
+                "refused"
+            );
+
+            byte[] buffer = { 1, 2, 3 };
+            Assert.AreSame(comparer.Failure, Assert.Catch(() => Serializer.ProtoSerialize(set)));
+            Assert.AreSame(
+                comparer.Failure,
+                Assert.Catch(() => Serializer.ProtoSerialize(set, ref buffer))
+            );
+            Assert.AreSame(
+                comparer.Failure,
+                Assert.Catch(() => Serializer.Serialize(set, SerializationType.Protobuf))
+            );
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, buffer);
+        }
+
+        [Test]
+        public void JsonWritersReportExcessiveDepthAndLeaveTheBufferUntouched()
+        {
+            Link root = ExcessivelyDeepValue();
+            byte[] buffer = { 1, 2, 3 };
+            const SerializationFormat Format = SerializationFormat.Json;
+            AssertEncodeFailure<Link, JsonException>(Format, () => Serializer.JsonSerialize(root));
+            AssertEncodeFailure<Link, JsonException>(Format, () =>
+                Serializer.JsonSerialize(root, ref buffer)
+            );
+            AssertEncodeFailure<Link, JsonException>(SerializationFormat.JsonFast, () =>
+                Serializer.JsonSerializeFast(root)
+            );
+            AssertEncodeFailure<Link, JsonException>(SerializationFormat.JsonFast, () =>
+                Serializer.JsonSerializeFast(root, ref buffer)
+            );
+            AssertEncodeFailure<Link, JsonException>(Format, () =>
+                Serializer.JsonSerialize(root, Serializer.CreateFastJsonOptions())
+            );
+            AssertEncodeFailure<Link, JsonException>(Format, () => Serializer.JsonStringify(root));
+            AssertEncodeFailure<Link, JsonException>(Format, () =>
+                Serializer.JsonStringify(root, pretty: true)
+            );
+            AssertEncodeFailure<Link, JsonException>(Format, () =>
+                Serializer.Serialize(root, SerializationType.Json)
+            );
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, buffer);
+        }
+
+        [Test]
+        public void ConstructorOnlyJsonWritersRejectIncompleteObjects()
+        {
+            JsonException cause = new();
+            ConstructorSave save = new(cause);
+            byte[] buffer = { 1, 2, 3 };
+            byte[] original = buffer;
+            const SerializationFormat Format = SerializationFormat.Json;
+            AssertGetterFailure<ConstructorSave>(Format, cause, () =>
+                Serializer.JsonStringify(save)
+            );
+            AssertGetterFailure<object>(Format, cause, () =>
+                Serializer.JsonStringify<object>(save)
+            );
+            AssertGetterFailure<ConstructorSave>(Format, cause, () =>
+                Serializer.JsonSerialize(save)
+            );
+            AssertGetterFailure<object>(Format, cause, () =>
+                Serializer.JsonSerialize<object>(save, ref buffer)
+            );
+            AssertGetterFailure<ConstructorSave>(SerializationFormat.JsonFast, cause, () =>
+                Serializer.JsonSerializeFast(save)
+            );
+            AssertGetterFailure<ConstructorSave>(SerializationFormat.JsonFast, cause, () =>
+                Serializer.JsonSerializeFast(save, ref buffer)
+            );
+            Assert.AreSame(original, buffer);
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, buffer);
+
+            ConstructorSave valid = new(null);
+            Assert.AreEqual(
+                "{\"Gold\":50,\"Progress\":\"level10\"}",
+                Serializer.JsonStringify(valid)
+            );
+            Assert.AreEqual(
+                "{\"Progress\":\"level10\"}",
+                Encoding.UTF8.GetString(Serializer.JsonSerializeFast(valid))
+            );
+        }
+
+        [Test]
+        public void ConstructorOnlyJsonWritersPreserveNestedGetterFailures()
+        {
+            Exception[] causes =
+            {
+                new InvalidOperationException(),
+                new SerializationInputException(
+                    SerializationFormat.Json,
+                    SerializationOperation.Serialize,
+                    typeof(ConstructorSave),
+                    "progress",
+                    "refused"
+                ),
+            };
+            foreach (Exception cause in causes)
+            {
+                ConstructorLink root = new(new ConstructorSave(cause));
+                AssertGetterFailure<ConstructorLink>(SerializationFormat.Json, cause, () =>
+                    Serializer.JsonStringify(root)
+                );
+                AssertGetterFailure<ConstructorLink>(SerializationFormat.Json, cause, () =>
+                    Serializer.Serialize(root, SerializationType.Json)
+                );
+                AssertGetterFailure<ConstructorLink>(SerializationFormat.JsonFast, cause, () =>
+                    Serializer.JsonSerializeFast(root)
+                );
+            }
+        }
+
+        [Test]
+        public void ConstructorOnlyJsonFileWritersKeepThePreviousSaveWhenAReadFails()
+        {
+            JsonException cause = new();
+            ConstructorSave save = new(cause);
+            const string Previous = "{\"Gold\":50,\"Progress\":\"level10\"}";
+            string path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, Previous);
+                Assert.IsFalse(Serializer.TryWriteToJsonFile(save, path));
+                Assert.AreEqual(Previous, File.ReadAllText(path));
+                AssertGetterFailure<ConstructorSave>(SerializationFormat.Json, cause, () =>
+                    Serializer.WriteToJsonFile(save, path)
+                );
+                Task write = Serializer.WriteToJsonFileAsync(save, path);
+                Assert.IsTrue(write.IsFaulted);
+                AssertGetterFailure<ConstructorSave>(SerializationFormat.Json, cause, () =>
+                    write.GetAwaiter().GetResult()
+                );
+                Assert.AreEqual(Previous, File.ReadAllText(path));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [TestCase(1, 1)]
+        [TestCase(2, 2)]
+        [TestCase(0, 64)]
+        public void ConstructorOnlyJsonWritersEnforceTheObjectDepthLimit(int maximum, int limit)
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.MaxDepth = maximum;
+            ConstructorLink boundary = new(null);
+            for (int depth = 1; depth < limit; ++depth)
+            {
+                boundary = new ConstructorLink(boundary);
+            }
+
+            string text = Serializer.JsonStringify(boundary, options);
+            Assert.AreEqual(limit, text.Split('{').Length - 1);
+            CollectionAssert.AreEqual(
+                Encoding.UTF8.GetBytes(text),
+                Serializer.JsonSerialize(boundary, options)
+            );
+
+            ConstructorLink overflow = new(boundary);
+            byte[] buffer = { 1, 2, 3 };
+            const SerializationFormat Format = SerializationFormat.Json;
+            AssertEncodeFailure<ConstructorLink, JsonException>(Format, () =>
+                Serializer.JsonStringify(overflow, options)
+            );
+            AssertEncodeFailure<ConstructorLink, JsonException>(Format, () =>
+                Serializer.JsonSerialize(overflow, options, ref buffer)
+            );
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, buffer);
+        }
+
+        [Test]
+        public void ConstructorOnlyJsonCyclesHonorReferenceHandling()
+        {
+            ConstructorLink cycle = new(null);
+            cycle.Child = cycle;
+            const string Expected = "{\"Child\":null}";
+            Assert.AreEqual(Expected, Serializer.JsonStringify(cycle));
+            Assert.AreEqual(Expected, Encoding.UTF8.GetString(Serializer.JsonSerialize(cycle)));
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.MaxDepth = 1;
+            Assert.AreEqual(Expected, Serializer.JsonStringify(cycle, options));
+            AssertEncodeFailure<ConstructorLink, JsonException>(SerializationFormat.JsonFast, () =>
+                Serializer.JsonSerializeFast(cycle)
+            );
+        }
+
+        [Test]
+        public void JsonWritersReportAnUnsupportedValueWithCustomOptions()
+        {
+            JsonSerializerOptions options = new();
+            options.Converters.Add(new RefusingConverter(new NotSupportedException()));
+            byte[] buffer = { 1, 2, 3 };
+            const SerializationFormat Format = SerializationFormat.Json;
+            AssertEncodeFailure<int, NotSupportedException>(Format, () =>
+                Serializer.JsonStringify(5, options)
+            );
+            AssertEncodeFailure<int, NotSupportedException>(Format, () =>
+                Serializer.JsonSerialize(5, options)
+            );
+            AssertEncodeFailure<int, NotSupportedException>(Format, () =>
+                Serializer.JsonSerialize(5, options, ref buffer)
+            );
+            AssertEncodeFailure<int, NotSupportedException>(Format, () =>
+                Serializer.JsonSerialize(5, options, 32, ref buffer)
+            );
+            CollectionAssert.AreEqual(new byte[] { 1, 2, 3 }, buffer);
+        }
+
+        [Test]
+        public void JsonFileWritersReportEncodeFailuresBeforeReplacingTheFile()
+        {
+            Link value = ExcessivelyDeepValue();
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            const string Previous = "previous save";
+            const SerializationFormat Format = SerializationFormat.Json;
+            string path = Path.GetTempFileName();
+            try
+            {
+                File.WriteAllText(path, Previous);
+                AssertEncodeFailure<Link, JsonException>(Format, () =>
+                    Serializer.WriteToJsonFile(value, path)
+                );
+                AssertEncodeFailure<Link, JsonException>(Format, () =>
+                    Serializer.WriteToJsonFile(value, path, options)
+                );
+                Assert.IsFalse(Serializer.TryWriteToJsonFile(value, path));
+
+                Task[] writes =
+                {
+                    Serializer.WriteToJsonFileAsync(value, path),
+                    Serializer.WriteToJsonFileAsync(value, path, options),
+                    Serializer.WriteToJsonFileAsync(value, path, false, CancellationToken.None),
+                };
+                foreach (Task write in writes)
+                {
+                    Assert.IsTrue(write.IsFaulted);
+                    AssertEncodeFailure<Link, JsonException>(Format, () =>
+                        write.GetAwaiter().GetResult()
+                    );
+                }
+
+                Assert.AreEqual(Previous, File.ReadAllText(path));
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Test]
+        public void DirectJsonWritersKeepExistingFailuresAndUnrelatedCallbackExceptions()
+        {
+            Exception[] errors =
+            {
+                new SerializationInputException(
+                    SerializationFormat.Json,
+                    SerializationOperation.Serialize,
+                    typeof(int),
+                    "input",
+                    "refused"
+                ),
+                new InvalidOperationException(),
+                new OperationCanceledException(),
+            };
+            foreach (Exception error in errors)
+            {
+                JsonSerializerOptions options = new();
+                options.Converters.Add(new RefusingConverter(error));
+                Assert.AreSame(error, Assert.Catch(() => Serializer.JsonStringify(5, options)));
+                Assert.AreSame(error, Assert.Catch(() => Serializer.JsonSerialize(5, options)));
+            }
+        }
+
+        [Test]
         public void SerializeNullAsBinaryThrowsSerializationInputException()
         {
             byte[] buffer = null;
@@ -415,9 +815,85 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             public string Name { get; set; }
         }
 
-        private sealed class NotSerializable
+        private sealed class Link
         {
-            public int Value { get; set; } = 1;
+            public Link Child { get; set; }
+        }
+
+        private sealed class ConstructorSave
+        {
+            public int Gold => 50;
+
+            [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
+            public string Progress => _failure == null ? "level10" : throw _failure;
+
+            [JsonIgnore]
+            public string Excluded => throw new InvalidOperationException();
+
+            private readonly Exception _failure;
+
+            public ConstructorSave(Exception failure)
+            {
+                _failure = failure;
+            }
+        }
+
+        private sealed class ConstructorLink
+        {
+            public object Child { get; set; }
+
+            public ConstructorLink(object child)
+            {
+                Child = child;
+            }
+        }
+
+        private sealed class RefusingConverter : JsonConverter<int>
+        {
+            private readonly Exception _failure;
+
+            public RefusingConverter(Exception failure)
+            {
+                _failure = failure;
+            }
+
+            public override int Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                return reader.GetInt32();
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                int value,
+                JsonSerializerOptions options
+            )
+            {
+                throw _failure;
+            }
+        }
+
+        private sealed class RefusingComparer : IEqualityComparer<NotSerializable>
+        {
+            internal SerializationInputException Failure { get; set; }
+
+            public bool Equals(NotSerializable left, NotSerializable right)
+            {
+                return ReferenceEquals(left, right);
+            }
+
+            public int GetHashCode(NotSerializable item)
+            {
+                if (Failure != null)
+                {
+                    throw Failure;
+                }
+
+                return item.Value;
+            }
         }
 
         private sealed class Failing

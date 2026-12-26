@@ -310,7 +310,7 @@
       "upstreamUrl": "https://raw.githubusercontent.com/imneme/pcg-cpp/master/include/pcg_random.hpp",
       "referenceCommit": "428802d1a5634f96bcd0705fab379ff0113bcf13",
       "sha256": "ea71df69343b36d212b76abc6a3ba21d77651893e87558d633f4854c37804ca3",
-      "deviations": "Struct variant: the core PCG XSH RR step (multiplier 6364136223846793005) matches pcg32 in the pinned file; seeding, own draw order and buffered coin-flip bits in state differ, so sequences are not comparable to PcgRandom for the same seed. Not an IRandom; no metadata attribute surface."
+      "deviations": "The struct uses the pinned pcg32 XSH RR step (multiplier 6364136223846793005). Seeding and buffered coin flips match PcgRandom. The struct has no IRandom interface or metadata attribute."
     },
     {
       "name": "PcgRandom",

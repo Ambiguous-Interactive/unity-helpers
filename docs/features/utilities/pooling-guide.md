@@ -646,15 +646,20 @@ if (0 < purged)
 
 ### LRU Cross-Pool Eviction
 
-When the global budget is exceeded, items are evicted across all pools using LRU ordering based on pool access times.
+When the global budget is exceeded, the registry evicts items from the least recently used pools first. By default, every item type uses the same clock to record its last rent. When two rents overlap, including a rent from a purge callback, the pool keeps the later timestamp even if the older request finishes last.
+
+If you supply a custom `TimeProvider`, use the same time origin and units (seconds) across pools so the registry can compare their access times. The provider can reset between independent rents. If it returns `NaN` or infinity, the pool uses its last accepted finite reading, or zero until the first one. A delayed clock callback that returns an older time after a nested rent cannot replace that rent's timestamp or the fallback for a later invalid reading.
 
 ### Comparer-Keyed Pools
 
 `SetBuffers<T>.GetHashSetPool`, `GetSortedSetPool`, `DictionaryBuffer<TKey, TValue>.GetDictionaryPool`
-and `GetSortedDictionaryPool` cache one pool per comparer **instance**. Each cached entry is a strong
-reference to your comparer, and a Unity comparer is often a `MonoBehaviour`, a `ScriptableObject`, or
-a closure capturing one -- so the cache is bounded rather than unbounded, and the least recently used
-comparer is evicted once the bound is reached. Losing a cached pool costs one pool construction the
+and `GetSortedDictionaryPool` cache one pool per comparer **instance**. Two comparers that compare
+equal still have separate pools. Use the same reference to rent, check for or destroy a pool. For a
+struct comparer, keep it in an `IComparer<T>` or `IEqualityComparer<T>` variable to reuse the same box.
+
+Each cached entry holds a strong reference to its comparer. A Unity comparer is often a
+`MonoBehaviour`, a `ScriptableObject`, or a closure capturing one. The cache evicts the least
+recently used comparer once it reaches its limit. Losing a cached pool costs one pool construction the
 next time that comparer is used.
 
 ```csharp

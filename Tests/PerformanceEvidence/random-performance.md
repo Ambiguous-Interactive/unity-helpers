@@ -242,7 +242,7 @@ for the snapshot APIs.
 | Generator family           | Replay consideration                                                                                                   |
 | -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Package-managed generators | Keep the generator and saved state format consistent; check retained replays when upgrading.                           |
-| `NativePcgRandom`          | Value copies preserve its state, including partially consumed bit reservoirs; it has no `RandomState` or protobuf API. |
+| `NativePcgRandom`          | Use `RandomState` to share PCG position and pending bits with `PcgRandom`. Cached bytes and Gaussian samples are lost. |
 | `UnityRandom`              | Follows the running Unity engine; do not assume identical engine streams or snapshot payloads across Unity versions.   |
 | `DotNetRandom`             | Wraps `System.Random`; its sequence depends on the runtime.                                                            |
 | `WDoomRandom`              | Deliberately repeats a fixed table; use only when that deterministic behavior is intended.                             |

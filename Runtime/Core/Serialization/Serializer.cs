@@ -18,10 +18,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     using System.Reflection;
     using System.Runtime.CompilerServices;
     using System.Runtime.ExceptionServices;
+    using System.Runtime.Serialization;
     using System.Runtime.Serialization.Formatters.Binary;
     using System.Text;
     using System.Text.Encodings.Web;
     using System.Text.Json;
+    using System.Text.Json.Nodes;
     using System.Text.Json.Serialization;
     using System.Threading.Tasks;
     using JsonConverters;
@@ -69,6 +71,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static readonly JsonNumberEnumConverter<ParticleSystemGradientMode> ParticleGradientNumbers =
             new();
         private static readonly JsonStringEnumConverter EnumNames = new();
+        private static readonly object MetadataGate = new();
+        private static readonly ConditionalWeakTable<
+            JsonSerializerOptions,
+            GeometryJsonTypeInfoResolver
+        > PresetResolvers = new();
 
         static SerializerEncoding()
         {
@@ -77,6 +84,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             PrettyJsonOptions = GetPrettyJsonOptions();
             FastJsonOptions = GetFastJsonOptions();
             FastPocoJsonOptions = GetFastPocoJsonOptions();
+            NormalJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
+            PrettyJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
+            FastJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
             /* Compile the closed curve enum converters on Unity 2021.3 IL2CPP. Keep the public
                options unchanged so a caller can still append a WrapMode converter in Fast mode. */
             NormalJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
@@ -158,6 +168,74 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             };
         }
 
+        /// <summary>Applies preset metadata only when System.Text.Json will freeze the options.</summary>
+        internal static JsonSerializerOptions ForSystemTextJson(
+            JsonSerializerOptions options,
+            Type type
+        )
+        {
+            /* The public factories have always returned an empty resolver chain. Adding a
+               fallback earlier can hide the caller's save contracts inside a composed resolver. */
+            if (options.IsReadOnly || options.TypeInfoResolver != null)
+            {
+                return options;
+            }
+
+            // Leave options mutable so the caller can add a missing root contract and retry.
+            if (
+                !JsonSerializer.IsReflectionEnabledByDefault
+                && !GeometryJsonTypeInfoResolver.SupportsWithoutReflection(type)
+            )
+            {
+                return options;
+            }
+
+            if (!PresetResolvers.TryGetValue(options, out GeometryJsonTypeInfoResolver resolver))
+            {
+                if (!HasPresetConverters(options))
+                {
+                    return options;
+                }
+
+                resolver = GeometryJsonTypeInfoResolver.Default;
+            }
+
+            // Concurrent first reads and writes share one setup. Run no user code under the lock.
+            lock (MetadataGate)
+            {
+                if (!options.IsReadOnly && options.TypeInfoResolver == null)
+                {
+                    options.TypeInfoResolver = resolver;
+                }
+            }
+
+            return options;
+        }
+
+        private static bool HasPresetConverters(JsonSerializerOptions options)
+        {
+            // Copying options preserves the identity of the package's private enum factories.
+            IList<JsonConverter> converters = options.Converters;
+            for (int index = 0; index < converters.Count; ++index)
+            {
+                JsonConverter converter = converters[index];
+                if (
+                    ReferenceEquals(converter, GradientNames)
+                    || ReferenceEquals(converter, GradientNumbers)
+                    || ReferenceEquals(converter, ColorSpaceNames)
+                    || ReferenceEquals(converter, ColorSpaceNumbers)
+                    || ReferenceEquals(converter, ParticleGradientNames)
+                    || ReferenceEquals(converter, ParticleGradientNumbers)
+                    || ReferenceEquals(converter, EnumNames)
+                )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>
         /// Registers every converter this package ships, in the order the shipped options have
         /// always registered them.
@@ -178,6 +256,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// </param>
         private static void AddPackageConverters(JsonSerializerOptions options, bool stringEnums)
         {
+            // The caller can replace every enum converter without opting out of geometry.
+            PresetResolvers.Add(options, GeometryJsonTypeInfoResolver.Default);
             IList<JsonConverter> converters = options.Converters;
             converters.Add(WGuidConverter.Instance);
             converters.Add(RangeConverterFactory.Instance);
@@ -424,6 +504,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             JsonSerializerOptions,
             ConcurrentDictionary<Type, Type>
         > RuntimeWriteTypeCache = new();
+
+        private static readonly ConditionalWeakTable<
+            Type,
+            ReflectionLightContract
+        > PropertyContracts = new();
+        private static readonly ConditionalWeakTable<Type, ReflectionLightContract> FieldContracts =
+            new();
 
         static Serializer()
         {
@@ -995,19 +1082,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <remarks>
         /// Use for trusted, temporary data only. Not safe for untrusted input. Prefer JSON or protobuf.
         /// </remarks>
+        /// <exception cref="SerializationCorruptDataException">The binary formatter refused the value.</exception>
         public static byte[] BinarySerialize<T>(T input)
         {
-            using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
-                out PooledBufferStream stream
-            );
-            using Utils.PooledResource<BinaryFormatter> fmtLease = BinaryFormatterPool.Get(
-                out BinaryFormatter binaryFormatter
-            );
-#pragma warning disable UAC0023 // Intentional legacy, trusted-only compatibility API.
-            binaryFormatter.Serialize(stream, input);
-#pragma warning restore UAC0023
             byte[] buffer = null;
-            stream.ToArrayExact(ref buffer);
+            BinarySerialize(input, ref buffer);
             return buffer;
         }
 
@@ -1018,6 +1097,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">Object to serialize.</param>
         /// <param name="buffer">Destination buffer reference. Resized if necessary.</param>
         /// <returns>Number of bytes written.</returns>
+        /// <exception cref="SerializationCorruptDataException">The binary formatter refused the value.</exception>
         public static int BinarySerialize<T>(T input, ref byte[] buffer)
         {
             using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
@@ -1026,9 +1106,18 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             using Utils.PooledResource<BinaryFormatter> fmtLease = BinaryFormatterPool.Get(
                 out BinaryFormatter binaryFormatter
             );
+            try
+            {
 #pragma warning disable UAC0023 // Intentional legacy, trusted-only compatibility API.
-            binaryFormatter.Serialize(stream, input);
+                binaryFormatter.Serialize(stream, input);
 #pragma warning restore UAC0023
+            }
+            catch (Exception exception)
+                when (exception is SerializationException or NotSupportedException)
+            {
+                ThrowSerializeFailure<T>(SerializationFormat.Binary, exception);
+                return 0;
+            }
             return stream.ToArrayExact(ref buffer);
         }
 
@@ -1788,7 +1877,36 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     ? SerializeDequeWrapperMethod
                     : SerializeCyclicBufferWrapperMethod;
             MethodInfo closed = open.MakeGenericMethod(elementType);
-            return input => (byte[])closed.Invoke(null, new[] { input });
+            return input =>
+                (byte[])InvokeCollectionWriteMethod(
+                    closed,
+                    null,
+                    new[] { input },
+                    writesPayload: true
+                );
+        }
+
+        private static object InvokeCollectionWriteMethod(
+            MethodInfo method,
+            object target,
+            object[] arguments,
+            bool writesPayload
+        )
+        {
+            try
+            {
+                return method.Invoke(target, arguments);
+            }
+            catch (TargetInvocationException exception)
+                when (exception.InnerException is SerializationFailureException
+                    || (writesPayload && IsLegacyProtobufFailure(exception.InnerException))
+                )
+            {
+                /* Only this invocation belongs to us. Comparers in OnBeforeSerialize run before
+                   encoding, and a deeper invocation exception could come from user code. */
+                ExceptionDispatchInfo.Capture(exception.InnerException).Throw();
+                throw;
+            }
         }
 
         private static Func<byte[], object> BuildSpecialCollectionDeserializer(Type type)
@@ -2015,6 +2133,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// var msg = Serializer.ProtoDeserialize&lt;NetworkMessage&gt;(bytes);
         /// </code>
         /// </example>
+        /// <exception cref="SerializationCorruptDataException">The protobuf writer refused the value.</exception>
         public static byte[] ProtoSerialize<T>(T input, bool forceRuntimeType = false)
         {
 #if WALLSTOP_PROTO_ONLY
@@ -2033,36 +2152,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
 #endif
 
-            Type declared = typeof(T);
-
-            // Wrappers bypass protobuf-net collection detection that ignores IgnoreListHandling.
-            if (CollectionShape<T>.IsSerializableCollection)
-            {
-                return SerializeCollectionWithWrapper(input);
-            }
-
-            // Special collection wrappers avoid building their original protobuf-net models.
-            if (CollectionShape<T>.IsSpecialCollection)
-            {
-                return SerializeSpecialCollection(input);
-            }
-
-            using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
-                out PooledBufferStream stream
-            );
-            bool useRuntime = ShouldUseRuntimeTypeForProtobuf(declared, input, forceRuntimeType);
-
-            if (useRuntime)
-            {
-                ProtoBuf.Serializer.NonGeneric.Serialize(stream, input);
-            }
-            else
-            {
-                ProtoBuf.Serializer.Serialize(stream, input);
-            }
-
             byte[] buffer = null;
-            stream.ToArrayExact(ref buffer);
+            SerializeLegacyProtobuf(input, ref buffer, forceRuntimeType);
             return buffer;
 
 #endif
@@ -2076,6 +2167,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="buffer">Destination buffer reference. Resized if necessary.</param>
         /// <param name="forceRuntimeType">When true, always serialize as the runtime type.</param>
         /// <returns>Number of bytes written.</returns>
+        /// <exception cref="SerializationCorruptDataException">The protobuf writer refused the value.</exception>
         public static int ProtoSerialize<T>(
             T input,
             ref byte[] buffer,
@@ -2103,13 +2195,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
             catch (Exception exception) when (exception is not SerializationFailureException)
             {
-                SerializationFailureException.ThrowCorrupt<T>(
-                    SerializationFormat.Protobuf,
-                    SerializationOperation.Serialize,
-                    -1,
-                    SerializationStage.Encode,
-                    exception
-                );
+                ThrowSerializeFailure<T>(SerializationFormat.Protobuf, exception);
                 return 0;
             }
 #else
@@ -2127,39 +2213,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
 #endif
 
-            Type declared = typeof(T);
-
-            if (CollectionShape<T>.IsSerializableCollection)
-            {
-                return SerializeCollectionWithWrapper(input, ref buffer);
-            }
-
-            // Special collection wrappers avoid building their original protobuf-net models.
-            if (CollectionShape<T>.IsSpecialCollection)
-            {
-                byte[] result = SerializeSpecialCollection(input);
-                if (buffer == null || buffer.Length < result.Length)
-                {
-                    buffer = new byte[result.Length];
-                }
-                Array.Copy(result, buffer, result.Length);
-                return result.Length;
-            }
-
-            using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
-                out PooledBufferStream stream
-            );
-            bool useRuntime = ShouldUseRuntimeTypeForProtobuf(declared, input, forceRuntimeType);
-
-            if (useRuntime)
-            {
-                ProtoBuf.Serializer.NonGeneric.Serialize(stream, input);
-            }
-            else
-            {
-                ProtoBuf.Serializer.Serialize(stream, input);
-            }
-            return stream.ToArrayExact(ref buffer);
+            return SerializeLegacyProtobuf(input, ref buffer, forceRuntimeType);
 
 #endif
         }
@@ -2203,7 +2257,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     return generated;
                 }
 
-                return (T)JsonSerializer.Deserialize(data, resolvedType, resolvedOptions);
+                return (T)
+                    JsonSerializer.Deserialize(
+                        data,
+                        resolvedType,
+                        SerializerEncoding.ForSystemTextJson(resolvedOptions, resolvedType)
+                    );
             }
             catch (SerializationFailureException)
             {
@@ -2549,6 +2608,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <typeparam name="T">Instance type.</typeparam>
         /// <param name="input">The instance to serialize.</param>
         /// <returns>UTF‑8 JSON bytes.</returns>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static byte[] JsonSerialize<T>(T input)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
@@ -2563,6 +2623,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// Serializes an instance to JSON bytes (UTF-8) using caller-provided options.
         /// Tip: Reuse the same options instance across calls to benefit from metadata caches.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static byte[] JsonSerialize<T>(T input, JsonSerializerOptions options)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
@@ -2580,6 +2641,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="buffer">Destination buffer reference. Resized if necessary.</param>
         /// <returns>Number of bytes written.</returns>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static int JsonSerialize<T>(T input, ref byte[] buffer)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
@@ -2592,6 +2654,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// Serializes into a caller-provided buffer using caller options.
         /// Reuses the provided buffer when large enough to avoid allocations; resizes if necessary.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static int JsonSerialize<T>(
             T input,
             JsonSerializerOptions options,
@@ -2609,6 +2672,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// Provide an approximate size of the final payload to minimize buffer growth/copy churn for large outputs.
         /// Example: for large int[] payloads, estimate (count * 12) + overhead.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static int JsonSerialize<T>(
             T input,
             JsonSerializerOptions options,
@@ -2629,11 +2693,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <summary>
         /// Fast-path JSON serialize using strict, allocation-lean options.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static byte[] JsonSerializeFast<T>(T input)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
                 PooledArrayBufferWriter.Rent(out PooledArrayBufferWriter bufferWriter);
-            WriteJsonToBuffer(input, SerializerEncoding.FastJsonOptions, bufferWriter);
+            WriteJsonToBuffer(
+                input,
+                SerializerEncoding.FastJsonOptions,
+                bufferWriter,
+                SerializationFormat.JsonFast
+            );
             byte[] buffer = null;
             bufferWriter.ToArrayExact(ref buffer);
             return buffer;
@@ -2642,11 +2712,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <summary>
         /// Fast-path JSON serialize into a caller-provided buffer.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static int JsonSerializeFast<T>(T input, ref byte[] buffer)
         {
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
                 PooledArrayBufferWriter.Rent(out PooledArrayBufferWriter bufferWriter);
-            WriteJsonToBuffer(input, SerializerEncoding.FastJsonOptions, bufferWriter);
+            WriteJsonToBuffer(
+                input,
+                SerializerEncoding.FastJsonOptions,
+                bufferWriter,
+                SerializationFormat.JsonFast
+            );
             return bufferWriter.ToArrayExact(ref buffer);
         }
 
@@ -2663,6 +2739,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// var roundtrip = Serializer.JsonDeserialize&lt;SaveData&gt;(json);
         /// </code>
         /// </example>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static string JsonStringify<T>(T input, bool pretty = false)
         {
             JsonSerializerOptions options = pretty
@@ -2679,6 +2756,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="options">Serializer options.</param>
         /// <returns>JSON text.</returns>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer reported <see cref="JsonException"/> or <see cref="NotSupportedException"/>, or the AOT writer could not read an included member.</exception>
         public static string JsonStringify<T>(T input, JsonSerializerOptions options)
         {
             if (options == null)
@@ -2686,23 +2764,31 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 throw new ArgumentNullException(nameof(options));
             }
 
-            Type parameterType = typeof(T);
-            if (
-                parameterType.IsAbstract
-                || parameterType.IsInterface
-                || parameterType == typeof(object)
-            )
+            try
             {
-                object data = input;
-                if (data == null)
+                Type parameterType = typeof(T);
+                if (
+                    parameterType.IsAbstract
+                    || parameterType.IsInterface
+                    || parameterType == typeof(object)
+                )
                 {
-                    return "{}";
+                    object data = input;
+                    if (data == null)
+                    {
+                        return "{}";
+                    }
+
+                    return SerializeValueAotSafe(data, parameterType, options);
                 }
 
-                return SerializeValueAotSafe(data, null, options);
+                return SerializeValueAotSafe(input, parameterType, options);
             }
-
-            return SerializeValueAotSafe(input, parameterType, options);
+            catch (Exception exception) when (exception is JsonException or NotSupportedException)
+            {
+                ThrowSerializeFailure<T>(SerializationFormat.Json, exception);
+                return default;
+            }
         }
 
         /// <summary>
@@ -2759,6 +2845,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// The write is staged and swapped by <see cref="DurableFile"/>, so an interrupted write
         /// leaves the previous document intact instead of truncating it.
         /// </remarks>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static void WriteToJsonFile<T>(T input, string path, bool pretty = true)
         {
             string jsonAsText = JsonStringify(input, pretty);
@@ -2772,6 +2859,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="path">Destination file path.</param>
         /// <param name="pretty">Write indented output when true.</param>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static async Task WriteToJsonFileAsync<T>(T input, string path, bool pretty = true)
         {
             string jsonAsText = JsonStringify(input, pretty);
@@ -2781,6 +2869,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <summary>
         /// Asynchronously writes an instance to a JSON file (UTF‑8) with cancellation.
         /// </summary>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static async Task WriteToJsonFileAsync<T>(
             T input,
             string path,
@@ -2799,6 +2888,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="path">Destination file path.</param>
         /// <param name="options">Serializer options.</param>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static void WriteToJsonFile<T>(T input, string path, JsonSerializerOptions options)
         {
             string jsonAsText = JsonStringify(input, options);
@@ -2812,6 +2902,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// <param name="input">The instance to serialize.</param>
         /// <param name="path">Destination file path.</param>
         /// <param name="options">Serializer options.</param>
+        /// <exception cref="SerializationCorruptDataException">The JSON writer refused the value before writing the file.</exception>
         public static async Task WriteToJsonFileAsync<T>(
             T input,
             string path,
@@ -2919,7 +3010,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     return generated;
                 }
 
-                return (T)JsonSerializer.Deserialize(span, resolvedType, resolvedOptions);
+                return (T)
+                    JsonSerializer.Deserialize(
+                        span,
+                        resolvedType,
+                        SerializerEncoding.ForSystemTextJson(resolvedOptions, resolvedType)
+                    );
             }
             catch (SerializationFailureException)
             {
@@ -3022,18 +3118,94 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
         }
 
+#if !WALLSTOP_PROTO_ONLY
+        private static bool IsLegacyProtobufFailure(Exception exception)
+        {
+            return exception
+                is ProtoException
+                    or InvalidOperationException
+                    or NotSupportedException;
+        }
+
+        private static int SerializeLegacyProtobuf<T>(
+            T input,
+            ref byte[] buffer,
+            bool forceRuntimeType
+        )
+        {
+            try
+            {
+                Type declared = typeof(T);
+
+                // Bypass protobuf-net collection detection that ignores IgnoreListHandling.
+                if (CollectionShape<T>.IsSerializableCollection)
+                {
+                    return SerializeCollectionWithWrapper(input, ref buffer);
+                }
+
+                if (CollectionShape<T>.IsSpecialCollection)
+                {
+                    byte[] result = SerializeSpecialCollection(input);
+                    int length = result.Length;
+                    if (buffer == null || buffer.Length < length)
+                    {
+                        buffer = result;
+                    }
+                    else
+                    {
+                        Array.Copy(result, buffer, length);
+                    }
+                    return length;
+                }
+
+                using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
+                    out PooledBufferStream stream
+                );
+                bool useRuntime = ShouldUseRuntimeTypeForProtobuf(
+                    declared,
+                    input,
+                    forceRuntimeType
+                );
+
+                if (useRuntime)
+                {
+                    ProtoBuf.Serializer.NonGeneric.Serialize(stream, input);
+                }
+                else
+                {
+                    ProtoBuf.Serializer.Serialize(stream, input);
+                }
+                return stream.ToArrayExact(ref buffer);
+            }
+            catch (Exception exception) when (IsLegacyProtobufFailure(exception))
+            {
+                ThrowSerializeFailure<T>(SerializationFormat.Protobuf, exception);
+                return 0;
+            }
+        }
+#endif
+
         private static void ThrowSerializeFailure<T>(
             SerializationType serializationType,
             Exception exception
         )
         {
+            SerializationFormat format = serializationType switch
+            {
+                SerializationType.Protobuf => SerializationFormat.Protobuf,
+                SerializationType.Json => SerializationFormat.Json,
+                _ => SerializationFormat.Binary,
+            };
+            ThrowSerializeFailure<T>(format, exception);
+        }
+
+        private static void ThrowSerializeFailure<T>(
+            SerializationFormat format,
+            Exception exception
+        )
+        {
             SerializationFailureException.ThrowCorrupt<T>(
-                serializationType switch
-                {
-                    SerializationType.Protobuf => SerializationFormat.Protobuf,
-                    SerializationType.Json => SerializationFormat.Json,
-                    _ => SerializationFormat.Binary,
-                },
+                format,
                 SerializationOperation.Serialize,
                 -1,
                 SerializationStage.Encode,
@@ -3082,13 +3254,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
             catch (Exception exception) when (exception is not SerializationFailureException)
             {
-                SerializationFailureException.ThrowCorrupt<T>(
-                    SerializationFormat.Protobuf,
-                    SerializationOperation.Serialize,
-                    -1,
-                    SerializationStage.Encode,
-                    exception
-                );
+                ThrowSerializeFailure<T>(SerializationFormat.Protobuf, exception);
                 bytes = null;
                 return false;
             }
@@ -3124,13 +3290,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
             catch (Exception exception) when (exception is not SerializationFailureException)
             {
-                SerializationFailureException.ThrowCorrupt<T>(
-                    SerializationFormat.Protobuf,
-                    SerializationOperation.Serialize,
-                    -1,
-                    SerializationStage.Encode,
-                    exception
-                );
+                ThrowSerializeFailure<T>(SerializationFormat.Protobuf, exception);
                 return default;
             }
         }
@@ -3297,6 +3457,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             {
                 writer.Reset(stream);
                 Type parameterType = typeof(T);
+                (Type, SerializationFormat) root = (parameterType, SerializationFormat.Json);
                 if (
                     parameterType.IsAbstract
                     || parameterType.IsInterface
@@ -3313,11 +3474,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     }
 
                     // Defer runtime type selection so a registered base-type converter can claim the value.
-                    WriteValueAotSafe(writer, data, null, options);
+                    WriteValueAotSafe(writer, data, null, options, root);
                 }
                 else
                 {
-                    WriteValueAotSafe(writer, input, typeof(T), options);
+                    WriteValueAotSafe(writer, input, parameterType, options, root);
                 }
                 writer.Flush();
             }
@@ -3333,7 +3494,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             return false;
 #else
-            if (type == null)
+            // Without reflection the root needs its own contract, even if all children have one.
+            if (type == null || !JsonSerializer.IsReflectionEnabledByDefault)
             {
                 return false;
             }
@@ -3363,10 +3525,40 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return false;
             }
 
+            // A custom contract can rename, exclude or reject the root as well as its children.
+            if (options != null && !WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver))
+            {
+                return false;
+            }
+
+            return !HasExplicitJsonConverter(type, options)
+                && type.GetConstructor(Type.EmptyTypes) == null
+                && GetReflectionLightContract(type, options).Members != null;
+#endif
+        }
+
+        private static ReflectionLightContract GetReflectionLightContract(
+            Type type,
+            JsonSerializerOptions options
+        )
+        {
+            return options.IncludeFields
+                ? FieldContracts.GetValue(type, static key => new ReflectionLightContract(
+                    key,
+                    includeFields: true
+                ))
+                : PropertyContracts.GetValue(type, static key => new ReflectionLightContract(
+                    key,
+                    includeFields: false
+                ));
+        }
+
+        private static bool HasExplicitJsonConverter(Type type, JsonSerializerOptions options)
+        {
             // Explicit converters own the output contract and bypass metadata serialization.
             if (type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
             {
-                return false;
+                return true;
             }
 
             if (options != null)
@@ -3377,23 +3569,31 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     JsonConverter converter = converters[i];
                     if (converter != null && converter.CanConvert(type))
                     {
-                        return false;
+                        return true;
                     }
                 }
             }
 
-            return type.GetConstructor(Type.EmptyTypes) == null;
-#endif
+            return false;
         }
 
-        private static void WriteValueAotSafe(
-            Utf8JsonWriter writer,
-            object value,
-            Type type,
-            JsonSerializerOptions options
-        )
+        private static bool CanWriteNullDirectly(Type type, JsonSerializerOptions options)
         {
-            WriteValueAotSafe(writer, value, type, options, visited: null);
+            if (!JsonSerializer.IsReflectionEnabledByDefault)
+            {
+                return WJsonCodecs.TryGetCodec(type, options, out _);
+            }
+
+            // Keep the AOT shortcut without probing a caller's CanConvert outside its metadata cache.
+            return WJsonCodecs.UsesDefaultMetadata(options.TypeInfoResolver)
+                && (type == null || !type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
+                && !WJsonConverterRegistry.TryGet(type, out _)
+                && (
+                    ReferenceEquals(options, SerializerEncoding.NormalJsonOptions)
+                    || ReferenceEquals(options, SerializerEncoding.PrettyJsonOptions)
+                    || ReferenceEquals(options, SerializerEncoding.FastJsonOptions)
+                    || WJsonCodecs.UsesKnownConverters(options)
+                );
         }
 
         private static void WriteValueAotSafe(
@@ -3401,12 +3601,27 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             object value,
             Type type,
             JsonSerializerOptions options,
-            HashSet<object> visited
+            (Type DeclaredType, SerializationFormat Format) root,
+            HashSet<object> visited = null
         )
         {
             if (value == null)
             {
-                writer.WriteNullValue();
+                if (CanWriteNullDirectly(type, options))
+                {
+                    writer.WriteNullValue();
+                }
+                else
+                {
+                    // A converter can handle null and a closed resolver can reject the declared type.
+                    Type declared = type ?? typeof(object);
+                    JsonSerializer.Serialize(
+                        writer,
+                        value,
+                        declared,
+                        SerializerEncoding.ForSystemTextJson(options, declared)
+                    );
+                }
                 return;
             }
 
@@ -3414,11 +3629,23 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
-                JsonSerializer.Serialize(writer, value, effectiveType, options);
+                JsonSerializer.Serialize(
+                    writer,
+                    value,
+                    effectiveType,
+                    SerializerEncoding.ForSystemTextJson(options, effectiveType)
+                );
                 return;
             }
 
-            WriteObjectPropertiesReflectionLight(writer, value, effectiveType, options, visited);
+            WriteObjectPropertiesReflectionLight(
+                writer,
+                value,
+                effectiveType,
+                options,
+                root,
+                visited
+            );
         }
 
         private static void WriteObjectPropertiesReflectionLight(
@@ -3426,6 +3653,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             object value,
             Type type,
             JsonSerializerOptions options,
+            (Type DeclaredType, SerializationFormat Format) root,
             HashSet<object> visited
         )
         {
@@ -3444,109 +3672,45 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                writer.WriteStartObject();
-
-                PropertyInfo[] properties = type.GetProperties(
-                    BindingFlags.Public | BindingFlags.Instance
-                );
-                foreach (PropertyInfo property in properties)
+                int maxDepth = WJsonCodecContext.EffectiveMaxDepth(options);
+                if (maxDepth <= writer.CurrentDepth)
                 {
-                    if (!property.CanRead || property.GetIndexParameters().Length != 0)
-                    {
-                        continue;
-                    }
-
-                    if (
-                        options is { IgnoreReadOnlyProperties: true }
-                        && !property.CanWrite
-                        && !IsReflectionLightMemberAlwaysWritten(property)
-                    )
-                    {
-                        continue;
-                    }
-
-                    if (!TryGetReflectionLightMemberName(property, out string propertyName))
-                    {
-                        continue;
-                    }
-
-                    object propertyValue;
-                    try
-                    {
-                        propertyValue = property.GetValue(value);
-                    }
-                    catch
-                    {
-                        continue;
-                    }
-
-                    if (
-                        ShouldSkipReflectionLightMember(
-                            property,
-                            propertyValue,
-                            property.PropertyType,
-                            options
-                        )
-                    )
-                    {
-                        continue;
-                    }
-
-                    string name = ApplyNamingPolicy(propertyName, options);
-                    writer.WritePropertyName(name);
-                    WriteValueAotSafe(
-                        writer,
-                        propertyValue,
-                        property.PropertyType,
-                        options,
-                        visited
+                    throw new JsonException(
+                        $"The JSON object exceeds the maximum depth of {maxDepth}."
                     );
                 }
 
-                // STJ writes a field when IncludeFields is set or the field has [JsonInclude].
-                bool includeFields = options is { IncludeFields: true };
-                FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
-                foreach (FieldInfo field in fields)
+                writer.WriteStartObject();
+
+                HashSet<string> mappedNames =
+                    options.PropertyNamingPolicy == null
+                        ? null
+                        : new HashSet<string>(
+                            options.PropertyNameCaseInsensitive
+                                ? StringComparer.OrdinalIgnoreCase
+                                : StringComparer.Ordinal
+                        );
+                ReflectionLightContract contract = GetReflectionLightContract(type, options);
+                // Validate omitted names without reading the values. Only ignored names may collide.
+                if (mappedNames != null && contract.NamesOnly != null)
                 {
-                    if (!includeFields && !field.IsDefined(typeof(JsonIncludeAttribute), false))
+                    foreach ((MemberInfo member, bool ignored) in contract.NamesOnly)
                     {
-                        continue;
+                        GetReflectionLightMemberName(member, options, ignored ? null : mappedNames);
                     }
+                }
 
-                    if (
-                        options is { IgnoreReadOnlyFields: true }
-                        && field.IsInitOnly
-                        && !IsReflectionLightMemberAlwaysWritten(field)
-                    )
-                    {
-                        continue;
-                    }
-
-                    if (!TryGetReflectionLightMemberName(field, out string fieldName))
-                    {
-                        continue;
-                    }
-
-                    object fieldValue;
-                    try
-                    {
-                        fieldValue = field.GetValue(value);
-                    }
-                    catch
-                    {
-                        continue;
-                    }
-
-                    if (
-                        ShouldSkipReflectionLightMember(field, fieldValue, field.FieldType, options)
-                    )
-                    {
-                        continue;
-                    }
-
-                    string name = ApplyNamingPolicy(fieldName, options);
-                    writer.WritePropertyName(name);
-                    WriteValueAotSafe(writer, fieldValue, field.FieldType, options, visited);
+                foreach (MemberInfo member in contract.Members)
+                {
+                    WriteReflectionLightMember(
+                        writer,
+                        value,
+                        member,
+                        options,
+                        root,
+                        visited,
+                        mappedNames
+                    );
                 }
 
                 writer.WriteEndObject();
@@ -3560,70 +3724,186 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
         }
 
-        // STJ writes a read-only member with this annotation in every mode.
-        private static bool IsReflectionLightMemberAlwaysWritten(MemberInfo member)
-        {
-            return member.GetCustomAttribute<JsonIgnoreAttribute>()
-                is { Condition: JsonIgnoreCondition.Never };
-        }
-
-        private static bool TryGetReflectionLightMemberName(
+        private static void WriteReflectionLightMember(
+            Utf8JsonWriter writer,
+            object value,
             MemberInfo member,
-            out string resolvedName
+            JsonSerializerOptions options,
+            (Type DeclaredType, SerializationFormat Format) root,
+            HashSet<object> visited,
+            HashSet<string> mappedNames
         )
         {
-            JsonIgnoreAttribute ignore = null;
-            JsonPropertyNameAttribute propertyName = null;
-            try
+            bool ignoreReadOnly;
+            Type memberType;
+            if (member is PropertyInfo property)
             {
-                ignore = member.GetCustomAttribute<JsonIgnoreAttribute>();
-                propertyName = member.GetCustomAttribute<JsonPropertyNameAttribute>();
+                MethodInfo setter = property.SetMethod;
+                ignoreReadOnly =
+                    options.IgnoreReadOnlyProperties
+                    && (
+                        setter == null
+                        || (
+                            !setter.IsPublic
+                            && !property.IsDefined(typeof(JsonIncludeAttribute), inherit: false)
+                        )
+                    );
+                memberType = property.PropertyType;
             }
-            catch
+            else
             {
-                resolvedName = member.Name;
-                return true;
+                FieldInfo field = (FieldInfo)member;
+                ignoreReadOnly = options.IgnoreReadOnlyFields && field.IsInitOnly;
+                memberType = field.FieldType;
             }
 
-            if (ignore != null && ignore.Condition == JsonIgnoreCondition.Always)
+            string name = GetReflectionLightMemberName(member, options, mappedNames);
+
+            JsonIgnoreAttribute ignore = member.GetCustomAttribute<JsonIgnoreAttribute>(
+                inherit: false
+            );
+            // Explicit conditions and collection converters override the read-only setting.
+            if (
+                ignoreReadOnly
+                && ignore == null
+                && !IsReflectionLightCollection(member, memberType, options)
+            )
             {
-                resolvedName = null;
-                return false;
+                return;
             }
 
-            resolvedName = string.IsNullOrEmpty(propertyName?.Name)
-                ? member.Name
-                : propertyName.Name;
-            return true;
+            if (
+                ignore?.Condition == JsonIgnoreCondition.WhenWritingNull
+                && memberType.IsValueType
+                && !IsNullableValueType(memberType)
+            )
+            {
+                throw new InvalidOperationException($"JSON member {member.Name} cannot be null.");
+            }
+
+            object memberValue = ReadReflectionLightMember(member, value, root);
+            if (ShouldSkipReflectionLightMember(memberValue, memberType, ignore, options))
+            {
+                return;
+            }
+
+            writer.WritePropertyName(name);
+            // A byte array held as IReadOnlyList<byte> must remain an array, even on AOT.
+            if (
+                memberType.IsInterface
+                && typeof(System.Collections.IEnumerable).IsAssignableFrom(memberType)
+            )
+            {
+                JsonSerializer.Serialize(
+                    writer,
+                    memberValue,
+                    memberType,
+                    SerializerEncoding.ForSystemTextJson(options, memberType)
+                );
+                return;
+            }
+
+            WriteValueAotSafe(writer, memberValue, memberType, options, root, visited);
         }
 
-        private static bool ShouldSkipReflectionLightMember(
+        private static bool IsReflectionLightCollection(
             MemberInfo member,
-            object memberValue,
-            Type memberType,
+            Type type,
             JsonSerializerOptions options
         )
         {
-            JsonIgnoreCondition condition = options?.DefaultIgnoreCondition
-                ?? JsonIgnoreCondition.Never;
+            // Strings, base64 byte arrays and JSON nodes have their own value converters.
+            return type != typeof(string)
+                && type != typeof(byte[])
+                && !typeof(JsonNode).IsAssignableFrom(type)
+                && typeof(System.Collections.IEnumerable).IsAssignableFrom(type)
+                && !member.IsDefined(typeof(JsonConverterAttribute), inherit: false)
+                && !HasExplicitJsonConverter(type, options);
+        }
 
-            JsonIgnoreAttribute ignore = null;
+        private static string GetReflectionLightMemberName(
+            MemberInfo member,
+            JsonSerializerOptions options,
+            HashSet<string> mappedNames
+        )
+        {
+            JsonPropertyNameAttribute explicitName =
+                member.GetCustomAttribute<JsonPropertyNameAttribute>(inherit: false);
+            JsonNamingPolicy policy = options.PropertyNamingPolicy;
+            string name =
+                explicitName != null ? explicitName.Name
+                : policy == null ? member.Name
+                : policy.ConvertName(member.Name);
+            if (name == null)
+            {
+                throw new InvalidOperationException(
+                    $"The JSON name for {member.Name} cannot be null."
+                );
+            }
+            if (mappedNames != null && !mappedNames.Add(name))
+            {
+                throw new InvalidOperationException($"Duplicate JSON property name '{name}'.");
+            }
+
+            return name;
+        }
+
+        private static object ReadReflectionLightMember(
+            MemberInfo member,
+            object value,
+            (Type DeclaredType, SerializationFormat Format) root
+        )
+        {
             try
             {
-                ignore = member.GetCustomAttribute<JsonIgnoreAttribute>();
+                return member is PropertyInfo property
+                    ? property.GetValue(value)
+                    : ((FieldInfo)member).GetValue(value);
             }
-            catch { }
-
-            if (ignore != null)
+            catch (Exception error)
             {
-                // [JsonIgnore(Condition = Always)] is already filtered out before the value is read.
-                condition = ignore.Condition;
+                // Only unwrap the invocation performed here. A getter may carry its own exception chain.
+                Exception cause = error is TargetInvocationException { InnerException: { } inner }
+                    ? inner
+                    : error;
+                if (cause is SerializationFailureException)
+                {
+                    ExceptionDispatchInfo.Capture(cause).Throw();
+                }
+
+                throw new SerializationCorruptDataException(
+                    root.Format,
+                    SerializationOperation.Serialize,
+                    root.DeclaredType,
+                    SerializationFailureException.DescribeBytes(-1),
+                    SerializationStage.Encode,
+                    $"Could not read JSON member {member.Name}.",
+                    cause
+                );
+            }
+        }
+
+        private static bool ShouldSkipReflectionLightMember(
+            object memberValue,
+            Type memberType,
+            JsonIgnoreAttribute ignore,
+            JsonSerializerOptions options
+        )
+        {
+#if !UNITY_6000_5_OR_NEWER
+            // WhenWriting suppresses a member only as an attribute, after evaluating its getter.
+            if (ignore?.Condition == JsonIgnoreCondition.WhenWriting)
+            {
+                return true;
+            }
+#endif
+            if (ignore == null && memberValue == null && WJsonCodecs.IgnoresNulls(options))
+            {
+                return true;
             }
 
-            switch (condition)
+            switch (ignore?.Condition ?? options.DefaultIgnoreCondition)
             {
-                case JsonIgnoreCondition.Always:
-                    return true;
                 case JsonIgnoreCondition.WhenWritingNull:
                     return memberValue == null;
                 case JsonIgnoreCondition.WhenWritingDefault:
@@ -3661,24 +3941,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static bool IsNullableValueType(Type type)
         {
             return type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Nullable<>);
-        }
-
-        private static string ApplyNamingPolicy(string name, JsonSerializerOptions options)
-        {
-            JsonNamingPolicy policy = options?.PropertyNamingPolicy;
-            if (policy == null)
-            {
-                return name;
-            }
-
-            try
-            {
-                return policy.ConvertName(name);
-            }
-            catch
-            {
-                return name;
-            }
         }
 
         /// <summary>
@@ -3807,7 +4069,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             {
                 return WJsonCodecs.TryGetCodec(type, options, out _)
                     ? "null"
-                    : JsonSerializer.Serialize(value, type ?? typeof(object), options);
+                    : JsonSerializer.Serialize(
+                        value,
+                        type ?? typeof(object),
+                        SerializerEncoding.ForSystemTextJson(options, type ?? typeof(object))
+                    );
             }
 
             Type effectiveType = EffectiveWriteType(value, type, options);
@@ -3818,7 +4084,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
-                return JsonSerializer.Serialize(value, effectiveType, options);
+                return JsonSerializer.Serialize(
+                    value,
+                    effectiveType,
+                    SerializerEncoding.ForSystemTextJson(options, effectiveType)
+                );
             }
 
             using Utils.PooledResource<PooledArrayBufferWriter> lease =
@@ -3837,6 +4107,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     value,
                     effectiveType,
                     options,
+                    (type, SerializationFormat.Json),
                     visited: null
                 );
                 writer.Flush();
@@ -3849,7 +4120,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static void WriteJsonToBuffer<T>(
             T input,
             JsonSerializerOptions options,
-            PooledArrayBufferWriter buffer
+            PooledArrayBufferWriter buffer,
+            SerializationFormat format = SerializationFormat.Json
         )
         {
             if (options == null)
@@ -3861,45 +4133,58 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 throw new ArgumentNullException(nameof(buffer));
             }
 
-            using (JsonWriterPool.Get(out Utf8JsonWriter writer))
+            try
             {
-                writer.Reset(buffer);
-                object data = input;
-                Type parameterType = typeof(T);
-                if (data != null && 0 < WJsonCodecRegistry.Count)
+                using (JsonWriterPool.Get(out Utf8JsonWriter writer))
                 {
-                    Type effectiveType = EffectiveWriteType(data, parameterType, options);
-                    if (WJsonCodecs.TryGetCodec(effectiveType, options, out WJsonCodec codec))
+                    writer.Reset(buffer);
+                    object data = input;
+                    Type parameterType = typeof(T);
+                    if (data != null && 0 < WJsonCodecRegistry.Count)
                     {
-                        if (WJsonCodecs.TryWrite(writer, data, codec, options))
+                        Type effectiveType = EffectiveWriteType(data, parameterType, options);
+                        if (WJsonCodecs.TryGetCodec(effectiveType, options, out WJsonCodec codec))
                         {
-                            return;
+                            if (WJsonCodecs.TryWrite(writer, data, codec, options))
+                            {
+                                return;
+                            }
                         }
                     }
-                }
 
-                if (
-                    parameterType.IsAbstract
-                    || parameterType.IsInterface
-                    || parameterType == typeof(object)
-                )
-                {
-                    if (data == null)
+                    if (
+                        parameterType.IsAbstract
+                        || parameterType.IsInterface
+                        || parameterType == typeof(object)
+                    )
                     {
-                        writer.WriteStartObject();
-                        writer.WriteEndObject();
-                        writer.Flush();
-                        return;
-                    }
+                        if (data == null)
+                        {
+                            writer.WriteStartObject();
+                            writer.WriteEndObject();
+                            writer.Flush();
+                            return;
+                        }
 
-                    // Defer runtime type selection so a registered base-type converter can claim the value.
-                    WriteValueAotSafe(writer, data, null, options);
+                        // Defer runtime type selection so a registered base-type converter can claim the value.
+                        WriteValueAotSafe(writer, data, null, options, (parameterType, format));
+                    }
+                    else
+                    {
+                        WriteValueAotSafe(
+                            writer,
+                            data,
+                            parameterType,
+                            options,
+                            (parameterType, format)
+                        );
+                    }
+                    writer.Flush();
                 }
-                else
-                {
-                    WriteValueAotSafe(writer, data, parameterType, options);
-                }
-                writer.Flush();
+            }
+            catch (Exception exception) when (exception is JsonException or NotSupportedException)
+            {
+                ThrowSerializeFailure<T>(format, exception);
             }
         }
 
@@ -3965,6 +4250,128 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             if (error != null)
             {
                 ExceptionDispatchInfo.Capture(error).Throw();
+            }
+        }
+
+        private sealed class ReflectionLightContract
+        {
+            // A null list delegates the whole object to System.Text.Json before any getter runs.
+            internal readonly List<MemberInfo> Members;
+            internal readonly List<(MemberInfo Member, bool Ignored)> NamesOnly;
+
+            internal ReflectionLightContract(Type type, bool includeFields)
+            {
+                const BindingFlags DeclaredMembers =
+                    BindingFlags.DeclaredOnly
+                    | BindingFlags.Instance
+                    | BindingFlags.Public
+                    | BindingFlags.NonPublic;
+                List<MemberInfo> selected = new();
+                List<(MemberInfo Member, bool Ignored)> namesOnly = null;
+                Dictionary<string, string> visible = new(StringComparer.Ordinal);
+                HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+                for (
+                    Type current = type;
+                    current != null && current != typeof(object);
+                    current = current.BaseType
+                )
+                {
+                    // Inspect each declaration so an inaccessible getter cannot hide a usable base member.
+                    foreach (PropertyInfo property in current.GetProperties(DeclaredMembers))
+                    {
+                        if (property.GetIndexParameters().Length != 0)
+                        {
+                            continue;
+                        }
+
+                        MethodInfo getter = property.GetMethod;
+                        bool readable =
+                            getter != null
+                            && (
+                                getter.IsPublic
+                                || property.IsDefined(typeof(JsonIncludeAttribute), inherit: false)
+                            );
+                        // A public setter hides the base property even when the getter is private.
+                        if (
+                            (readable || property.SetMethod?.IsPublic == true)
+                            && !TryAdd(property, readable)
+                        )
+                        {
+                            return;
+                        }
+                    }
+
+                    foreach (FieldInfo field in current.GetFields(DeclaredMembers))
+                    {
+                        if (
+                            !(field.IsPublic && includeFields)
+                            && !field.IsDefined(typeof(JsonIncludeAttribute), inherit: false)
+                        )
+                        {
+                            continue;
+                        }
+
+                        if (!TryAdd(field, readable: true))
+                        {
+                            return;
+                        }
+                    }
+                }
+
+                Members = selected;
+                NamesOnly = namesOnly;
+
+                bool TryAdd(MemberInfo member, bool readable)
+                {
+                    if (
+                        member.GetCustomAttribute<JsonIgnoreAttribute>(inherit: false)?.Condition
+                        == JsonIgnoreCondition.Always
+                    )
+                    {
+                        (namesOnly ??= new()).Add((member, true));
+                        // Reading the base property would dispatch to the ignored override.
+                        if (
+                            member is PropertyInfo property
+                            && property.GetMethod?.IsVirtual == true
+                            && (property.GetMethod.Attributes & MethodAttributes.NewSlot) == 0
+                        )
+                        {
+                            visible.TryAdd(member.Name, member.Name);
+                        }
+                        return true;
+                    }
+
+                    string name = member
+                        .GetCustomAttribute<JsonPropertyNameAttribute>(inherit: false)
+                        ?.Name
+                        ?? member.Name;
+                    if (visible.TryGetValue(member.Name, out string priorName))
+                    {
+                        // A derived declaration wins unless the two names need constructor binding.
+                        return string.Equals(priorName, name, StringComparison.Ordinal);
+                    }
+
+                    if (
+                        !names.Add(name)
+                        || member.IsDefined(typeof(JsonConverterAttribute), inherit: false)
+                        || member.IsDefined(typeof(JsonExtensionDataAttribute), inherit: false)
+                        || member.IsDefined(typeof(JsonNumberHandlingAttribute), inherit: false)
+                    )
+                    {
+                        return false;
+                    }
+
+                    visible.Add(member.Name, name);
+                    if (readable)
+                    {
+                        selected.Add(member);
+                    }
+                    else
+                    {
+                        (namesOnly ??= new()).Add((member, false));
+                    }
+                    return true;
+                }
             }
         }
 
@@ -4197,7 +4604,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 );
                 if (beforeMethod != null)
                 {
-                    onBeforeSerialize = obj => beforeMethod.Invoke(obj, null);
+                    onBeforeSerialize = obj =>
+                        InvokeCollectionWriteMethod(beforeMethod, obj, null, writesPayload: false);
                 }
 
                 MethodInfo afterMethod = type.GetMethod(

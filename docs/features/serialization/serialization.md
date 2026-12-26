@@ -365,13 +365,58 @@ metadata and is not trimmed or treated as human-facing reason text. Legacy binar
 preserves a stored reason rather than rewriting historical diagnostic content.
 
 Every `Deserialize` method and `Serializer.Serialize` report a failure as a
-`SerializationFailureException`. `InnerException` holds the original exception when there is one; a
-null input, for example, has none. These methods can also pass on the original exception:
+`SerializationFailureException`. `InnerException` holds the original exception when there is one.
+For example, a null input has none.
 
-- The direct writers `JsonSerialize`, `JsonSerializeFast`, `JsonStringify`, `ProtoSerialize` and
-  `BinarySerialize`, for a value that the underlying library or your own callback refuses.
-- `WriteToJsonFile` and `WriteToJsonFileAsync`, for the same reason or for a file system error.
-- `ReadFromJsonFile` and `ReadFromJsonFileAsync`, for a file system error such as a missing file.
+If you catch a codec error from a direct writer, catch `SerializationCorruptDataException` and
+check its `InnerException`. The following errors now use that wrapper, including when a custom
+converter or callback sends the same error to the writer. `Operation` is `Serialize` and `Stage`
+is `Encode`.
+
+| Direct writer                                                              | Errors in `InnerException`                                             |
+| -------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `JsonSerialize`, `JsonSerializeFast`, `JsonStringify` and JSON file writes | `JsonException`, `NotSupportedException`                               |
+| `ProtoSerialize` with protobuf-net                                         | `ProtoException`, `InvalidOperationException`, `NotSupportedException` |
+| `BinarySerialize`                                                          | `SerializationException`, `NotSupportedException`                      |
+
+`JsonSerializeFast` reports the format as `JsonFast`, just like `JsonDeserializeFast`.
+Passing Fast options to `JsonSerialize` or `JsonStringify` keeps the format `Json`.
+
+A writer rethrows a `SerializationFailureException` it receives directly, including one from
+a collection's `OnBeforeSerialize`. For `Deque<T>` and `CyclicBuffer<T>`, the legacy writer
+also removes its own reflection wrapper around the protobuf errors above. A callback failure
+may still be inside a `TargetInvocationException` created by protobuf-net or the callback itself.
+
+Direct writers can still throw other exceptions. For example, a JSON converter can throw
+`InvalidOperationException`, and Fast JSON rejects non-finite numbers with `ArgumentException`.
+JSON file methods also pass on file system errors and cancellation. A write encodes the full
+document before it replaces a file.
+
+On IL2CPP and WebGL, the package can write classes without a public parameterless constructor
+by reading their members directly. If it cannot read an included property or field, it throws
+`SerializationCorruptDataException` with the original cause in `InnerException`. An existing
+`SerializationFailureException` passes through unchanged. The writer skips `[JsonIgnore]`
+getters without calling them. With System.Text.Json 10, applying
+`[JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]` to a member omits its value
+but can still run its getter. Setting `DefaultIgnoreCondition` to `WhenWriting` has no
+effect on output.
+
+A custom naming policy must return valid names even for members the writer skips.
+A policy that throws or returns `null` fails the write so a save remains readable.
+
+The writer keeps a collection member's declared interface. For example, an
+`IReadOnlyList<byte>` backed by a byte array still writes a JSON array of numbers.
+A converter registered only for the backing array does not apply to the member.
+
+If a member uses `[JsonConverter]`, `[JsonExtensionData]` or `[JsonNumberHandling]`,
+System.Text.Json writes the whole object to honor those settings. In Unity 2021.3 IL2CPP players,
+this can fail when the player lacks code for a constructor or collection converter. Test the
+save in a player and see [IL2CPP guidance](#generic-containers-get-their-converters-generated)
+for alternatives.
+
+The writer respects `JsonSerializerOptions.MaxDepth`, including the default limit of 64 levels.
+If encoding fails, caller buffers and existing files keep their contents and
+`TryWriteToJsonFile` returns `false`.
 
 JSON readers skip one UTF-8 byte order mark at the start of a file or byte array.
 
@@ -470,20 +515,86 @@ int length = Serializer.JsonSerializeFast(networkMessage, ref buffer);
 | Comments allowed      | ✅            | ❌       |
 | Trailing commas       | ✅            | ❌       |
 | Include fields        | ✅            | ❌       |
-| Read-only properties  | ✅            | ❌       |
+| Read-only scalars     | ✅            | ❌       |
 | Reference handling    | Safe          | Disabled |
 | Unity type converters | ✅            | ✅       |
 
 ### Read-Only Data in Fast Mode
 
-Fast mode writes only properties that have both a getter and a setter. Random number generators,
-`RandomState`, `Attribute`, `AttributeModification` and the geometry types (`BoundingBox3D`, `Circle`,
-`Sphere`, `Line2D`, `Line3D`, `Parabola`) mark their data, so it is saved in fast mode too.
+Fast mode saves properties with a public getter and setter. It also saves read-only collections
+such as lists, arrays and dictionaries. The collection rule excludes strings, `byte[]` and
+`JsonNode` types, which use their own converters. Use `[JsonInclude]` to allow a private getter
+or setter. For a getter-only scalar, use an explicit `[JsonIgnore]` condition such as `Never`
+or `WhenWritingDefault`.
 
-Mark your own data the same way. Put `[JsonIgnore(Condition = JsonIgnoreCondition.Never)]` on a
-read-only property and `[JsonInclude]` on a field. A custom generator that derives from
-`AbstractRandom` needs the first attribute on its `InternalState` override. `SerializableValueTuple`
-stores its values in fields, so use the normal options for it.
+An explicit `[JsonPropertyName]` takes precedence over the naming policy, even for an empty
+name. If a naming policy throws or returns null, the write fails.
+
+Random number generators, `RandomState`, `Attribute` and `AttributeModification` mark the
+members that fast mode must save.
+
+With its Normal, Pretty and Fast presets, `Serializer` provides contracts for `BoundingBox3D`, `Circle`, `Sphere`,
+`Line2D`, `Line3D` and `Parabola`. Normal and Pretty keep the calculated properties. Fast saves the
+fields. A converter you add for one of these types takes precedence.
+
+With these presets, two corners at exactly zero load as `BoundingBox3D.Empty`.
+The corners decide even if the file includes `IsEmpty`. A missing corner defaults to zero, so
+setting `IgnoreReadOnlyFields` to `true` omits both corners and loses the box. For any other
+pair of corners, the constructor still adds thickness to flat axes. A box constructed at the
+origin keeps that thickness when loaded.
+
+The options from `CreateNormalJsonOptions`, `CreatePrettyJsonOptions` and `CreateFastJsonOptions`
+start with an empty resolver chain. Pass them to `Serializer` while they are still mutable to use
+the geometry contracts. You can change member names with `PropertyNamingPolicy` and add converters
+before the first call. For a concrete save type, a converter that opts into `HandleNull`
+receives null saves from both the text and UTF-8 writers. It can write a sentinel or reject
+the save with a `JsonException`. On failure the caller's byte buffer stays unchanged.
+
+```csharp
+using System.Text.Json;
+using WallstopStudios.UnityHelpers.Core.Serialization;
+
+JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+options.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+string text = Serializer.JsonStringify(myBox, options);
+```
+
+If you supply a custom resolver, `Serializer` uses its contracts for both the root and nested
+values, including classes that have only a parameterized constructor on IL2CPP. This includes
+resolvers added to `TypeInfoResolverChain`, combined with `JsonTypeInfoResolver.Combine` or wrapped
+with `WithAddedModifier`. Existing saves keep the names your resolver assigns. A resolver that
+allows only certain types continues to reject the others. In an IL2CPP player, supply contracts
+that can run without generating code at runtime.
+
+For concrete roots, the resolver must accept the declared type even for a null value. If you
+declare the root as an interface, an abstract class or `object`, the package preserves its
+existing behavior. It uses the runtime type or a base type with a matching converter for a
+non-null value and writes `{}` for null. Register the actual types you plan to save.
+
+On System.Text.Json 8, wrap the resolver **before** adding it to the chain. Assigning a wrapper
+around the live chain back to the same options makes the chain call itself and overflow the stack.
+For example, use `options.TypeInfoResolverChain.Add(myResolver.WithAddedModifier(rename))`.
+
+Calling `System.Text.Json.JsonSerializer` directly or freezing the options first also keeps the
+metadata System.Text.Json chose. With its reflection contracts, an empty box loads with thickness
+at the origin and Unity 2021.3 IL2CPP players can still lack code for the constructors. When
+replacing every preset enum converter, customize the original factory result. A copy made with
+`new JsonSerializerOptions(options)` relies on those converters to identify the preset.
+
+If you disable `System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault`, `Serializer` still
+supports these six geometry types. A class that contains a geometry value needs its own
+contract, even if it has only a parameterized constructor. For roots without metadata, a fresh
+preset stays mutable on failure so you can supply a resolver and retry. Writes with those options still throw
+`InvalidOperationException`. With the shared defaults or a preset already using geometry metadata,
+writes without a contract throw `SerializationCorruptDataException` with an inner
+`NotSupportedException`. Reads throw `SerializationCorruptDataException` with the
+corresponding inner exception, and the
+`TryJsonDeserialize` methods still return `false`.
+
+To save a read-only member of your own type, put
+`[JsonIgnore(Condition = JsonIgnoreCondition.Never)]` on a property or `[JsonInclude]` on a field.
+A custom generator that derives from `AbstractRandom` needs the first attribute on its `InternalState`
+override. `SerializableValueTuple` stores its values in fields, so use the normal options for it.
 
 A property marked this way is written even when it is null and `DefaultIgnoreCondition` would skip
 it. The geometry types need the Unity converters. The FastPOCO options and a plain
@@ -1264,9 +1375,10 @@ Three boundaries are worth knowing:
   WallstopProto, which generates a formatter per closure for exactly this reason.
 - **In Unity 2021.3 IL2CPP players, some package types cannot be saved as JSON.** System.Text.Json
   builds the converter of a type with a constructor by reflection, and that code is missing there.
-  This affects the random generators, `Line2D`, `Line3D`, `Parabola`, `Circle`, `Sphere`,
-  `BoundingBox3D`, `Attribute` and `AttributeModification`. Saving or loading one throws. Copy the
-  values into a class of your own there, or use a Mono player or Unity 2022.3 or newer.
+  With the package presets this affects the random generators, `Attribute` and `AttributeModification`.
+  Saving or loading one throws. Copy the values into a class of your own there, or use a Mono player
+  or Unity 2022.3 or newer. For geometry, keep the
+  [preset contracts](./serialization.md#read-only-data-in-fast-mode).
 
 Registering the container's converter is necessary but not sufficient on its own. A converter that
 delegates to `JsonSerializer.Deserialize<List<T>>` makes System.Text.Json resolve that list through
