@@ -89,6 +89,88 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             );
         }
 
+        [TestCase(100000000f, 100000016f)]
+        [TestCase(-100000016f, -100000000f)]
+        [TestCase(0f, 16f)]
+        [TestCase(-8f, 8f)]
+        public void DraggingTheLowerHandleKeepsTheUpperHandleStill(float min, float max)
+        {
+            double origin = WMinMaxRangePropertyDrawer.GetSliderOrigin(min, max);
+            float lower = (float)(min - origin);
+            float width = (max - min) * 0.5f;
+            float upper = min + width;
+            float delta = width * 0.5f;
+
+            // MinMaxSlider moves the lower handle and rebuilds the upper one from the width.
+            lower += delta;
+            width -= delta;
+
+            Assert.AreEqual(
+                upper,
+                WMinMaxRangePropertyDrawer.GetSliderValue(min, max, lower + width, whole: false)
+            );
+            Assert.AreEqual(
+                max,
+                WMinMaxRangePropertyDrawer.GetSliderValue(
+                    min,
+                    max,
+                    (float)(max - origin),
+                    whole: false
+                )
+            );
+        }
+
+        [TestCase(100000000d, 100000016d)]
+        [TestCase(-100000016d, -100000000d)]
+        public void SliderKeepsWholeStepsBeyondTheFloatMantissa(double min, double max)
+        {
+            double origin = WMinMaxRangePropertyDrawer.GetSliderOrigin(min, max);
+            float position = (float)(min + 1d - origin);
+
+            Assert.AreEqual(
+                min + 1d,
+                WMinMaxRangePropertyDrawer.GetSliderValue(min, max, position, whole: true)
+            );
+        }
+
+        [TestCase(3d, 16777220d, true)]
+        [TestCase(100d, int.MaxValue, true)]
+        [TestCase(int.MinValue, -100d, true)]
+        [TestCase(4d, 100000008d, false)]
+        [TestCase(-100000008d, -4d, false)]
+        public void SliderReachesBothBoundsWhenTheSpanRoundsToFloat(
+            double min,
+            double max,
+            bool whole
+        )
+        {
+            double origin = WMinMaxRangePropertyDrawer.GetSliderOrigin(min, max);
+
+            Assert.AreEqual(
+                min,
+                WMinMaxRangePropertyDrawer.GetSliderValue(min, max, (float)(min - origin), whole)
+            );
+            Assert.AreEqual(
+                max,
+                WMinMaxRangePropertyDrawer.GetSliderValue(min, max, (float)(max - origin), whole)
+            );
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void SliderReachesTheUpperBoundAfterCancellation(bool whole)
+        {
+            const float Min = -100000000f;
+            const float Max = 1f;
+            const float Lower = -75000000f;
+            float width = Max - Lower;
+
+            Assert.AreEqual(
+                Max,
+                WMinMaxRangePropertyDrawer.GetSliderValue(Min, Max, Lower + width, whole)
+            );
+        }
+
         [TestCase(300f, 50f, TestName = "Wide")]
         [TestCase(138f, 50f, TestName = "SmallestWithSlider")]
         [TestCase(137f, 66.5f, TestName = "WithoutSlider")]

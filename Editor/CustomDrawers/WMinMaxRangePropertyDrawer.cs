@@ -78,6 +78,38 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         }
 
         /// <summary>
+        /// Unity changes a slider handle by adding its movement to a float. Work near zero
+        /// so a narrow range far from zero can still move without rounding the other handle.
+        /// </summary>
+        internal static double GetSliderOrigin(double min, double max)
+        {
+            return 0d < min ? min
+                : max < 0d ? max
+                : 0d;
+        }
+
+        /// <summary>
+        /// Returns the value that would be saved at this slider position.
+        /// </summary>
+        internal static double GetSliderValue(double min, double max, float position, bool whole)
+        {
+            double origin = GetSliderOrigin(min, max);
+            // The slider returns the upper handle as lower + width, which can round short of a bound.
+            float tolerance = (float)(max - min) * 2.5e-7f;
+            if (position - (float)(min - origin) <= tolerance)
+            {
+                return min;
+            }
+            if ((float)(max - origin) - position <= tolerance)
+            {
+                return max;
+            }
+
+            double value = origin + position;
+            return whole ? Math.Floor(value + 0.5d) : (float)value;
+        }
+
+        /// <summary>
         /// Writes one end as an edit does: inside the bounds, and the other end follows when the edit passes it.
         /// </summary>
         internal static void SetEnd(
@@ -269,16 +301,29 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         {
             WMinMaxRangeAttribute range = (WMinMaxRangeAttribute)attribute;
             bool whole = IsWhole(property);
-            float min = (float)GetBound(range, whole, isLower: true);
-            float max = (float)GetBound(range, whole, isLower: false);
+            double minimum = GetBound(range, whole, isLower: true);
+            double maximum = GetBound(range, whole, isLower: false);
+            double origin = GetSliderOrigin(minimum, maximum);
+            float min = (float)(minimum - origin);
+            float max = (float)(maximum - origin);
             if (max <= min)
             {
                 return;
             }
 
             // MinMaxSlider moves both ends when it gets a value outside its bounds.
-            float x = GetShown(Read(GetEnd(property, isLower: true)), min, max, missing: min);
-            float y = GetShown(Read(GetEnd(property, isLower: false)), min, max, missing: max);
+            float x = GetShown(
+                Read(GetEnd(property, isLower: true)) - origin,
+                min,
+                max,
+                missing: min
+            );
+            float y = GetShown(
+                Read(GetEnd(property, isLower: false)) - origin,
+                min,
+                max,
+                missing: max
+            );
             bool reversed = y < x;
             float shownLower = reversed ? y : x;
             float shownUpper = reversed ? x : y;
@@ -308,20 +353,23 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return;
             }
 
-            // The slider returns the end that nobody moved with a rounding error.
-            float noise = Mathf.Max(
-                (max - min) * 1e-5f,
-                Mathf.Max(Mathf.Abs(shownLower), Mathf.Abs(shownUpper)) * 2.5e-7f
-            );
-            bool movedLower = noise < Mathf.Abs(lower - shownLower);
-            bool movedUpper = noise < Mathf.Abs(upper - shownUpper);
+            // Unity rebuilds the stationary handle from the slider width, which can introduce rounding drift.
+            float noise = (max - min) * 1e-5f;
+            double lowerValue = GetSliderValue(minimum, maximum, lower, whole);
+            double upperValue = GetSliderValue(minimum, maximum, upper, whole);
+            bool movedLower =
+                noise < Mathf.Abs(lower - shownLower)
+                && lowerValue != GetSliderValue(minimum, maximum, shownLower, whole);
+            bool movedUpper =
+                noise < Mathf.Abs(upper - shownUpper)
+                && upperValue != GetSliderValue(minimum, maximum, shownUpper, whole);
             if (movedLower)
             {
-                SetEnd(property, range, isLower: true, lower, fromSlider: !movedUpper);
+                SetEnd(property, range, isLower: true, lowerValue, fromSlider: !movedUpper);
             }
             if (movedUpper)
             {
-                SetEnd(property, range, isLower: false, upper, fromSlider: !movedLower);
+                SetEnd(property, range, isLower: false, upperValue, fromSlider: !movedLower);
             }
         }
 
