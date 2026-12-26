@@ -1708,6 +1708,7 @@ You can edit the collider again at any time. An edited or added path then become
 component keeps and simplifies. The paths you did not change keep their detail. The component picks up
 the edit when you click **Optimize**, change **Tolerance** or load the scene. After an Undo of collider
 edits, it also brings back the outline it kept before them, for up to 32 edits since the last script reload.
+An edit that draws exactly such an earlier outline again has the same effect.
 
 A changed **Tolerance** and **Optimize** are each recorded as an `Optimize Polygon Collider` undo step
 that also restores the collider.

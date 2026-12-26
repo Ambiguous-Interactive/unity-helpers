@@ -226,21 +226,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
         }
 
         [Test]
-        public void EditThatDrawsAnEarlierResultAgainIsKept()
-        {
-            PolygonCollider2D collider = CreateCollider(out PolygonCollider2DOptimizer optimizer);
-            collider.SetPath(0, DetailedSquare);
-            Refresh(optimizer, 0.1);
-            collider.SetPath(0, new Vector2[] { new(0, 0), new(5, 0), new(5, 5) });
-            Refresh(optimizer, 0.1);
-
-            collider.SetPath(0, Square);
-            Refresh(optimizer, 0.1);
-            Refresh(optimizer, 0);
-            AssertPath(collider, 0, Square);
-        }
-
-        [Test]
         public void PathsStoredByAnOlderVersionStayUsable()
         {
             PolygonCollider2D collider = CreateCollider(out PolygonCollider2DOptimizer optimizer);

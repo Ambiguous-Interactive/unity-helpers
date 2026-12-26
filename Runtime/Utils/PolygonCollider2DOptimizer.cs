@@ -26,8 +26,6 @@ namespace WallstopStudios.UnityHelpers.Utils
     {
 #if UNITY_EDITOR
         private const int EarlierResultLimit = 32;
-
-        private static int UndoCount;
 #endif
 
         public double tolerance;
@@ -47,8 +45,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 #if UNITY_EDITOR
         /*
             Undo restores the lists above, but not always the collider paths that were written with them.
-            The last results are kept outside of Undo, so that such a collider is not taken for an edit. The
-            earlier ones count only after an Undo, because an edit can also draw an earlier result again.
+            The last results are kept outside of Undo, so that such a collider is not taken for an edit. An edit
+            that draws exactly an earlier result again counts as that result too.
         */
         [NonSerialized]
         private List<PolygonColliderPath> _latestOriginalPaths;
@@ -61,21 +59,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             List<PolygonColliderPath> original,
             List<PolygonColliderPath> applied
         )> _earlierResults = new();
-
-        [NonSerialized]
-        private int _undoCountAtLastRun;
-
-        [InitializeOnLoadMethod]
-        private static void CountUndos()
-        {
-            Undo.undoRedoPerformed -= CountUndo;
-            Undo.undoRedoPerformed += CountUndo;
-        }
-
-        private static void CountUndo()
-        {
-            ++UndoCount;
-        }
 #endif
 
         private static List<PolygonColliderPath> Copy(List<PolygonColliderPath> paths)
@@ -164,7 +147,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
 #if UNITY_EDITOR
-            _undoCountAtLastRun = UndoCount;
             bool originalsChanged = !ReferenceEquals(previousOriginalPaths, _originalPaths);
             if (originalsChanged)
             {
@@ -229,17 +211,14 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return _latestOriginalPaths;
             }
 
-            if (_undoCountAtLastRun != UndoCount)
+            for (int index = _earlierResults.Count - 1; 0 <= index; --index)
             {
-                for (int index = _earlierResults.Count - 1; 0 <= index; --index)
+                (List<PolygonColliderPath> original, List<PolygonColliderPath> applied) =
+                    _earlierResults[index];
+                if (ColliderShowsResult(original, applied))
                 {
-                    (List<PolygonColliderPath> original, List<PolygonColliderPath> applied) =
-                        _earlierResults[index];
-                    if (ColliderShowsResult(original, applied))
-                    {
-                        _earlierResults.RemoveAt(index);
-                        return original;
-                    }
+                    _earlierResults.RemoveAt(index);
+                    return original;
                 }
             }
 

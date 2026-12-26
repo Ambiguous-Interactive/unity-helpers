@@ -259,7 +259,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
         [Test]
         public void DirectApiNormalizesWindowsStyleAssetFolderPaths()
         {
-            string sourcePath = Path.Combine(Root, "windows-folder", "found.png").SanitizePath();
+            string sourcePath = Path.Combine(Root, "windows-folder", "windows-found.png")
+                .SanitizePath();
             CreatePng(sourcePath, 8, 4, Color.red);
             AssetDatabaseBatchHelper.RefreshIfNotBatching();
             byte[] originalBytes = File.ReadAllBytes(RelToFull(sourcePath));
@@ -279,7 +280,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Sprites
             Assert.IsTrue(succeeded);
             AssetDatabaseBatchHelper.RefreshIfNotBatching();
             Texture2D output = AssetDatabase.LoadAssetAtPath<Texture2D>(
-                Path.Combine(OutRoot, "found.png").SanitizePath()
+                Path.Combine(OutRoot, "windows-found.png").SanitizePath()
             );
             Assert.IsTrue(output != null);
             Assert.That(output.width, Is.EqualTo(16));
