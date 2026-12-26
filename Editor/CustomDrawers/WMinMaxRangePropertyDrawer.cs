@@ -49,18 +49,15 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             out double upper
         )
         {
-            lower = range.Min;
-            upper = range.Max;
             if (!WallMath.IsFinite(range.Min) || !WallMath.IsFinite(range.Max))
             {
+                lower = default;
+                upper = default;
                 return false;
             }
 
-            if (whole)
-            {
-                lower = Math.Max(int.MinValue, Math.Ceiling(lower));
-                upper = Math.Min(int.MaxValue, Math.Floor(upper));
-            }
+            lower = whole ? Math.Max(int.MinValue, Math.Ceiling(range.Min)) : range.Min;
+            upper = whole ? Math.Min(int.MaxValue, Math.Floor(range.Max)) : range.Max;
             return lower <= upper && WallMath.IsFinite((float)(upper - lower));
         }
 
