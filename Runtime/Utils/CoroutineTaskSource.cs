@@ -128,9 +128,16 @@ namespace WallstopStudios.UnityHelpers.Utils
                 LeaveUnity();
             }
 
-            if (_yielded == null || !CoroutineTaskRunner.TryGetActive(out _runner))
+            if (_yielded == null)
             {
                 _context.Post(PostedStep, this);
+                return false;
+            }
+
+            if (!CoroutineTaskRunner.TryGetActive(out _runner))
+            {
+                // Only Unity can tell when this wait ends, and the next step would skip it.
+                End(new TaskCanceledException());
                 return false;
             }
 

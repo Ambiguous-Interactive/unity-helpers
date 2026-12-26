@@ -1753,6 +1753,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             CollectionAssert.AreEqual(new[] { "cleanup" }, order);
         }
 
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskIsCanceledWhenAWaitStartsWithoutARunner()
+        {
+            List<string> order = new();
+            IEnumerator Steps()
+            {
+                yield return null;
+                yield return CleanUpCoroutine(new WaitForSeconds(600f), order);
+                order.Add("skipped the wait");
+            }
+
+            CoroutineTaskRunner.Instance.gameObject.SetActive(false);
+            Task task = Steps().AsTask();
+            yield return WaitForTask(task);
+            CoroutineTaskRunner.ClearInstance();
+            Assert.IsTrue(task.IsCanceled);
+            CollectionAssert.AreEqual(new[] { "cleanup" }, order);
+        }
+
         private async Task IEnumeratorAsValueTaskHandlesComplexCoroutineAsync()
         {
             int counter = 0;
