@@ -14,10 +14,11 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     using ProtoBuf;
 #endif
 
-    /// <summary>Captures the position and cached draws of a managed random generator.</summary>
+    /// <summary>Captures a random generator's position and cached draws.</summary>
     /// <remarks>
-    /// Restore this snapshot with the same generator type. Its XML data contract requires
-    /// the complete replay state, including fields that hold zero or null.
+    /// Restore with the same generator type for full replay. <see cref="PcgRandom"/> and
+    /// <see cref="NativePcgRandom"/> can also share a stream position and unused coin flips.
+    /// The XML data contract requires the complete replay state, including zero and null fields.
     /// </remarks>
     [Serializable]
     [DataContract]

@@ -6,24 +6,25 @@
 // the original author's. See docs/project/third-party-notices.md.
 // Reference pin: https://github.com/imneme/pcg-cpp at commit
 // 428802d1a5634f96bcd0705fab379ff0113bcf13 (pcg_random.hpp, Apache OR MIT License).
-// Struct variant with its own draw order; not an IRandom.
 
 namespace WallstopStudios.UnityHelpers.Core.Random
 {
     using System;
+    using System.Text.Json.Serialization;
 
     /// <summary>
     /// A lightweight PCG-based struct RNG intended for low-overhead use (e.g., Burst/Jobs-friendly contexts).
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Provides a minimal, non-allocating random number source patterned after PCG. Because it is a <c>struct</c>,
-    /// it is copied by value; take care to pass by ref where you want a single advancing sequence. Not wired into
-    /// <see cref="IRandom"/>; use this when allocations or interface dispatch must be avoided.
+    /// Pass this struct by reference to advance one sequence across calls. A value copy advances independently.
+    /// It provides a subset of the <see cref="IRandom"/> API without allocating a generator object.
     /// </para>
     /// <para>
-    /// On managed runtimes, <c>DataContractSerializer</c> saves the entire value, including
-    /// any buffered coin flips. This struct has no protobuf contract.
+    /// Read or restore <see cref="InternalState"/> in managed code because <see cref="RandomState"/>
+    /// can hold a managed array. Pass the generator itself to a Burst job.
+    /// On managed runtimes, <c>DataContractSerializer</c> can also save the entire struct.
+    /// This struct has no protobuf contract.
     /// </para>
     /// <para>Pros:</para>
     /// <list type="bullet">
@@ -37,14 +38,13 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     /// <item><description>Not cryptographically secure; limited convenience API.</description></item>
     /// </list>
     /// <para>
-    /// Numeric behavior matches <see cref="PcgRandom"/> and <see cref="AbstractRandom"/>: <c>NextFloat</c> and
-    /// <c>NextDouble</c> return <c>[0, 1)</c>, <c>NextLong</c> is non-negative, and <c>NextUint(max)</c> is
-    /// unbiased. Sequences are not comparable to <see cref="PcgRandom"/>'s for the same seed—this type keeps its
-    /// own draw order.
+    /// For the same seed and call order, <see cref="NextUint()"/>, <see cref="NextUlong"/>,
+    /// <see cref="NextFloat"/>, <see cref="NextDouble"/> and <see cref="NextBool"/> produce the
+    /// same values as <see cref="PcgRandom"/>.
     /// </para>
     /// <para>
-    /// A <c>default</c> value—an unassigned field, an array element, <c>default(T)</c> in a generic—is a valid
-    /// generator seeded from zero, not a stuck one. Seed it explicitly when you want a stream of your own.
+    /// A <c>default</c> value starts at state zero with an effective increment of one.
+    /// Passing zero as a seed selects a different stream.
     /// </para>
     /// <para>When to use:</para>
     /// <list type="bullet">
@@ -57,11 +57,11 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     /// </remarks>
     /// <example>
     /// <code>
-    /// var rng = new NativePcgRandom(seed: 123);
-    /// uint u = rng.NextUint();
-    /// bool b = rng.NextBool();
-    /// float t = rng.NextFloat();
-    /// double d = rng.NextDouble();
+    /// NativePcgRandom rng = new(seed: 0x1234_5678_9ABC_DEF0L);
+    /// rng.NextBool();
+    /// RandomState saved = rng.InternalState;
+    /// NativePcgRandom replay = new(random: saved);
+    /// PcgRandom managed = new(saved);
     /// </code>
     /// </example>
     // DataContract would also enable protobuf-net without any numbered fields.
@@ -70,6 +70,25 @@ namespace WallstopStudios.UnityHelpers.Core.Random
     {
         // Tests use the actual sampling scale so a rounded constant cannot evade the precision check.
         internal const float FloatScale = 1f / (1 << 24);
+
+        private const int BitsPerWord = 32;
+        private const ulong InitialIncrement = 6554638469UL;
+
+        /// <summary>Captures the PCG position, stream increment and unused coin flips.</summary>
+        [JsonIgnore]
+        public readonly RandomState InternalState
+        {
+            get
+            {
+                ulong increment = NormalizeIncrement(_increment);
+                return new RandomState(
+                    _state,
+                    increment,
+                    bitBuffer: _bitBuffer,
+                    bitCount: _bitCount
+                );
+            }
+        }
 
         internal readonly ulong _increment;
         private ulong _state;
@@ -90,23 +109,47 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         }
 
         /// <summary>
-        /// Initializes the generator from an integer seed.
+        /// Starts the same stream as the signed 64-bit overload.
         /// </summary>
-        /// <param name="seed">Seed value; every value produces a distinct stream.</param>
+        /// <param name="seed">The signed 32-bit seed.</param>
         public NativePcgRandom(int seed)
+            : this((long)seed) { }
+
+        /// <summary>Starts the same stream as <see cref="PcgRandom(long)"/>.</summary>
+        /// <param name="seed">The signed 64-bit seed.</param>
+        public NativePcgRandom(long seed)
         {
-            // Start with a nice prime, matching PcgRandom's integer-seeded constructor.
-            _increment = NormalizeIncrement(6554638469UL);
+            _increment = InitialIncrement;
             _state = unchecked((ulong)seed);
             _bitBuffer = 0;
             _bitCount = 0;
-            _increment = NormalizeIncrement(NextUlong());
+            ulong increment = NextUlong();
+            _increment = NormalizeIncrement(increment);
+        }
+
+        /// <summary>Resumes the saved PCG stream, including any unused coin flips.</summary>
+        /// <param name="random">A snapshot from <see cref="PcgRandom"/> or <see cref="NativePcgRandom"/>.</param>
+        /// <remarks>
+        /// Cached bytes, a cached Gaussian sample and any payload are discarded.
+        /// An even increment becomes odd. A bit count outside [0, 32] clears the bit buffer.
+        /// </remarks>
+        public NativePcgRandom(RandomState random)
+        {
+            _state = random.State1;
+            _increment = NormalizeIncrement(random.State2);
+            _bitBuffer = random.BitBuffer;
+            _bitCount = random.BitCount;
+            if (_bitCount < 0 || BitsPerWord < _bitCount)
+            {
+                _bitBuffer = 0;
+                _bitCount = 0;
+            }
         }
 
         // PCG requires an odd increment for a full-period state transition.
         private static ulong NormalizeIncrement(ulong increment)
         {
-            return (increment & 1UL) == 0 ? increment | 1UL : increment;
+            return increment | 1UL;
         }
 
         /// <summary>
@@ -118,7 +161,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             unchecked
             {
                 // Normalize here too because default structs bypass constructors and would remain at the zero fixed point.
-                ulong increment = _increment | 1UL;
+                ulong increment = NormalizeIncrement(_increment);
                 ulong oldState = _state;
                 _state = oldState * 6364136223846793005UL + increment;
                 uint xorShifted = (uint)(((oldState >> 18) ^ oldState) >> 27);
@@ -139,7 +182,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 throw new ArgumentException($"Max {max} cannot be less-than or equal-to 0");
             }
 
-            return unchecked((int)NextUint(unchecked((uint)max)));
+            uint bound = unchecked((uint)max);
+            return unchecked((int)NextUint(bound));
         }
 
         /// <summary>
@@ -224,11 +268,11 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             if (_bitCount == 0)
             {
                 _bitBuffer = NextUint();
-                _bitCount = 32;
+                _bitCount = BitsPerWord;
             }
             bool bit = (_bitBuffer & 1u) == 0;
             _bitBuffer >>= 1;
-            _bitCount--;
+            --_bitCount;
             return bit;
         }
 

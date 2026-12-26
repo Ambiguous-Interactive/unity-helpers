@@ -58,6 +58,7 @@ float normalValue = random.NextGaussian(mean: 0f, stdDev: 1f);
 | --------------------------- | --------------------- | ------------------------------------------------------ |
 | **General gameplay**        | `PRNG.Instance`       | Thread-local default, excellent quality                |
 | **Procedural generation**   | `PcgRandom`           | Reproducible, excellent statistical properties         |
+| **PCG in jobs**             | `NativePcgRandom`     | A value type that can resume a managed PCG stream      |
 | **Indexed replay**          | `Philox4x32`          | Fetch one word without advancing through earlier draws |
 | **High-throughput effects** | `SplitMix64`          | Fastest with good quality                              |
 | **Cryptographic seeding**   | N/A                   | Use `System.Security.Cryptography` instead             |
@@ -153,8 +154,7 @@ Gaussian sample. Saving or loading a `UnityRandom` requires a readable engine po
 Unity version uses an unsupported state layout, the XML operation fails. On runtimes without
 access to the underlying `System.Random` state, `DotNetRandom` can replay up to 1,000,000 draws
 from its seed. An XML save beyond that limit fails when no state snapshot is available.
-`NativePcgRandom` has no `RandomState` API. Copy its value or save the struct itself with
-`DataContractSerializer` to keep its position and buffered bits.
+`DataContractSerializer` also saves the position and buffered bits of a `NativePcgRandom` struct.
 
 Versions through 3.8.0 wrote empty XML elements. Reading one now throws `SerializationException`.
 The missing position cannot be recovered from that XML. Restore another save or replay the original
@@ -211,11 +211,48 @@ seed marker: loading one preserves the seed metadata and available engine positi
 the marker instead of returning a fabricated Gaussian zero. A cached Gaussian that such a snapshot
 discarded cannot be recovered.
 
+### Sharing a PCG stream with a job
+
+Give `NativePcgRandom` the same `long` seed as `PcgRandom` to start the same stream without allocating
+a generator object. With the same call order, `NextUint()`, `NextUlong()`, `NextFloat()`,
+`NextDouble()` and `NextBool()` return identical values. Existing `int` and `Guid` seeds keep their streams.
+
+To switch generators midstream, use `InternalState`. The snapshot keeps the position, increment
+and unused coin flips. For example, the second flip below uses a bit saved by the first flip.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using WallstopStudios.UnityHelpers.Core.Random;
+
+public static class PcgReplayExample
+{
+    public static bool SecondFlipMatches()
+    {
+        const long seed = 0x1234_5678_9ABC_DEF0L;
+        PcgRandom managed = new(seed);
+        managed.NextBool();
+        NativePcgRandom copy = new(random: managed.InternalState);
+
+        NativePcgRandom native = new(seed: seed);
+        native.NextBool();
+        RandomState saved = native.InternalState;
+        PcgRandom restored = new(saved);
+        return copy.NextBool() == restored.NextBool();
+    }
+}
+```
+
+`NativePcgRandom` discards pending bytes and Gaussian samples. Keep the original managed snapshot
+if you need to replay those draws. Save the snapshot for JSON or protobuf storage.
+Read and restore snapshots in managed code because `RandomState` can contain a managed array.
+Pass the `NativePcgRandom` struct to the job. Each copy advances independently.
+
 ---
 
 ## Available Generators
 
-All generators implement the `IRandom` interface:
+The generators in this table implement the `IRandom` interface. `NativePcgRandom` has a smaller API.
 
 | Generator                     | Speed     | Quality      | Period                                                                                      | Best For                                                                                   |
 | ----------------------------- | --------- | ------------ | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
