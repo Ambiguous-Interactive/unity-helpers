@@ -214,23 +214,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             int removedCount = removed.Count;
             if (order == RemovalOrder.Together)
             {
-                HashSet<int> removedIds = new();
-                for (int index = 0; index < removedCount; ++index)
-                {
-                    removedIds.Add(removalIds[index]);
-                }
-
-                int count = collection switch
-                {
-                    SerializableHashSet<SavedEntry> set => set.RemoveWhere(entry =>
-                        removedIds.Contains(IdOf(entry))
-                    ),
-                    SerializableSortedSet<SavedEntry> set => set.RemoveWhere(entry =>
-                        removedIds.Contains(IdOf(entry))
-                    ),
-                    _ => 0,
-                };
-                Assert.AreEqual(removedCount, count);
+                RemoveTogether(collection, removalIds.Slice(0, removedCount));
             }
             else
             {
@@ -247,6 +231,30 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             }
 
             return removed;
+        }
+
+        // Keep the framework's temporary list of matches out of the frame returning the observers.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void RemoveTogether(object collection, ReadOnlySpan<int> removalIds)
+        {
+            HashSet<int> removedIds = new();
+            foreach (int id in removalIds)
+            {
+                removedIds.Add(id);
+            }
+
+            int count = collection switch
+            {
+                SerializableHashSet<SavedEntry> set => set.RemoveWhere(ShouldRemove),
+                SerializableSortedSet<SavedEntry> set => set.RemoveWhere(ShouldRemove),
+                _ => 0,
+            };
+            Assert.AreEqual(removalIds.Length, count);
+
+            bool ShouldRemove(SavedEntry entry)
+            {
+                return removedIds.Contains(IdOf(entry));
+            }
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
