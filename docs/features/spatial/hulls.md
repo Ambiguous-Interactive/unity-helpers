@@ -102,7 +102,9 @@ UnityExtensions.ConcaveHullOptions tileOptions = UnityExtensions.ConcaveHullOpti
 List<FastVector3Int> gridHull = tileSamples.BuildConcaveHull(grid, tileOptions);
 ```
 
-Import the `Spatial Structures - 2D and 3D` sample from Package Manager to get a runnable MonoBehaviour that draws both loops (cyan for gridless, yellow for grid-aware) and logs the strategy and neighbor counts, or open `Scenes/HullUsageDemo.unity` in that sample and press Play to watch both flows without extra setup.
+Import the `Spatial Structures - 2D and 3D` sample from Package Manager, open `Scenes/HullUsageDemo.unity` and press Play. The demo draws the gridless hull in cyan and the grid-aware hull in yellow.
+
+If an older copy of the scene lost its grid, add a `Grid` component to `HullUsageSample` and drag it into the **Grid** field of `HullUsageDemo`.
 
 ## Collinear Points & includeColinearPoints
 

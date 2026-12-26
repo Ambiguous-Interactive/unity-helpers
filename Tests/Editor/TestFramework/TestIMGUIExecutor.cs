@@ -146,6 +146,58 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
             yield break;
         }
 
+        internal static IEnumerator RunMouseDrag(Action action, Vector2 start, Vector2 end)
+        {
+            if (action == null)
+            {
+                yield break;
+            }
+
+            void RunAtRequestedPosition()
+            {
+                // The offscreen panel can remap each event before the handler runs, including drag and release.
+                Event current = Event.current;
+                if (current.type == EventType.MouseDrag || current.type == EventType.MouseUp)
+                {
+                    current.mousePosition = end;
+                    if (current.type == EventType.MouseDrag)
+                    {
+                        current.delta = end - start;
+                    }
+                }
+                action();
+            }
+
+            Event[] events =
+            {
+                new Event { type = EventType.Layout },
+                CreateMouseDownEvent(start),
+                new Event
+                {
+                    type = EventType.MouseDrag,
+                    mousePosition = end,
+                    delta = end - start,
+                    button = 0,
+                },
+                new Event
+                {
+                    type = EventType.MouseUp,
+                    mousePosition = end,
+                    button = 0,
+                },
+                new Event { type = EventType.Repaint },
+            };
+            Execute(
+                RunAtRequestedPosition,
+                TestIMGUIExecutorBudget.Default,
+                events,
+                overrideMouseDownPosition: true,
+                mouseDownPosition: start,
+                strictLogs: false
+            );
+            yield break;
+        }
+
         private static void Execute(
             Action action,
             TestIMGUIExecutorBudget budget,
@@ -419,14 +471,19 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
             return new[]
             {
                 new Event { type = EventType.Layout },
-                new Event
-                {
-                    type = EventType.MouseDown,
-                    mousePosition = mousePosition,
-                    button = 0,
-                    clickCount = 1,
-                },
+                CreateMouseDownEvent(mousePosition),
                 new Event { type = EventType.Repaint },
+            };
+        }
+
+        private static Event CreateMouseDownEvent(Vector2 position)
+        {
+            return new Event
+            {
+                type = EventType.MouseDown,
+                mousePosition = position,
+                button = 0,
+                clickCount = 1,
             };
         }
 

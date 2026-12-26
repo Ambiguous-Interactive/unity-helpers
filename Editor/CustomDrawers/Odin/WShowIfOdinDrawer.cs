@@ -5,12 +5,11 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 {
 #if UNITY_EDITOR && WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR
     using System;
-    using System.Collections.Generic;
+    using System.Collections;
     using System.Reflection;
     using Sirenix.OdinInspector.Editor;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Attributes;
-    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils;
 
     /// <summary>
@@ -24,7 +23,9 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
     /// </remarks>
     public sealed class WShowIfOdinDrawer : OdinAttributeDrawer<WShowIfAttribute>
     {
-        private static readonly Dictionary<(Type, string), MemberInfo> MemberCache = new();
+        private static readonly Func<object, string, object> ReadCondition = GetConditionValue;
+
+        private WShowIfAttribute[] _conditions;
 
         /// <summary>
         /// Clears all cached state. Called during domain reload via
@@ -32,7 +33,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         /// </summary>
         internal static void ClearCache()
         {
-            MemberCache.Clear();
+            ShowIfConditionEvaluator.ClearCache();
         }
 
         internal static object GetConditionValue(object parent, string conditionField)
@@ -42,63 +43,76 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return null;
             }
 
-            Type parentType = parent.GetType();
-            (Type, string) cacheKey = (parentType, conditionField);
-
-            if (!MemberCache.TryGetValue(cacheKey, out MemberInfo memberInfo))
-            {
-                memberInfo = ResolveMember(parentType, conditionField);
-                MemberCache[cacheKey] = memberInfo;
-            }
-
-            if (memberInfo == null)
-            {
-                return null;
-            }
-
-            return GetMemberValue(memberInfo, parent);
+            MemberInfo member = ShowIfConditionEvaluator.ResolveMember(
+                parent.GetType(),
+                conditionField
+            );
+            return GetMemberValue(member, parent);
         }
 
-        private static MemberInfo ResolveMember(Type type, string memberName)
+        /// <summary>
+        /// Gets every condition on the member that an Odin property path ends in.
+        /// </summary>
+        internal static WShowIfAttribute[] GetConditions(Type parentType, string propertyPath)
         {
-            FieldInfo field = type.GetField(
-                memberName,
-                ShowIfConditionEvaluator.MemberBindingFlags
+            if (parentType == null || string.IsNullOrWhiteSpace(propertyPath))
+            {
+                return Array.Empty<WShowIfAttribute>();
+            }
+
+            string memberName = propertyPath.Substring(propertyPath.LastIndexOf('.') + 1);
+            return ShowIfConditionEvaluator.GetConditions(
+                ShowIfConditionEvaluator.ResolveMember(parentType, memberName)
             );
-            if (field != null)
+        }
+
+        /// <summary>
+        /// Whether the property shows: all of its conditions hold, or the drawer's own if it is alone.
+        /// </summary>
+        internal static bool ShouldShow(
+            object parentValue,
+            WShowIfAttribute own,
+            WShowIfAttribute[] conditions,
+            object root = null
+        )
+        {
+            // A drawer between two conditions can end the chain, so each drawer checks them all.
+            if (conditions.Length < 2)
             {
-                return field;
+                return Holds(parentValue, root, own);
             }
 
-            PropertyInfo property = type.GetProperty(
-                memberName,
-                ShowIfConditionEvaluator.MemberBindingFlags
+            foreach (WShowIfAttribute condition in conditions)
+            {
+                if (!Holds(parentValue, root, condition))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static bool Holds(object parentValue, object root, WShowIfAttribute condition)
+        {
+            object source = parentValue;
+            if (
+                root != null
+                && !ReferenceEquals(parentValue, root)
+                && ShowIfConditionEvaluator.ResolveMember(
+                    parentValue.GetType(),
+                    condition.conditionField
+                ) == null
+            )
+            {
+                source = root;
+            }
+
+            return ShowIfConditionEvaluator.EvaluateReflectedCondition(
+                source,
+                condition,
+                ReadCondition
             );
-            if (property != null && property.CanRead)
-            {
-                return property;
-            }
-
-            MethodInfo method = type.GetMethod(
-                memberName,
-                ShowIfConditionEvaluator.MemberBindingFlags,
-                null,
-                Type.EmptyTypes,
-                null
-            );
-            if (method != null && method.ReturnType != typeof(void))
-            {
-                return method;
-            }
-
-            // Serialized auto-properties store data in generated backing fields, despite being addressed by source name.
-            string backingFieldName = SerializedMemberNames.BackingFieldFor(memberName);
-            if (!string.Equals(backingFieldName, memberName, StringComparison.Ordinal))
-            {
-                return type.GetField(backingFieldName, ShowIfConditionEvaluator.MemberBindingFlags);
-            }
-
-            return null;
         }
 
         private static object GetMemberValue(MemberInfo memberInfo, object target)
@@ -137,20 +151,10 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return;
             }
 
-            object conditionValue = GetConditionValue(parentValue, showIf.conditionField);
-            if (
-                !ShowIfConditionEvaluator.TryEvaluateCondition(
-                    conditionValue,
-                    showIf,
-                    out bool shouldShow
-                )
-            )
-            {
-                CallNextDrawer(label);
-                return;
-            }
-
-            if (shouldShow)
+            _conditions ??= GetConditions(parentValue.GetType(), Property.Path);
+            IList roots = Property.Tree?.WeakTargets;
+            object root = roots != null && 0 < roots.Count ? roots[0] : null;
+            if (ShouldShow(parentValue, showIf, _conditions, root))
             {
                 CallNextDrawer(label);
             }

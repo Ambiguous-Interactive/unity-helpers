@@ -88,6 +88,13 @@ try {
             $Observation.Pid = 999; $Observation.Reaped = $true; $Observation.KillReason = $null; $Observation.RawExitCode = 0
             return $text
         }
+        # Keep the first compilation of the optional Windows interop outside the worker controls.
+        # The coordinator still initializes it on every attempt, under its original deadline.
+        [string]$interopError = $null
+        $setupClock = [Diagnostics.Stopwatch]::StartNew()
+        $interopReady = Initialize-NativeThreadDebugInterop -ErrorType ([ref]$interopError)
+        $setupClock.Stop()
+        Write-Host "Thread interop setup took $($setupClock.ElapsedMilliseconds) ms (available=$interopReady, error=$interopError)."
         $program = Join-Path $root 'protocol target.ps1'
         [IO.File]::WriteAllText($program, 'param($Signal,$Emit); if($Emit -eq "shutdown"){[Console]::WriteLine(''##utp:{"type":"MemoryLeaks","controlled":true}'')}elseif($Emit -eq "yes"){[Console]::WriteLine("Domain Reload Profiling: controlled")}else{[Console]::Error.WriteLine("Domain Reload Profiling: stderr only")}; while(-not(Test-Path -LiteralPath $Signal)){Start-Sleep -Milliseconds 20}')
         foreach ($scenario in @('header-only', 'complete', 'duplicate-end', 'missing-startup', 'removed-end-guard', 'shutdown-complete', 'shutdown-domain-only')) {
@@ -108,16 +115,18 @@ try {
                 $script:boundaryCalls = 0
                 $record = [ordered]@{ Cases = @(@{ Process = @{}; TargetExitEvent = $null }); WorkingDirectory = $repo; DebuggerHeap = @{} }
                 $errorText = $null
+                $attemptClock = [Diagnostics.Stopwatch]::StartNew()
                 try { $null = Invoke-NativeAttachCapture -CaptureScript $source -EditorPath (Get-Process -Id $PID).Path -Arguments @('-NoProfile', '-File', $program, $script:boundarySignal, $emit) -DebuggerPath 'protocol output stand-in' -PrivateDirectory $private -ArtifactsPath $casePath -Seconds $seconds -Record $record -AfterStartup:(-not $shutdown) -AfterShutdown:$shutdown }
                 catch { $errorText = $_.Exception.Message }
                 # Retry only a worker that was still starting and then stopped cleanly when asked. A worker that failed, before or during cleanup, is a result.
                 # So is a target that was launched and never confirmed to have exited.
                 $attach = $record.Cases[0].Attach
                 $target = $record.Cases[0].TargetProcess
-                if ($errorText -cne 'Direct worker exited or timed out before its identity receipt.' -or -not $attach.CleanupRequested -or
+                if ($errorText -cne 'Direct worker exited or timed out before its identity receipt.') { break }
+                Write-Host "Worker identity unavailable at capture check for $scenario. Total elapsed $($attemptClock.ElapsedMilliseconds) ms including cleanup (budget=$seconds s, worker=$($attach.WorkerState), target start=$($target['StartedUtc']), reaped=$($target['Reaped']))."
+                if (-not $attach.CleanupRequested -or
                     $attach.WorkerState -cne 'Completed' -or @($attach.WorkerErrors).Count -ne 0 -or
                     ($null -ne $target['Pid'] -and -not $target['Reaped'])) { break }
-                Write-Host "Worker for $scenario was not ready within $seconds seconds."
             }
             $case = $record.Cases[0]
             if ($scenario -in @('complete', 'removed-end-guard', 'shutdown-complete')) {

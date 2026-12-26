@@ -91,6 +91,83 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void APlainNestedFieldReturnsItsImmediateOwner()
+        {
+            using SerializedObject so = CreateSo(
+                out SerializedPropertyExtensionsTestContainer container
+            );
+            SerializedProperty property = so.FindProperty(
+                $"{nameof(SerializedPropertyExtensionsTestContainer.nested)}.{nameof(SerializedPropertyExtensionsTestContainer.Nested.inner)}.{nameof(SerializedPropertyExtensionsTestContainer.Inner.x)}"
+            );
+
+            Assert.AreSame(
+                container.nested.inner,
+                property.GetEnclosingObject(out FieldInfo field)
+            );
+            Assert.AreEqual(nameof(SerializedPropertyExtensionsTestContainer.Inner.x), field.Name);
+        }
+
+        [Test]
+        public void APrivateBaseFieldReturnsItsDeclaredMetadataAndValue()
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            using SerializedObject so = new(target);
+            SerializedProperty property = so.FindProperty(StackedShowIfBase.PrivateField);
+
+            Assert.AreSame(target, property.GetEnclosingObject(out FieldInfo field));
+            Assert.AreEqual(typeof(StackedShowIfBase), field.DeclaringType);
+            Assert.AreEqual(
+                target.Inherited,
+                property.GetTargetObjectWithField(out FieldInfo valueField)
+            );
+            Assert.AreEqual(field, valueField);
+        }
+
+        [Test]
+        public void ANestedListElementKeepsItsCollectionFieldAndOwner()
+        {
+            ListShowIfTarget target = CreateScriptableObject<ListShowIfTarget>();
+            ListShowIfElement item = new();
+            item.values.Add(42);
+            target.items.Add(item);
+            using SerializedObject so = new(target);
+            SerializedProperty property = so.FindProperty(
+                $"{nameof(ListShowIfTarget.items)}.Array.data[0].{nameof(ListShowIfElement.values)}.Array.data[0]"
+            );
+
+            Assert.AreSame(item, property.GetEnclosingObject(out FieldInfo field));
+            Assert.AreEqual(nameof(ListShowIfElement.values), field.Name);
+            Assert.AreEqual(42, property.GetTargetObjectWithField(out FieldInfo valueField));
+            Assert.AreEqual(field, valueField);
+        }
+
+        [Test]
+        public void AnUnreachablePathReturnsNeitherAValueNorAnUnrelatedField()
+        {
+            using SerializedObject so = CreateSo(
+                out SerializedPropertyExtensionsTestContainer container
+            );
+            SerializedProperty nested = so.FindProperty(
+                $"{nameof(SerializedPropertyExtensionsTestContainer.nested)}.{nameof(SerializedPropertyExtensionsTestContainer.Nested.f)}"
+            );
+            SerializedProperty element = so.FindProperty(
+                $"{nameof(SerializedPropertyExtensionsTestContainer.intList)}.Array.data[1]"
+            );
+            Assert.NotNull(nested);
+            Assert.NotNull(element);
+            container.nested = null;
+            container.intList.Clear();
+
+            foreach (SerializedProperty property in new[] { nested, element, null })
+            {
+                Assert.IsTrue(property.GetEnclosingObject(out FieldInfo ownerField) == null);
+                Assert.IsTrue(ownerField == null);
+                Assert.IsTrue(property.GetTargetObjectWithField(out FieldInfo valueField) == null);
+                Assert.IsTrue(valueField == null);
+            }
+        }
+
+        [Test]
         public void GetTargetObjectWithFieldArrayElementReturnsElement()
         {
             using SerializedObject so = CreateSo(out _);

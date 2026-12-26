@@ -7,7 +7,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.CustomDrawers
     using System;
     using System.Collections;
     using System.Collections.Generic;
+    using System.Text.RegularExpressions;
     using NUnit.Framework;
+    using Sirenix.OdinInspector;
     using UnityEditor;
     using UnityEngine;
     using UnityEngine.TestTools;
@@ -16,6 +18,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.CustomDrawers
     using WallstopStudios.UnityHelpers.Editor.CustomDrawers.Utils;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.EditorFramework;
+    using WallstopStudios.UnityHelpers.Tests.Editor.TestTypes;
     using WallstopStudios.UnityHelpers.Tests.Editor.TestTypes.Odin.ShowIf;
     using WallstopStudios.UnityHelpers.Tests.Editor.TestTypes.SharedEnums;
     using WallstopStudios.UnityHelpers.Tests.Runtime.TestTypes.Odin.ShowIf;
@@ -1358,6 +1361,219 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.CustomDrawers
                 shouldShow,
                 Is.True,
                 "Unknown comparison should fall back to Equal and match"
+            );
+        }
+
+        [Test]
+        public void StackedConditionsMustAllHold([Values] bool first, [Values] bool second)
+        {
+            OdinShowIfStackedTarget target = CreateScriptableObject<OdinShowIfStackedTarget>();
+            target.first = first;
+            target.second = second;
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(OdinShowIfStackedTarget),
+                "parent." + nameof(OdinShowIfStackedTarget.dependentField)
+            );
+
+            Assert.That(conditions.Length, Is.EqualTo(2));
+            foreach (WShowIfAttribute own in conditions)
+            {
+                Assert.That(
+                    WShowIfOdinDrawer.ShouldShow(target, own, conditions),
+                    Is.EqualTo(first && second)
+                );
+            }
+        }
+
+        [Test]
+        public void ConditionsOnAPrivateFieldOfABaseClassAreFound([Values] bool second)
+        {
+            OdinShowIfPrivateBaseTarget target =
+                CreateScriptableObject<OdinShowIfPrivateBaseTarget>();
+            target.first = true;
+            target.second = second;
+
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(OdinShowIfPrivateBaseTarget),
+                OdinShowIfPrivateBase.HiddenField
+            );
+
+            Assert.That(conditions.Length, Is.EqualTo(2));
+            Assert.That(
+                WShowIfOdinDrawer.ShouldShow(target, conditions[0], conditions),
+                Is.EqualTo(second)
+            );
+        }
+
+        [Test]
+        public void AListConditionStaysOnTheListAndUsesItsOwner([Values] bool visible)
+        {
+            ListShowIfTarget root = CreateScriptableObject<ListShowIfTarget>();
+            root.flag = !visible;
+            ListShowIfElement owner = new() { flag = visible };
+            owner.values.Add(5);
+            root.items.Add(owner);
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(ListShowIfElement),
+                nameof(ListShowIfElement.values)
+            );
+
+            Assert.AreEqual(1, conditions.Length);
+            Assert.AreEqual(
+                visible,
+                WShowIfOdinDrawer.ShouldShow(owner, conditions[0], conditions, root)
+            );
+            Assert.IsTrue(
+                Attribute.IsDefined(
+                    typeof(WShowIfAttribute),
+                    typeof(DontApplyToListElementsAttribute)
+                ),
+                "Odin would repeat the condition on each value and read the opposite flag on the root."
+            );
+        }
+
+        [Test]
+        public void AComputedSiblingWinsAndAnotherConditionCanUseTheRoot(
+            [Values] bool local,
+            [Values] bool root
+        )
+        {
+            ListShowIfTarget target = CreateScriptableObject<ListShowIfTarget>();
+            target.rootOnly = root;
+            target.SameFlag = !local;
+            target.ReadFlag = !local;
+            ListShowIfElement element = new() { flag = local };
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(ListShowIfElement),
+                nameof(ListShowIfElement.dependentOnBoth)
+            );
+            Assert.AreEqual(
+                local && root,
+                WShowIfOdinDrawer.ShouldShow(element, conditions[0], conditions, target)
+            );
+
+            WShowIfAttribute method = new(nameof(ListShowIfElement.ReadFlag));
+            Assert.AreEqual(
+                local,
+                WShowIfOdinDrawer.ShouldShow(
+                    element,
+                    method,
+                    Array.Empty<WShowIfAttribute>(),
+                    target
+                )
+            );
+            Assert.AreEqual(1, element.Calls);
+
+            WShowIfAttribute rootProperty = new(nameof(ListShowIfTarget.RootComputed));
+            Assert.AreEqual(
+                root,
+                WShowIfOdinDrawer.ShouldShow(
+                    element,
+                    rootProperty,
+                    Array.Empty<WShowIfAttribute>(),
+                    target
+                )
+            );
+        }
+
+        [Test]
+        public void IndexersAndInapplicableOverloadsDoNotHidePrivateBaseMembers([Values] bool first)
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            target.first = first;
+            foreach (
+                string field in new[]
+                {
+                    StackedShowIfBase.PrivateField,
+                    nameof(StackedShowIfBase.inheritedMethod),
+                }
+            )
+            {
+                WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                    typeof(StackedShowIfTarget),
+                    field
+                );
+                Assert.AreEqual(1, conditions.Length, field);
+                Assert.AreEqual(
+                    first,
+                    WShowIfOdinDrawer.ShouldShow(target, conditions[0], conditions),
+                    field
+                );
+            }
+        }
+
+        [TestCase(
+            nameof(StackedShowIfTarget.guardedByGetter),
+            nameof(StackedShowIfTarget.FailingGetter),
+            true
+        )]
+        [TestCase(
+            nameof(StackedShowIfTarget.guardedByMethod),
+            nameof(StackedShowIfTarget.FailingMethod),
+            true
+        )]
+        [TestCase(
+            nameof(StackedShowIfTarget.failureBeforeFlag),
+            nameof(StackedShowIfTarget.FailingMethod),
+            false
+        )]
+        public void AThrowingConditionLeavesTheOthersInCharge(
+            string field,
+            string condition,
+            bool expected
+        )
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            WShowIfOdinDrawer.ClearCache();
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(StackedShowIfTarget),
+                field
+            );
+            LogAssert.Expect(
+                LogType.Warning,
+                new Regex($"WShowIf condition '{condition}'.*InvalidOperationException")
+            );
+
+            Assert.AreEqual(
+                expected,
+                WShowIfOdinDrawer.ShouldShow(target, conditions[0], conditions)
+            );
+        }
+
+        [Test]
+        public void AFalseConditionSkipsTheNextPredicate()
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(StackedShowIfTarget),
+                nameof(StackedShowIfTarget.flagBeforeFailure)
+            );
+
+            Assert.IsFalse(WShowIfOdinDrawer.ShouldShow(target, conditions[0], conditions));
+            Assert.AreEqual(0, target.Calls);
+        }
+
+        [Test]
+        public void ReflectedConditionsPreserveGuiExit()
+        {
+            StackedShowIfTarget target = CreateScriptableObject<StackedShowIfTarget>();
+            WShowIfAttribute own = new(nameof(StackedShowIfTarget.ExitInspector));
+
+            Assert.Throws<ExitGUIException>(() =>
+                WShowIfOdinDrawer.ShouldShow(target, own, Array.Empty<WShowIfAttribute>())
+            );
+        }
+
+        [Test]
+        public void ASingleConditionUsesTheAttributeOfTheDrawer([Values] bool condition)
+        {
+            OdinShowIfBoolTarget target = CreateScriptableObject<OdinShowIfBoolTarget>();
+            target.boolCondition = condition;
+            WShowIfAttribute own = new(nameof(OdinShowIfBoolTarget.boolCondition));
+
+            Assert.That(
+                WShowIfOdinDrawer.ShouldShow(target, own, Array.Empty<WShowIfAttribute>()),
+                Is.EqualTo(condition)
             );
         }
 

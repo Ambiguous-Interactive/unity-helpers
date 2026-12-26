@@ -396,7 +396,14 @@ have distinct identities within the editor session, including inside cyclic mana
 Reloading unchanged ordinary persistent references preserves eligibility. Managed-reference registry
 data is retained conservatively and can require a fresh scan after reload, as can unsaved references.
 
-A component that another component requires is kept, and the fix counts as failed.
+Before **Remove component** changes a scene or prefab, it checks the other components on the same
+GameObject for `[RequireComponent]` declarations, including inherited ones. For example, a `FixedJoint`
+prevents removal of its only `Rigidbody`. If another component can still meet the requirement,
+removal can proceed.
+
+A refusal names the asset, the required type and the component that needs it. That request leaves
+the scene or prefab unchanged and creates no Undo entry. **Fix Visible** checks each removal against
+the components still present and continues with independent requests.
 
 Scene component removal uses Unity's ordinary **Edit > Undo** history. Other supported fixes expose
 a targeted toast **Undo**. Importer fixes check asset identity and the setting they wrote; prefab

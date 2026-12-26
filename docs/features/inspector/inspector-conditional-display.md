@@ -39,22 +39,42 @@ public class WeaponConfig : MonoBehaviour
 
 ![Toggling isRanged checkbox and fields appearing/disappearing](../../images/inspector/conditional/basic-conditional-usage.gif)
 
+> **Warning:** `[WShowIf(nameof(flag), true)]` shows the field while `flag` is **false**. A `bool` right
+> after the name is `inverse`, not the value to match.
+
+| You want the field to show while | Write                                    |
+| -------------------------------- | ---------------------------------------- |
+| `flag` is true                   | `[WShowIf(nameof(flag))]`                |
+| `flag` is false                  | `[WShowIf(nameof(flag), inverse: true)]` |
+
 ---
 
 ## Parameters
 
 ```csharp
-[WShowIf(
-    string conditionField,                    // Required: Field/property name to evaluate
-    WShowIfComparison comparison = Equal,     // Comparison operator
-    bool inverse = false,                     // Invert the result
-    params object[] expectedValues            // Expected values for equality checks
-)]
+[WShowIf(string conditionField, params object[] expectedValues)]
+[WShowIf(string conditionField, bool inverse, params object[] expectedValues)]
+[WShowIf(string conditionField, WShowIfComparison comparison, params object[] expectedValues)]
+[WShowIf(string conditionField, bool inverse, WShowIfComparison comparison, params object[] expectedValues)]
 ```
+
+- `conditionField`: the field, property or method to evaluate
+- `inverse`: `true` turns the result around
+- `comparison`: how to compare, `Equal` by default
+- `expectedValues`: the values to compare with
 
 `conditionField` must contain a nonblank member name; null, empty, or whitespace-only names
 throw `ArgumentException` when the attribute is constructed. Use `nameof` for direct members.
 The name is preserved exactly, so whitespace around a member name is not trimmed.
+
+For a field in a nested class, struct, list or array element, each condition first looks for a member on
+the object that owns the field. A local computed property or method takes precedence over a serialized
+field with the same name on the component or asset. If the local object has no such member, the
+condition looks on the component or asset instead.
+
+In Odin, a condition on a list or array controls the whole collection. By default, Unity applies the
+attribute to each element. In a custom Unity inspector, call `WShowIfPropertyDrawer.ShouldShowProperty`
+on the collection before drawing it. Fields inside each element still use that element's own values first.
 
 ---
 
@@ -288,6 +308,8 @@ public string menuText;
 
 ### Stacking Conditions
 
+<!-- doc-sample: compiles -->
+
 ```csharp
 public bool isEnabled;
 public int level;
@@ -295,10 +317,12 @@ public int level;
 // Both conditions must be true (AND logic)
 [WShowIf(nameof(isEnabled))]
 [WShowIf(nameof(level), WShowIfComparison.GreaterThan, 5)]
-public Ability advancedFeature;
+public float advancedDamage;
 ```
 
-**Note:** Multiple `[WShowIf]` attributes create AND logic (all must be true).
+**Note:** The field shows only when every `[WShowIf]` on it allows that (AND logic). For OR logic, name
+one property that combines the conditions, as in
+[Multiple Conditions Not Working](#multiple-conditions-not-working).
 
 ---
 
@@ -328,9 +352,13 @@ public class Enemy : MonoBehaviour
 
 **Supported:**
 
-- Public fields
-- Public properties (with getter)
-- Public methods returning bool/int/float/enum/string/object (no parameters)
+- Instance fields, including private fields declared on a base class
+- Readable instance properties without index parameters
+- Non-generic, parameterless instance methods that return a value. If a method has overloads, only this form is eligible.
+
+Keep getters and methods free of side effects. The Inspector can read them during both layout and repaint.
+If a getter or method throws, Unity and Odin report a warning and ignore that condition for the draw.
+Other conditions on the same field can still hide it. The Inspector retries the failing member on later draws.
 
 ---
 
@@ -377,6 +405,8 @@ public int weaponDamage = 10;  // User may not realize they need to assign prefa
 ---
 
 ### 3. Avoid Deep Nesting
+
+<!-- doc-sample: compiles -->
 
 ```csharp
 // ✅ GOOD: Flat conditions
@@ -473,6 +503,8 @@ public class Weapon : MonoBehaviour
 ---
 
 ### Example 2: AI Configuration
+
+<!-- doc-sample: compiles -->
 
 ```csharp
 using UnityEngine;
@@ -602,7 +634,7 @@ public class GraphicsSettings : MonoBehaviour
 **Solutions:**
 
 1. Check field name spelling in `conditionField` parameter
-2. Verify condition field is `public` (private fields not supported)
+2. Look in the Console for an error that names the condition (see [Condition Field Not Found](#condition-field-not-found))
 3. Test with `inverse: true` to see if logic is inverted
 4. Use `WShowIfComparison.Equal` explicitly instead of relying on default
 
@@ -610,14 +642,14 @@ public class GraphicsSettings : MonoBehaviour
 
 ### Condition Field Not Found
 
-**Problem:** Error: "Could not find field/property 'X'"
+**Problem:** Error: "Failed to resolve conditional member 'X' on Y while evaluating 'X'."
 
 **Solutions:**
 
 1. Ensure the condition field exists and is spelled correctly
-2. Make condition field `public` (not `private` or `protected`)
-3. For properties, ensure they have a public getter
-4. For methods, ensure they're public and parameterless
+2. Check for a member of the same name on the nested object or its base classes, including private members
+3. For properties, ensure they have a getter
+4. For methods, ensure they take no parameters and return a value
 
 ---
 
@@ -625,9 +657,9 @@ public class GraphicsSettings : MonoBehaviour
 
 **Problem:** Stacking `[WShowIf]` doesn't work as expected
 
-**Current Behavior:** Multiple attributes create AND logic (all must be true)
+**Behavior:** Stacked attributes create AND logic (all must be true)
 
-**Workaround for OR logic:** Use a helper property
+**For OR logic:** Use a helper property
 
 <!-- doc-sample: compiles -->
 

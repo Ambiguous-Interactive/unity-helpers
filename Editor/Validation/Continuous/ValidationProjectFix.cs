@@ -13,12 +13,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
     using UnityEditor.SceneManagement;
     using UnityEngine;
     using UnityEngine.SceneManagement;
+    using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Utils;
     using Object = UnityEngine.Object;
 
     internal static class ValidationProjectFix
     {
         private static readonly Func<Object, ulong> ReadPrefabFileId = CreatePrefabFileIdReader();
+        private static readonly Dictionary<Type, RequireComponent[]> RequirementsByType = new();
 
         internal static bool CanFix(ValidationWorkspaceSettings.RuleDefinition rule)
         {
@@ -196,13 +199,15 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     throw new InvalidOperationException(
                         "No removable component matches this rule's properties."
                     );
+                // Check the editable object on each request. A previous fix may have removed another provider.
+                VerifyComponentRemoval(component, finding.AssetPath);
                 byte[] previousBytes =
                     prefabRoot == null ? null : File.ReadAllBytes(finding.AssetPath);
                 Undo.IncrementCurrentGroup();
                 int group = Undo.GetCurrentGroup();
                 Undo.SetCurrentGroupName("Remove validation component");
                 Undo.DestroyObjectImmediate(component);
-                // Unity keeps a component that another one requires, and only logs that.
+                // Unity can also refuse a removal for reasons outside RequireComponent.
                 if (component != null)
                     throw new InvalidOperationException(
                         $"Unity did not remove {component.GetType().Name} from '{subject.name}' in '{finding.AssetPath}'. Another component may require it; see the Console."
@@ -294,6 +299,73 @@ namespace WallstopStudios.UnityHelpers.Editor.Validation.Continuous
                     "The object no longer matches this rule. Validate again."
                 );
             return source;
+        }
+
+        internal static Type MissingRequirementAfterRemoval(
+            Component selected,
+            IReadOnlyList<Component> siblings,
+            RequireComponent[] requirements
+        )
+        {
+            foreach (RequireComponent requirement in requirements)
+            {
+                Type missing = LastProviderOf(requirement.m_Type0)
+                    ?? LastProviderOf(requirement.m_Type1)
+                    ?? LastProviderOf(requirement.m_Type2);
+                if (missing != null)
+                {
+                    return missing;
+                }
+            }
+
+            return null;
+
+            Type LastProviderOf(Type required)
+            {
+                if (required == null || !required.IsInstanceOfType(selected))
+                {
+                    return null;
+                }
+
+                for (int i = 0; i < siblings.Count; ++i)
+                {
+                    Component other = siblings[i];
+                    if (other != null && other != selected && required.IsInstanceOfType(other))
+                    {
+                        return null;
+                    }
+                }
+
+                return required;
+            }
+        }
+
+        private static void VerifyComponentRemoval(Component selected, string assetPath)
+        {
+            using PooledResource<List<Component>> lease = Buffers<Component>.List.Get(
+                out List<Component> siblings
+            );
+            selected.GetComponents(siblings);
+            foreach (Component dependent in siblings)
+            {
+                if (dependent == null || dependent == selected)
+                {
+                    continue;
+                }
+
+                Type dependentType = dependent.GetType();
+                RequireComponent[] requirements = RequirementsByType.GetOrAdd(
+                    dependentType,
+                    static type => type.GetAllAttributesSafe<RequireComponent>(inherit: true)
+                );
+                Type missing = MissingRequirementAfterRemoval(selected, siblings, requirements);
+                if (missing != null)
+                {
+                    throw new InvalidOperationException(
+                        $"Cannot remove {selected.GetType().Name} from '{selected.gameObject.name}' in '{assetPath}' because {dependentType.Name} requires {missing.Name}."
+                    );
+                }
+            }
         }
 
         private static Action Rename(

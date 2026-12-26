@@ -2,7 +2,7 @@
 
 **Transform selection controls from dropdowns to designer-friendly interfaces.**
 
-Unity Helpers provides four powerful selection attributes that replace standard dropdowns with toggle buttons, searchable lists, and type-safe selection controls. Perfect for flags, enums, predefined values, and dynamic option lists.
+Unity Helpers provides five powerful selection attributes that replace standard controls with toggle buttons, searchable lists, range sliders, and type-safe selection controls. Perfect for flags, enums, predefined values, value ranges, and dynamic option lists.
 
 ---
 
@@ -12,6 +12,7 @@ Unity Helpers provides four powerful selection attributes that replace standard 
 - [WValueDropDown](#wvaluedropdown)
 - [IntDropDown](#intdropdown)
 - [StringInList](#stringinlist)
+- [WMinMaxRange](#wminmaxrange)
 - [Comparison Table](#comparison-table)
 - [Best Practices](#best-practices)
 - [Examples](#examples)
@@ -685,6 +686,49 @@ public string textKey;
 [StringInList("Player", "Enemy", "Projectile", "Environment")]
 public string entityTag = "Player";
 ```
+
+---
+
+## WMinMaxRange
+
+A `Vector2` or `Vector2Int` drawn as a range on one line: the lower number, a slider with two ends, the upper number.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Attributes;
+
+public class EnemySpawner : MonoBehaviour
+{
+    [WMinMaxRange(0f, 60f)]
+    public Vector2 spawnDelaySeconds = new(2f, 5f);
+
+    [WMinMaxRange(1, 20)]
+    public Vector2Int groupSize = new(3, 6);
+
+    public float NextDelay()
+    {
+        return UnityEngine.Random.Range(spawnDelaySeconds.x, spawnDelaySeconds.y);
+    }
+}
+```
+
+- `x` is the lower end and `y` the upper end.
+- A number you type is moved into the range. If it passes the other end, the other end moves with it.
+- Opening an inspector never changes a saved value. A value outside the range stays until you edit that end.
+- With several objects selected, editing one end leaves each object's other end in place unless you pass it.
+- Drag between the handles to move the whole interval. Selected ranges keep their visible widths and move together until one reaches a bound.
+- The slider uses floating-point positions. If the new positions cannot preserve every interval's width, the selection stays where it is.
+  Type the endpoints to set exact values or change the width.
+- If you click the slider while typing, the first click commits the number. Drag again to adjust the range.
+- You can put `[WShowIf]` or `[WReadOnly]` before or after `[WMinMaxRange]` with their default ordering.
+- In a narrow inspector the slider disappears and both numbers stay.
+- The range applies only to edits in the inspector. Values set by code are not checked.
+- Reversed bounds are swapped. On a field of another type, or with a bound that is not finite, a help text appears above the normal field.
+- For `Vector2Int`, the slider uses only whole numbers within the bounds. If none fit in a 32-bit integer,
+  as with `[WMinMaxRange(0.2f, 0.8f)]`, the inspector shows a warning and the normal field. The same
+  bounds work as written on a `Vector2`.
 
 ---
 

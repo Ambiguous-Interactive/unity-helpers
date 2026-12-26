@@ -211,6 +211,7 @@ Provide designer-friendly selection controls:
 - **[WValueDropDown](./inspector-selection-attributes.md#wvaluedropdown)** - Generic dropdown for any type
 - **[IntDropDown](./inspector-selection-attributes.md#intdropdown)** - Integer selection from predefined values
 - **[StringInList](./inspector-selection-attributes.md#stringinlist)** - String selection with search and pagination
+- **[WMinMaxRange](./inspector-selection-attributes.md#wminmaxrange)** - Two-ended slider for a `Vector2` or `Vector2Int` range
 
 <!-- doc-sample: compiles -->
 
@@ -378,6 +379,7 @@ For individual feature examples, see the detailed guides linked above.
 | **Method Buttons**      | Custom Editor | `[Button]`            | `[WButton]`                   |
 | **Conditional Display** | Custom Drawer | `[ShowIf]`            | `[WShowIf]`                   |
 | **Enum Toggles**        | Custom Drawer | `[EnumToggleButtons]` | `[WEnumToggleButtons]`        |
+| **Min-Max Ranges**      | Custom Drawer | `[MinMaxSlider]`      | `[WMinMaxRange]`              |
 | **Dictionaries**        | Not Supported | `[ShowInInspector]`   | `SerializableDictionary<K,V>` |
 | **Sets**                | Not Supported | Custom                | `SerializableHashSet<T>`      |
 | **Type References**     | Not Supported | Custom                | `SerializableType`            |
@@ -436,7 +438,7 @@ For individual feature examples, see the detailed guides linked above.
 - **[Inspector Inline Editor](./inspector-inline-editor.md)** - WInLineEditor for nested object editing
 - **[Inspector Buttons](./inspector-button.md)** - WButton for method invocation
 - **[Inspector Conditional Display](./inspector-conditional-display.md)** - WShowIf for dynamic visibility
-- **[Inspector Selection Attributes](./inspector-selection-attributes.md)** - WEnumToggleButtons, WValueDropDown, IntDropDown, StringInList
+- **[Inspector Selection Attributes](./inspector-selection-attributes.md)** - WEnumToggleButtons, WValueDropDown, IntDropDown, StringInList, WMinMaxRange
 - **[Inspector Validation Attributes](./inspector-validation-attributes.md)** - WReadOnly, WNotNull
 
 ### Serialization

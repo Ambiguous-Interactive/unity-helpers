@@ -8,6 +8,9 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     using UnityEngine;
     using UnityEngine.Scripting;
     using WallstopStudios.UnityHelpers.Utils;
+#if UNITY_EDITOR && WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR
+    using Sirenix.OdinInspector;
+#endif
 
     /// <summary>
     /// Comparison strategy applied when resolving <see cref="WShowIfAttribute"/> visibility.
@@ -81,8 +84,8 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     /// optionally pass explicit expected values for equality checks.
     /// </para>
     /// <para>
-    /// When multiple conditions are required, stack the attribute instance per rule or combine it with other inspector helpers such as
-    /// <see cref="WGroupAttribute"/> to keep complex editors manageable.
+    /// Stack several attributes on one field to require all of them: the field shows only when every condition holds. For an
+    /// "any of" rule, point one attribute at a property that combines the conditions.
     /// </para>
     /// </remarks>
     /// <example>
@@ -111,11 +114,15 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     /// public AbilityOverrides overrideSettings;
     /// </code>
     /// </example>
+#if UNITY_EDITOR && WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR
+    // Only the collection owner can resolve the condition on the collection field.
+    [DontApplyToListElements]
+#endif
     [Preserve]
     // Explicit targets prevent Unity-version drift and include serialized properties.
     [AttributeUsage(
         AttributeTargets.Field | AttributeTargets.Property,
-        AllowMultiple = false,
+        AllowMultiple = true,
         Inherited = true
     )]
     public sealed class WShowIfAttribute : PropertyAttribute
@@ -151,6 +158,11 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
         /// <summary>
         /// Configures a conditional visibility rule with explicit inversion for an inspector field.
         /// </summary>
+        /// <remarks>
+        /// The <c>bool</c> is not the value to match: <c>[WShowIf(nameof(flag), true)]</c> shows the field while
+        /// <c>flag</c> is <b>false</b>. Write <c>[WShowIf(nameof(flag))]</c> to show it while <c>flag</c> is true, and
+        /// <c>[WShowIf(nameof(flag), inverse: true)]</c> to show it while <c>flag</c> is false.
+        /// </remarks>
         /// <param name="conditionField">Nonblank name of the member used for evaluation, preserved exactly.</param>
         /// <param name="inverse">Set to <c>true</c> to flip the visibility result.</param>
         /// <param name="expectedValues">Optional explicit values that should evaluate as visible.</param>
