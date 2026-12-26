@@ -76,139 +76,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             return new ValueTask(source, version);
         }
 
-        void IEnumerator.Reset()
-        {
-            throw new NotSupportedException();
-        }
-
-        bool IEnumerator.MoveNext()
-        {
-            if (!_isStarting)
-            {
-                return Step();
-            }
-
-            // Unity asks twice while it starts when the wait has ended already. That still takes a frame.
-            _yielded = _firstYielded;
-            _firstYielded = null;
-            return true;
-        }
-
-        ValueTaskSourceStatus IValueTaskSource.GetStatus(short token)
-        {
-            lock (_coroutines)
-            {
-                CheckVersion(token);
-                if (!_hasEnded)
-                {
-                    return ValueTaskSourceStatus.Pending;
-                }
-
-                if (_failure == null)
-                {
-                    return ValueTaskSourceStatus.Succeeded;
-                }
-
-                return _failure.SourceException is OperationCanceledException
-                    ? ValueTaskSourceStatus.Canceled
-                    : ValueTaskSourceStatus.Faulted;
-            }
-        }
-
-        void IValueTaskSource.OnCompleted(
-            Action<object> continuation,
-            object state,
-            short token,
-            ValueTaskSourceOnCompletedFlags flags
-        )
-        {
-            // The run ends on the main thread, so a caller there that uses the same context needs no scheduling.
-            bool isDirect =
-                UnityMainThreadGuard.IsMainThread
-                && (
-                    flags == ValueTaskSourceOnCompletedFlags.None
-                    || (
-                        flags == ValueTaskSourceOnCompletedFlags.UseSchedulingContext
-                        && _context == SynchronizationContext.Current
-                    )
-                );
-            Task end;
-            lock (_coroutines)
-            {
-                CheckVersion(token);
-                bool isAwaited = _continuation != null || _end != null;
-                if (isAwaited && flags == ValueTaskSourceOnCompletedFlags.None)
-                {
-                    throw new InvalidOperationException(AwaitedBefore);
-                }
-
-                if (_hasEnded)
-                {
-                    end = Task.CompletedTask;
-                }
-                else if (isDirect && !isAwaited)
-                {
-                    _continuation = continuation;
-                    _continuationState = state;
-                    return;
-                }
-                else
-                {
-                    // A second await is a mistake that fails when it reads the result. The first one still ends.
-                    _end ??= new TaskCompletionSource<bool>();
-                    end = _end.Task;
-                }
-            }
-
-            // A task already knows how to continue on any other thread, context or scheduler.
-            bool usesContext = (flags & ValueTaskSourceOnCompletedFlags.UseSchedulingContext) != 0;
-            ConfiguredTaskAwaitable.ConfiguredTaskAwaiter awaiter = end.ConfigureAwait(usesContext)
-                .GetAwaiter();
-            if ((flags & ValueTaskSourceOnCompletedFlags.FlowExecutionContext) != 0)
-            {
-                awaiter.OnCompleted(() => continuation(state));
-            }
-            else
-            {
-                awaiter.UnsafeOnCompleted(() => continuation(state));
-            }
-        }
-
-        void IValueTaskSource.GetResult(short token)
-        {
-            ExceptionDispatchInfo failure;
-            lock (_coroutines)
-            {
-                CheckVersion(token);
-                if (!_hasEnded)
-                {
-                    throw new InvalidOperationException(
-                        "The coroutine has not ended. Await the ValueTask, or use AsTask to wait in another way."
-                    );
-                }
-
-                failure = _failure;
-                ++_version;
-                _hasEnded = false;
-                _failure = null;
-                _continuation = null;
-                _continuationState = null;
-                _end = null;
-                _context = null;
-                _yielded = null;
-            }
-
-            lock (FreeSources)
-            {
-                if (FreeSources.Count < MaxFreeSources)
-                {
-                    FreeSources.Push(this);
-                }
-            }
-
-            failure?.Throw();
-        }
-
         /* Unity stopped the coroutine that runs this. */
         internal void StopRunByUnity()
         {
@@ -363,6 +230,139 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 throw new InvalidOperationException(AwaitedBefore);
             }
+        }
+
+        void IEnumerator.Reset()
+        {
+            throw new NotSupportedException();
+        }
+
+        bool IEnumerator.MoveNext()
+        {
+            if (!_isStarting)
+            {
+                return Step();
+            }
+
+            // Unity asks twice while it starts when the wait has ended already. That still takes a frame.
+            _yielded = _firstYielded;
+            _firstYielded = null;
+            return true;
+        }
+
+        ValueTaskSourceStatus IValueTaskSource.GetStatus(short token)
+        {
+            lock (_coroutines)
+            {
+                CheckVersion(token);
+                if (!_hasEnded)
+                {
+                    return ValueTaskSourceStatus.Pending;
+                }
+
+                if (_failure == null)
+                {
+                    return ValueTaskSourceStatus.Succeeded;
+                }
+
+                return _failure.SourceException is OperationCanceledException
+                    ? ValueTaskSourceStatus.Canceled
+                    : ValueTaskSourceStatus.Faulted;
+            }
+        }
+
+        void IValueTaskSource.OnCompleted(
+            Action<object> continuation,
+            object state,
+            short token,
+            ValueTaskSourceOnCompletedFlags flags
+        )
+        {
+            // The run ends on the main thread, so a caller there that uses the same context needs no scheduling.
+            bool isDirect =
+                UnityMainThreadGuard.IsMainThread
+                && (
+                    flags == ValueTaskSourceOnCompletedFlags.None
+                    || (
+                        flags == ValueTaskSourceOnCompletedFlags.UseSchedulingContext
+                        && _context == SynchronizationContext.Current
+                    )
+                );
+            Task end;
+            lock (_coroutines)
+            {
+                CheckVersion(token);
+                bool isAwaited = _continuation != null || _end != null;
+                if (isAwaited && flags == ValueTaskSourceOnCompletedFlags.None)
+                {
+                    throw new InvalidOperationException(AwaitedBefore);
+                }
+
+                if (_hasEnded)
+                {
+                    end = Task.CompletedTask;
+                }
+                else if (isDirect && !isAwaited)
+                {
+                    _continuation = continuation;
+                    _continuationState = state;
+                    return;
+                }
+                else
+                {
+                    // A second await is a mistake that fails when it reads the result. The first one still ends.
+                    _end ??= new TaskCompletionSource<bool>();
+                    end = _end.Task;
+                }
+            }
+
+            // A task already knows how to continue on any other thread, context or scheduler.
+            bool usesContext = (flags & ValueTaskSourceOnCompletedFlags.UseSchedulingContext) != 0;
+            ConfiguredTaskAwaitable.ConfiguredTaskAwaiter awaiter = end.ConfigureAwait(usesContext)
+                .GetAwaiter();
+            if ((flags & ValueTaskSourceOnCompletedFlags.FlowExecutionContext) != 0)
+            {
+                awaiter.OnCompleted(() => continuation(state));
+            }
+            else
+            {
+                awaiter.UnsafeOnCompleted(() => continuation(state));
+            }
+        }
+
+        void IValueTaskSource.GetResult(short token)
+        {
+            ExceptionDispatchInfo failure;
+            lock (_coroutines)
+            {
+                CheckVersion(token);
+                if (!_hasEnded)
+                {
+                    throw new InvalidOperationException(
+                        "The coroutine has not ended. Await the ValueTask, or use AsTask to wait in another way."
+                    );
+                }
+
+                failure = _failure;
+                ++_version;
+                _hasEnded = false;
+                _failure = null;
+                _continuation = null;
+                _continuationState = null;
+                _end = null;
+                _context = null;
+                _yielded = null;
+            }
+
+            lock (FreeSources)
+            {
+                if (FreeSources.Count < MaxFreeSources)
+                {
+                    FreeSources.Push(this);
+                }
+            }
+
+            failure?.Throw();
         }
     }
 }

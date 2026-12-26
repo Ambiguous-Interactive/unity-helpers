@@ -24,6 +24,13 @@ namespace WallstopStudios.UnityHelpers.Utils
             return runner != null && !runner._isDestroyed && runner.gameObject.activeInHierarchy;
         }
 
+        protected override void OnDestroy()
+        {
+            _isDestroyed = true;
+            StopSources();
+            base.OnDestroy();
+        }
+
         internal void Run(CoroutineTaskSource source)
         {
             _sources[source] = StartCoroutine(source);
@@ -32,13 +39,6 @@ namespace WallstopStudios.UnityHelpers.Utils
         internal void Forget(CoroutineTaskSource source)
         {
             _ = _sources.Remove(source);
-        }
-
-        protected override void OnDestroy()
-        {
-            _isDestroyed = true;
-            StopSources();
-            base.OnDestroy();
         }
 
         /* Unity stops the coroutines of a deactivated object, but not those of a disabled component. */
