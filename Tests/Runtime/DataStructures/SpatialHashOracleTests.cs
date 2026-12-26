@@ -73,6 +73,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         {
             yield return new RangeQuery(Vector2.zero, 0f);
             yield return new RangeQuery(Vector2.zero, 1e-24f);
+            yield return new RangeQuery(Vector2.zero, 0.3f);
             yield return new RangeQuery(Vector2.zero, 1e-20f);
             yield return new RangeQuery(new Vector2(2f, 2f), 0f);
             yield return new RangeQuery(Vector2.zero, 1f);
@@ -115,6 +116,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             yield return new Corpus("grid", GridCorpus());
             yield return new Corpus("negative", NegativeCorpus());
             yield return new Corpus("tiny", SpatialQueryOracle.TinyDistanceSamples());
+            yield return new Corpus("rounded", SpatialQueryOracle.RoundedBoundarySamples());
             yield return new Corpus("saturating", SaturatingCorpus());
         }
 

@@ -120,17 +120,28 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         }
 
         /// <summary>
-        /// A finite radius can square to infinity, zero or a subnormal float. Compare in
-        /// double in those cases. Even a zero radius needs this check because a nonzero
-        /// distance can also square to zero.
+        /// Maximum squared distance from a point to a box. Use the same precision to
+        /// accept a whole subtree as to check a single point on the sphere.
         /// </summary>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool NeedsDoublePrecision(float radius)
+        internal static double FarthestCornerDistanceSquared(
+            Vector3 minimum,
+            Vector3 maximum,
+            Vector3 point
+        )
         {
-            const float SmallestNormal = 1.17549435e-38f;
-            float squared = radius * radius;
-            return squared < SmallestNormal
-                || (float.IsPositiveInfinity(squared) && float.IsFinite(radius));
+            double x = Math.Max(
+                Math.Abs((double)minimum.x - point.x),
+                Math.Abs((double)maximum.x - point.x)
+            );
+            double y = Math.Max(
+                Math.Abs((double)minimum.y - point.y),
+                Math.Abs((double)maximum.y - point.y)
+            );
+            double z = Math.Max(
+                Math.Abs((double)minimum.z - point.z),
+                Math.Abs((double)maximum.z - point.z)
+            );
+            return (x * x) + (y * y) + (z * z);
         }
 
         /// <summary>

@@ -542,45 +542,18 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 return elementsInRange;
             }
 
-            float rangeSquared = range * range;
+            double rangeSquared = (double)range * range;
             bool hasMinimumRange = 0f < minimumRange;
-            float minimumRangeSquared = minimumRange * minimumRange;
-            bool exactComparison =
-                SpatialQueryMath.NeedsDoublePrecision(range)
-                || (hasMinimumRange && SpatialQueryMath.NeedsDoublePrecision(minimumRange));
-            double exactRangeSquared = (double)range * range;
-            double exactMinimumRangeSquared = (double)minimumRange * minimumRange;
+            double minimumRangeSquared = (double)minimumRange * minimumRange;
 
             foreach (int index in candidateIndices)
             {
                 ElementData elementData = _elementData[index];
-                if (exactComparison)
-                {
-                    double exactDistance = SpatialQueryMath.DistanceSquaredToBox(
-                        elementData._bounds.min,
-                        elementData._closedMaximum,
-                        position
-                    );
-                    if (!(exactDistance <= exactRangeSquared))
-                    {
-                        continue;
-                    }
-
-                    if (hasMinimumRange && exactDistance <= exactMinimumRangeSquared)
-                    {
-                        continue;
-                    }
-
-                    elementsInRange.Add(elementData._value);
-                    continue;
-                }
-
-                float distanceSquared = (float)
-                    SpatialQueryMath.DistanceSquaredToBox(
-                        elementData._bounds.min,
-                        elementData._closedMaximum,
-                        position
-                    );
+                double distanceSquared = SpatialQueryMath.DistanceSquaredToBox(
+                    elementData._bounds.min,
+                    elementData._closedMaximum,
+                    position
+                );
                 if (!(distanceSquared <= rangeSquared))
                 {
                     continue;

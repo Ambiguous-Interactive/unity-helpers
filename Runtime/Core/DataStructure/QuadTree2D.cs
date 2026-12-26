@@ -316,14 +316,9 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
 
             Entry[] entries = _entries;
             int[] indices = _indices;
-            float rangeSquared = range * range;
+            double rangeSquared = (double)range * range;
             bool hasMinimumRange = 0f < minimumRange;
-            float minimumRangeSquared = minimumRange * minimumRange;
-            bool exactComparison =
-                SpatialQueryMath.NeedsDoublePrecision(range)
-                || (hasMinimumRange && SpatialQueryMath.NeedsDoublePrecision(minimumRange));
-            double exactRangeSquared = (double)range * range;
-            double exactMinimumRangeSquared = (double)minimumRange * minimumRange;
+            double minimumRangeSquared = (double)minimumRange * minimumRange;
 
             while (nodesToVisit.TryPop(out QuadTreeNode currentNode))
             {
@@ -344,33 +339,16 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                     for (int i = start; i < end; ++i)
                     {
                         Entry entry = entries[indices[i]];
-                        if (exactComparison)
-                        {
-                            double exactDistance = SpatialQueryMath.DistanceSquared(
-                                entry.position,
-                                position
-                            );
-                            if (!(exactDistance <= exactRangeSquared))
-                            {
-                                continue;
-                            }
-
-                            if (hasMinimumRange && exactDistance <= exactMinimumRangeSquared)
-                            {
-                                continue;
-                            }
-
-                            elementsInRange.Add(entry.value);
-                            continue;
-                        }
-
-                        float squareDistance = (entry.position - position).sqrMagnitude;
-                        if (!(squareDistance <= rangeSquared))
+                        double distanceSquared = SpatialQueryMath.DistanceSquared(
+                            entry.position,
+                            position
+                        );
+                        if (!(distanceSquared <= rangeSquared))
                         {
                             continue;
                         }
 
-                        if (hasMinimumRange && squareDistance <= minimumRangeSquared)
+                        if (hasMinimumRange && distanceSquared <= minimumRangeSquared)
                         {
                             continue;
                         }

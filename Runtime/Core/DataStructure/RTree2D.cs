@@ -267,35 +267,6 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             return result;
         }
 
-        private static float NodeDistanceSquared(in Bounds boundary, Vector2 point)
-        {
-            // Copy Bounds once; property reads through an in parameter otherwise make defensive copies.
-            Bounds self = boundary;
-            Vector3 min = self.min;
-            Vector3 max = self.max;
-            float deltaX = 0f;
-            if (point.x < min.x)
-            {
-                deltaX = min.x - point.x;
-            }
-            else if (max.x < point.x)
-            {
-                deltaX = point.x - max.x;
-            }
-
-            float deltaY = 0f;
-            if (point.y < min.y)
-            {
-                deltaY = min.y - point.y;
-            }
-            else if (max.y < point.y)
-            {
-                deltaY = point.y - max.y;
-            }
-
-            return (deltaX * deltaX) + (deltaY * deltaY);
-        }
-
         private static double FindWorstDistanceSquared(List<Candidate> candidates)
         {
             double worst = 0f;
@@ -534,41 +505,19 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                 return elementsInRange;
             }
 
-            float rangeSquared = range * range;
+            double rangeSquared = (double)range * range;
             bool hasMinimumRange = 0f < minimumRange;
-            float minimumRangeSquared = minimumRange * minimumRange;
-            bool exactComparison =
-                SpatialQueryMath.NeedsDoublePrecision(range)
-                || (hasMinimumRange && SpatialQueryMath.NeedsDoublePrecision(minimumRange));
-            double exactRangeSquared = (double)range * range;
-            double exactMinimumRangeSquared = (double)minimumRange * minimumRange;
+            double minimumRangeSquared = (double)minimumRange * minimumRange;
 
             foreach (int index in candidateIndices)
             {
                 ElementData elementData = _elementData[index];
-                if (exactComparison)
-                {
-                    Bounds elementBounds = elementData._bounds;
-                    double exactDistance = SpatialQueryMath.DistanceSquaredToBox2D(
-                        elementBounds.min,
-                        elementBounds.max,
-                        position
-                    );
-                    if (!(exactDistance <= exactRangeSquared))
-                    {
-                        continue;
-                    }
-
-                    if (hasMinimumRange && exactDistance <= exactMinimumRangeSquared)
-                    {
-                        continue;
-                    }
-
-                    elementsInRange.Add(elementData._value);
-                    continue;
-                }
-
-                float distanceSquared = NodeDistanceSquared(elementData._bounds, position);
+                Bounds elementBounds = elementData._bounds;
+                double distanceSquared = SpatialQueryMath.DistanceSquaredToBox2D(
+                    elementBounds.min,
+                    elementBounds.max,
+                    position
+                );
                 if (!(distanceSquared <= rangeSquared))
                 {
                     continue;
