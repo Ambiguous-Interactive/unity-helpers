@@ -11,10 +11,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
+    using UnityEngine.TestTools.Constraints;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
     using WallstopStudios.UnityHelpers.Utils;
+    using Is = UnityEngine.TestTools.Constraints.Is;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
@@ -22,7 +24,42 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     {
         private static Task StartAsTask(IEnumerator coroutine, bool useValueTask)
         {
-            return useValueTask ? coroutine.AsValueTask().AsTask() : coroutine.AsTask();
+            return useValueTask ? Await(coroutine.AsValueTask()) : coroutine.AsTask();
+        }
+
+        private static async Task Await(ValueTask task)
+        {
+            await task;
+        }
+
+        private static async Task AwaitOneAfterAnother(int count, List<string> order)
+        {
+            for (int index = 0; index < count; ++index)
+            {
+                await OuterCoroutine(order).AsValueTask();
+                order.Add("awaited");
+            }
+        }
+
+        private static void ReadResult(ValueTask task)
+        {
+            task.GetAwaiter().GetResult();
+        }
+
+        private static IEnumerator MixedWaits(MonoBehaviour owner, List<string> order)
+        {
+            yield return new WaitForSeconds(0.01f);
+            order.Add("seconds");
+            yield return new WaitForFixedUpdate();
+            order.Add("fixed update");
+            yield return null;
+            order.Add("frame");
+            yield return owner.StartCoroutine(EmptyCoroutine());
+            order.Add("finished coroutine");
+            yield return owner.StartCoroutine(InnerCoroutine(order));
+            yield return OuterCoroutine(order);
+            yield return new WaitForSeconds(0.01f);
+            order.Add("seconds");
         }
 
         private static IEnumerator WaitForTask(Task task)
@@ -1452,6 +1489,122 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
                 // The editor can resume tasks more than once in a frame.
                 Assert.LessOrEqual(steps / 2, new HashSet<int>(frames).Count);
             }
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsTaskMixesAllKindsOfWaits(
+            [Values(false, true)] bool useValueTask
+        )
+        {
+            EnabledProbe owner = Track(new GameObject("Coroutine task"))
+                .AddComponent<EnabledProbe>();
+            List<string> order = new();
+            Task task = StartAsTask(MixedWaits(owner, order), useValueTask);
+            yield return WaitForTask(task);
+
+            task.GetAwaiter().GetResult();
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    "seconds",
+                    "fixed update",
+                    "frame",
+                    "finished coroutine",
+                    "inner start",
+                    "inner end",
+                    "outer start",
+                    "inner start",
+                    "inner end",
+                    "outer end",
+                    "seconds",
+                },
+                order
+            );
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskCanRunManyAtOnceAndOneAfterAnother()
+        {
+            const int runs = 4;
+            const int repeats = 3;
+            string[] expected = Enumerable
+                .Repeat(
+                    new[] { "outer start", "inner start", "inner end", "outer end", "awaited" },
+                    repeats
+                )
+                .SelectMany(steps => steps)
+                .ToArray();
+            List<string>[] orders = new List<string>[runs];
+            Task[] tasks = new Task[runs];
+            for (int run = 0; run < runs; ++run)
+            {
+                orders[run] = new List<string>();
+                tasks[run] = AwaitOneAfterAnother(repeats, orders[run]);
+            }
+
+            for (int run = 0; run < runs; ++run)
+            {
+                yield return WaitForTask(tasks[run]);
+                tasks[run].GetAwaiter().GetResult();
+                CollectionAssert.AreEqual(expected, orders[run]);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskDoesNotAllocateForNestedCoroutines()
+        {
+            const int warmUps = 2;
+            RepeatableCoroutine inner = new(null, 2);
+            RepeatableCoroutine outer = new(inner, 1);
+            ValueTask task = default;
+            for (int run = 0; run <= warmUps; ++run)
+            {
+                inner.Reset();
+                outer.Reset();
+                if (run < warmUps)
+                {
+                    task = outer.AsValueTask();
+                }
+                else
+                {
+                    Assert.That(
+                        () =>
+                        {
+                            task = outer.AsValueTask();
+                        },
+                        Is.Not.AllocatingGCMemory()
+                    );
+                }
+
+                for (int frame = 0; frame < 100 && !task.IsCompleted; ++frame)
+                {
+                    yield return null;
+                }
+
+                Assert.IsTrue(task.IsCompletedSuccessfully);
+                if (run < warmUps)
+                {
+                    ReadResult(task);
+                }
+                else
+                {
+                    Assert.That(() => ReadResult(task), Is.Not.AllocatingGCMemory());
+                }
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator IEnumeratorAsValueTaskRefusesAnEarlyOrSecondRead()
+        {
+            ValueTask task = WaitCoroutine(null, null).AsValueTask();
+            Assert.Throws<InvalidOperationException>(() => ReadResult(task));
+            for (int frame = 0; frame < 100 && !task.IsCompleted; ++frame)
+            {
+                yield return null;
+            }
+
+            ReadResult(task);
+            Assert.Throws<InvalidOperationException>(() => ReadResult(task));
         }
 
         [UnityTest]

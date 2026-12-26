@@ -120,6 +120,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Verify Odin migration backups before editing assets and refuse occupied backup names. Recover interrupted backup transactions for up to 31 assets on supported local storage ([guide](./docs/guides/odin-migration-guide.md#backup-publication-and-recovery), [#1608](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1608), [#1617](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1617)).
 - Return Windows replacement contention after one `DurableFile` attempt. Editor settings defer one save without blocking the editor ([#1142](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1142), [#827](https://github.com/Ambiguous-Interactive/unity-helpers/issues/827)).
 - Change concave hulls of filled tile areas to always go counterclockwise from the lowest, then leftmost tile (up to four tiles: leftmost, then lowest) and to leave out more tiles at inward bends. `Knn` returned some of them clockwise ([guide](./docs/features/spatial/hulls.md#concave-hull), [#1692](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1692)).
+- Change `AsValueTask` on an `IEnumerator` to allocate nothing of its own in play mode. Await its result only once, or use `AsTask` ([guide](./docs/features/utilities/math-and-extensions.md#run-a-coroutine-as-task), [#1689](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1689)).
 
 ### Security
 

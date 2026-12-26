@@ -3,9 +3,7 @@
 
 namespace WallstopStudios.UnityHelpers.Utils
 {
-    using System.Collections;
     using System.Collections.Generic;
-    using System.Threading.Tasks;
     using UnityEngine;
 
     /*
@@ -15,42 +13,31 @@ namespace WallstopStudios.UnityHelpers.Utils
     */
     internal sealed class CoroutineTaskRunner : RuntimeSingleton<CoroutineTaskRunner>
     {
-        private readonly Dictionary<TaskCompletionSource<bool>, Coroutine> _waits = new();
+        private readonly Dictionary<CoroutineTaskSource, Coroutine> _sources = new();
 
         private bool _isDestroyed;
 
-        /* Without a runner, for example while the application quits, this only waits for the next step. */
-        internal static Task WaitFor(YieldInstruction instruction)
+        /* There is none, for example, while the application quits. */
+        internal static bool TryGetActive(out CoroutineTaskRunner runner)
         {
-            CoroutineTaskRunner runner = Instance;
-            if (runner == null || runner._isDestroyed || !runner.gameObject.activeInHierarchy)
-            {
-                return YieldOnce();
-            }
-
-            /*
-                The continuation runs inside Unity's coroutine step on purpose, so that code after
-                WaitForEndOfFrame or WaitForFixedUpdate still runs in that part of the frame.
-            */
-            TaskCompletionSource<bool> wait = new();
-            Coroutine coroutine = runner.StartCoroutine(runner.Wait(instruction, wait));
-            if (!wait.Task.IsCompleted)
-            {
-                runner._waits.Add(wait, coroutine);
-            }
-
-            return wait.Task;
+            runner = Instance;
+            return runner != null && !runner._isDestroyed && runner.gameObject.activeInHierarchy;
         }
 
-        private static async Task YieldOnce()
+        internal void Run(CoroutineTaskSource source)
         {
-            await Task.Yield();
+            _sources[source] = StartCoroutine(source);
+        }
+
+        internal void Forget(CoroutineTaskSource source)
+        {
+            _ = _sources.Remove(source);
         }
 
         protected override void OnDestroy()
         {
             _isDestroyed = true;
-            CancelWaits();
+            StopSources();
             base.OnDestroy();
         }
 
@@ -59,33 +46,25 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             if (!gameObject.activeInHierarchy)
             {
-                CancelWaits();
+                StopSources();
             }
         }
 
-        private void CancelWaits()
+        private void StopSources()
         {
             if (RuntimeSingletonRegistry.IsApplicationQuitting)
             {
                 return;
             }
 
-            using PooledResource<List<TaskCompletionSource<bool>>> lease = Buffers<
-                TaskCompletionSource<bool>
-            >.List.Get(out List<TaskCompletionSource<bool>> unfinished);
-            unfinished.AddRange(_waits.Keys);
-            _waits.Clear();
-            foreach (TaskCompletionSource<bool> wait in unfinished)
+            using PooledResource<List<CoroutineTaskSource>> lease =
+                Buffers<CoroutineTaskSource>.List.Get(out List<CoroutineTaskSource> stopped);
+            stopped.AddRange(_sources.Keys);
+            _sources.Clear();
+            foreach (CoroutineTaskSource source in stopped)
             {
-                wait.TrySetCanceled();
+                source.StopRunByUnity();
             }
-        }
-
-        private IEnumerator Wait(YieldInstruction instruction, TaskCompletionSource<bool> wait)
-        {
-            yield return instruction;
-            _waits.Remove(wait);
-            wait.TrySetResult(true);
         }
     }
 }

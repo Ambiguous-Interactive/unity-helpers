@@ -2141,6 +2141,13 @@ public sealed class Menu : MonoBehaviour
 An exception in the coroutine or a nested one faults the task. `OperationCanceledException` cancels
 it.
 
+In play mode, `AsValueTask()` allocates nothing of its own, whatever the number of nested coroutines
+and frames. Unity allocates one `Coroutine` for a run of `WaitForSeconds`, `WaitForFixedUpdate` and
+`WaitForEndOfFrame`, and one for each other yield instruction. `AsTask()` adds one task.
+
+Await each `ValueTask` only once, because the object behind it is used again after that. Use `AsTask()`
+to await a coroutine from several places.
+
 ### Chain Continuations
 
 ```csharp
