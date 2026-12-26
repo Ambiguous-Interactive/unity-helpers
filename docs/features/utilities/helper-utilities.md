@@ -1204,6 +1204,10 @@ or uses characters other than letters, digits, hyphens, underscores and periods.
 The reader still returns the decoded name. For new packages, follow
 [Unity's lowercase naming rules](https://docs.unity3d.com/2021.3/Documentation/Manual/cus-naming.html).
 
+`DirectoryHelper.FindAbsolutePathToDirectory` uses the same resolver for directories in this
+package. Pass an empty string to get the package root. A null or whitespace-only input returns
+an empty path.
+
 **Create directories safely:**
 
 <!-- doc-sample: compiles -->

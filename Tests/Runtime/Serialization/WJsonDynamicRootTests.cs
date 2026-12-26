@@ -17,6 +17,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
     [NUnit.Framework.Category("Serialization")]
     public sealed class WJsonDynamicRootTests
     {
+        private static void AssertSelection<T>(T input, bool reuseBuffer)
+        {
+            JsonSerializerOptions options = new();
+            ProbeFactory probe = new(options);
+            options.Converters.Add(probe);
+            Assert.AreEqual("\"AQID\"", Write(input, options, reuseBuffer));
+            Assert.AreEqual(1, probe.ArrayProbes, typeof(T).FullName);
+            Assert.AreEqual(1, probe.RootProbes, typeof(T).FullName);
+            Assert.AreEqual("\"AQID\"", Write(input, options, reuseBuffer));
+            Assert.AreEqual(1, probe.ArrayProbes, typeof(T).FullName);
+            Assert.AreEqual(1, probe.RootProbes, typeof(T).FullName);
+            Assert.IsTrue(options.IsReadOnly);
+            int frozenProbes = probe.FrozenArrayProbes;
+            Assert.Greater(frozenProbes, 0);
+            Assert.AreEqual("\"AQID\"", Write(input, options, reuseBuffer));
+            Assert.AreEqual(frozenProbes, probe.FrozenArrayProbes, typeof(T).FullName);
+        }
+
+        private static string Write<T>(T input, JsonSerializerOptions options, bool reuseBuffer)
+        {
+            if (!reuseBuffer)
+            {
+                return Encoding.UTF8.GetString(Serializer.JsonSerialize(input, options));
+            }
+
+            byte[] buffer = new byte[32];
+            int count = Serializer.JsonSerialize(input, options, ref buffer);
+            return Encoding.UTF8.GetString(buffer, 0, count);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void DynamicByteWritersSelectTheRuntimeTypeOnce(bool reuseBuffer)
@@ -64,37 +94,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             Assert.AreEqual(1, probe.ArrayProbes);
         }
 
-        private static void AssertSelection<T>(T input, bool reuseBuffer)
-        {
-            JsonSerializerOptions options = new();
-            ProbeFactory probe = new(options);
-            options.Converters.Add(probe);
-            Assert.AreEqual("\"AQID\"", Write(input, options, reuseBuffer));
-            Assert.AreEqual(1, probe.ArrayProbes, typeof(T).FullName);
-            Assert.AreEqual(1, probe.RootProbes, typeof(T).FullName);
-            Assert.AreEqual("\"AQID\"", Write(input, options, reuseBuffer));
-            Assert.AreEqual(1, probe.ArrayProbes, typeof(T).FullName);
-            Assert.AreEqual(1, probe.RootProbes, typeof(T).FullName);
-        }
-
-        private static string Write<T>(T input, JsonSerializerOptions options, bool reuseBuffer)
-        {
-            if (!reuseBuffer)
-            {
-                return Encoding.UTF8.GetString(Serializer.JsonSerialize(input, options));
-            }
-
-            byte[] buffer = new byte[32];
-            int count = Serializer.JsonSerialize(input, options, ref buffer);
-            return Encoding.UTF8.GetString(buffer, 0, count);
-        }
-
         private sealed class ProbeFactory : JsonConverterFactory
         {
-            private readonly JsonSerializerOptions _options;
             public int RootProbes { get; private set; }
             public int ArrayProbes { get; private set; }
+            public int FrozenArrayProbes { get; private set; }
             public Exception Failure { get; set; }
+
+            private readonly JsonSerializerOptions _options;
 
             public ProbeFactory(JsonSerializerOptions options)
             {
@@ -104,6 +111,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
             public override bool CanConvert(Type typeToConvert)
             {
                 // Count package type selection separately from frozen metadata lookups.
+                if (_options.IsReadOnly && typeToConvert == typeof(byte[]))
+                {
+                    ++FrozenArrayProbes;
+                }
                 if (!_options.IsReadOnly && typeToConvert == typeof(byte[]))
                 {
                     ++ArrayProbes;
@@ -130,9 +141,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Serialization
 
         private sealed class ArrayConverter : JsonConverter<Array>
         {
-            private readonly JsonSerializerOptions _options;
             public int Selections { get; private set; }
             public int Writes { get; private set; }
+
+            private readonly JsonSerializerOptions _options;
 
             public ArrayConverter(JsonSerializerOptions options)
             {

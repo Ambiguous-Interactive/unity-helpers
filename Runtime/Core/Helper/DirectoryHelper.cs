@@ -357,11 +357,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return projectPath;
             }
 
-            // Project paths need no package ID. For external checkouts the decoded
-            // name occupies a single segment, even when the manifest uses escapes.
+            /* Project paths need no package ID. For external checkouts the decoded
+               name occupies a single segment, even when the manifest uses escapes. */
             string packageId = ReadPackageIdFromRoot(packageRootAbsolute);
             if (
-                string.IsNullOrEmpty(packageId)
+                string.IsNullOrWhiteSpace(packageId)
                 || packageId[packageId.Length - 1] == '.'
                 || PortableFileName.HasReservedDeviceStem(packageId)
             )
@@ -369,8 +369,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return string.Empty;
             }
 
-            // Check the decoded name on every host, including characters Windows treats
-            // as path syntax. Keep mixed-case and non-ASCII letters in existing projects.
+            /* Check the decoded name on every host, including characters Windows treats
+               as path syntax. Keep mixed-case and non-ASCII letters in existing projects. */
             foreach (char character in packageId)
             {
                 if (!char.IsLetterOrDigit(character) && character is not ('.' or '-' or '_'))

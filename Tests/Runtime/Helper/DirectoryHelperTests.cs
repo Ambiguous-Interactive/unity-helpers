@@ -16,6 +16,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     [NUnit.Framework.Category("Integration")]
     public sealed class DirectoryHelperTests : CommonTestBase
     {
+        private static void AssertExternalPackagePath(
+            string manifest,
+            string expectedId,
+            string expectedPath
+        )
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                File.WriteAllText(
+                    Path.Combine(directory, "package.json"),
+                    manifest,
+                    new System.Text.UTF8Encoding(true)
+                );
+                Assert.AreEqual(expectedId, DirectoryHelper.ReadPackageIdFromRoot(directory));
+                Assert.AreEqual(
+                    expectedPath,
+                    DirectoryHelper.ResolvePackageAssetPath(
+                        "Editor/Theme.uss",
+                        Path.Combine(directory, "Source.cs")
+                    )
+                );
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+
 #if UNITY_EDITOR
         [OneTimeSetUp]
         public override void CommonOneTimeSetUp()
@@ -941,36 +971,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         )
         {
             AssertExternalPackagePath("{\"name\":\"" + encoded + "\"}", decoded, string.Empty);
-        }
-
-        private static void AssertExternalPackagePath(
-            string manifest,
-            string expectedId,
-            string expectedPath
-        )
-        {
-            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(directory);
-            try
-            {
-                File.WriteAllText(
-                    Path.Combine(directory, "package.json"),
-                    manifest,
-                    new System.Text.UTF8Encoding(true)
-                );
-                Assert.AreEqual(expectedId, DirectoryHelper.ReadPackageIdFromRoot(directory));
-                Assert.AreEqual(
-                    expectedPath,
-                    DirectoryHelper.ResolvePackageAssetPath(
-                        "Editor/Theme.uss",
-                        Path.Combine(directory, "Source.cs")
-                    )
-                );
-            }
-            finally
-            {
-                Directory.Delete(directory, true);
-            }
         }
 
         [Test]

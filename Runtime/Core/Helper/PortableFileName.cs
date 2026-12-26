@@ -7,8 +7,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
     internal static class PortableFileName
     {
-        // Both callers already restrict the alphabet. Check the component before
-        // the first period, even when an extension follows the device name.
+        /* Both callers already restrict the alphabet. Check the component before
+           the first period, even when an extension follows the device name. */
         internal static bool HasReservedDeviceStem(ReadOnlySpan<char> stem)
         {
             int dot = stem.IndexOf('.');

@@ -39,89 +39,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
             "Runtime/Tags/PeriodicEffectDefinition.cs",
         };
 
-        [Test]
-        public void ProductionJsonPathsMatchTheReviewedInventory()
-        {
-            string root = ContractMirrorTests.RepositoryRoot();
-            string catalog = Path.Combine(root, "Generator~", DirectoryName, CatalogName);
-            string guide = Path.Combine(root, "Tests", "InternalDocs", "json-routes.md");
-            HashSet<string> headings = new(File.ReadLines(guide), StringComparer.Ordinal);
-            List<string> expected = new();
-            string section = null;
-            foreach (string line in File.ReadLines(catalog))
-            {
-                if (line.StartsWith("## ", StringComparison.Ordinal))
-                {
-                    Assert.That(headings, Does.Contain(line), "Missing review section in " + guide);
-                    section = line;
-                }
-                else if (line.Length > 0)
-                {
-                    Assert.That(section, Is.Not.Null, "Each path needs a documented owner.");
-                    expected.Add(line);
-                }
-            }
-
-            List<string> actual = new();
-            foreach (string directory in new[] { "Runtime", "Editor", "Samples~" })
-            {
-                foreach (
-                    string path in Directory.EnumerateFiles(
-                        Path.Combine(root, directory),
-                        "*.cs",
-                        SearchOption.AllDirectories
-                    )
-                )
-                {
-                    string relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-                    string signals = Inventory(
-                        File.ReadAllText(path),
-                        IndirectModels.Contains(relative)
-                    );
-                    if (signals.Length > 0)
-                    {
-                        actual.Add(relative + " | " + signals);
-                    }
-                }
-            }
-
-            string[] additions = actual.Except(expected, StringComparer.Ordinal).Order().ToArray();
-            string[] removals = expected.Except(actual, StringComparer.Ordinal).Order().ToArray();
-            Assert.That(expected, Is.Unique, "Duplicate inventory entry");
-            Assert.That(actual, Is.Not.Empty);
-            Assert.That(
-                additions.Length + removals.Length,
-                Is.Zero,
-                "Classify each change in Tests/InternalDocs/json-routes.md and "
-                    + CatalogName
-                    + "\nNew or changed\n"
-                    + string.Join("\n", additions)
-                    + "\nRemoved or replaced\n"
-                    + string.Join("\n", removals)
-            );
-        }
-
-        [Test]
-        public void PlayerFixtureMatchesTheOptionalJsonSample()
-        {
-            string root = ContractMirrorTests.RepositoryRoot();
-            string sample = Path.Combine(
-                root,
-                "Samples~",
-                "Serialization - JSON",
-                "Scripts",
-                "JsonSerializationDemo.cs"
-            );
-            string player = Path.Combine(
-                root,
-                "Tests",
-                "Runtime",
-                "Serialization",
-                "WJsonSampleSave.cs"
-            );
-            Assert.That(StructSource(player), Is.EqualTo(StructSource(sample)));
-        }
-
         private static string StructSource(string path)
         {
             StructDeclarationSyntax type = CSharpSyntaxTree
@@ -142,147 +59,6 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                             ? "<self>"
                             : token.Text
                     )
-            );
-        }
-
-        [Test]
-        public void RepeatedCallsAndRemovedCallsChangeTheSameFile()
-        {
-            const string start = "class Save { void Write() { ";
-            const string end = " } }";
-            const string call = "Serializer.JsonSerialize(value);";
-            Assert.That(Inventory(start + call + call + end), Is.EqualTo("JsonSerialize*2"));
-            Assert.That(Inventory(start + call + end), Is.EqualTo("JsonSerialize"));
-            Assert.That(Inventory(start + end), Is.Empty);
-            const string imports = "using static System.Text.Json.JsonSerializer; ";
-            const string bytes = "SerializeToUtf8Bytes(value);";
-            Assert.That(
-                Inventory(imports + start + bytes + bytes + end),
-                Does.Contain("SerializeToUtf8Bytes*2")
-            );
-            const string tokens = """
-                class Store
-                {
-                    void Write(Utf8JsonWriter writer)
-                    {
-                        writer.WriteString("a", x);
-                        writer.WriteString("b", y);
-                    }
-                    void Read(ref Utf8JsonReader reader) { reader.Read(); }
-                    void Xml(XmlWriter writer) { writer.WriteString(text); }
-                }
-                """;
-            Assert.That(
-                Inventory(tokens),
-                Is.EqualTo("Utf8JsonReader Utf8JsonWriter stream.Read stream.WriteString*2")
-            );
-        }
-
-        [Test]
-        public void OptionalPathsAndGenericRootsSurviveConditionalCompilation()
-        {
-            const string source = """
-                #if UNITY_EDITOR
-                #if SOME_UNLISTED_OPTION
-                class EditorState { void Save() => Serializer.JsonStringify(data); }
-                #endif
-                #else
-                class PlayerState { void Load() => JsonSerializer.Deserialize<List<Save>>(json); }
-                #endif
-                """;
-            Assert.That(
-                Inventory(source),
-                Is.EqualTo("Deserialize<List<Save>> JsonSerializer JsonStringify")
-            );
-        }
-
-        [Test]
-        public void CommentsAndStringsNeverCreateRoutes()
-        {
-            const string source = """
-                /// <see cref="Serializer.JsonStringify"/>
-                class Empty
-                {
-                    // JsonUtility.FromJson
-                    string example = "Serializer.JsonDeserialize(value)";
-                    /* [WJsonContract] JsonSerializer.Serialize(value) */
-                }
-                """;
-            Assert.That(Inventory(source), Is.Empty);
-            const string binary = "class Wire { void Send() => PbSerializer.Serialize(value); }";
-            Assert.That(Inventory(binary), Is.Empty);
-            Assert.That(Inventory(source + binary), Is.Empty);
-            Assert.That(Inventory(binary + " // Json"), Is.Empty);
-            const string mixed = """
-                class Mixed
-                {
-                    void Write()
-                    {
-                        JsonSerializer.Serialize(value);
-                        ProtoBuf.Serializer.NonGeneric.Serialize(stream, value);
-                        binaryFormatter.Serialize(stream, value);
-                        PbSerializer.Serialize(value);
-                    }
-                }
-                """;
-            Assert.That(Inventory(mixed), Is.EqualTo("JsonSerializer Serialize"));
-        }
-
-        [Test]
-        public void GeneratedTypesAndConverterPairsAreNamed()
-        {
-            const string source = """
-                [assembly: WJsonConverter(typeof(Box<>), typeof(BoxConverter<>))]
-                [WJsonContract] public partial class First { }
-                [WJsonContract] public partial class Second { }
-                """;
-            Assert.That(
-                Inventory(source),
-                Is.EqualTo(
-                    "WJsonContract(First) WJsonContract(Second) WJsonConverter(typeof(Box<>),typeof(BoxConverter<>))"
-                )
-            );
-        }
-
-        [Test]
-        public void GenericConverterCandidatesAreVisibleWithoutASerializerCall()
-        {
-            const string source = """
-                class Palette : SerializableDictionary<string, Color> { }
-                class Values { SerializableNullable<int> value; }
-                """;
-            Assert.That(
-                Inventory(source),
-                Is.EqualTo(
-                    "uses(SerializableDictionary<string,Color>) uses(SerializableNullable<int>)"
-                )
-            );
-            Assert.That(Inventory("class Data { Dictionary<string, Color> colors; }"), Is.Empty);
-        }
-
-        [Test]
-        public void IndirectRecordsAndPresetOrderAreTracked()
-        {
-            const string source = """
-                class Data
-                {
-                    public int count;
-                    void AddPackageConverters()
-                    {
-                        converters.Add(Second.Instance);
-                        converters.Add(First.Instance);
-                    }
-                    static Data()
-                    {
-                        Fast.Converters.Insert(0, new NumberConverter<WrapMode>());
-                    }
-                }
-                """;
-            Assert.That(
-                Inventory(source, true),
-                Is.EqualTo(
-                    "fields(Data.count:int) pinned(Fast.Converters.Insert(0,newNumberConverter<WrapMode>())) preset(Second.Instance,First.Instance)"
-                )
             );
         }
 
@@ -332,8 +108,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 return string.Empty;
             }
 
-            // Read every optional branch, including symbols that this host cannot define.
-            // Only real directives are removed. Text that resembles one inside a string survives.
+            /* Read every optional branch, including symbols that this host cannot define.
+               Only real directives are removed. Text that resembles one inside a string survives. */
             CSharpParseOptions options = CSharpParseOptions.Default.WithDocumentationMode(
                 DocumentationMode.None
             );
@@ -343,15 +119,15 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 .Where(trivia => trivia.IsDirective)
                 .Select(trivia => new TextChange(trivia.Span, " "))
                 .ToArray();
-            if (directives.Length > 0)
+            if (0 < directives.Length)
             {
                 tree = CSharpSyntaxTree.ParseText(tree.GetText().WithChanges(directives), options);
             }
 
             SortedDictionary<string, int> counts = new(StringComparer.Ordinal);
             SyntaxNode root = tree.GetRoot();
-            // The source check above is only a cheap filter. Comments and literals must not
-            // make an unrelated binary Serialize call count as JSON.
+            /* The source check above is only a cheap filter. Comments and literals must not
+               make an unrelated binary Serialize call count as JSON. */
             mentionsJson = root.DescendantTokens(descendIntoTrivia: true)
                 .Any(token =>
                     token.IsKind(SyntaxKind.IdentifierToken)
@@ -438,7 +214,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                     )
                     .Select(Compact)
                     .ToArray();
-                if (overrides.Length > 0)
+                if (0 < overrides.Length)
                 {
                     counts.Add("pinned(" + string.Join(",", overrides) + ")", 1);
                 }
@@ -454,8 +230,8 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 string name = token.ValueText;
                 if (token.Parent is GenericNameSyntax target && ConverterTargets.Contains(name))
                 {
-                    // Record syntax, including parameterized uses. Only the generator knows which
-                    // concrete types a given compilation can register.
+                    /* Record syntax, including parameterized uses. Only the generator knows which
+                       concrete types a given compilation can register. */
                     if (!target.IsUnboundGenericName)
                     {
                         string use = "uses(" + Compact(target) + ")";
@@ -512,7 +288,9 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
                 }
                 else if (
                     name is "WJsonContract" or "WJsonContractAttribute"
-                    && token.Parent.FirstAncestorOrSelf<TypeDeclarationSyntax>() is { } owner
+                    && token.Parent.FirstAncestorOrSelf<AttributeSyntax>() is { } attribute
+                    && attribute.Name.GetLastToken() == token
+                    && attribute.Parent?.Parent is TypeDeclarationSyntax owner
                 )
                 {
                     name += "(" + owner.Identifier.ValueText + ")";
@@ -609,6 +387,242 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
         private static string Compact(SyntaxNode node)
         {
             return string.Concat(node.DescendantTokens().Select(part => part.Text));
+        }
+
+        [Test]
+        public void ProductionJsonPathsMatchTheReviewedInventory()
+        {
+            string root = ContractMirrorTests.RepositoryRoot();
+            string catalog = Path.Combine(root, "Generator~", DirectoryName, CatalogName);
+            string guide = Path.Combine(root, "Tests", "InternalDocs", "json-routes.md");
+            HashSet<string> headings = new(File.ReadLines(guide), StringComparer.Ordinal);
+            List<string> expected = new();
+            string section = null;
+            foreach (string line in File.ReadLines(catalog))
+            {
+                if (line.StartsWith("## ", StringComparison.Ordinal))
+                {
+                    Assert.That(headings, Does.Contain(line), "Missing review section in " + guide);
+                    section = line;
+                }
+                else if (0 < line.Length)
+                {
+                    Assert.That(section, Is.Not.Null, "Each path needs a documented owner.");
+                    expected.Add(line);
+                }
+            }
+
+            List<string> actual = new();
+            foreach (string directory in new[] { "Runtime", "Editor", "Samples~" })
+            {
+                foreach (
+                    string path in Directory.EnumerateFiles(
+                        Path.Combine(root, directory),
+                        "*.cs",
+                        SearchOption.AllDirectories
+                    )
+                )
+                {
+                    string relative = Path.GetRelativePath(root, path).Replace('\\', '/');
+                    string signals = Inventory(
+                        File.ReadAllText(path),
+                        IndirectModels.Contains(relative)
+                    );
+                    if (0 < signals.Length)
+                    {
+                        actual.Add(relative + " | " + signals);
+                    }
+                }
+            }
+
+            string[] additions = actual.Except(expected, StringComparer.Ordinal).Order().ToArray();
+            string[] removals = expected.Except(actual, StringComparer.Ordinal).Order().ToArray();
+            Assert.That(expected, Is.Unique, "Duplicate inventory entry");
+            Assert.That(actual, Is.Not.Empty);
+            Assert.That(
+                additions.Length + removals.Length,
+                Is.Zero,
+                "Classify each change in Tests/InternalDocs/json-routes.md and "
+                    + CatalogName
+                    + "\nNew or changed\n"
+                    + string.Join("\n", additions)
+                    + "\nRemoved or replaced\n"
+                    + string.Join("\n", removals)
+            );
+        }
+
+        [Test]
+        public void PlayerFixtureMatchesTheOptionalJsonSample()
+        {
+            string root = ContractMirrorTests.RepositoryRoot();
+            string sample = Path.Combine(
+                root,
+                "Samples~",
+                "Serialization - JSON",
+                "Scripts",
+                "JsonSerializationDemo.cs"
+            );
+            string player = Path.Combine(
+                root,
+                "Tests",
+                "Runtime",
+                "Serialization",
+                "WJsonSampleSave.cs"
+            );
+            Assert.That(StructSource(player), Is.EqualTo(StructSource(sample)));
+        }
+
+        [Test]
+        public void RepeatedCallsAndRemovedCallsChangeTheSameFile()
+        {
+            const string start = "class Save { void Write() { ";
+            const string end = " } }";
+            const string call = "Serializer.JsonSerialize(value);";
+            Assert.That(Inventory(start + call + call + end), Is.EqualTo("JsonSerialize*2"));
+            Assert.That(Inventory(start + call + end), Is.EqualTo("JsonSerialize"));
+            Assert.That(Inventory(start + end), Is.Empty);
+            const string imports = "using static System.Text.Json.JsonSerializer; ";
+            const string bytes = "SerializeToUtf8Bytes(value);";
+            Assert.That(
+                Inventory(imports + start + bytes + bytes + end),
+                Does.Contain("SerializeToUtf8Bytes*2")
+            );
+            const string tokens = """
+                class Store
+                {
+                    void Write(Utf8JsonWriter writer)
+                    {
+                        writer.WriteString("a", x);
+                        writer.WriteString("b", y);
+                    }
+                    void Read(ref Utf8JsonReader reader) { reader.Read(); }
+                    void Xml(XmlWriter writer) { writer.WriteString(text); }
+                }
+                """;
+            Assert.That(
+                Inventory(tokens),
+                Is.EqualTo("Utf8JsonReader Utf8JsonWriter stream.Read stream.WriteString*2")
+            );
+        }
+
+        [Test]
+        public void OptionalPathsAndGenericRootsSurviveConditionalCompilation()
+        {
+            const string source = """
+                #if UNITY_EDITOR
+                #if SOME_UNLISTED_OPTION
+                class EditorState { void Save() => Serializer.JsonStringify(data); }
+                #endif
+                #else
+                class PlayerState { void Load() => JsonSerializer.Deserialize<List<Save>>(json); }
+                #endif
+                """;
+            Assert.That(
+                Inventory(source),
+                Is.EqualTo("Deserialize<List<Save>> JsonSerializer JsonStringify")
+            );
+        }
+
+        [Test]
+        public void CommentsAndStringsNeverCreateRoutes()
+        {
+            const string source = """
+                /// <see cref="Serializer.JsonStringify"/>
+                class Empty
+                {
+                    // JsonUtility.FromJson
+                    string example = "Serializer.JsonDeserialize(value)";
+                    /* [WJsonContract] JsonSerializer.Serialize(value) */
+                }
+                """;
+            Assert.That(Inventory(source), Is.Empty);
+            const string binary = "class Wire { void Send() => PbSerializer.Serialize(value); }";
+            Assert.That(Inventory(binary), Is.Empty);
+            Assert.That(Inventory(source + binary), Is.Empty);
+            Assert.That(Inventory(binary + " // Json"), Is.Empty);
+            const string mixed = """
+                class Mixed
+                {
+                    void Write()
+                    {
+                        JsonSerializer.Serialize(value);
+                        ProtoBuf.Serializer.NonGeneric.Serialize(stream, value);
+                        binaryFormatter.Serialize(stream, value);
+                        PbSerializer.Serialize(value);
+                    }
+                }
+                """;
+            Assert.That(Inventory(mixed), Is.EqualTo("JsonSerializer Serialize"));
+        }
+
+        [Test]
+        public void GeneratedTypesAndConverterPairsAreNamed()
+        {
+            Assert.That(
+                Inventory("class WJsonContractAttribute : Attribute { }"),
+                Is.EqualTo("WJsonContractAttribute")
+            );
+            Assert.That(
+                Inventory("class Save { Type Field = typeof(WJsonContractAttribute); }"),
+                Is.EqualTo("WJsonContractAttribute")
+            );
+            Assert.That(
+                Inventory("[Contracts.WJsonContractAttribute] class Save { }"),
+                Is.EqualTo("WJsonContractAttribute(Save)")
+            );
+            const string source = """
+                [assembly: WJsonConverter(typeof(Box<>), typeof(BoxConverter<>))]
+                [WJsonContract] public partial class First { }
+                [WJsonContract] public partial class Second { }
+                """;
+            Assert.That(
+                Inventory(source),
+                Is.EqualTo(
+                    "WJsonContract(First) WJsonContract(Second) WJsonConverter(typeof(Box<>),typeof(BoxConverter<>))"
+                )
+            );
+        }
+
+        [Test]
+        public void GenericConverterCandidatesAreVisibleWithoutASerializerCall()
+        {
+            const string source = """
+                class Palette : SerializableDictionary<string, Color> { }
+                class Values { SerializableNullable<int> value; }
+                """;
+            Assert.That(
+                Inventory(source),
+                Is.EqualTo(
+                    "uses(SerializableDictionary<string,Color>) uses(SerializableNullable<int>)"
+                )
+            );
+            Assert.That(Inventory("class Data { Dictionary<string, Color> colors; }"), Is.Empty);
+        }
+
+        [Test]
+        public void IndirectRecordsAndPresetOrderAreTracked()
+        {
+            const string source = """
+                class Data
+                {
+                    public int count;
+                    static Data()
+                    {
+                        Fast.Converters.Insert(0, new NumberConverter<WrapMode>());
+                    }
+                    void AddPackageConverters()
+                    {
+                        converters.Add(Second.Instance);
+                        converters.Add(First.Instance);
+                    }
+                }
+                """;
+            Assert.That(
+                Inventory(source, true),
+                Is.EqualTo(
+                    "fields(Data.count:int) pinned(Fast.Converters.Insert(0,newNumberConverter<WrapMode>())) preset(Second.Instance,First.Instance)"
+                )
+            );
         }
     }
 }
