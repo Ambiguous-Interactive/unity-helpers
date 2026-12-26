@@ -11,7 +11,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
     using UnityEditor.SceneManagement;
     using UnityEngine;
     using UnityEngine.SceneManagement;
-    using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Editor.Validation.Continuous;
     using WallstopStudios.UnityHelpers.Tests.Core;
@@ -220,16 +219,120 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Validation
             };
             List<string> failures = new List<string>();
 
-            // Unity logs that FixedJoint requires the body; the text depends on its version.
-            LogAssert.ignoreFailingMessages = true;
             List<Action> undo = ValidationProjectFix.ApplyMany(requests, failures);
-            LogAssert.ignoreFailingMessages = false;
 
             Assert.IsEmpty(undo);
             Assert.AreEqual(1, failures.Count);
             StringAssert.Contains(nameof(Rigidbody), failures[0]);
+            StringAssert.Contains(nameof(FixedJoint), failures[0]);
             StringAssert.Contains(path, failures[0]);
             CollectionAssert.AreEqual(saved, File.ReadAllBytes(path));
+        }
+
+        [Test]
+        public void RequiredSceneBodyIsKeptWithoutDirtyingTheSceneOrStartingUndo()
+        {
+            string path = SavedScene();
+            Rigidbody body = FindHeavyBody(_scene);
+            body.gameObject.AddComponent<HingeJoint>();
+            Assert.IsTrue(EditorSceneManager.SaveScene(_scene, path));
+            ValidationWorkspaceSettings.RuleDefinition rule = Rule();
+            rule.target = "Scenes";
+            ValidationFinding finding = Scan(path, rule)[0];
+            int undoGroup = Undo.GetCurrentGroup();
+
+            InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() =>
+                ValidationProjectFix.Apply(rule, finding)
+            );
+
+            StringAssert.Contains(path, failure.Message);
+            StringAssert.Contains(nameof(HingeJoint), failure.Message);
+            StringAssert.Contains(nameof(Rigidbody), failure.Message);
+            Assert.IsTrue(body != null);
+            Assert.IsFalse(_scene.isDirty);
+            Assert.AreEqual(undoGroup, Undo.GetCurrentGroup());
+        }
+
+        [Test]
+        public void BulkFixKeepsTheRequiredBodyAndRemovesAnIndependentOne()
+        {
+            GameObject root = Track(new GameObject("Jointed"));
+            root.AddComponent<Rigidbody>().mass = 20;
+            root.AddComponent<FixedJoint>();
+            GameObject child = Track(new GameObject("Independent"));
+            child.transform.SetParent(root.transform);
+            child.AddComponent<Rigidbody>().mass = 20;
+            string path = _folder + "/Mixed.prefab";
+            Assert.IsTrue(PrefabUtility.SaveAsPrefabAsset(root, path) != null);
+            byte[] saved = File.ReadAllBytes(path);
+            ValidationWorkspaceSettings.RuleDefinition rule = Rule();
+            List<ValidationProjectFix.Request> requests = new();
+            foreach (ValidationFinding finding in Scan(path, rule))
+            {
+                requests.Add(new ValidationProjectFix.Request(rule, finding));
+            }
+            Assert.AreEqual(2, requests.Count);
+            List<string> failures = new();
+
+            List<Action> undo = ValidationProjectFix.ApplyMany(requests, failures);
+
+            Assert.AreEqual(1, failures.Count);
+            StringAssert.Contains(nameof(FixedJoint), failures[0]);
+            Assert.AreEqual(1, undo.Count);
+            GameObject fixedRoot = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            Assert.IsTrue(fixedRoot.GetComponent<Rigidbody>() != null);
+            Assert.IsTrue(fixedRoot.transform.GetChild(0).GetComponent<Rigidbody>() == null);
+            undo[0]();
+            CollectionAssert.AreEqual(saved, File.ReadAllBytes(path));
+        }
+
+        [TestCase(typeof(AudioSource), typeof(AudioSource))]
+        [TestCase(typeof(MeshRenderer), typeof(Renderer))]
+        [TestCase(typeof(BoxCollider), typeof(Collider))]
+        public void EverySlotOnEveryRequirementIsChecked(Type selectedType, Type expected)
+        {
+            GameObject root = Track(new GameObject("Provider"));
+            Component selected = root.AddComponent(selectedType);
+            RequireComponent[] requirements =
+            {
+                new(typeof(Transform)),
+                new(typeof(AudioSource), typeof(Renderer), typeof(Collider)),
+            };
+
+            Assert.AreEqual(
+                expected,
+                ValidationProjectFix.MissingRequirementAfterRemoval(
+                    selected,
+                    root.GetComponents<Component>(),
+                    requirements
+                )
+            );
+        }
+
+        [Test]
+        public void OnlyAnotherLiveAssignableComponentCanReplaceTheSelectedOne()
+        {
+            GameObject root = Track(new GameObject("Providers"));
+            BoxCollider selected = root.AddComponent<BoxCollider>();
+            SphereCollider other = root.AddComponent<SphereCollider>();
+            Component[] siblings = { selected, null, other };
+            RequireComponent[] broad = { new(typeof(Collider)) };
+            RequireComponent[] narrow = { new(typeof(BoxCollider)) };
+
+            Assert.IsTrue(
+                ValidationProjectFix.MissingRequirementAfterRemoval(selected, siblings, broad)
+                    == null
+            );
+            Assert.AreEqual(
+                typeof(BoxCollider),
+                ValidationProjectFix.MissingRequirementAfterRemoval(selected, siblings, narrow)
+            );
+
+            UnityEngine.Object.DestroyImmediate(other); // UNH-SUPPRESS UNH001: the list retains a destroyed provider.
+            Assert.AreEqual(
+                typeof(Collider),
+                ValidationProjectFix.MissingRequirementAfterRemoval(selected, siblings, broad)
+            );
         }
 
         [Test]
