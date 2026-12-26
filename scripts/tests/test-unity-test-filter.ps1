@@ -302,7 +302,13 @@ try {
         $caseBody = ($caseClasses | ForEach-Object { "<test-case classname='$_' result='Passed' />" }) -join ''
         Set-Content -LiteralPath $ResultsPath -Value ("<test-run total='$($caseClasses.Count)' passed='$($caseClasses.Count)' failed='0' skipped='0'>$caseBody</test-run>")
         Set-Content -LiteralPath $LogPath -Value 'Native editor output.'
+        if ($script:phaseFailure -eq 'no results' -and $first) { Remove-Item -LiteralPath $ResultsPath }
         return 0
+    }
+    function Assert-UnityCompiledSources {
+        param($UnityVersion, $Mode, $Project, $RepoRoot, $LogPath, $AssemblyNames, $Defines)
+        $script:sourceChecks.Add("$UnityVersion|$Mode|$Project|$RepoRoot|$LogPath|$AssemblyNames|$($Defines -join ',')")
+        if ($script:phaseFailure -in @('old source list', 'no results')) { throw 'Old source list.' }
     }
     function Write-AnalyzerSetupDiagnostics { param($Project, $LogPath, $Label) }
     function Assert-NoUnityCompilerWarnings {
@@ -311,8 +317,10 @@ try {
             throw 'Compiler warning.'
         }
     }
-    foreach ($phaseFailure in @('', 'first process', 'second process', 'wrong subject', 'compiler warning')) {
+    foreach ($phaseFailure in @('', 'first process', 'second process', 'wrong subject', 'compiler warning',
+            'old source list', 'no results')) {
         $script:phaseFailure = $phaseFailure
+        $script:sourceChecks = New-Object 'System.Collections.Generic.List[string]'
         $script:phaseCalls = New-Object 'System.Collections.Generic.List[object]'
         foreach ($phase in $phases) {
             New-Item -ItemType Directory -Force -Path $phase.ArtifactsPath | Out-Null
@@ -324,10 +332,26 @@ try {
         $TestMode = 'editmode'
         $ProjectPath = $temporary
         $RepoRoot = $temporary
+        $AdditionalScriptingDefinesList = @('ONE', 'TWO')
         $accepted = $true
+        $problem = ''
         try { Invoke-Expression $phaseLoop.Extent.Text }
-        catch { $accepted = $false }
+        catch { $accepted = $false; $problem = $_.Exception.Message }
         if ($accepted -ne ($phaseFailure -eq '')) { throw 'A phase failure was hidden or a passing pair was rejected.' }
+        if ($phaseFailure -eq 'old source list' -and $problem -cne 'Old source list.') {
+            throw "Passing results must not hide an old source list: $problem"
+        }
+        if ($phaseFailure -eq 'no results' -and $problem -notmatch 'did not produce NUnit results') {
+            throw "A run without results must report the Unity failure first: $problem"
+        }
+        if ($phaseFailure -eq '') {
+            $expectedChecks = @($phases | ForEach-Object {
+                    "$UnityVersion|editmode|$temporary|$temporary|$(Join-Path $_.ArtifactsPath 'unity.log')|$AssemblyNames|ONE,TWO"
+                })
+            if (($script:sourceChecks -join "`n") -cne ($expectedChecks -join "`n")) {
+                throw "Every phase must compare its own compiled sources: $($script:sourceChecks -join '; ')"
+            }
+        }
         $expectedCalls = if ($phaseFailure -eq '') { $phases.Count } elseif ($phaseFailure -eq 'second process') { 2 } else { 1 }
         if ($script:phaseCalls.Count -ne $expectedCalls) { throw 'A failed isolated phase must prevent the broad process.' }
         foreach ($arguments in $script:phaseCalls) {

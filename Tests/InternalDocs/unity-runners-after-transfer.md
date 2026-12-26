@@ -765,6 +765,17 @@ Operator notes:
 - A leg that moves between the two runners is handled automatically:
   `Clear-StaleUnityCompilationCache` notices the repo-root marker changed and clears
   `Library\Bee`, `ScriptAssemblies`, `PlayerScriptAssemblies`, and `Il2cppBuildCache`.
+- The same four folders are cleared when an `.asmdef`, `.asmref` or `.rsp` file was added or
+  removed, when an analyzer or generator DLL changed, and when a marker is missing or damaged.
+- A list change of C# files alone also clears the four folders, except in Unity 6000.6. There
+  `Library\Bee` stays and the other three folders are cleared, so Unity rebuilds only the
+  changed assemblies. After every 6000.6 mode, `scripts/unity/compiled_sources.py` compares
+  the file lists that Unity gave the compiler with the files on disk. A difference fails the
+  job, names the files and makes the next run start clean. `Test-UnityScriptGraphReuse` in
+  `run-ci-tests.ps1` decides which versions work this way.
+- `run_ci_modes.py` starts the script twice for each mode: with `-GenerateOnly`, then for the
+  mode itself. For a list change of C# files, only the second start touches the cache. The first
+  one leaves the marker in place, because a missing marker clears all four folders.
 
 ## Git compression tools for Actions cache
 

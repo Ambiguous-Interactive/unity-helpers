@@ -623,6 +623,12 @@
     "inputs": ["@tooling"]
   },
   {
+    "id": "unity-compiled-sources",
+    "name": "Unity compiled source lists",
+    "run": "uv run --project scripts/python~ --locked pytest scripts/tests/test_compiled_sources.py -q",
+    "inputs": ["@tooling"]
+  },
+  {
     "id": "wproto-claim-catalog",
     "name": "WProto capability catalog",
     "run": "pwsh -NoProfile -File scripts/verify-wproto-evidence.ps1 -Mode catalog",

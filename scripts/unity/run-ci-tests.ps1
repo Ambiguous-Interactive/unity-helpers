@@ -810,11 +810,89 @@ function Write-UnityCompilationSourceInventoryMarker {
     Write-Host "Wrote source-inventory marker: $sourceMarkerPath"
 }
 
+# Only 6000.6 is proven: Unity 2022 can start Bee before its asset database lists a new file.
+function Test-UnityScriptGraphReuse {
+    param([AllowEmptyString()][string]$UnityVersion)
+
+    return $UnityVersion -match '^6000\.6\.'
+}
+
+# True when only names of C# files differ between two inventories. Every other difference,
+# and a marker that is missing or damaged, is a reason to start from nothing.
+function Test-UnityCompilationSourceListChange {
+    param(
+        [AllowNull()][AllowEmptyString()][string]$PreviousInventory,
+        [Parameter(Mandatory = $true)][string]$CurrentInventory
+    )
+
+    $previousLines = [string[]]@($PreviousInventory -split "`r?`n")
+    $currentLines = [string[]]@($CurrentInventory -split "`r?`n")
+    if ($previousLines[0] -cne $currentLines[0]) {
+        return $false
+    }
+
+    $changes = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $changes.UnionWith($previousLines)
+    $changes.SymmetricExceptWith($currentLines)
+    foreach ($line in $changes) {
+        if ($line -cnotmatch '^(Runtime|Editor|Styles|Tests)/.+\.cs$') {
+            return $false
+        }
+    }
+    return $changes.Count -gt 0
+}
+
+# Prove that Unity compiled the C# files that are on disk. Clear-StaleUnityCompilationCache
+# keeps Library/Bee when only this list changed, and an old list compiles without an error:
+# the new file and its tests are then missing. A run counts only after this comparison.
+# Versions that never keep Library/Bee are not compared.
+function Assert-UnityCompiledSources {
+    param(
+        [Parameter(Mandatory = $true)][string]$UnityVersion,
+        [Parameter(Mandatory = $true)][string]$Mode,
+        [Parameter(Mandatory = $true)][string]$Project,
+        [Parameter(Mandatory = $true)][string]$RepoRoot,
+        [Parameter(Mandatory = $true)][string]$LogPath,
+        [string]$AssemblyNames,
+        [string[]]$Defines = @(),
+        [string]$Verifier = (Join-Path $PSScriptRoot 'compiled_sources.py')
+    )
+
+    if (-not (Test-UnityScriptGraphReuse -UnityVersion $UnityVersion)) {
+        return
+    }
+
+    # Without the marker the next run starts clean, so every way to leave this function
+    # before the comparison succeeds is safe.
+    $sourceMarkerPath = Join-Path $Project 'Library/.unity-helpers-source-inventory.txt'
+    if (Test-Path -LiteralPath $sourceMarkerPath) {
+        Remove-Item -LiteralPath $sourceMarkerPath -Force -ErrorAction Stop
+    }
+
+    $arguments = @(
+        'run', '--quiet', '--project', (Join-Path (Split-Path -Parent $Verifier) '../python~'), '--locked', '--no-dev',
+        'python', $Verifier, "--mode=$Mode", "--repository=$RepoRoot", "--project=$Project",
+        "--log=$LogPath", "--assembly-names=$AssemblyNames"
+    ) + @($Defines | Where-Object { $_ } | ForEach-Object { "--define=$_" })
+    $PSNativeCommandUseErrorActionPreference = $false
+    $report = (& uv @arguments) -join [Environment]::NewLine
+    if ($LASTEXITCODE -ne 0) {
+        if ([string]::IsNullOrWhiteSpace($report)) {
+            throw "The compiled-source check exited $LASTEXITCODE."
+        }
+        throw $report
+    }
+    Write-Host $report
+    Write-UnityCompilationSourceInventoryMarker -Project $Project -RepoRoot $RepoRoot
+}
+
 function Clear-StaleUnityCompilationCache {
     param(
         [Parameter(Mandatory = $true)][string]$Project,
         [Parameter(Mandatory = $true)][string]$RepoRoot,
-        [switch]$Force
+        [string]$UnityVersion = '',
+        [switch]$Force,
+        [switch]$GenerateOnly
     )
 
     $libraryPath = Join-Path $Project 'Library'
@@ -890,14 +968,38 @@ function Clear-StaleUnityCompilationCache {
         }
     }
 
+    # Unity plans the compilation again when its list of C# files changes, so Library/Bee can
+    # stay and only the changed assemblies are built. Assert-UnityCompiledSources proves the
+    # list before the results count and then writes the marker again.
+    $keepBee = (
+        (Test-UnityScriptGraphReuse -UnityVersion $UnityVersion) -and
+        -not $Force -and
+        $repoRootMatches -and
+        (Test-UnityCompilationSourceListChange `
+            -PreviousInventory $previousSourceInventory `
+            -CurrentInventory $currentSourceInventory)
+    )
+    # The mode controller generates every project first and starts this script again for each
+    # mode. That start needs the marker to see that only the list changed.
+    if ($keepBee -and $GenerateOnly) {
+        Write-Host 'Only the list of C# files changed, so the test run will keep Library/Bee.'
+        return
+    }
+    $staleFolders = @(
+        'Bee',
+        'ScriptAssemblies',
+        'PlayerScriptAssemblies',
+        'Il2cppBuildCache'
+    )
+
     Write-Host "::group::Unity compilation cache root check"
+    if ($keepBee) {
+        $staleFolders = @($staleFolders | Where-Object { $_ -cne 'Bee' })
+        Remove-Item -LiteralPath $sourceMarkerPath -Force -ErrorAction Stop
+        Write-Host 'Keeping Library/Bee because only the list of C# files changed.'
+    }
     Write-Host "Clearing Unity compilation cache because $($reasons -join '; ')."
-    foreach ($relativePath in @(
-            'Bee',
-            'ScriptAssemblies',
-            'PlayerScriptAssemblies',
-            'Il2cppBuildCache'
-        )) {
+    foreach ($relativePath in $staleFolders) {
         $path = Join-Path $libraryPath $relativePath
         if (Test-Path -LiteralPath $path) {
             Write-Host "Removing $path"
@@ -909,7 +1011,9 @@ function Clear-StaleUnityCompilationCache {
 
     Set-Content -LiteralPath $markerPath -Value $currentRepoRoot -Encoding utf8
     Write-Host "Wrote repo-root marker: $markerPath"
-    Write-UnityCompilationSourceInventoryMarker -Project $Project -RepoRoot $RepoRoot
+    if (-not $keepBee) {
+        Write-UnityCompilationSourceInventoryMarker -Project $Project -RepoRoot $RepoRoot
+    }
     Write-Host '::endgroup::'
 }
 
@@ -1323,6 +1427,10 @@ function Invoke-UnityEditorTestPhase {
         [string]$ArtifactsPath,
         [string]$Project,
         [string]$PackageRoot,
+        [string]$UnityVersion,
+        [string]$TestMode,
+        [string]$AssemblyNames,
+        [string[]]$ScriptingDefines,
         [string[]]$RequiredFixture,
         [switch]$RequirePassedTests
     )
@@ -1338,8 +1446,20 @@ function Invoke-UnityEditorTestPhase {
         -EditorPath $EditorPath -Arguments $phaseArguments -Label $Label `
         -LogPath $phaseLog -ResultsPath $phaseResults -Project $Project
     Write-AnalyzerSetupDiagnostics -Project $Project -LogPath $phaseLog -Label $Label
-    Test-NUnitResults -Path $phaseResults -Label $Label -LogPath $phaseLog `
-        -Project $Project -UnityExitCode $phaseExit -RequirePassedTests:$RequirePassedTests
+    $sourceProblem = $null
+    try {
+        Assert-UnityCompiledSources -UnityVersion $UnityVersion -Mode $TestMode `
+            -Project $Project -RepoRoot $PackageRoot -LogPath $phaseLog `
+            -AssemblyNames $AssemblyNames -Defines $ScriptingDefines
+    } catch {
+        $sourceProblem = $_
+    }
+    # Without a results file Unity itself failed, and that report explains more.
+    if ($null -eq $sourceProblem -or -not (Test-Path -LiteralPath $phaseResults -PathType Leaf)) {
+        Test-NUnitResults -Path $phaseResults -Label $Label -LogPath $phaseLog `
+            -Project $Project -UnityExitCode $phaseExit -RequirePassedTests:$RequirePassedTests
+    }
+    if ($null -ne $sourceProblem) { throw $sourceProblem }
     if ($null -ne $RequiredFixture -and $RequiredFixture.Count -ne 0) {
         Assert-UnityCompilationFixtureResults -Path $phaseResults -FixtureName $RequiredFixture
     }
@@ -5490,7 +5610,7 @@ if ($TestMode -ne 'export') {
     $ProjectPath = Initialize-EphemeralProject -Root $RepoRoot -Version $UnityVersion -Mode $TestMode -Path $ProjectPath -IncludeComparisons:$IncludeComparisons -IncludeIntegrations:$IncludeIntegrations -Backend $StandaloneScriptingBackend -Il2CppCompilerConfiguration $Il2CppCompilerConfiguration -ManagedStrippingLevel $ManagedStrippingLevel -DevelopmentBuild:(-not $UseReleasePlayerBuild) -RequireReleaseManagedCodeVariant:($null -ne $frozenPlayerDeclaration -and $frozenPlayerDeclaration.CampaignKind -ceq 'wproto-seven-families-v1') -ScriptingDefines $AdditionalScriptingDefinesJoined -RepoRoot $RepoRoot
     $LibraryPath = Join-Path $ProjectPath 'Library'
     New-Item -ItemType Directory -Force -Path $LibraryPath | Out-Null
-    Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot -Force:$ForceFreshCompilationCache
+    Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot -UnityVersion $UnityVersion -Force:$ForceFreshCompilationCache -GenerateOnly:$GenerateOnly
 } else {
     $LibraryPath = Join-Path $ProjectPath 'Library'
 }
@@ -5812,6 +5932,15 @@ try {
             $frozenPlayerProvenance.BuildObservation = [pscustomobject]$buildObservation
         }
 
+        $sourceProblem = $null
+        try {
+            Assert-UnityCompiledSources -UnityVersion $UnityVersion -Mode $TestMode `
+                -Project $ProjectPath -RepoRoot $RepoRoot -LogPath $logPath `
+                -AssemblyNames $AssemblyNames -Defines $AdditionalScriptingDefinesList
+        } catch {
+            $sourceProblem = $_
+        }
+
         # Validate the fresh player independently of the process outcome. Accepted output
         # does not establish the timing or cause of a native exit.
         $standaloneBuildProblem = Test-StandalonePlayerBuildOutput `
@@ -5845,6 +5974,8 @@ try {
             }
             throw "Editor build produced invalid unity-helpers test player output at $standaloneExe ($standaloneBuildProblem; build exit code $($buildResult.ExitCode) / $(Get-NativeExitCodeDescription -ExitCode $buildResult.ExitCode)). The build modifier may not have run, Unity may have cleaned a Temp output, or a stale player was detected. See the build log at $logPath."
         }
+        # A failed build explains itself above. A complete player must also have the right files.
+        if ($null -ne $sourceProblem) { throw $sourceProblem }
         # Keep the observed exit visible when the existing artifact policy accepts the player.
         if ($buildResult.TimedOut -or $buildResult.ExitCode -ne 0) {
             Write-UnityBenignExitWarning -Label "Build standalone IL2CPP test player (Unity $UnityVersion)" -ExitCode $buildResult.ExitCode -TimedOut:$buildResult.TimedOut -LogPath $logPath
@@ -5962,6 +6093,8 @@ try {
             Invoke-UnityEditorTestPhase -EditorPath $UnityEditorPath `
                 -Arguments $phaseArguments -Label "Run Unity $UnityVersion $TestMode tests" `
                 -ArtifactsPath $phase.ArtifactsPath -Project $ProjectPath -PackageRoot $RepoRoot `
+                -UnityVersion $UnityVersion -TestMode $TestMode -AssemblyNames $AssemblyNames `
+                -ScriptingDefines $AdditionalScriptingDefinesList `
                 -RequiredFixture $phase.RequiredFixture -RequirePassedTests:$phase.RequirePassedTests
         }
     }

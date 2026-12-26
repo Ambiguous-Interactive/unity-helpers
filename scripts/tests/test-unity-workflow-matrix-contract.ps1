@@ -1425,6 +1425,8 @@ $runCiTestsClearsStaleCompilationCache = (
     $runCiTestsContent.Contains('Get-FileHash -LiteralPath $fullPath -Algorithm SHA256') -and
     $runCiTestsContent.Contains('Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot') -and
     $runCiTestsContent.Contains('Write-UnityCompilationSourceInventoryMarker -Project $ProjectPath -RepoRoot $RepoRoot') -and
+    $runCiTestsContent.Contains('Clear-StaleUnityCompilationCache -Project $ProjectPath -RepoRoot $RepoRoot -UnityVersion $UnityVersion -Force:$ForceFreshCompilationCache -GenerateOnly:$GenerateOnly') -and
+    ([regex]::Matches($runCiTestsContent, '(?m)^\s+Assert-UnityCompiledSources -UnityVersion \$UnityVersion -Mode \$TestMode ')).Count -eq 2 -and
     $runCiTestsContent.Contains("'Bee'") -and
     $runCiTestsContent.Contains("'ScriptAssemblies'") -and
     $runCiTestsContent.Contains("'PlayerScriptAssemblies'") -and
@@ -1444,7 +1446,10 @@ try {
             'Get-UnityCompilationSourceInventory',
             'Write-UnityCompilationSourceInventoryMarker',
             'Test-UnityCompilationCacheRepoRootMatch',
-            'Clear-StaleUnityCompilationCache'
+            'Clear-StaleUnityCompilationCache',
+            'Test-UnityScriptGraphReuse',
+            'Test-UnityCompilationSourceListChange',
+            'Assert-UnityCompiledSources'
         )) {
         Import-RunCiTestsFunction -ScriptPath $runCiTestsPath -FunctionName $runCiTestsFunctionName
     }
@@ -1751,7 +1756,214 @@ function Test-UnityCompilationCacheBehavior {
     }
 }
 
-$compilationCacheBehaviorFailure = Test-UnityCompilationCacheBehavior
+# One package and one warm project per case. Only a changed list of C# files may keep Library/Bee.
+function Test-UnityCompilationSourceListCase {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][scriptblock]$Change,
+        [string]$UnityVersion = '6000.6.0f1',
+        [switch]$KeepsBee,
+        [switch]$Force
+    )
+
+    $fixture = New-UnityCompilationCacheFixture
+    try {
+        $package = Join-Path $fixture.Root 'package'
+        foreach ($folder in @('Runtime/Analyzers', 'Editor', 'Styles', 'Tests')) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $package $folder) | Out-Null
+        }
+        foreach ($file in @('Runtime/Kept.cs', 'Runtime/Old.cs', 'Runtime/Package.asmdef', 'Runtime/Old.asmref',
+                'Runtime/Old.rsp', 'Runtime/Analyzers/WallstopStudios.UnityHelpers.Enum.Generator.dll')) {
+            Set-Content -LiteralPath (Join-Path $package $file) -Value 'original' -Encoding utf8
+        }
+        Set-Content -LiteralPath $fixture.MarkerPath -Value (Get-NormalizedContractRoot -Path $package) -Encoding utf8
+        Write-UnityCompilationSourceInventoryMarker -Project $fixture.Project -RepoRoot $package 6>&1 | Out-Null
+        & $Change $package $fixture
+
+        # The mode controller first starts the script once per mode to generate the project,
+        # and later again to run the mode. Both starts see the same sources.
+        foreach ($generateOnly in @($true, $false)) {
+            Clear-StaleUnityCompilationCache -Project $fixture.Project -RepoRoot $package `
+                -UnityVersion $UnityVersion -Force:$Force -GenerateOnly:$generateOnly 6>&1 | Out-Null
+        }
+        foreach ($directory in $script:compilationCacheDirectories) {
+            $kept = Test-Path -LiteralPath $fixture.Sentinels[$directory] -PathType Leaf
+            if ($kept -ne ($KeepsBee -and $directory -ceq 'Bee')) {
+                return "${Name}: Library/$directory was $(if ($kept) { 'kept' } else { 'deleted' })"
+            }
+        }
+        if (-not (Test-Path -LiteralPath $fixture.PackageCacheSentinel -PathType Leaf)) {
+            return "${Name}: PackageCache must stay"
+        }
+        # A kept file list is not proven until the compiled lists were compared. Without the
+        # marker, a run that stops before that comparison is followed by a clean one.
+        if ((Test-Path -LiteralPath $fixture.SourceMarkerPath) -eq [bool]$KeepsBee) {
+            return "${Name}: the source marker must exist only after a full clear"
+        }
+        if ($KeepsBee) {
+            Clear-StaleUnityCompilationCache -Project $fixture.Project -RepoRoot $package `
+                -UnityVersion $UnityVersion 6>&1 | Out-Null
+            if (Test-Path -LiteralPath $fixture.Sentinels['Bee']) {
+                return "${Name}: a run after an unverified one must start clean"
+            }
+        }
+        return ''
+    } finally {
+        Remove-Item -LiteralPath $fixture.Root -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Test-UnityCompilationSourceListBehavior {
+    $newFile = { param($package) Set-Content -LiteralPath (Join-Path $package 'Runtime/New.cs') -Value 'new' }
+    $setMarker = {
+        param($fixture, [scriptblock]$Edit)
+        $text = (Get-Content -LiteralPath $fixture.SourceMarkerPath -Raw).Trim()
+        Set-Content -LiteralPath $fixture.SourceMarkerPath -Value (& $Edit $text) -Encoding utf8
+    }
+    $cases = @(
+        @{ Name = 'added file'; KeepsBee = $true; Change = $newFile }
+        @{ Name = 'removed file'; KeepsBee = $true; Change = {
+                param($package) Remove-Item -LiteralPath (Join-Path $package 'Runtime/Old.cs')
+            } }
+        @{ Name = 'renamed file'; KeepsBee = $true; Change = {
+                param($package) Rename-Item -LiteralPath (Join-Path $package 'Runtime/Old.cs') -NewName 'Renamed.cs'
+            } }
+        @{ Name = 'added file in Unity 2021.3'; UnityVersion = '2021.3.45f1'; Change = $newFile }
+        @{ Name = 'added file in Unity 2022.3'; UnityVersion = '2022.3.45f1'; Change = $newFile }
+        @{ Name = 'added file in Unity 6000.5'; UnityVersion = '6000.5.2f1'; Change = $newFile }
+        @{ Name = 'added file without a Unity version'; UnityVersion = ''; Change = $newFile }
+        @{ Name = 'added file with -Force'; Force = $true; Change = $newFile }
+        @{ Name = 'added file with a changed repo root'; Change = {
+                param($package, $fixture) & $newFile $package
+                Set-Content -LiteralPath $fixture.MarkerPath -Value 'E:/another/checkout' -Encoding utf8
+            } }
+        @{ Name = 'added file with a changed generator DLL'; Change = {
+                param($package) & $newFile $package
+                Set-Content -LiteralPath (Join-Path $package 'Runtime/Analyzers/WallstopStudios.UnityHelpers.Enum.Generator.dll') -Value 'changed'
+            } }
+        @{ Name = 'added file with a missing marker'; Change = {
+                param($package, $fixture) & $newFile $package
+                Remove-Item -LiteralPath $fixture.SourceMarkerPath -Force
+            } }
+        @{ Name = 'added file with an empty marker'; Change = {
+                param($package, $fixture) & $newFile $package
+                & $setMarker $fixture { '' }
+            } }
+        @{ Name = 'added file with an older marker format'; Change = {
+                param($package, $fixture) & $newFile $package
+                & $setMarker $fixture { param($text) $text.Replace('-v3', '-v2') }
+            } }
+        @{ Name = 'added file with a marker cut inside a line'; Change = {
+                param($package, $fixture) & $newFile $package
+                & $setMarker $fixture { param($text) $text.Substring(0, $text.IndexOf('Kept.cs') + 3) }
+            } }
+        @{ Name = 'added file with a marker line that is not a path'; Change = {
+                param($package, $fixture) & $newFile $package
+                & $setMarker $fixture { param($text) "$text`ngarbage.cs" }
+            } }
+    )
+    foreach ($extension in @('asmdef', 'asmref', 'rsp')) {
+        $cases += @{ Name = "added .$extension"; Change = {
+                param($package) Set-Content -LiteralPath (Join-Path $package "Runtime/New.$extension") -Value 'new'
+            }.GetNewClosure() }
+    }
+    foreach ($file in @('Package.asmdef', 'Old.asmref', 'Old.rsp')) {
+        $cases += @{ Name = "removed $file"; Change = {
+                param($package) Remove-Item -LiteralPath (Join-Path $package "Runtime/$file")
+            }.GetNewClosure() }
+    }
+    $failures = @(foreach ($case in $cases) { Test-UnityCompilationSourceListCase @case })
+    return (@($failures | Where-Object { $_ }) -join '; ')
+}
+
+function Test-UnityCompiledSourcesGate {
+    $fixture = New-UnityCompilationCacheFixture
+    try {
+        $package = Join-Path $fixture.Root 'package'
+        foreach ($folder in @('Runtime', 'Editor', 'Styles', 'Tests')) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $package $folder) | Out-Null
+        }
+        Set-Content -LiteralPath (Join-Path $package 'Tests/Package.Tests.asmdef') -Value '{"name":"Package.Tests"}'
+        Set-Content -LiteralPath (Join-Path $package 'Tests/A.cs') -Value ''
+        New-Item -ItemType Directory -Force -Path (Join-Path $fixture.Project 'Packages') | Out-Null
+        Set-Content -LiteralPath (Join-Path $fixture.Project 'Packages/manifest.json') -Value '{"dependencies":{}}'
+        $lists = Join-Path $fixture.Library 'Bee/artifacts/1900b0aE.dag'
+        New-Item -ItemType Directory -Force -Path $lists | Out-Null
+        Set-Content -LiteralPath (Join-Path $lists 'Package.Tests.rsp') -Value "`"$(Join-Path $package 'Tests/A.cs')`""
+        $log = Join-Path $fixture.Root 'unity.log'
+        Set-Content -LiteralPath $log -Value 'bee_backend --dagfile="Library/Bee/1900b0aE.dag" ScriptAssemblies'
+        $gate = @{
+            UnityVersion = '6000.6.0f1'
+            Mode = 'editmode'
+            Project = $fixture.Project
+            RepoRoot = $package
+            LogPath = $log
+            AssemblyNames = 'Package.Tests'
+            Defines = @('SINGLE_THREADED')
+            Verifier = Join-Path $repoRoot 'scripts/unity/compiled_sources.py'
+        }
+
+        $output = Assert-UnityCompiledSources @gate 6>&1 | Out-String
+        if ($output -notmatch '1900b0aE 1 assemblies and 1 files') {
+            return "equal file lists must pass and name what was compared, but the output was: $output"
+        }
+        $stored = (Get-Content -LiteralPath $fixture.SourceMarkerPath -Raw).Trim()
+        if ($stored -cne (Get-UnityCompilationSourceInventory -RepoRoot $package)) {
+            return 'proven file lists must write the source marker'
+        }
+
+        Set-Content -LiteralPath (Join-Path $package 'Tests/Added.cs') -Value ''
+        try {
+            Assert-UnityCompiledSources @gate 6>&1 | Out-Null
+            return 'an old file list must fail the run'
+        } catch {
+            if ($_.Exception.Message -notmatch 'Tests/Added\.cs') {
+                return "an old file list must name the missing file, but the message was: $($_.Exception.Message)"
+            }
+        }
+        if (Test-Path -LiteralPath $fixture.SourceMarkerPath) {
+            return 'an old file list must remove the source marker so that the next run starts clean'
+        }
+
+        # Other versions always start clean after a list change, so they keep their marker unread.
+        Set-Content -LiteralPath $fixture.SourceMarkerPath -Value 'marker of the clear path' -Encoding utf8
+        $gate.UnityVersion = '2022.3.45f1'
+        try {
+            Assert-UnityCompiledSources @gate 6>&1 | Out-Null
+        } catch {
+            return "Unity 2022.3 must not compare file lists: $($_.Exception.Message)"
+        }
+        if ((Get-Content -LiteralPath $fixture.SourceMarkerPath -Raw).Trim() -cne 'marker of the clear path') {
+            return 'Unity 2022.3 must keep the marker that the clear path wrote'
+        }
+        return ''
+    } finally {
+        Remove-Item -LiteralPath $fixture.Root -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# The marker at the end of a good run belongs to every version, so no condition may guard it.
+function Test-UnityFinalSourceMarker {
+    $syntax = [System.Management.Automation.Language.Parser]::ParseFile($script:runCiTestsPath, [ref]$null, [ref]$null)
+    $final = @($syntax.FindAll({
+                param($node)
+                $node -is [System.Management.Automation.Language.TryStatementAst] -and
+                $node.Body.Statements.Count -gt 0 -and
+                $node.Body.Statements[-1].Extent.Text -ceq 'Write-UnityCompilationSourceInventoryMarker -Project $ProjectPath -RepoRoot $RepoRoot'
+            }, $true))
+    if ($final.Count -ne 1) {
+        return 'every Unity version must write the source marker as the last step of a good run'
+    }
+    return ''
+}
+
+$compilationCacheBehaviorFailure = @(
+    Test-UnityCompilationCacheBehavior
+    Test-UnityCompilationSourceListBehavior
+    Test-UnityCompiledSourcesGate
+    Test-UnityFinalSourceMarker
+) | Where-Object { $_ }
+$compilationCacheBehaviorFailure = @($compilationCacheBehaviorFailure) -join '; '
 if ($compilationCacheBehaviorFailure) {
     Write-Host "::error file=scripts/unity/run-ci-tests.ps1::Clear-StaleUnityCompilationCache behavior regression: $compilationCacheBehaviorFailure."
     $failed = $true
