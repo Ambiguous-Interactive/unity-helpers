@@ -9,6 +9,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.CustomDrawers
     using System.Collections.Generic;
     using System.Text.RegularExpressions;
     using NUnit.Framework;
+    using Sirenix.OdinInspector;
     using UnityEditor;
     using UnityEngine;
     using UnityEngine.TestTools;
@@ -1401,6 +1402,33 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.CustomDrawers
             Assert.That(
                 WShowIfOdinDrawer.ShouldShow(target, conditions[0], conditions),
                 Is.EqualTo(second)
+            );
+        }
+
+        [Test]
+        public void AListConditionStaysOnTheListAndUsesItsOwner([Values] bool visible)
+        {
+            ListShowIfTarget root = CreateScriptableObject<ListShowIfTarget>();
+            root.flag = !visible;
+            ListShowIfElement owner = new() { flag = visible };
+            owner.values.Add(5);
+            root.items.Add(owner);
+            WShowIfAttribute[] conditions = WShowIfOdinDrawer.GetConditions(
+                typeof(ListShowIfElement),
+                nameof(ListShowIfElement.values)
+            );
+
+            Assert.AreEqual(1, conditions.Length);
+            Assert.AreEqual(
+                visible,
+                WShowIfOdinDrawer.ShouldShow(owner, conditions[0], conditions, root)
+            );
+            Assert.IsTrue(
+                Attribute.IsDefined(
+                    typeof(WShowIfAttribute),
+                    typeof(DontApplyToListElementsAttribute)
+                ),
+                "Odin would repeat the condition on each value and read the opposite flag on the root."
             );
         }
 

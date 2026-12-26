@@ -8,6 +8,9 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     using UnityEngine;
     using UnityEngine.Scripting;
     using WallstopStudios.UnityHelpers.Utils;
+#if UNITY_EDITOR && WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR
+    using Sirenix.OdinInspector;
+#endif
 
     /// <summary>
     /// Comparison strategy applied when resolving <see cref="WShowIfAttribute"/> visibility.
@@ -112,6 +115,10 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     /// </code>
     /// </example>
     [Preserve]
+#if UNITY_EDITOR && WALLSTOP_UNITY_HELPERS_ODIN_INSPECTOR
+    // Only the collection owner can resolve the condition on the collection field.
+    [DontApplyToListElements]
+#endif
     // Explicit targets prevent Unity-version drift and include serialized properties.
     [AttributeUsage(
         AttributeTargets.Field | AttributeTargets.Property,
