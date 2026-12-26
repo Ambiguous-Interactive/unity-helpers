@@ -717,7 +717,8 @@ public class EnemySpawner : MonoBehaviour
 - `x` is the lower end and `y` the upper end.
 - A number you type is moved into the range. If it passes the other end, the other end moves with it.
 - Opening an inspector never changes a saved value. A value outside the range stays until you edit that end.
-- With several objects selected, an edit changes only the end you edited, unless it passes the other end.
+- With several objects selected, editing one end leaves each object's other end in place unless you pass it.
+- Drag between the handles to move the whole interval. Each selected range keeps its own visible width and stops at the bounds.
 - If you click the slider while typing, the first click commits the number. Drag again to adjust the range.
 - You can put `[WShowIf]` or `[WReadOnly]` before or after `[WMinMaxRange]` with their default ordering.
 - In a narrow inspector the slider disappears and both numbers stay.

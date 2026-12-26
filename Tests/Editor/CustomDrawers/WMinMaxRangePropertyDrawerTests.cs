@@ -130,6 +130,92 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             Assert.AreEqual(new Vector2Int(expected, expected), target.whole);
         }
 
+        [TestCase(3, 6, 7, 3.4999998f, 6.5f, 4, 7, TestName = "Move.HalfStep")]
+        [TestCase(4, 7, 7, 3.472656f, 6.472656f, 3, 6, TestName = "Move.Back")]
+        [TestCase(6, 3, 7, 3.4999998f, 6.5f, 4, 7, TestName = "Move.Reversed")]
+        [TestCase(-1, 3, 7, 1f, 4f, 1, 4, TestName = "Move.Clipped")]
+        [TestCase(
+            20000000,
+            50000001,
+            100000000,
+            45000000f,
+            75000000f,
+            45000000,
+            75000001,
+            TestName = "Move.Wide"
+        )]
+        [TestCase(
+            20000000,
+            50000001,
+            100000000,
+            70000000f,
+            100000000f,
+            69999999,
+            100000000,
+            TestName = "Move.UpperStop"
+        )]
+        [TestCase(
+            20000000,
+            50000001,
+            100000000,
+            0f,
+            30000000f,
+            0,
+            30000001,
+            TestName = "Move.LowerStop"
+        )]
+        [TestCase(3, 6, 7, 3.5f, 6f, 4, 6, TestName = "Move.LowerHandleOnly")]
+        [TestCase(3, 6, 7, 3f, 6.5f, 3, 7, TestName = "Move.UpperHandleOnly")]
+        public void MovingTheIntervalKeepsItsVisibleLengthUnlessResized(
+            int x,
+            int y,
+            int maximum,
+            float lower,
+            float upper,
+            int expectedX,
+            int expectedY
+        )
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.whole = new Vector2Int(x, y);
+            using SerializedObject serialized = new(target);
+            SerializedProperty property = serialized.FindProperty(nameof(MinMaxRangeTarget.whole));
+            float shownLower = Mathf.Max(0, Mathf.Min(x, y));
+            float shownUpper = Mathf.Max(x, y);
+
+            // Unity returns lower + width as a float. At half steps only one end may round up.
+            WMinMaxRangePropertyDrawer.ApplySliderChange(
+                property,
+                new WMinMaxRangeAttribute(0f, maximum),
+                (shownLower, shownUpper),
+                (lower, upper)
+            );
+            serialized.ApplyModifiedProperties();
+
+            Assert.AreEqual(new Vector2Int(expectedX, expectedY), target.whole);
+        }
+
+        [Test]
+        public void MovingSeveralRangesPreservesEachWidthAndUndo()
+        {
+            MinMaxRangeTarget first = CreateScriptableObject<MinMaxRangeTarget>();
+            MinMaxRangeTarget second = CreateScriptableObject<MinMaxRangeTarget>();
+            first.range = new Vector2(1f, 3f);
+            second.range = new Vector2(8f, 4f);
+            using SerializedObject selection = new(new Object[] { first, second });
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.range));
+
+            Undo.IncrementCurrentGroup();
+            WMinMaxRangePropertyDrawer.ApplySliderChange(property, ZeroToTen, (1f, 3f), (5f, 7f));
+            selection.ApplyModifiedProperties();
+
+            Assert.AreEqual(new Vector2(5f, 7f), first.range);
+            Assert.AreEqual(new Vector2(6f, 10f), second.range);
+            Undo.PerformUndo();
+            Assert.AreEqual(new Vector2(1f, 3f), first.range);
+            Assert.AreEqual(new Vector2(8f, 4f), second.range);
+        }
+
         [TestCase(true, 4f, 4f, 8f, 4f, 9f)]
         [TestCase(false, 7f, 3f, 7f, 1f, 7f)]
         public void SliderEditsPreserveEachSelectionsOppositeHandle(
@@ -329,6 +415,35 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             Assert.Less(3f, target.range.x);
             Assert.AreEqual(shownLength, target.range.y - target.range.x, 1e-3f);
             Assert.LessOrEqual(target.range.y, 10f);
+        }
+
+        [UnityTest]
+        public IEnumerator DraggingBetweenTheHandlesMovesTheWholeInterval()
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.whole = new Vector2Int(2, 6);
+            using SerializedObject serialized = new(target);
+            SerializedProperty property = serialized.FindProperty(nameof(MinMaxRangeTarget.whole));
+            Rect position = new(0f, 0f, 400f, EditorGUIUtility.singleLineHeight);
+            Vector2 middle = new(154f, position.center.y);
+
+            try
+            {
+                yield return TestIMGUIExecutor.RunMouseDrag(
+                    () => EditorGUI.PropertyField(position, property, GUIContent.none),
+                    middle,
+                    middle + new Vector2(64f, 0f)
+                );
+            }
+            finally
+            {
+                GUIUtility.hotControl = 0;
+            }
+            serialized.ApplyModifiedProperties();
+
+            Assert.Greater(target.whole.x, 2);
+            Assert.AreEqual(4, target.whole.y - target.whole.x);
+            Assert.LessOrEqual(target.whole.y, 10);
         }
 
         [UnityTest]

@@ -142,7 +142,65 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return;
             }
 
-            // Each selected range has its own opposite endpoint and may be saved in reverse.
+            ApplyToEach(property, (isLower, value, fromSlider), static (item, edit) =>
+                ApplyEnd(item, edit.isLower, edit.value, edit.fromSlider)
+            );
+        }
+
+        internal static void ApplySliderChange(
+            SerializedProperty property,
+            WMinMaxRangeAttribute range,
+            (float lower, float upper) shown,
+            (float lower, float upper) edited
+        )
+        {
+            bool whole = IsWhole(property);
+            if (!TryGetBounds(range, whole, out double minimum, out double maximum))
+            {
+                return;
+            }
+
+            // Unity rebuilds the stationary handle from the slider width, which can introduce rounding drift.
+            float noise = (float)(maximum - minimum) * 1e-5f;
+            float lowerDelta = edited.lower - shown.lower;
+            float upperDelta = edited.upper - shown.upper;
+            double lowerValue = GetSliderValue(minimum, maximum, edited.lower, whole);
+            double upperValue = GetSliderValue(minimum, maximum, edited.upper, whole);
+
+            // Detect a drag between the handles before rounding can make just one end appear to move.
+            float reconstructionError = (float)(maximum - minimum) * 1e-6f;
+            if (Mathf.Abs(lowerDelta - upperDelta) <= reconstructionError)
+            {
+                if (noise < Mathf.Abs(lowerDelta))
+                {
+                    MoveRange(property, minimum, maximum, lowerValue, upperValue);
+                }
+                return;
+            }
+
+            bool movedLower =
+                noise < Mathf.Abs(lowerDelta)
+                && lowerValue != GetSliderValue(minimum, maximum, shown.lower, whole);
+            bool movedUpper =
+                noise < Mathf.Abs(upperDelta)
+                && upperValue != GetSliderValue(minimum, maximum, shown.upper, whole);
+            if (movedLower)
+            {
+                SetEnd(property, range, isLower: true, lowerValue, fromSlider: !movedUpper);
+            }
+            if (movedUpper)
+            {
+                SetEnd(property, range, isLower: false, upperValue, fromSlider: !movedLower);
+            }
+        }
+
+        // Each selected range can have a different width or be saved in reverse.
+        private static void ApplyToEach<T>(
+            SerializedProperty property,
+            T edit,
+            Action<SerializedProperty, T> apply
+        )
+        {
             SerializedObject selection = property.serializedObject;
             string path = property.propertyPath;
             selection.ApplyModifiedProperties();
@@ -157,7 +215,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 SerializedProperty rangeProperty = single.FindProperty(path);
                 if (rangeProperty != null)
                 {
-                    ApplyEnd(rangeProperty, isLower, value, fromSlider);
+                    apply(rangeProperty, edit);
                     single.ApplyModifiedProperties();
                 }
             }
@@ -188,6 +246,78 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             if (isLower ? opposite < value : value < opposite)
             {
                 Write(other, value);
+            }
+        }
+
+        private static void MoveRange(
+            SerializedProperty property,
+            double minimum,
+            double maximum,
+            double lower,
+            double upper
+        )
+        {
+            (double start, double end) = VisibleRange(property, minimum, maximum);
+            // The upper handle can hit the stop even when the slider lost a unit of width.
+            double shift = upper == maximum ? maximum - end : lower - start;
+            if (shift == 0d)
+            {
+                return;
+            }
+
+            if (!property.serializedObject.isEditingMultipleObjects)
+            {
+                Shift(property, minimum, maximum, shift, (start, end));
+                return;
+            }
+
+            ApplyToEach(property, (minimum, maximum, shift), static (item, edit) =>
+                Shift(
+                    item,
+                    edit.minimum,
+                    edit.maximum,
+                    edit.shift,
+                    VisibleRange(item, edit.minimum, edit.maximum)
+                )
+            );
+        }
+
+        private static (double start, double end) VisibleRange(
+            SerializedProperty property,
+            double minimum,
+            double maximum
+        )
+        {
+            // Read the original endpoints. A float cannot hold every integer beyond 2^24.
+            double x = Read(GetEnd(property, isLower: true));
+            double y = Read(GetEnd(property, isLower: false));
+            x = double.IsNaN(x) ? minimum : Math.Max(minimum, Math.Min(maximum, x));
+            y = double.IsNaN(y) ? maximum : Math.Max(minimum, Math.Min(maximum, y));
+            return x <= y ? (x, y) : (y, x);
+        }
+
+        private static void Shift(
+            SerializedProperty property,
+            double minimum,
+            double maximum,
+            double shift,
+            (double start, double end) visible
+        )
+        {
+            double left = minimum - visible.start;
+            double right = maximum - visible.end;
+            shift = Math.Max(left, Math.Min(right, shift));
+            if (shift != 0d)
+            {
+                // Set the exact stop when adding a large offset would lose the smaller bound.
+                Write(
+                    GetEnd(property, isLower: true),
+                    shift == left ? minimum : visible.start + shift
+                );
+                Write(
+                    GetEnd(property, isLower: false),
+                    shift == right ? maximum : visible.end + shift
+                );
             }
         }
 
@@ -358,24 +488,7 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return;
             }
 
-            // Unity rebuilds the stationary handle from the slider width, which can introduce rounding drift.
-            float noise = (max - min) * 1e-5f;
-            double lowerValue = GetSliderValue(minimum, maximum, lower, whole);
-            double upperValue = GetSliderValue(minimum, maximum, upper, whole);
-            bool movedLower =
-                noise < Mathf.Abs(lower - shownLower)
-                && lowerValue != GetSliderValue(minimum, maximum, shownLower, whole);
-            bool movedUpper =
-                noise < Mathf.Abs(upper - shownUpper)
-                && upperValue != GetSliderValue(minimum, maximum, shownUpper, whole);
-            if (movedLower)
-            {
-                SetEnd(property, range, isLower: true, lowerValue, fromSlider: !movedUpper);
-            }
-            if (movedUpper)
-            {
-                SetEnd(property, range, isLower: false, upperValue, fromSlider: !movedLower);
-            }
+            ApplySliderChange(property, range, (shownLower, shownUpper), (lower, upper));
         }
 
         private string GetProblem(SerializedProperty property)
