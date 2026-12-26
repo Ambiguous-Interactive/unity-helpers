@@ -204,6 +204,45 @@ namespace WallstopStudios.UnityHelpers.Tests.EditorFramework
         }
 
         [UnityTest]
+        public IEnumerator RunMouseDragPreservesEveryPointerPosition()
+        {
+            Vector2 start = new(154f, 9f);
+            Vector2 end = new(218f, 21f);
+            bool pressed = false;
+            bool dragged = false;
+            bool released = false;
+
+            yield return TestIMGUIExecutor.RunMouseDrag(
+                () =>
+                {
+                    Event current = Event.current;
+                    if (current.type == EventType.MouseDown)
+                    {
+                        Assert.AreEqual(start, current.mousePosition);
+                        pressed = true;
+                    }
+                    else if (current.type == EventType.MouseDrag)
+                    {
+                        Assert.IsTrue(pressed);
+                        Assert.AreEqual(end, current.mousePosition);
+                        Assert.AreEqual(end - start, current.delta);
+                        dragged = true;
+                    }
+                    else if (current.type == EventType.MouseUp)
+                    {
+                        Assert.IsTrue(dragged);
+                        Assert.AreEqual(end, current.mousePosition);
+                        released = true;
+                    }
+                },
+                start,
+                end
+            );
+
+            Assert.IsTrue(released, "The pump must deliver the entire gesture, including release.");
+        }
+
+        [UnityTest]
         public IEnumerator RunMouseDownPumpsMouseDownBetweenLayoutAndRepaint()
         {
             List<string> receivedEvents = new();
