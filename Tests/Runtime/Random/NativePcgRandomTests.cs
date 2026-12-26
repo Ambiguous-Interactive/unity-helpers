@@ -6,6 +6,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
     using System;
     using System.Collections.Generic;
     using NUnit.Framework;
+    using Unity.Collections;
+    using Unity.Jobs;
     using UnityEngine.Scripting;
     using WallstopStudios.UnityHelpers.Core.Random;
 
@@ -105,6 +107,25 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
                     BitConverter.DoubleToInt64Bits(managed.NextDouble()),
                     BitConverter.DoubleToInt64Bits(native.NextDouble())
                 );
+            }
+        }
+
+        [Test]
+        public void ScheduledJobResumesTheSavedBitBuffer()
+        {
+            PcgRandom managed = new(long.MinValue + 17);
+            managed.NextBool();
+            using NativeArray<uint> draws = new(96, Allocator.TempJob);
+            DrawJob job = new()
+            {
+                stream = new NativePcgRandom(managed.InternalState),
+                draws = draws,
+            };
+            job.Schedule().Complete();
+            for (int i = 0; i < draws.Length; ++i)
+            {
+                uint expected = managed.NextBool() ? managed.NextUint() : 0u;
+                Assert.AreEqual(expected, draws[i], $"Job stream diverged at draw {i}.");
             }
         }
 
@@ -639,6 +660,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
             }
 
             Assert.IsTrue(diverged, "Two differently seeded generators produced identical output.");
+        }
+
+        private struct DrawJob : IJob
+        {
+            public NativePcgRandom stream;
+            public NativeArray<uint> draws;
+
+            public void Execute()
+            {
+                for (int i = 0; i < draws.Length; ++i)
+                {
+                    draws[i] = stream.NextBool() ? stream.NextUint() : 0u;
+                }
+            }
         }
     }
 }
