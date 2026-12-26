@@ -1800,6 +1800,11 @@ public sealed class LevelSpawner : MonoBehaviour
         return gameObject.scene.InstantiateIn(template);
     }
 
+    public bool TrySpawn(Transform template, out Transform clone)
+    {
+        return gameObject.scene.TryInstantiateIn(template, out clone);
+    }
+
     public bool Adopt(GameObject existing)
     {
         return existing.KeepInSceneOf(gameObject);
@@ -1809,20 +1814,22 @@ public sealed class LevelSpawner : MonoBehaviour
 
 Call these helpers on Unity's main thread in play mode. Wait for the owner's scene to finish
 loading. Its own `Awake` can run too early, so use `Start` or `SceneManager.sceneLoaded`.
-Neither helper changes the active scene. Both reject Editor preview scenes as sources
-and destinations. Prefab assets are valid clone templates.
+These helpers leave the active scene unchanged and reject Editor preview scenes as
+sources and destinations. Prefab assets are valid clone templates.
 
 - `InstantiateIn` clones a `GameObject` or `Component` as a root in the target scene before
   the clone's `Awake` runs. It keeps the original's local pose and `activeSelf`. A child
   with `activeSelf` set to `true` can activate as a root even if its old parent is inactive.
   A missing, destroyed or unsupported original or an unavailable scene returns `null`.
+- `TryInstantiateIn` returns `true` and supplies the live clone through its output parameter.
+  A missing template or unavailable scene returns `false` and clears the output to `null`.
 - `KeepInSceneOf` returns `true` when the root moves or already belongs to the right scene.
   It returns `false` for children, missing or destroyed objects and unavailable scenes.
   Moving a root moves its children too. A move cannot change what an earlier `Awake` saw.
 
 A persistent owner places the root in `DontDestroyOnLoad`. A regular scene with the same
 name still unloads its own roots. On Unity 2021.3 and 2022.3, and for persistent clones,
-`InstantiateIn` uses a temporary inactive parent that Unity destroys at the end of the frame.
+the clone helpers use a temporary inactive parent that Unity destroys at the end of the frame.
 
 ### Scene Queries
 

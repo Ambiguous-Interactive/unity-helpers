@@ -137,7 +137,7 @@ Runtime/Core/Random/Xoshiro256StarStar.cs | Json JsonConstructor JsonIgnore Json
 ## Diagnostics and effects
 Runtime/Core/Extension/Partials/General.cs | ToJsonString*2
 Runtime/Core/Extension/WallstopStudiosLogger.cs | ToJson
-Runtime/Core/Helper/DirectoryHelper.cs | Json JsonCommentHandling JsonDocument*2 JsonDocumentOptions JsonElement*2 JsonValueKind*2 packageJsonPath*2
+Runtime/Core/Helper/DirectoryHelper.cs | Json JsonCommentHandling JsonDocument*4 JsonDocumentOptions JsonElement*2 JsonValueKind*2 packageJsonPath*2
 Runtime/Core/Helper/Logging/UnityLogTagFormatter.cs | ToJson
 Runtime/Tags/Attribute.cs | Json JsonConstructor JsonIgnore*2 JsonIgnoreCondition*2
 Runtime/Tags/AttributeEffect.cs | Json JsonIgnore*2 ToJson

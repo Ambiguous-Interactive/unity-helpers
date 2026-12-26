@@ -111,17 +111,17 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return scene == _dontDestroyOnLoadScene;
             }
 
-            if (!scene.IsValidNonPreviewScene())
-            {
-                return false;
-            }
-
             foreach (Scene known in ScenesKnownNotDontDestroyOnLoad)
             {
                 if (known == scene)
                 {
                     return false;
                 }
+            }
+
+            if (!scene.IsValidNonPreviewScene())
+            {
+                return false;
             }
 
             if (

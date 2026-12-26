@@ -172,9 +172,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.IsTrue(active.InstantiateIn(destroyed) == null);
             Assert.IsTrue(unavailable.InstantiateIn(survivor) == null);
             Assert.IsTrue(default(Scene).InstantiateIn(survivor) == null);
+            Assert.IsFalse(unavailable.TryInstantiateIn(survivor, out GameObject result));
+            Assert.IsTrue(ReferenceEquals(result, null));
+            Assert.IsFalse(active.TryInstantiateIn(destroyed, out result));
+            Assert.IsTrue(ReferenceEquals(result, null));
             TextAsset text = Track(new TextAsset(nameof(text)));
             Assert.IsTrue(active.InstantiateIn(text) == null);
+            Assert.IsFalse(active.TryInstantiateIn(text, out TextAsset unsupported));
+            Assert.IsTrue(ReferenceEquals(unsupported, null));
             Assert.AreEqual(roots, active.rootCount);
+            Assert.AreEqual(active, SceneManager.GetActiveScene());
+        }
+
+        [Test]
+        public void TryInstantiateInReturnsTheComponentThatWokeInTheDestination()
+        {
+            Scene active = SceneManager.GetActiveScene();
+            Scene destination = CreateTempScene(nameof(destination), setActive: false);
+            GameObject template = NewGameObject(nameof(template));
+            SceneOwnershipProbe original = template.AddComponent<SceneOwnershipProbe>();
+
+            Assert.IsTrue(destination.TryInstantiateIn(original, out SceneOwnershipProbe copy));
+            Assert.IsTrue(copy != null);
+            Track(copy.gameObject);
+            Assert.AreNotSame(original, copy);
+            Assert.AreEqual(destination, copy.SceneInAwake);
+            Assert.AreEqual(destination, copy.gameObject.scene);
+            Assert.IsTrue(copy.WasRootInAwake);
+            Assert.AreEqual(active, template.scene);
             Assert.AreEqual(active, SceneManager.GetActiveScene());
         }
 
@@ -236,6 +261,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                     UnityExtensions.ResetSceneResidencyCache();
                 }
                 Assert.IsFalse(owner.IsDontDestroyOnLoad());
+                // Repeat before learning the persistent scene so the ordinary scene cache answers.
+                Assert.IsFalse(regular.IsPersistentScene());
                 Assert.IsTrue(persistent.IsDontDestroyOnLoad());
                 Assert.IsFalse(owner.IsDontDestroyOnLoad());
                 GameObject assigned = NewGameObject(nameof(assigned));

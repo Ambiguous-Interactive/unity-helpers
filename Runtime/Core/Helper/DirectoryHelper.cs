@@ -20,6 +20,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// </remarks>
     public static class DirectoryHelper
     {
+        private static readonly JsonDocumentOptions ManifestOptions = new()
+        {
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        };
+
         /// <summary>
         /// Ensures a directory exists in the project. In the editor, the directory must be inside <c>Assets/</c> and is created via <c>AssetDatabase</c>.
         /// </summary>
@@ -401,15 +407,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             try
             {
                 const string nameKey = "name";
-                JsonDocumentOptions options = new()
-                {
-                    CommentHandling = JsonCommentHandling.Skip,
-                    AllowTrailingCommas = true,
-                };
-                using JsonDocument manifest = JsonDocument.Parse(
-                    File.ReadAllText(packageJsonPath),
-                    options
-                );
+                using FileStream stream = File.OpenRead(packageJsonPath);
+                using JsonDocument manifest = ReadManifest(stream);
                 JsonElement root = manifest.RootElement;
                 if (
                     root.ValueKind != JsonValueKind.Object
@@ -426,6 +425,20 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 return string.Empty;
             }
+        }
+
+        private static JsonDocument ReadManifest(FileStream stream)
+        {
+            // Preserve the UTF-16 and UTF-32 BOM detection of File.ReadAllText for older files.
+            int first = stream.ReadByte();
+            stream.Position = 0;
+            if (first is 0 or 0xFF or 0xFE)
+            {
+                using StreamReader reader = new(stream);
+                return JsonDocument.Parse(reader.ReadToEnd(), ManifestOptions);
+            }
+
+            return JsonDocument.Parse(stream, ManifestOptions);
         }
 
 #if UNITY_EDITOR

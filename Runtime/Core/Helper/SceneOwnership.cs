@@ -85,6 +85,27 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         /// <summary>
+        /// Tries to clone a GameObject or Component in a loaded scene before its Awake runs.
+        /// </summary>
+        /// <remarks>Uses the same play-mode and scene rules as <see cref="InstantiateIn{T}"/>.</remarks>
+        /// <param name="scene">The destination scene.</param>
+        /// <param name="original">The GameObject or Component to clone.</param>
+        /// <param name="clone">The live clone on success, or null on failure.</param>
+        /// <returns>True when the clone exists after its creation callbacks.</returns>
+        public static bool TryInstantiateIn<T>(this Scene scene, T original, out T clone)
+            where T : Object
+        {
+            clone = scene.InstantiateIn(original);
+            if (clone != null)
+            {
+                return true;
+            }
+
+            clone = null;
+            return false;
+        }
+
+        /// <summary>
         /// Moves a runtime root into its owner's loaded scene, including DontDestroyOnLoad.
         /// </summary>
         /// <remarks>

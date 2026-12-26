@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
     using System.IO;
+    using System.Text;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
@@ -29,7 +30,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 File.WriteAllText(
                     Path.Combine(directory, "package.json"),
                     manifest,
-                    new System.Text.UTF8Encoding(true)
+                    new UTF8Encoding(true)
                 );
                 Assert.AreEqual(expectedId, DirectoryHelper.ReadPackageIdFromRoot(directory));
                 Assert.AreEqual(
@@ -953,6 +954,34 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                     ? string.Empty
                     : "Packages/" + expectedId + "/Editor/Theme.uss";
             AssertExternalPackagePath(manifest, expectedId, expected);
+        }
+
+        [TestCase(false, false, TestName = "PackageManifest.Utf16LittleEndian.ReadsReplacement")]
+        [TestCase(false, true, TestName = "PackageManifest.Utf16BigEndian.ReadsReplacement")]
+        [TestCase(true, false, TestName = "PackageManifest.Utf32LittleEndian.ReadsReplacement")]
+        [TestCase(true, true, TestName = "PackageManifest.Utf32BigEndian.ReadsReplacement")]
+        public void PackageIdReflectsEditsToTheSameEncodedManifest(bool utf32, bool bigEndian)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string path = Path.Combine(directory, "package.json");
+                Encoding encoding = utf32
+                    ? new UTF32Encoding(bigEndian, true)
+                    : new UnicodeEncoding(bigEndian, true);
+                File.WriteAllText(path, "{\"name\":\"com.test.first\"}", encoding);
+                Assert.AreEqual("com.test.first", DirectoryHelper.ReadPackageIdFromRoot(directory));
+
+                File.WriteAllText(path, "{\"name\":\"com.test.other\"}", encoding);
+                Assert.AreEqual("com.test.other", DirectoryHelper.ReadPackageIdFromRoot(directory));
+                File.WriteAllText(path, "{", encoding);
+                Assert.AreEqual(string.Empty, DirectoryHelper.ReadPackageIdFromRoot(directory));
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
         }
 
         [TestCase("aux.tools", "aux.tools", TestName = "PackageIdentity.Auxiliary.RejectsPath")]
