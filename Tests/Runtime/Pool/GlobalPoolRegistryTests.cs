@@ -524,6 +524,121 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             Assert.AreEqual(10f, pool.LastAccessTime);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void RentDuringPurgeKeepsItsAccessTimeForBudgetEviction(bool customClock)
+        {
+            GlobalPoolRegistry.BudgetEnforcementEnabled = false;
+            GlobalPoolRegistry.GlobalMaxPooledItems = 1;
+            Func<float> clock = customClock ? TestTimeProvider : null;
+            using WallstopGenericPool<TestPoolItem> other = new(
+                static () => new TestPoolItem(),
+                options: new PoolOptions<TestPoolItem>
+                {
+                    TimeProvider = clock,
+                    Triggers = PurgeTrigger.Explicit,
+                }
+            );
+            using WallstopGenericPool<TestPoolItem> active = new(
+                static () => new TestPoolItem(),
+                preWarmCount: 2,
+                options: new PoolOptions<TestPoolItem>
+                {
+                    TimeProvider = clock,
+                    MaxPoolSize = 1,
+                    UseIntelligentPurging = false,
+                    Triggers = PurgeTrigger.OnRent,
+                }
+            );
+            float nestedTime = -1f;
+            active.OnPurge = (_, _) =>
+            {
+                active.OnPurge = null;
+                _currentTime = 2f;
+                using (other.Get()) { }
+                _currentTime = 3f;
+                using (active.Get()) { }
+                nestedTime = active.LastAccessTime;
+                _currentTime = 4f;
+            };
+
+            using (active.Get()) { }
+
+            Assert.AreEqual(2, active.GetStatistics().RentCount);
+            Assert.AreEqual(nestedTime, active.LastAccessTime);
+            Assert.LessOrEqual(other.LastAccessTime, nestedTime);
+            if (customClock)
+            {
+                Assert.AreEqual(3f, nestedTime);
+            }
+            Assert.AreEqual(1, GlobalPoolRegistry.EnforceBudget());
+            Assert.AreEqual(1, GlobalPoolRegistry.CurrentTotalPooledItems);
+            if (other.LastAccessTime < nestedTime)
+            {
+                Assert.AreEqual(1, active.CurrentPooledCount);
+            }
+        }
+
+        [Test]
+        public void SequentialRentsAcceptACustomClockReset()
+        {
+            using WallstopGenericPool<TestPoolItem> pool = CreateTestPool();
+            _currentTime = 10f;
+            using (pool.Get()) { }
+            _currentTime = -2f;
+            using (pool.Get()) { }
+
+            Assert.AreEqual(-2f, pool.LastAccessTime);
+        }
+
+#if !SINGLE_THREADED && (!UNITY_WEBGL || UNITY_EDITOR)
+        [Test, Timeout(15000)]
+        public void OverlappingRentsKeepTheNewerTimeWhenTheFirstClockReadReturnsLast()
+        {
+            using ManualResetEventSlim sampled = new(false);
+            using ManualResetEventSlim resume = new(false);
+            int pauseNextRead = 0;
+            bool resumed = false;
+            float ReadTime()
+            {
+                float sample = _currentTime;
+                if (Interlocked.Exchange(ref pauseNextRead, 0) != 0)
+                {
+                    sampled.Set();
+                    resumed = resume.Wait(TimeSpan.FromSeconds(5));
+                }
+                return sample;
+            }
+
+            using WallstopGenericPool<TestPoolItem> pool = new(
+                static () => new TestPoolItem(),
+                options: new PoolOptions<TestPoolItem>
+                {
+                    TimeProvider = ReadTime,
+                    Triggers = PurgeTrigger.Explicit,
+                }
+            );
+            Volatile.Write(ref pauseNextRead, 1);
+            Task<PooledResource<TestPoolItem>> first = Task.Run(() => pool.Get());
+            try
+            {
+                Assert.IsTrue(sampled.Wait(TimeSpan.FromSeconds(5)));
+                _currentTime = 5f;
+                using PooledResource<TestPoolItem> newer = pool.Get();
+                resume.Set();
+                Assert.IsTrue(first.Wait(TimeSpan.FromSeconds(5)));
+                using PooledResource<TestPoolItem> older = first.Result;
+                Assert.IsTrue(resumed);
+                Assert.AreEqual(5f, pool.LastAccessTime);
+                Assert.AreEqual(5f, pool.GetStatistics().LastAccessTime);
+            }
+            finally
+            {
+                resume.Set();
+            }
+        }
+#endif
+
         [Test]
         public void CurrentPooledCountReturnsCorrectValue()
         {

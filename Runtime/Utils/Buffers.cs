@@ -1409,6 +1409,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return new PooledResource<T>(produced, GetUntrackedReturnAction());
             }
 
+            long rentsBeforeSample = _rentCount;
             float currentTime = ReadClock();
 
             if ((Triggers & PurgeTrigger.OnRent) != 0)
@@ -1421,6 +1422,12 @@ namespace WallstopStudios.UnityHelpers.Utils
                 TryPeriodicPurge(currentTime);
             }
 
+            // A callback may have rented from this pool since we sampled the clock.
+            // Allow a custom clock to reset between independent rents.
+            if (rentsBeforeSample != _rentCount && currentTime < _lastAccessTime)
+            {
+                currentTime = _lastAccessTime;
+            }
             ++_rentCount;
             _lastAccessTime = currentTime;
             _usageTracker.RecordRent(currentTime);
@@ -2531,6 +2538,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return new PooledResource<T>(produced, GetUntrackedReturnAction());
             }
 
+            long rentsBeforeSample = Volatile.Read(ref _rentCount);
             float currentTime = ReadClock();
             PurgeTrigger currentTriggers = Triggers;
 
@@ -2544,13 +2552,10 @@ namespace WallstopStudios.UnityHelpers.Utils
                 TryPeriodicPurge(currentTime);
             }
 
-            Interlocked.Increment(ref _rentCount);
-            Volatile.Write(ref _lastAccessTime, currentTime);
-
             T rented;
             try
             {
-                rented = AcquireValue(currentTime);
+                rented = AcquireValue(currentTime, rentsBeforeSample);
             }
             catch
             {
@@ -3253,10 +3258,18 @@ namespace WallstopStudios.UnityHelpers.Utils
             catch { }
         }
 
-        private T AcquireValue(float currentTime)
+        private T AcquireValue(float currentTime, long rentsBeforeSample)
         {
             lock (_lock)
             {
+                // A callback or another thread can publish a later sample before we enter.
+                // Only reconcile overlapping rents so custom clocks can still reset.
+                if (rentsBeforeSample != _rentCount && currentTime < _lastAccessTime)
+                {
+                    currentTime = _lastAccessTime;
+                }
+                Volatile.Write(ref _lastAccessTime, currentTime);
+                Volatile.Write(ref _rentCount, _rentCount + 1);
                 int currentlyRented = _usageTracker.RecordRentCore(currentTime);
                 int count = _pool.Count;
                 if (0 < count)
