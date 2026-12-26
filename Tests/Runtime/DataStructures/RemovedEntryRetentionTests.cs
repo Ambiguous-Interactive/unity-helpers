@@ -102,6 +102,35 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             return collection;
         }
 
+        private static void ReserveStorage(object collection)
+        {
+            /*
+                A retired backing array can stay alive through one stale pointer on Mono.
+                Reserve the primary hash tables and addition lists before observing any
+                entries so they never copy those entries to a larger buffer.
+            */
+            switch (collection)
+            {
+                case SerializableHashSet<SavedEntry> set:
+                    set._set.EnsureCapacity(set.Count + AddedCount);
+                    if (set.SerializedItems != null)
+                    {
+                        set._newItemsOrder ??= new List<SavedEntry>(AddedCount);
+                    }
+                    break;
+                case SerializableSortedSet<SavedEntry> sorted when sorted.SerializedItems != null:
+                    sorted._newItemsOrder ??= new List<SavedEntry>(AddedCount);
+                    break;
+                case SerializableDictionary<SavedEntry, int> dictionary:
+                    dictionary._dictionary.EnsureCapacity(dictionary.Count + AddedCount);
+                    if (dictionary.SerializedKeys != null)
+                    {
+                        dictionary._newKeysOrder ??= new List<SavedEntry>(AddedCount);
+                    }
+                    break;
+            }
+        }
+
         private static void Add(object collection, SavedEntry entry)
         {
             if (collection is ISet<SavedEntry> set)
@@ -148,6 +177,8 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             List<int> keptIds
         )
         {
+            ReserveStorage(collection);
+
             // Keep references to entries out of this frame and out of discarded list buffers.
             Span<int> removalIds = stackalloc int[AddedCount];
             return AddAndRemoveEntries(collection, order, keptInterval, keptIds, removalIds);
@@ -221,6 +252,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         [MethodImpl(MethodImplOptions.NoInlining)]
         private static List<WeakReference> AddUnsaved(object collection)
         {
+            ReserveStorage(collection);
             List<WeakReference> added = new();
             for (int index = 0; index < 100; ++index)
             {
