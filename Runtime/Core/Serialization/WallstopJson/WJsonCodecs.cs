@@ -259,6 +259,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
             return WJsonCodecRegistry.Contains(type) && Build(type, options) != null;
         }
 
+        internal static bool IgnoresNulls(JsonSerializerOptions options)
+        {
+#pragma warning disable SYSLIB0020 // Obsolete, but it still works, and DefaultIgnoreCondition does not show it.
+            return options.IgnoreNullValues;
+#pragma warning restore SYSLIB0020
+        }
+
         private static bool CanReadAs<T>(Type type)
         {
             return type == typeof(T) || typeof(T).IsAssignableFrom(type);
@@ -331,13 +338,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
                 || ReferenceEquals(policy, JsonNamingPolicy.SnakeCaseUpper)
                 || ReferenceEquals(policy, JsonNamingPolicy.KebabCaseLower)
                 || ReferenceEquals(policy, JsonNamingPolicy.KebabCaseUpper);
-        }
-
-        private static bool IgnoresNulls(JsonSerializerOptions options)
-        {
-#pragma warning disable SYSLIB0020 // Obsolete, but it still works, and DefaultIgnoreCondition does not show it.
-            return options.IgnoreNullValues;
-#pragma warning restore SYSLIB0020
         }
 
         /// <summary>Whether the generated and AOT writers can rely on the standard member names and selection.</summary>

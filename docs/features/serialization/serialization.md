@@ -396,9 +396,27 @@ On IL2CPP and WebGL, the package can write classes without a public parameterles
 by reading their members directly. If it cannot read an included property or field, it throws
 `SerializationCorruptDataException` with the original cause in `InnerException`. An existing
 `SerializationFailureException` passes through unchanged. The writer skips `[JsonIgnore]`
-getters without calling them. It respects `JsonSerializerOptions.MaxDepth`, including the
-default limit of 64 levels. If encoding fails, caller buffers and existing files keep their
-contents and `TryWriteToJsonFile` returns `false`.
+getters without calling them. With System.Text.Json 10, applying
+`[JsonIgnore(Condition = JsonIgnoreCondition.WhenWriting)]` to a member omits its value
+but can still run its getter. Setting `DefaultIgnoreCondition` to `WhenWriting` has no
+effect on output.
+
+A custom naming policy must return valid names even for members the writer skips.
+A policy that throws or returns `null` fails the write so a save remains readable.
+
+The writer keeps a collection member's declared interface. For example, an
+`IReadOnlyList<byte>` backed by a byte array still writes a JSON array of numbers.
+A converter registered only for the backing array does not apply to the member.
+
+If a member uses `[JsonConverter]`, `[JsonExtensionData]` or `[JsonNumberHandling]`,
+System.Text.Json writes the whole object to honor those settings. In Unity 2021.3 IL2CPP players,
+this can fail when the player lacks code for a constructor or collection converter. Test the
+save in a player and see [IL2CPP guidance](#generic-containers-get-their-converters-generated)
+for alternatives.
+
+The writer respects `JsonSerializerOptions.MaxDepth`, including the default limit of 64 levels.
+If encoding fails, caller buffers and existing files keep their contents and
+`TryWriteToJsonFile` returns `false`.
 
 JSON readers skip one UTF-8 byte order mark at the start of a file or byte array.
 
@@ -497,15 +515,23 @@ int length = Serializer.JsonSerializeFast(networkMessage, ref buffer);
 | Comments allowed      | ✅            | ❌       |
 | Trailing commas       | ✅            | ❌       |
 | Include fields        | ✅            | ❌       |
-| Read-only properties  | ✅            | ❌       |
+| Read-only scalars     | ✅            | ❌       |
 | Reference handling    | Safe          | Disabled |
 | Unity type converters | ✅            | ✅       |
 
 ### Read-Only Data in Fast Mode
 
-By default, fast mode writes only properties that have both a getter and a setter. Random number
-generators, `RandomState`, `Attribute` and `AttributeModification` mark the members that fast mode
-must save.
+Fast mode saves properties with a public getter and setter. It also saves read-only collections
+such as lists, arrays and dictionaries. The collection rule excludes strings, `byte[]` and
+`JsonNode` types, which use their own converters. Use `[JsonInclude]` to allow a private getter
+or setter. For a getter-only scalar, use an explicit `[JsonIgnore]` condition such as `Never`
+or `WhenWritingDefault`.
+
+An explicit `[JsonPropertyName]` takes precedence over the naming policy, even for an empty
+name. If a naming policy throws or returns null, the write fails.
+
+Random number generators, `RandomState`, `Attribute` and `AttributeModification` mark the
+members that fast mode must save.
 
 With its Normal, Pretty and Fast presets, `Serializer` provides contracts for `BoundingBox3D`, `Circle`, `Sphere`,
 `Line2D`, `Line3D` and `Parabola`. Normal and Pretty keep the calculated properties. Fast saves the

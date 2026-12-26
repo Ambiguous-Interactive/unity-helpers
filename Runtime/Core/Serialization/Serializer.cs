@@ -23,6 +23,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     using System.Text;
     using System.Text.Encodings.Web;
     using System.Text.Json;
+    using System.Text.Json.Nodes;
     using System.Text.Json.Serialization;
     using System.Threading.Tasks;
     using JsonConverters;
@@ -504,6 +505,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             JsonSerializerOptions,
             ConcurrentDictionary<Type, Type>
         > RuntimeWriteTypeCache = new();
+
+        private static readonly ConditionalWeakTable<
+            Type,
+            ReflectionLightContract
+        > PropertyContracts = new();
+        private static readonly ConditionalWeakTable<Type, ReflectionLightContract> FieldContracts =
+            new();
 
         static Serializer()
         {
@@ -3525,10 +3533,34 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return false;
             }
 
+            return !HasExplicitJsonConverter(type, options)
+                && type.GetConstructor(Type.EmptyTypes) == null
+                && GetReflectionLightContract(type, options).Members != null;
+#endif
+        }
+
+        private static ReflectionLightContract GetReflectionLightContract(
+            Type type,
+            JsonSerializerOptions options
+        )
+        {
+            return options.IncludeFields
+                ? FieldContracts.GetValue(type, static key => new ReflectionLightContract(
+                    key,
+                    includeFields: true
+                ))
+                : PropertyContracts.GetValue(type, static key => new ReflectionLightContract(
+                    key,
+                    includeFields: false
+                ));
+        }
+
+        private static bool HasExplicitJsonConverter(Type type, JsonSerializerOptions options)
+        {
             // Explicit converters own the output contract and bypass metadata serialization.
             if (type.IsDefined(typeof(JsonConverterAttribute), inherit: false))
             {
-                return false;
+                return true;
             }
 
             if (options != null)
@@ -3539,13 +3571,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     JsonConverter converter = converters[i];
                     if (converter != null && converter.CanConvert(type))
                     {
-                        return false;
+                        return true;
                     }
                 }
             }
 
-            return type.GetConstructor(Type.EmptyTypes) == null;
-#endif
+            return false;
         }
 
         private static void WriteValueAotSafe(
@@ -3638,90 +3669,35 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
                 writer.WriteStartObject();
 
-                PropertyInfo[] properties = type.GetProperties(
-                    BindingFlags.Public | BindingFlags.Instance
-                );
-                foreach (PropertyInfo property in properties)
+                HashSet<string> mappedNames =
+                    options.PropertyNamingPolicy == null
+                        ? null
+                        : new HashSet<string>(
+                            options.PropertyNameCaseInsensitive
+                                ? StringComparer.OrdinalIgnoreCase
+                                : StringComparer.Ordinal
+                        );
+                ReflectionLightContract contract = GetReflectionLightContract(type, options);
+                // Validate omitted names without reading the values. Only ignored names may collide.
+                if (mappedNames != null && contract.NamesOnly != null)
                 {
-                    if (!property.CanRead || property.GetIndexParameters().Length != 0)
+                    foreach ((MemberInfo member, bool ignored) in contract.NamesOnly)
                     {
-                        continue;
+                        GetReflectionLightMemberName(member, options, ignored ? null : mappedNames);
                     }
-
-                    if (
-                        options is { IgnoreReadOnlyProperties: true }
-                        && !property.CanWrite
-                        && !IsReflectionLightMemberAlwaysWritten(property)
-                    )
-                    {
-                        continue;
-                    }
-
-                    if (!TryGetReflectionLightMemberName(property, out string propertyName))
-                    {
-                        continue;
-                    }
-
-                    object propertyValue = ReadReflectionLightMember(property, value, root);
-                    if (
-                        ShouldSkipReflectionLightMember(
-                            property,
-                            propertyValue,
-                            property.PropertyType,
-                            options
-                        )
-                    )
-                    {
-                        continue;
-                    }
-
-                    string name = ApplyNamingPolicy(propertyName, options);
-                    writer.WritePropertyName(name);
-                    WriteValueAotSafe(
-                        writer,
-                        propertyValue,
-                        property.PropertyType,
-                        options,
-                        root,
-                        visited
-                    );
                 }
 
-                // STJ writes a field when IncludeFields is set or the field has [JsonInclude].
-                bool includeFields = options is { IncludeFields: true };
-                FieldInfo[] fields = type.GetFields(BindingFlags.Public | BindingFlags.Instance);
-                foreach (FieldInfo field in fields)
+                foreach (MemberInfo member in contract.Members)
                 {
-                    if (!includeFields && !field.IsDefined(typeof(JsonIncludeAttribute), false))
-                    {
-                        continue;
-                    }
-
-                    if (
-                        options is { IgnoreReadOnlyFields: true }
-                        && field.IsInitOnly
-                        && !IsReflectionLightMemberAlwaysWritten(field)
-                    )
-                    {
-                        continue;
-                    }
-
-                    if (!TryGetReflectionLightMemberName(field, out string fieldName))
-                    {
-                        continue;
-                    }
-
-                    object fieldValue = ReadReflectionLightMember(field, value, root);
-                    if (
-                        ShouldSkipReflectionLightMember(field, fieldValue, field.FieldType, options)
-                    )
-                    {
-                        continue;
-                    }
-
-                    string name = ApplyNamingPolicy(fieldName, options);
-                    writer.WritePropertyName(name);
-                    WriteValueAotSafe(writer, fieldValue, field.FieldType, options, root, visited);
+                    WriteReflectionLightMember(
+                        writer,
+                        value,
+                        member,
+                        options,
+                        root,
+                        visited,
+                        mappedNames
+                    );
                 }
 
                 writer.WriteEndObject();
@@ -3733,6 +3709,130 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     visited.Remove(value);
                 }
             }
+        }
+
+        private static void WriteReflectionLightMember(
+            Utf8JsonWriter writer,
+            object value,
+            MemberInfo member,
+            JsonSerializerOptions options,
+            (Type DeclaredType, SerializationFormat Format) root,
+            HashSet<object> visited,
+            HashSet<string> mappedNames
+        )
+        {
+            bool ignoreReadOnly;
+            Type memberType;
+            if (member is PropertyInfo property)
+            {
+                MethodInfo setter = property.SetMethod;
+                ignoreReadOnly =
+                    options.IgnoreReadOnlyProperties
+                    && (
+                        setter == null
+                        || (
+                            !setter.IsPublic
+                            && !property.IsDefined(typeof(JsonIncludeAttribute), inherit: false)
+                        )
+                    );
+                memberType = property.PropertyType;
+            }
+            else
+            {
+                FieldInfo field = (FieldInfo)member;
+                ignoreReadOnly = options.IgnoreReadOnlyFields && field.IsInitOnly;
+                memberType = field.FieldType;
+            }
+
+            string name = GetReflectionLightMemberName(member, options, mappedNames);
+
+            JsonIgnoreAttribute ignore = member.GetCustomAttribute<JsonIgnoreAttribute>(
+                inherit: false
+            );
+            // Explicit conditions and collection converters override the read-only setting.
+            if (
+                ignoreReadOnly
+                && ignore == null
+                && !IsReflectionLightCollection(member, memberType, options)
+            )
+            {
+                return;
+            }
+
+            if (
+                ignore?.Condition == JsonIgnoreCondition.WhenWritingNull
+                && memberType.IsValueType
+                && !IsNullableValueType(memberType)
+            )
+            {
+                throw new InvalidOperationException($"JSON member {member.Name} cannot be null.");
+            }
+
+            object memberValue = ReadReflectionLightMember(member, value, root);
+            if (ShouldSkipReflectionLightMember(memberValue, memberType, ignore, options))
+            {
+                return;
+            }
+
+            writer.WritePropertyName(name);
+            // A byte array held as IReadOnlyList<byte> must remain an array, even on AOT.
+            if (
+                memberType.IsInterface
+                && typeof(System.Collections.IEnumerable).IsAssignableFrom(memberType)
+            )
+            {
+                JsonSerializer.Serialize(
+                    writer,
+                    memberValue,
+                    memberType,
+                    SerializerEncoding.ForSystemTextJson(options, memberType)
+                );
+                return;
+            }
+
+            WriteValueAotSafe(writer, memberValue, memberType, options, root, visited);
+        }
+
+        private static bool IsReflectionLightCollection(
+            MemberInfo member,
+            Type type,
+            JsonSerializerOptions options
+        )
+        {
+            // Strings, base64 byte arrays and JSON nodes have their own value converters.
+            return type != typeof(string)
+                && type != typeof(byte[])
+                && !typeof(JsonNode).IsAssignableFrom(type)
+                && typeof(System.Collections.IEnumerable).IsAssignableFrom(type)
+                && !member.IsDefined(typeof(JsonConverterAttribute), inherit: false)
+                && !HasExplicitJsonConverter(type, options);
+        }
+
+        private static string GetReflectionLightMemberName(
+            MemberInfo member,
+            JsonSerializerOptions options,
+            HashSet<string> mappedNames
+        )
+        {
+            JsonPropertyNameAttribute explicitName =
+                member.GetCustomAttribute<JsonPropertyNameAttribute>(inherit: false);
+            JsonNamingPolicy policy = options.PropertyNamingPolicy;
+            string name =
+                explicitName != null ? explicitName.Name
+                : policy == null ? member.Name
+                : policy.ConvertName(member.Name);
+            if (name == null)
+            {
+                throw new InvalidOperationException(
+                    $"The JSON name for {member.Name} cannot be null."
+                );
+            }
+            if (mappedNames != null && !mappedNames.Add(name))
+            {
+                throw new InvalidOperationException($"Duplicate JSON property name '{name}'.");
+            }
+
+            return name;
         }
 
         private static object ReadReflectionLightMember(
@@ -3770,70 +3870,27 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
         }
 
-        // STJ writes a read-only member with this annotation in every mode.
-        private static bool IsReflectionLightMemberAlwaysWritten(MemberInfo member)
-        {
-            return member.GetCustomAttribute<JsonIgnoreAttribute>()
-                is { Condition: JsonIgnoreCondition.Never };
-        }
-
-        private static bool TryGetReflectionLightMemberName(
-            MemberInfo member,
-            out string resolvedName
-        )
-        {
-            JsonIgnoreAttribute ignore = null;
-            JsonPropertyNameAttribute propertyName = null;
-            try
-            {
-                ignore = member.GetCustomAttribute<JsonIgnoreAttribute>();
-                propertyName = member.GetCustomAttribute<JsonPropertyNameAttribute>();
-            }
-            catch
-            {
-                resolvedName = member.Name;
-                return true;
-            }
-
-            if (ignore != null && ignore.Condition == JsonIgnoreCondition.Always)
-            {
-                resolvedName = null;
-                return false;
-            }
-
-            resolvedName = string.IsNullOrEmpty(propertyName?.Name)
-                ? member.Name
-                : propertyName.Name;
-            return true;
-        }
-
         private static bool ShouldSkipReflectionLightMember(
-            MemberInfo member,
             object memberValue,
             Type memberType,
+            JsonIgnoreAttribute ignore,
             JsonSerializerOptions options
         )
         {
-            JsonIgnoreCondition condition = options?.DefaultIgnoreCondition
-                ?? JsonIgnoreCondition.Never;
-
-            JsonIgnoreAttribute ignore = null;
-            try
+#if !UNITY_6000_5_OR_NEWER
+            // WhenWriting suppresses a member only as an attribute, after evaluating its getter.
+            if (ignore?.Condition == JsonIgnoreCondition.WhenWriting)
             {
-                ignore = member.GetCustomAttribute<JsonIgnoreAttribute>();
+                return true;
             }
-            catch { }
-
-            if (ignore != null)
+#endif
+            if (ignore == null && memberValue == null && WJsonCodecs.IgnoresNulls(options))
             {
-                // [JsonIgnore(Condition = Always)] is already filtered out before the value is read.
-                condition = ignore.Condition;
+                return true;
             }
 
-            switch (condition)
+            switch (ignore?.Condition ?? options.DefaultIgnoreCondition)
             {
-                case JsonIgnoreCondition.Always:
-                    return true;
                 case JsonIgnoreCondition.WhenWritingNull:
                     return memberValue == null;
                 case JsonIgnoreCondition.WhenWritingDefault:
@@ -3871,24 +3928,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static bool IsNullableValueType(Type type)
         {
             return type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Nullable<>);
-        }
-
-        private static string ApplyNamingPolicy(string name, JsonSerializerOptions options)
-        {
-            JsonNamingPolicy policy = options?.PropertyNamingPolicy;
-            if (policy == null)
-            {
-                return name;
-            }
-
-            try
-            {
-                return policy.ConvertName(name);
-            }
-            catch
-            {
-                return name;
-            }
         }
 
         /// <summary>
@@ -4198,6 +4237,128 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             if (error != null)
             {
                 ExceptionDispatchInfo.Capture(error).Throw();
+            }
+        }
+
+        private sealed class ReflectionLightContract
+        {
+            // A null list delegates the whole object to System.Text.Json before any getter runs.
+            internal readonly List<MemberInfo> Members;
+            internal readonly List<(MemberInfo Member, bool Ignored)> NamesOnly;
+
+            internal ReflectionLightContract(Type type, bool includeFields)
+            {
+                const BindingFlags DeclaredMembers =
+                    BindingFlags.DeclaredOnly
+                    | BindingFlags.Instance
+                    | BindingFlags.Public
+                    | BindingFlags.NonPublic;
+                List<MemberInfo> selected = new();
+                List<(MemberInfo Member, bool Ignored)> namesOnly = null;
+                Dictionary<string, string> visible = new(StringComparer.Ordinal);
+                HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+                for (
+                    Type current = type;
+                    current != null && current != typeof(object);
+                    current = current.BaseType
+                )
+                {
+                    // Inspect each declaration so an inaccessible getter cannot hide a usable base member.
+                    foreach (PropertyInfo property in current.GetProperties(DeclaredMembers))
+                    {
+                        if (property.GetIndexParameters().Length != 0)
+                        {
+                            continue;
+                        }
+
+                        MethodInfo getter = property.GetMethod;
+                        bool readable =
+                            getter != null
+                            && (
+                                getter.IsPublic
+                                || property.IsDefined(typeof(JsonIncludeAttribute), inherit: false)
+                            );
+                        // A public setter hides the base property even when the getter is private.
+                        if (
+                            (readable || property.SetMethod?.IsPublic == true)
+                            && !TryAdd(property, readable)
+                        )
+                        {
+                            return;
+                        }
+                    }
+
+                    foreach (FieldInfo field in current.GetFields(DeclaredMembers))
+                    {
+                        if (
+                            !(field.IsPublic && includeFields)
+                            && !field.IsDefined(typeof(JsonIncludeAttribute), inherit: false)
+                        )
+                        {
+                            continue;
+                        }
+
+                        if (!TryAdd(field, readable: true))
+                        {
+                            return;
+                        }
+                    }
+                }
+
+                Members = selected;
+                NamesOnly = namesOnly;
+
+                bool TryAdd(MemberInfo member, bool readable)
+                {
+                    if (
+                        member.GetCustomAttribute<JsonIgnoreAttribute>(inherit: false)?.Condition
+                        == JsonIgnoreCondition.Always
+                    )
+                    {
+                        (namesOnly ??= new()).Add((member, true));
+                        // Reading the base property would dispatch to the ignored override.
+                        if (
+                            member is PropertyInfo property
+                            && property.GetMethod?.IsVirtual == true
+                            && (property.GetMethod.Attributes & MethodAttributes.NewSlot) == 0
+                        )
+                        {
+                            visible.TryAdd(member.Name, member.Name);
+                        }
+                        return true;
+                    }
+
+                    string name = member
+                        .GetCustomAttribute<JsonPropertyNameAttribute>(inherit: false)
+                        ?.Name
+                        ?? member.Name;
+                    if (visible.TryGetValue(member.Name, out string priorName))
+                    {
+                        // A derived declaration wins unless the two names need constructor binding.
+                        return priorName == name;
+                    }
+
+                    if (
+                        !names.Add(name)
+                        || member.IsDefined(typeof(JsonConverterAttribute), inherit: false)
+                        || member.IsDefined(typeof(JsonExtensionDataAttribute), inherit: false)
+                        || member.IsDefined(typeof(JsonNumberHandlingAttribute), inherit: false)
+                    )
+                    {
+                        return false;
+                    }
+
+                    visible.Add(member.Name, name);
+                    if (readable)
+                    {
+                        selected.Add(member);
+                    }
+                    else
+                    {
+                        (namesOnly ??= new()).Add((member, false));
+                    }
+                    return true;
+                }
             }
         }
 
