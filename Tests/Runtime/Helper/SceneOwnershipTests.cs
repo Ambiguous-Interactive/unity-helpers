@@ -184,6 +184,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual(active, SceneManager.GetActiveScene());
         }
 
+        [UnityTest]
+        public IEnumerator DestroyingTheCloneInAwakeReturnsFailureAndClearsTheOutput()
+        {
+            Scene destination = CreateTempScene(nameof(destination), setActive: false);
+            int roots = destination.rootCount;
+            GameObject template = NewGameObject(nameof(template));
+            GameObject signal = NewGameObject(nameof(signal));
+            SceneOwnershipProbe original = template.AddComponent<SceneOwnershipProbe>();
+            original.SignalBeforeSelfDestruction = signal;
+
+            GameObject result = template;
+            Assert.IsFalse(destination.TryInstantiateIn(template, out result));
+            Assert.IsTrue(ReferenceEquals(result, null));
+            Assert.IsFalse(signal.activeSelf);
+
+            signal.SetActive(true);
+            Assert.IsTrue(ReferenceEquals(destination.InstantiateIn(original), null));
+            Assert.IsFalse(signal.activeSelf);
+            Assert.IsTrue(template != null);
+            Assert.IsTrue(original != null);
+            yield return null;
+            Assert.AreEqual(roots, destination.rootCount);
+        }
+
         [Test]
         public void TryInstantiateInReturnsTheComponentThatWokeInTheDestination()
         {

@@ -1822,7 +1822,9 @@ sources and destinations. Prefab assets are valid clone templates.
   with `activeSelf` set to `true` can activate as a root even if its old parent is inactive.
   A missing, destroyed or unsupported original or an unavailable scene returns `null`.
 - `TryInstantiateIn` returns `true` and supplies the live clone through its output parameter.
-  A missing template or unavailable scene returns `false` and clears the output to `null`.
+  A missing template, unavailable scene or clone destroyed during creation returns `false`
+  and clears the output to `null`. If a clone destroys itself during `Awake`,
+  `InstantiateIn` also returns `null`.
 - `KeepInSceneOf` returns `true` when the root moves or already belongs to the right scene.
   It returns `false` for children, missing or destroyed objects and unavailable scenes.
   Moving a root moves its children too. A move cannot change what an earlier `Awake` saw.

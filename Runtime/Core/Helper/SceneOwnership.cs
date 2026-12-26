@@ -30,7 +30,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// </remarks>
         /// <returns>
         /// The clone, or null outside play mode, for an unavailable scene, or for a missing,
-        /// destroyed or unsupported original.
+        /// destroyed or unsupported original. A clone destroyed during creation also returns null.
         /// </returns>
         public static T InstantiateIn<T>(this Scene scene, T original)
             where T : Object
@@ -57,7 +57,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             if (!scene.IsPersistentScene())
             {
                 InstantiateParameters parameters = new() { scene = scene };
-                return Object.Instantiate(original, parameters);
+                try
+                {
+                    return Object.Instantiate(original, parameters);
+                }
+                catch (UnityException)
+                {
+                    // Unity reports a clone destroyed in Awake as an instantiation failure.
+                    return null;
+                }
             }
 #endif
 
@@ -76,7 +84,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     ? component.gameObject
                     : clone as GameObject;
                 root.transform.SetParent(null, false);
-                return clone;
+                // Becoming a root can run Awake and destroy the clone before this call returns.
+                return clone == null ? null : clone;
             }
             finally
             {
@@ -91,7 +100,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <param name="scene">The destination scene.</param>
         /// <param name="original">The GameObject or Component to clone.</param>
         /// <param name="clone">The live clone on success, or null on failure.</param>
-        /// <returns>True when the clone exists after its creation callbacks.</returns>
+        /// <returns>False if creation fails or the clone destroys itself during creation.</returns>
         public static bool TryInstantiateIn<T>(this Scene scene, T original, out T clone)
             where T : Object
         {

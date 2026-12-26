@@ -157,21 +157,33 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
         /// <remarks>
         /// Pass <see cref="Capacity"/> before sampling to avoid backing list growth through
         /// the first window. Smaller reservations and <see cref="Clear"/> keep existing storage.
+        /// Requests outside the range from zero to <see cref="Capacity"/> are ignored.
+        /// Use <see cref="TryReserve"/> to check whether the request was accepted.
         /// </remarks>
-        /// <exception cref="ArgumentOutOfRangeException">
-        /// The request is negative or exceeds <see cref="Capacity"/>.
-        /// </exception>
         public void Reserve(int capacity)
+        {
+            TryReserve(capacity);
+        }
+
+        /// <summary>Tries to reserve storage without changing the ring's capacity or contents.</summary>
+        /// <param name="capacity">The minimum number of physical slots to allocate.</param>
+        /// <returns>
+        /// True if the requested storage is available, including when it was already reserved.
+        /// False for a negative request or one above <see cref="Capacity"/>, leaving storage unchanged.
+        /// </returns>
+        public bool TryReserve(int capacity)
         {
             if (capacity < 0 || Capacity < capacity)
             {
-                throw new ArgumentOutOfRangeException(nameof(capacity));
+                return false;
             }
 
             if (_buffer.Capacity < capacity)
             {
                 _buffer.Capacity = capacity;
             }
+
+            return true;
         }
 
         public void Add(T item)

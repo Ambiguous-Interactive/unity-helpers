@@ -59,16 +59,30 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
         {
             CyclicBuffer<int> ring = new(8) { 1, 2, 3 };
             Assert.IsTrue(ring.TryPopFront(out _));
+            Assert.IsTrue(ring.TryReserve(7));
             ring.Reserve(8);
             ring.Reserve(0);
-            Assert.Throws<ArgumentOutOfRangeException>(() => ring.Reserve(-1));
-            Assert.Throws<ArgumentOutOfRangeException>(() => ring.Reserve(9));
+            Assert.IsTrue(ring.TryReserve(8));
+            Assert.IsTrue(ring.TryReserve(0));
+            ring.Reserve(-1);
+            ring.Reserve(9);
+            Assert.IsFalse(ring.TryReserve(-1));
+            Assert.IsFalse(ring.TryReserve(9));
+            Assert.IsFalse(ring.TryReserve(int.MinValue));
+            Assert.IsFalse(ring.TryReserve(int.MaxValue));
             Assert.AreEqual(8, ring.Capacity);
             Assert.AreEqual(2, ring.Count);
             CollectionAssert.AreEqual(new[] { 2, 3 }, ring);
             ring.AddRange(new[] { 4, 5, 6, 7, 8 });
             ring.Add(9);
             CollectionAssert.AreEqual(new[] { 2, 3, 4, 5, 6, 7, 8, 9 }, ring);
+
+            CyclicBuffer<int> empty = new(0);
+            Assert.IsTrue(empty.TryReserve(0));
+            Assert.IsFalse(empty.TryReserve(1));
+            empty.Reserve(1);
+            Assert.AreEqual(0, empty.Capacity);
+            Assert.AreEqual(0, empty.Count);
         }
 
         [TestCase(0)]

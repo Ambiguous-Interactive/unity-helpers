@@ -13,8 +13,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public Scene SceneWhenEnabled { get; private set; }
         public bool WasRootInAwake { get; private set; }
 
+        [SerializeField]
+        internal GameObject SignalBeforeSelfDestruction;
+
         private void Awake()
         {
+            if (SignalBeforeSelfDestruction != null)
+            {
+                SignalBeforeSelfDestruction.SetActive(false);
+                // This fixture exercises the loss of the clone before Instantiate can return.
+                DestroyImmediate(gameObject);
+                return;
+            }
+
             SceneInAwake = gameObject.scene;
             ActiveSceneInAwake = SceneManager.GetActiveScene();
             WasRootInAwake = transform.parent == null;

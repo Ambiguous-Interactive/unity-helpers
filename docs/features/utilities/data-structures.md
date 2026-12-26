@@ -127,7 +127,9 @@ constant time. Enumeration returns the remaining entries from oldest to newest.
 The constructor sets the logical `Capacity`. Storage grows as you add items. Call
 `buffer.Reserve(buffer.Capacity)` before sampling to allocate the full window without
 adding placeholders. A smaller reservation only guarantees that many physical slots.
-Requests below zero or above `Capacity` throw `ArgumentOutOfRangeException`.
+`Reserve` ignores requests below zero or above `Capacity`. Use `TryReserve` to
+check a size supplied at runtime. It returns `false` for an invalid size and
+`true` for a valid request, even if the storage was already available.
 `Clear` and smaller reservations keep the allocated space. Use `Resize` to change
 the logical limit. Shrinking keeps the newest entries.
 
