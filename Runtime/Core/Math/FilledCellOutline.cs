@@ -32,6 +32,11 @@ namespace WallstopStudios.UnityHelpers.Core.Math
         internal static bool TryTrace(List<FastVector3Int> points, List<FastVector3Int> outline)
         {
             outline.Clear();
+            if (!CanBeOneArea(points))
+            {
+                return false;
+            }
+
             using PooledResource<Dictionary<FastVector3Int, FastVector3Int>> cellsResource =
                 DictionaryBuffer<FastVector3Int, FastVector3Int>.Dictionary.Get(
                     out Dictionary<FastVector3Int, FastVector3Int> cells
@@ -66,6 +71,28 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             LeaveOutSurroundedCells(cells, outline);
             RestorePoints(cells, outline);
             return 3 <= outline.Count;
+        }
+
+        /*
+           The smallest area that reaches from one side of its extent to the other is an L, so scattered cells need
+           no lookup. A larger extent also covers the steps that wrap around, which only reach a cell when there are
+           cells at both integer limits.
+        */
+        private static bool CanBeOneArea(List<FastVector3Int> points)
+        {
+            int left = int.MaxValue;
+            int right = int.MinValue;
+            int bottom = int.MaxValue;
+            int top = int.MinValue;
+            foreach (FastVector3Int point in points)
+            {
+                left = Math.Min(left, point.x);
+                right = Math.Max(right, point.x);
+                bottom = Math.Min(bottom, point.y);
+                top = Math.Max(top, point.y);
+            }
+
+            return (long)right - left + top - bottom < points.Count;
         }
 
         /* The trace works on flat cells. The result has the z of the points. */
@@ -106,10 +133,6 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             bool startsFromTheLeft = cellCount <= LargestAreaFromTheLeft;
             /* Cells minus sides plus full 2x2 squares is the number of areas minus the number of holes. */
             long areasMinusHoles = cellCount;
-            int left = int.MaxValue;
-            int right = int.MinValue;
-            int bottom = int.MaxValue;
-            int top = int.MinValue;
             foreach (FastVector3Int cell in cells.Keys)
             {
                 bool isEarlier = startsFromTheLeft
@@ -121,28 +144,16 @@ namespace WallstopStudios.UnityHelpers.Core.Math
                     hasStart = true;
                 }
 
-                left = Math.Min(left, cell.x);
-                right = Math.Max(right, cell.x);
-                bottom = Math.Min(bottom, cell.y);
-                top = Math.Max(top, cell.y);
-                FastVector3Int rightCell = Step(cell, 0);
-                bool hasRight = cells.ContainsKey(rightCell);
+                FastVector3Int right = Step(cell, 0);
+                bool hasRight = cells.ContainsKey(right);
                 bool hasUpper = cells.ContainsKey(Step(cell, 1));
                 areasMinusHoles -= hasRight ? 1 : 0;
                 areasMinusHoles -= hasUpper ? 1 : 0;
                 areasMinusHoles +=
-                    hasRight && hasUpper && cells.ContainsKey(Step(rightCell, 1)) ? 1 : 0;
+                    hasRight && hasUpper && cells.ContainsKey(Step(right, 1)) ? 1 : 0;
             }
 
-            /*
-               One area is at most as wide and as high as its number of cells. A larger extent also covers the
-               steps that wrap around, which only reach a cell when there are cells at both integer limits.
-            */
-            if (
-                areasMinusHoles != 1
-                || cellCount <= (long)right - left
-                || cellCount <= (long)top - bottom
-            )
+            if (areasMinusHoles != 1)
             {
                 start = default;
                 return false;

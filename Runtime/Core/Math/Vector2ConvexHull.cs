@@ -141,6 +141,22 @@ namespace WallstopStudios.UnityHelpers.Core.Math
                 }
             }
 
+            int cornerCount = polygon.Count;
+            bool hasStraightCorner = false;
+            for (int i = 0; 2 < cornerCount && i < cornerCount && !hasStraightCorner; ++i)
+            {
+                hasStraightCorner = IsStraight(
+                    polygon[i == 0 ? cornerCount - 1 : i - 1],
+                    polygon[i],
+                    polygon[i == cornerCount - 1 ? 0 : i + 1]
+                );
+            }
+
+            if (!hasStraightCorner)
+            {
+                return;
+            }
+
             using PooledResource<List<Vector2>> originalResource = Buffers<Vector2>.List.Get(
                 out List<Vector2> original
             );
@@ -148,7 +164,6 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             using PooledResource<List<int>> keptResource = Buffers<int>.List.Get(
                 out List<int> kept
             );
-            int cornerCount = polygon.Count;
             for (int i = 0; i < cornerCount; ++i)
             {
                 kept.Add(i);
@@ -181,15 +196,17 @@ namespace WallstopStudios.UnityHelpers.Core.Math
                 polygon.Add(original[corner]);
             }
 
+            bool IsStraight(Vector2 from, Vector2 corner, Vector2 to)
+            {
+                return (removeSpikes || IsBetween(from, to, corner, out _))
+                    && IsOnLine(from, to, corner, tolerance);
+            }
+
             bool CanRemove(int previous, int corner, int next)
             {
                 Vector2 from = original[previous];
                 Vector2 to = original[next];
-                Vector2 removed = original[corner];
-                if (
-                    !(removeSpikes || IsBetween(from, to, removed, out _))
-                    || !IsOnLine(from, to, removed, tolerance)
-                )
+                if (!IsStraight(from, original[corner], to))
                 {
                     return false;
                 }
@@ -397,7 +414,6 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             using PooledResource<HashSet<int>> isCornerLease = Buffers<int>.HashSet.Get(
                 out HashSet<int> isCorner
             );
-            isCorner.UnionWith(hull);
             using PooledResource<List<(int edge, double distance, int index)>> edgePointsLease =
                 Buffers<(int edge, double distance, int index)>.List.Get(
                     out List<(int edge, double distance, int index)> edgePoints
@@ -408,6 +424,7 @@ namespace WallstopStudios.UnityHelpers.Core.Math
             double largest = 0d;
             foreach (int corner in corners)
             {
+                isCorner.Add(corner);
                 Vector2 position = positions[corner];
                 sumX += position.x;
                 sumY += position.y;

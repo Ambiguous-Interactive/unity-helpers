@@ -214,6 +214,26 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 #endif
         }
 
+        private static bool TryRefreshInOrder<TItems>(T[] saved, TItems items)
+            where TItems : struct, IEnumerator<T>
+        {
+            int index = 0;
+            while (items.MoveNext())
+            {
+                T item = items.Current;
+                if (!SavedEntryOrder.IsIdentical(saved[index], item))
+                {
+                    return false;
+                }
+
+                // Equal numbers can differ, as 0 and -0 do.
+                saved[index] = item;
+                ++index;
+            }
+
+            return true;
+        }
+
         private static void LogNullEntrySkip(int index)
         {
 #if UNITY_EDITOR
@@ -967,10 +987,44 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         }
 
         /// <summary>
+        /// Handles the usual save, in which the saved items are the live items in the same order.
+        /// </summary>
+        private bool TryRefreshSerializedItems()
+        {
+            T[] saved = _items;
+            int count = _set.Count;
+            if (count == 0 || saved.Length != count)
+            {
+                return count == saved.Length;
+            }
+
+            if (!EnumeratesLikeCopyTo())
+            {
+                return false;
+            }
+
+            // A sorted set allocates for each walk, so check first that the saved order can be the live order.
+            return _set is HashSet<T> hashSet
+                ? SavedEntryOrder.HasIdentity<T>(hashSet.Comparer)
+                    && TryRefreshInOrder(saved, hashSet.GetEnumerator())
+                : _set is SortedSet<T> sortedSet
+                    && SavedEntryOrder.HasIdentity<T>(sortedSet.Comparer)
+                    && SavedEntryOrder.IsIdentical(saved[0], sortedSet.Min)
+                    && TryRefreshInOrder(saved, sortedSet.GetEnumerator());
+        }
+
+        /// <summary>
         /// Saves every live item, keeping the existing order and appending new items.
         /// </summary>
         private void SyncSerializedItemsPreservingOrder()
         {
+            if (TryRefreshSerializedItems())
+            {
+                ++_finishedSaves;
+                ClearAdditions();
+                return;
+            }
+
             int finishedSaves = _finishedSaves;
             T[] saved = _items;
             int capacity = _set.Count;

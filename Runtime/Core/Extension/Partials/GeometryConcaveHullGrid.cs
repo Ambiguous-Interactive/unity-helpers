@@ -32,8 +32,14 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             sourcePoints.AddRange(
                 gridPositions ?? throw new ArgumentNullException(nameof(gridPositions))
             );
-            List<FastVector3Int> tracedHull = new();
-            if (grid != null && TryTraceFilledArea(sourcePoints, appliedOptions, tracedHull))
+            if (
+                grid != null
+                && TryTraceFilledArea(
+                    sourcePoints,
+                    appliedOptions,
+                    out List<FastVector3Int> tracedHull
+                )
+            )
             {
 #if ENABLE_CONCAVE_HULL_STATS
                 int tracedCount = tracedHull.Count;

@@ -101,8 +101,13 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             using PooledResource<List<FastVector3Int>> sourcePointsLease =
                 Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> sourcePoints);
             sourcePoints.AddRange(positions);
-            List<FastVector3Int> tracedHull = new();
-            if (TryTraceFilledArea(sourcePoints, appliedOptions, tracedHull))
+            if (
+                TryTraceFilledArea(
+                    sourcePoints,
+                    appliedOptions,
+                    out List<FastVector3Int> tracedHull
+                )
+            )
             {
 #if ENABLE_CONCAVE_HULL_STATS
                 int tracedCount = tracedHull.Count;

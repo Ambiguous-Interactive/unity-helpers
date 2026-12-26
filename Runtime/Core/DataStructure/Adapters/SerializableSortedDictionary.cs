@@ -925,6 +925,12 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             TKey[] savedKeys = _keys;
             TValueCache[] savedValues = _values;
             int count = _dictionary.Count;
+            if (count == 0 && savedKeys.Length == 0)
+            {
+                ++_finishedSaves;
+                return;
+            }
+
             using PooledArray<TKey> liveKeysLease = SystemArrayPool<TKey>.Get(
                 count,
                 out TKey[] liveKeys

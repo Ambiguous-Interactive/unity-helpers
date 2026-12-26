@@ -89,16 +89,20 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         {
             bool isPositionInside = false;
             int hullCount = hull.Count;
-            for (int i = 0; i < hullCount; ++i)
+            Vector2 from = 0 < hullCount ? hull[hullCount - 1] : default;
+            foreach (Vector2 to in hull)
             {
-                Vector2 oldVector = hull[i];
-                int nextIndex = (i + 1) % hullCount;
-                Vector2 newVector = hull[nextIndex];
-                if (IsEdgeAbove(oldVector, newVector, position))
+                if (
+                    (to.x < position.x) == (position.x <= from.x)
+                    && IsBelowEdge(from, to, position)
+                )
                 {
                     isPositionInside = !isPositionInside;
                 }
+
+                from = to;
             }
+
             return isPositionInside;
         }
 
@@ -110,15 +114,20 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         {
             bool isPositionInside = false;
             Vector2 position = grid.CellToWorld(gridPosition);
-            for (int i = 0; i < hull.Count; ++i)
+            int hullCount = hull.Count;
+            Vector2 from = 0 < hullCount ? grid.CellToWorld(hull[hullCount - 1]) : default;
+            foreach (FastVector3Int cell in hull)
             {
-                Vector2 oldVector = grid.CellToWorld(hull[i]);
-                int nextIndex = (i + 1) % hull.Count;
-                Vector2 newVector = grid.CellToWorld(hull[nextIndex]);
-                if (IsEdgeAbove(oldVector, newVector, position))
+                Vector2 to = grid.CellToWorld(cell);
+                if (
+                    (to.x < position.x) == (position.x <= from.x)
+                    && IsBelowEdge(from, to, position)
+                )
                 {
                     isPositionInside = !isPositionInside;
                 }
+
+                from = to;
             }
 
             return isPositionInside;
@@ -221,14 +230,13 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             return false;
         }
 
-        /* Whether a ray upwards from the position crosses the edge. The left end does not belong to the edge. */
-        private static bool IsEdgeAbove(Vector2 from, Vector2 to, Vector2 position)
+        /* Expects a position between the ends, of which the left one does not belong to the edge. */
+        private static bool IsBelowEdge(Vector2 from, Vector2 to, Vector2 position)
         {
             Vector2 left = from.x < to.x ? from : to;
             Vector2 right = from.x < to.x ? to : from;
-            return (to.x < position.x) == (position.x <= from.x)
-                && ((double)position.y - left.y) * ((double)right.x - left.x)
-                    < ((double)right.y - left.y) * ((double)position.x - left.x);
+            return ((double)position.y - left.y) * ((double)right.x - left.x)
+                < ((double)right.y - left.y) * ((double)position.x - left.x);
         }
 
         private static bool ShouldRepairConcaveCorners(float angleThreshold)
@@ -251,6 +259,20 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                     && ShouldRepairConcaveCorners(options.AngleThreshold)
                 );
             return isOutlineWanted && FilledCellOutline.TryTrace(points, outline);
+        }
+
+        private static bool TryTraceFilledArea(
+            List<FastVector3Int> points,
+            ConcaveHullOptions options,
+            out List<FastVector3Int> hull
+        )
+        {
+            using PooledResource<List<FastVector3Int>> outlineResource =
+                Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> outline);
+            hull = TryTraceFilledArea(points, options, outline)
+                ? new List<FastVector3Int>(outline)
+                : null;
+            return hull != null;
         }
 
         private static void MaybeRepairConcaveCorners(

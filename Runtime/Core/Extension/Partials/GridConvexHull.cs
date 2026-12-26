@@ -605,13 +605,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return new List<FastVector3Int>(uniquePoints);
             }
 
-            List<FastVector3Int> hull = BuildConvexHullJarvis(
-                uniquePoints,
-                null,
-                includeColinearPoints
-            );
+            using PooledResource<List<FastVector3Int>> hullResource =
+                Buffers<FastVector3Int>.List.Get(out List<FastVector3Int> hull);
+            BuildConvexHullJarvis(uniquePoints, null, includeColinearPoints, hull);
             StartAtLowestCell(hull);
-            return hull;
+            return new List<FastVector3Int>(hull);
         }
 
         /* Keeps the first point of each x and y, because the hull is flat. */
@@ -763,10 +761,19 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         private static long Cross(long firstX, long firstY, long secondX, long secondY)
         {
             const double limit = 1L << 62;
-            double estimate = (double)firstX * secondY - (double)firstY * secondX;
-            if (limit <= Math.Abs(estimate))
+            /* Zero when each value fits in an int, and then nothing can overflow. */
+            long upperBits =
+                (firstX - int.MinValue)
+                | (firstY - int.MinValue)
+                | (secondX - int.MinValue)
+                | (secondY - int.MinValue);
+            if (upperBits >> 32 != 0)
             {
-                return estimate < 0d ? long.MinValue : long.MaxValue;
+                double estimate = (double)firstX * secondY - (double)firstY * secondX;
+                if (limit <= Math.Abs(estimate))
+                {
+                    return estimate < 0d ? long.MinValue : long.MaxValue;
+                }
             }
 
             /* Each product can overflow, but their difference fits, so the overflows cancel out. */

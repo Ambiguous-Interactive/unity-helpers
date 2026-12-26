@@ -1441,10 +1441,61 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         }
 
         /// <summary>
+        /// Saves only the values when the saved keys are the live keys in the same order.
+        /// </summary>
+        private bool TryRefreshSerializedValues()
+        {
+            TKey[] savedKeys = _keys;
+            TValueCache[] savedValues = _values;
+            int count = _dictionary.Count;
+            if (count == 0 || savedKeys.Length != count)
+            {
+                return count == savedKeys.Length;
+            }
+
+            if (!SavedEntryOrder.HasIdentity<TKey>(_dictionary.Comparer))
+            {
+                return false;
+            }
+
+            using PooledArray<TValue> liveValuesLease = SystemArrayPool<TValue>.Get(
+                count,
+                out TValue[] liveValues
+            );
+            int live = 0;
+            foreach (KeyValuePair<TKey, TValue> pair in _dictionary)
+            {
+                if (!SavedEntryOrder.IsIdentical(savedKeys[live], pair.Key))
+                {
+                    return false;
+                }
+
+                // Equal numbers can differ, as 0 and -0 do.
+                savedKeys[live] = pair.Key;
+                liveValues[live] = pair.Value;
+                ++live;
+            }
+
+            for (int index = 0; index < count; ++index)
+            {
+                SetValue(savedValues, index, liveValues[index]);
+            }
+
+            return true;
+        }
+
+        /// <summary>
         /// Saves every live entry, keeping the existing order and appending new entries.
         /// </summary>
         private void SyncSerializedArraysPreservingOrder()
         {
+            if (TryRefreshSerializedValues())
+            {
+                ++_finishedSaves;
+                ClearAdditions();
+                return;
+            }
+
             int finishedSaves = _finishedSaves;
             TKey[] savedKeys = _keys;
             TValueCache[] savedValues = _values;

@@ -57,9 +57,7 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
 
             Dictionary<T, int> hashed = null;
             using PooledResource<Dictionary<T, int>> hashedLease =
-                ordering == null
-                    ? DictionaryBuffer<T, int>.GetDictionaryPool(equality).Get(out hashed)
-                    : default;
+                ordering == null ? GetPositionsPool(equality).Get(out hashed) : default;
             using PooledArray<bool> placedLease = SystemArrayPool<bool>.Get(
                 liveCount,
                 clearArray: true,
@@ -126,6 +124,32 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
         }
 
         /// <summary>
+        /// Tests whether <see cref="IsIdentical{T}"/> can decide without user code, which may change the
+        /// collection: for instances, and for numbers with the default comparer.
+        /// </summary>
+        internal static bool HasIdentity<T>(object comparer)
+        {
+            return !ObjectsTypeTraits<T>.IsValueType
+                || (
+                    PrimitiveTraits<T>.IsPrimitive
+                    && (
+                        ReferenceEquals(comparer, EqualityComparer<T>.Default)
+                        || ReferenceEquals(comparer, Comparer<T>.Default)
+                    )
+                );
+        }
+
+        /// <summary>
+        /// Tests for the same instance or the same number.
+        /// </summary>
+        internal static bool IsIdentical<T>(T saved, T live)
+        {
+            return ObjectsTypeTraits<T>.IsValueType
+                ? EqualityComparer<T>.Default.Equals(saved, live)
+                : ReferenceEquals(saved, live);
+        }
+
+        /// <summary>
         /// Tests a saved entry against a live one, asking a comparer only about value types.
         /// </summary>
         /// <remarks>Another instance has to be looked up, because it can have been renamed.</remarks>
@@ -150,6 +174,15 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             return ordering != null
                 ? ordering.Compare(saved, live) == 0
                 : equality.Equals(saved, live);
+        }
+
+        private static WallstopGenericPool<Dictionary<T, int>> GetPositionsPool<T>(
+            IEqualityComparer<T> equality
+        )
+        {
+            return ReferenceEquals(equality, EqualityComparer<T>.Default)
+                ? DictionaryBuffer<T, int>.Dictionary
+                : DictionaryBuffer<T, int>.GetDictionaryPool(equality);
         }
 
         private static int IndexUnplaced<T>(
@@ -201,6 +234,11 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure.Adapters
             }
 
             return hashed.TryGetValue(item, out int position) ? position : -1;
+        }
+
+        private static class PrimitiveTraits<T>
+        {
+            internal static readonly bool IsPrimitive = typeof(T).IsPrimitive || typeof(T).IsEnum;
         }
     }
 }
