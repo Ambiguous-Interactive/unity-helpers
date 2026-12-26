@@ -992,7 +992,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
             return double.IsPositiveInfinity(max)
                 ? NextDoubleWithInfiniteRange(0d, max)
-                : NextDouble() * max;
+                : WallMath.BoundedDouble(max, NextDouble() * max);
         }
 
         /// <summary>
@@ -1018,7 +1018,8 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 return NextDoubleWithInfiniteRange(min, max);
             }
 
-            return min + NextDouble() * range;
+            // A scale or offset can round a draw below one onto the excluded endpoint.
+            return WallMath.BoundedDouble(max, min + NextDouble() * range);
         }
 
         /// <summary>
@@ -1130,7 +1131,7 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
             return float.IsPositiveInfinity(max)
                 ? NextFloatWithInfiniteBound(0f, max)
-                : NextFloat() * max;
+                : WallMath.BoundedFloat(max, NextFloat() * max);
         }
 
         /// <summary>
@@ -1156,12 +1157,11 @@ namespace WallstopStudios.UnityHelpers.Core.Random
             }
 
             float range = max - min;
-            if (float.IsInfinity(range))
-            {
-                return (float)NextDouble(min, max);
-            }
-
-            return min + NextFloat(range);
+            // Round only the final answer back into range, including after narrowing a wide draw.
+            float value = float.IsInfinity(range)
+                ? (float)NextDouble(min, max)
+                : min + NextFloat() * range;
+            return WallMath.BoundedFloat(max, value);
         }
 
         public T NextOf<T>(IEnumerable<T> enumerable)

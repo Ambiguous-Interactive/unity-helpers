@@ -396,6 +396,14 @@ bool b = random.NextBool();                   // 50% true/false
 bool weighted = random.NextBool(0.75f);       // 75% true
 ```
 
+Finite `NextFloat` and `NextDouble` ranges exclude the upper bound. When scaling, adding the
+lower bound or converting to `float` would round onto that endpoint, the ordinary methods
+return the representable value immediately below it. For adjacent bounds this leaves only the
+lower bound. Earlier versions could return the excluded endpoint. The correction consumes no
+extra draws and preserves every in-range answer. Replays that depend on a previously rounded
+endpoint should record the package version. For an explicit failure on rounding, use
+`TryNextDouble`.
+
 Infinite float and double bounds select finite representable bit patterns, rather than a uniform
 real-number distribution over an unbounded interval. `NextFloat(float.PositiveInfinity)` and
 `NextDouble(double.PositiveInfinity)` use that same rule as their two-bound overloads. The interval
