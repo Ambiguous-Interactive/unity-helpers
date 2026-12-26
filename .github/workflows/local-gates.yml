@@ -35,6 +35,62 @@ jobs:
       matrix:
         shard: [0, 1, 2, 3]
     steps:
+      # A slow response can exceed the step limit without tripping Git's low-speed rule.
+      # Give checkout's three fetch attempts 38s each plus 3s for cleanup. Two backoffs
+      # of up to 20s still fit inside the existing 180s step. No repository files exist yet.
+      - name: Bound Git transfers during checkout
+        id: checkout_git
+        shell: bash
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          [[ "$RUNNER_TEMP" == /* && "$RUNNER_TEMP" != *:* ]]
+          guard="$(mktemp -d "$RUNNER_TEMP/checkout-git.XXXXXXXX")"
+          [[ "$guard:$PATH" != *$'\n'* && "$guard:$PATH" != *$'\r'* ]]
+          cat > "$guard/git" <<'PYTHON'
+          #!/usr/bin/python3 -I
+          import os
+          import signal
+          import subprocess
+          import sys
+          import time
+          from contextlib import suppress
+
+          # Restore the original search path before invoking Git or any of its helpers.
+          here = os.path.dirname(os.path.abspath(__file__))
+          os.environ["PATH"] = os.pathsep.join(
+              p for p in os.get_exec_path() if os.path.abspath(p) != here
+          )
+          args = sys.argv[1:]
+          command = args
+          while command[:1] == ["-c"]:
+              command = command[2:]
+          if command[:1] != ["fetch"]:
+              os.execvp("git", ["git", *args])
+
+          def cancel(number, frame):
+              raise SystemExit(128 + number)
+
+          signal.signal(signal.SIGTERM, cancel)
+          child = subprocess.Popen(["git", *args], start_new_session=True)
+          try:
+              status = child.wait(timeout=38)
+          except subprocess.TimeoutExpired:
+              print("Git fetch exceeded its checkout deadline.", file=sys.stderr)
+              sys.exit(124)
+          finally:
+              if child.returncode is None:
+                  # A remote helper can keep the runner's output pipe open after Git exits.
+                  with suppress(ProcessLookupError):
+                      os.killpg(child.pid, signal.SIGTERM)
+                      time.sleep(3)
+                      os.killpg(child.pid, signal.SIGKILL)
+                  child.wait()
+          sys.exit(status if status >= 0 else 128 - status)
+          PYTHON
+          chmod 700 "$guard/git"
+          printf 'path=%s:%s\n' "$guard" "$PATH" >> "$GITHUB_OUTPUT"
+
       # The cleanup classifier contract compares this repository against the central policy
       # repository and needs both trees side by side.
       # fetch-depth 0 because one suite -- the license-year copy-detection gate -- dates files
@@ -45,6 +101,7 @@ jobs:
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         env:
+          PATH: ${{ steps.checkout_git.outputs.path }}
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "30"
         with:
@@ -91,6 +148,7 @@ jobs:
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         env:
+          PATH: ${{ steps.checkout_git.outputs.path }}
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "30"
         with:

@@ -462,7 +462,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator
             new DiagnosticDescriptor(
                 "WPROTO042",
                 "WallstopProto subtype tag manifest entry is not usable",
-                "The subtype tag manifest entry {0} cannot be honoured: {1}. The manifest is the wire contract for every [WProtoSubtype] that omits its field number, so an entry that cannot be read is a subtype with no number rather than a number that is merely wrong. Re-run Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags to rewrite the file, and never hand-edit a number that has already shipped.",
+                "The subtype tag manifest entry {0} cannot be honoured: {1}. The manifest is the wire contract for every [WProtoSubtype] that omits its field number, so an entry that cannot be read is a subtype with no number rather than a number that is merely wrong. After a merge, remove only an unshipped entry. For a subtype that compiles in the editor, let Unity compile, then run Tools > Wallstop Studios > Unity Helpers > Assign WallstopProto Subtype Tags. For a player-only subtype, write an unused number in [WProtoSubtype(typeof(Base), tag)]. Never change a number that has already shipped.",
                 "WallstopProto",
                 DiagnosticSeverity.Error,
                 isEnabledByDefault: true

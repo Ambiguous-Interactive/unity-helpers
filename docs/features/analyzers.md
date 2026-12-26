@@ -1140,6 +1140,7 @@ An IDE or standalone .NET build can set `dotnet_diagnostic.WUH001.severity = non
 ## Related
 
 - [Serialization diagnostics](./serialization/serialization.md): the `WPROTO###` family
+- [Generated JSON code](./serialization/serialization.md#generated-json-code): `WJSON001` and `WJSON002`
 - [Reflection performance benchmarks](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/PerformanceEvidence/reflection-performance.md)
 
 ## `WUH022`: boxing a disposable value type

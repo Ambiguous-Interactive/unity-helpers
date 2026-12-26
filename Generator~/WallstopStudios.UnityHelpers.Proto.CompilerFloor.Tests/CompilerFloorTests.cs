@@ -5,7 +5,9 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
 {
     using System;
     using System.Collections.Generic;
+    using System.Collections.Immutable;
     using System.IO;
+    using System.Linq;
     using System.Reflection.Metadata;
     using System.Reflection.PortableExecutable;
     using System.Runtime.InteropServices;
@@ -14,6 +16,7 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
     using System.Text.Json;
     using Microsoft.CodeAnalysis;
     using Microsoft.CodeAnalysis.CSharp;
+    using Microsoft.CodeAnalysis.Diagnostics;
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Proto.Generator;
 
@@ -179,7 +182,8 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
         private static (CSharpCompilation Compilation, GeneratorDriverRunResult Run) Generate(
             string dependencyAttribute,
             string sourceAttribute,
-            string consumerSource = ConsumerSource
+            string consumerSource = ConsumerSource,
+            string referenceDirectory = null
         )
         {
             SaveArtifact(
@@ -188,6 +192,13 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
             );
             SaveArtifact("dependency.cs.txt", Encoding.UTF8.GetBytes(dependencyAttribute));
             List<MetadataReference> references = new List<MetadataReference>(References);
+            if (referenceDirectory != null)
+            {
+                foreach (string path in Directory.GetFiles(referenceDirectory, "*.dll"))
+                {
+                    references.Add(MetadataReference.CreateFromFile(path));
+                }
+            }
             if (!string.IsNullOrEmpty(dependencyAttribute))
             {
                 CSharpCompilation dependency = CSharpCompilation.Create(
@@ -306,6 +317,46 @@ namespace WallstopStudios.UnityHelpers.Proto.CompilerFloor.Tests
             Assert.AreEqual(LanguageVersion.CSharp9, ParseOptions.LanguageVersion);
             TestContext.Out.WriteLine(typeof(CSharpCompilation).Assembly.FullName);
             TestContext.Out.WriteLine(typeof(Compilation).Assembly.FullName);
+        }
+
+        [Test]
+        public void GeneratedJsonCodeCompilesAgainstTheShippedSystemTextJson()
+        {
+            string shapes = string.Concat(
+                Directory
+                    .GetFiles(Path.Combine(AppContext.BaseDirectory, "JsonShapes"))
+                    .Select(File.ReadAllText)
+            );
+
+            (CSharpCompilation compilation, GeneratorDriverRunResult run) = Generate(
+                string.Empty,
+                string.Empty,
+                shapes,
+                Path.Combine(AppContext.BaseDirectory, "JsonReferences")
+            );
+
+            Emit(compilation);
+            CollectionAssert.IsEmpty(run.Diagnostics);
+            int annotated = shapes.Split("[WJsonContract]").Length - 1;
+            int codecs = 0;
+            foreach (GeneratedSourceResult source in run.Results[0].GeneratedSources)
+            {
+                codecs += source.HintName.Contains("WJsonGeneratedCodec", StringComparison.Ordinal)
+                    ? 1
+                    : 0;
+            }
+
+            Assert.IsTrue(0 < annotated);
+            Assert.AreEqual(annotated, codecs);
+            CollectionAssert.IsEmpty(
+                compilation
+                    .WithAnalyzers(
+                        ImmutableArray.Create<DiagnosticAnalyzer>(new JsonContractAnalyzer())
+                    )
+                    .GetAnalyzerDiagnosticsAsync()
+                    .GetAwaiter()
+                    .GetResult()
+            );
         }
 
         [TestCaseSource(nameof(AttributeCases))]

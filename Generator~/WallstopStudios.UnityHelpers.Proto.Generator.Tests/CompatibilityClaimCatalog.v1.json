@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "sourceRevision": "1053338b435a8f706e1d52970469695acbc3af66",
   "scope": "Reviewed WProto guide capability claims and explicit limitations; source witness additions after this revision are unqualified until fresh ordinary artifacts are verified.",
-  "guideSha256": "320bc6ba1c128c031de6a6c8c42bfed604afdedec5c2df05826ce82d25cfd0eb",
+  "guideSha256": "5f95d4de5504e5f67790004214095b183f0d74884ca30c27de8ca9b60b6d0bdb",
   "qualificationPolicy": "This catalog records no current qualification. Complete means complete declared selector coverage, not semantic/backend acceptance. Fixture receipts are verified separately; missing or partial lane requirements prevent full-catalog completion.",
   "lanes": [
     {
@@ -12085,7 +12085,7 @@
     },
     {
       "path": "Generator~/WallstopStudios.UnityHelpers.Proto.Generator.Tests/SubtypeTagManifestTests.cs",
-      "sha256": "5f9e864f61cd59a7b1e6b6bae266902d3caabad62391f5160deb49a9e451acb5"
+      "sha256": "c8f912d3d32e029f656d5d07fa14922dabb1e26d6e4438ff472722a2bf3a5433"
     }
   ],
   "guideReview": {

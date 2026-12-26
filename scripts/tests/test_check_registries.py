@@ -804,3 +804,77 @@ def test_required_contract_check_waits_for_every_shard(
         timeout=10,
     )
     assert gate_result.returncode == expected
+
+
+def test_contract_checkouts_bound_fetch_attempts() -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
+    )
+    steps = workflow["jobs"]["contract-suites"]["steps"]
+    assert steps[0].get("id") == "checkout_git"
+    assert steps[0]["shell"] == "bash"
+    assert "GITHUB_PATH" not in steps[0]["run"]
+    assert "GITHUB_ENV" not in steps[0]["run"]
+    checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout@")]
+    assert len(checkouts) == 2
+    for step in checkouts:
+        assert step["timeout-minutes"] == 3
+        assert step["with"]["fetch-depth"] == 0
+        assert step["with"]["persist-credentials"] is False
+        assert step["env"]["PATH"] == "${{ steps.checkout_git.outputs.path }}"
+    assert all("PATH" not in step.get("env", {}) for step in steps if step not in checkouts)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Contract checkout runs on hosted Ubuntu.")
+def test_contract_fetch_deadline_covers_the_remote_helper(tmp_path: Path) -> None:
+    workflow = yaml.safe_load(
+        (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
+    )
+    setup = workflow["jobs"]["contract-suites"]["steps"][0]["run"]
+    output = tmp_path / "step outputs"
+    root = tmp_path / "runner temp"
+    root.mkdir()
+    git = root / "git"
+    git.write_text(
+        "#!/bin/bash\n"
+        'printf "%s\\0" "$@"\n'
+        'if [[ "$1" == -c ]]; then shift 2; fi\n'
+        'if [[ "$1" == fetch && "$2" == stall ]]; then\n'
+        "  (trap '' TERM; exec sleep 12) &\n"
+        "  wait\n"
+        "fi\n"
+        "exit 7\n",
+        encoding="utf-8",
+    )
+    git.chmod(0o700)
+    env = {
+        **os.environ,
+        "PATH": str(root) + os.pathsep + os.environ["PATH"],
+        "RUNNER_TEMP": str(root) + "/",
+        "GITHUB_OUTPUT": str(output),
+    }
+    subprocess.run([check_runner.resolve_bash(), "-c", setup], env=env, check=True)
+    (line,) = output.read_text(encoding="utf-8").splitlines()
+    name, _, path = line.partition("=")
+    assert name == "path"
+    wrapper = Path(path.split(os.pathsep)[0]) / "git"
+    source = wrapper.read_text(encoding="utf-8")
+    assert "timeout=38" in source
+    assert "sleep(3)" in source
+    wrapper.write_text(
+        source.replace("timeout=38", "timeout=1").replace("sleep(3)", "sleep(0.1)"),
+        encoding="utf-8",
+    )
+    env["PATH"] = path
+    for args, expected in [
+        (["status", "two words", ""], 7),
+        (["fetch", "origin"], 7),
+        (["-c", "protocol.version=2", "fetch", "stall"], 124),
+    ]:
+        result = subprocess.run(
+            [str(wrapper), *args], env=env, capture_output=True, timeout=6, check=False
+        )
+        assert result.returncode == expected
+        assert result.stdout == b"".join(arg.encode() + b"\0" for arg in args)
+        if expected == 124:
+            assert b"deadline" in result.stderr

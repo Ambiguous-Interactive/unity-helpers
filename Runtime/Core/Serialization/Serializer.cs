@@ -29,6 +29,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
     using WallstopStudios.UnityHelpers.Utils;
     using TypeConverter = JsonConverters.TypeConverter;
 #if !WALLSTOP_PROTO_ONLY
@@ -58,6 +59,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         public static readonly JsonSerializerOptions FastJsonOptions;
         public static readonly JsonSerializerOptions FastPocoJsonOptions;
 
+        // Only these immutable factories are known to contain no caller-supplied naming policy.
+        private static readonly JsonStringEnumConverter<GradientMode> GradientNames = new();
+        private static readonly JsonStringEnumConverter<ColorSpace> ColorSpaceNames = new();
+        private static readonly JsonStringEnumConverter<ParticleSystemGradientMode> ParticleGradientNames =
+            new();
+        private static readonly JsonNumberEnumConverter<GradientMode> GradientNumbers = new();
+        private static readonly JsonNumberEnumConverter<ColorSpace> ColorSpaceNumbers = new();
+        private static readonly JsonNumberEnumConverter<ParticleSystemGradientMode> ParticleGradientNumbers =
+            new();
+        private static readonly JsonStringEnumConverter EnumNames = new();
+
         static SerializerEncoding()
         {
             Encoding = Encoding.UTF8;
@@ -65,6 +77,14 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             PrettyJsonOptions = GetPrettyJsonOptions();
             FastJsonOptions = GetFastJsonOptions();
             FastPocoJsonOptions = GetFastPocoJsonOptions();
+            /* Compile the closed curve enum converters on Unity 2021.3 IL2CPP. Keep the public
+               options unchanged so a caller can still append a WrapMode converter in Fast mode. */
+            NormalJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
+            PrettyJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
+            FastJsonOptions.Converters.Insert(0, new JsonNumberEnumConverter<WrapMode>());
+            WJsonOptionsPlan.Pin(NormalJsonOptions);
+            WJsonOptionsPlan.Pin(PrettyJsonOptions);
+            WJsonOptionsPlan.Pin(FastJsonOptions);
         }
 
         public static JsonSerializerOptions GetNormalJsonOptions()
@@ -166,16 +186,16 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             // Name the closed gradient enum converters so Unity 2021.3 IL2CPP can compile them.
             if (stringEnums)
             {
-                converters.Add(new JsonStringEnumConverter<GradientMode>());
-                converters.Add(new JsonStringEnumConverter<ColorSpace>());
-                converters.Add(new JsonStringEnumConverter<ParticleSystemGradientMode>());
-                converters.Add(new JsonStringEnumConverter());
+                converters.Add(GradientNames);
+                converters.Add(ColorSpaceNames);
+                converters.Add(ParticleGradientNames);
+                converters.Add(EnumNames);
             }
             else
             {
-                converters.Add(new JsonNumberEnumConverter<GradientMode>());
-                converters.Add(new JsonNumberEnumConverter<ColorSpace>());
-                converters.Add(new JsonNumberEnumConverter<ParticleSystemGradientMode>());
+                converters.Add(GradientNumbers);
+                converters.Add(ColorSpaceNumbers);
+                converters.Add(ParticleGradientNumbers);
             }
 
             converters.Add(Vector3Converter.Instance);
@@ -322,7 +342,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 #endif
 
         internal static readonly ConcurrentDictionary<
-            (bool Indented, JavaScriptEncoder Encoder),
+            (bool Indented, JavaScriptEncoder Encoder, int MaxDepth),
             Utils.WallstopGenericPool<Utf8JsonWriter>
         > CustomJsonWriterPools = new();
 
@@ -396,11 +416,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static readonly Action<Utf8JsonWriter> DisposeJsonWriterLease = DisposeJsonWriter;
 
         /// <summary>
-        /// Every runtime type this writer has already resolved, per options instance. The options
-        /// hold the converter list the answer depends on, and System.Text.Json makes an options
-        /// instance read-only the first time it is used to serialize, so an answer cannot go stale
-        /// under a caller who adds a converter later. The table holds the options weakly, so a
-        /// caller who builds options per call does not leak them.
+        /// Runtime types resolved for read-only options. Generated writes can leave the options
+        /// mutable, so a later call must see any converters the caller added or removed. The
+        /// table holds options weakly so per-call instances can be collected.
         /// </summary>
         private static readonly ConditionalWeakTable<
             JsonSerializerOptions,
@@ -525,6 +543,27 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         public static JsonSerializerOptions CreateFastPocoJsonOptions()
         {
             return new(SerializerEncoding.FastPocoJsonOptions);
+        }
+
+        /// <summary>
+        /// Reports whether the code that <c>[WJsonContract]</c> generated supports <typeparamref name="T"/> with these options.
+        /// </summary>
+        /// <typeparam name="T">The type at the root of the JSON document.</typeparam>
+        /// <param name="options">The options to check, or <c>null</c> for the package defaults.</param>
+        /// <returns>
+        /// <c>false</c> when the type has no generated code or the options need something it does not do.
+        /// Calls then use reflection, with the same result.
+        /// </returns>
+        /// <remarks>
+        /// <c>true</c> does not promise that each call uses generated code. Reflection still serves the first
+        /// two calls with options of your own, a ninth options instance while eight others are in use, and
+        /// writes near the depth limit or with custom indentation. With reflection disabled,
+        /// supported caller options bind immediately, without caching mutable settings. Made for tests and
+        /// startup checks: every call works the answer out again.
+        /// </remarks>
+        public static bool IsJsonGenerated<T>(JsonSerializerOptions options = null)
+        {
+            return WJsonCodecs.Serves(typeof(T), options ?? SerializerEncoding.NormalJsonOptions);
         }
 
         /// <summary>
@@ -2156,12 +2195,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                return (T)
-                    JsonSerializer.Deserialize(
-                        data,
-                        type ?? typeof(T),
-                        options ?? SerializerEncoding.NormalJsonOptions
-                    );
+                Type resolvedType = type ?? typeof(T);
+                JsonSerializerOptions resolvedOptions = options
+                    ?? SerializerEncoding.NormalJsonOptions;
+                if (WJsonCodecs.TryReadText(data, resolvedType, resolvedOptions, out T generated))
+                {
+                    return generated;
+                }
+
+                return (T)JsonSerializer.Deserialize(data, resolvedType, resolvedOptions);
             }
             catch (SerializationFailureException)
             {
@@ -2453,7 +2495,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
-                return JsonSerializer.Deserialize<T>(span, SerializerEncoding.FastJsonOptions);
+                JsonSerializerOptions options = SerializerEncoding.FastJsonOptions;
+                if (WJsonCodecs.TryRead(span, typeof(T), options, out T generated))
+                {
+                    return generated;
+                }
+
+                return JsonSerializer.Deserialize<T>(span, options);
             }
             catch (SerializationFailureException)
             {
@@ -2858,20 +2906,20 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             try
             {
+                Type resolvedType = type ?? typeof(T);
                 JsonSerializerOptions resolvedOptions = options
                     ?? SerializerEncoding.NormalJsonOptions;
                 if (limits != null)
                 {
-                    WJsonReadBudget.Enforce(
-                        span,
-                        length,
-                        type ?? typeof(T),
-                        limits,
-                        resolvedOptions
-                    );
+                    WJsonReadBudget.Enforce(span, length, resolvedType, limits, resolvedOptions);
                 }
 
-                return (T)JsonSerializer.Deserialize(span, type ?? typeof(T), resolvedOptions);
+                if (WJsonCodecs.TryRead(span, resolvedType, resolvedOptions, out T generated))
+                {
+                    return generated;
+                }
+
+                return (T)JsonSerializer.Deserialize(span, resolvedType, resolvedOptions);
             }
             catch (SerializationFailureException)
             {
@@ -2931,15 +2979,20 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         internal static Utils.PooledResource<Utf8JsonWriter> RentJsonWriter(
             bool indented,
             JavaScriptEncoder encoder,
-            out Utf8JsonWriter writer
+            out Utf8JsonWriter writer,
+            int maxDepth = 0
         )
         {
-            if (!indented && encoder == null)
+            if (!indented && encoder == null && maxDepth == 0)
             {
                 return JsonWriterPool.Get(out writer);
             }
 
-            (bool Indented, JavaScriptEncoder Encoder) shape = (indented, encoder);
+            (bool Indented, JavaScriptEncoder Encoder, int MaxDepth) shape = (
+                indented,
+                encoder,
+                maxDepth
+            );
             if (
                 !CustomJsonWriterPools.TryGetValue(
                     shape,
@@ -2953,7 +3006,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     {
                         if (CustomJsonWriterPools.Count < MaxCustomJsonWriterOptionShapes)
                         {
-                            pool = CreateJsonWriterPool(indented, encoder);
+                            pool = CreateJsonWriterPool(indented, encoder, maxDepth);
                             CustomJsonWriterPools.TryAdd(shape, pool);
                         }
                     }
@@ -2965,7 +3018,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return pool.Get(out writer);
             }
 
-            writer = CreateJsonWriter(indented, encoder);
+            writer = CreateJsonWriter(indented, encoder, maxDepth);
             return new Utils.PooledResource<Utf8JsonWriter>(writer, DisposeJsonWriterLease);
         }
 
@@ -3357,10 +3410,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return;
             }
 
-            Type effectiveType =
-                type == null || type == typeof(object) || type.IsAbstract || type.IsInterface
-                    ? ResolveRuntimeWriteType(value.GetType(), options)
-                    : type;
+            Type effectiveType = EffectiveWriteType(value, type, options);
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
@@ -3663,6 +3713,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return runtimeType;
             }
 
+            if (!options.IsReadOnly)
+            {
+                return ComputeRuntimeWriteType(runtimeType, converters);
+            }
+
             ConcurrentDictionary<Type, Type> resolved = RuntimeWriteTypeCache.GetValue(
                 options,
                 static _ => new ConcurrentDictionary<Type, Type>()
@@ -3695,6 +3750,53 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             return runtimeType;
         }
 
+        private static Type EffectiveWriteType(
+            object value,
+            Type type,
+            JsonSerializerOptions options
+        )
+        {
+            return type == null || type == typeof(object) || type.IsAbstract || type.IsInterface
+                ? ResolveRuntimeWriteType(value.GetType(), options)
+                : type;
+        }
+
+        private static bool TryStringifyGenerated(
+            object value,
+            Type type,
+            JsonSerializerOptions options,
+            out string json
+        )
+        {
+            if (
+                !WJsonCodecs.TryGetCodec(type, options, out WJsonCodec codec)
+                || !WJsonCodecs.UsesDefaultLayout(options)
+            )
+            {
+                json = null;
+                return false;
+            }
+
+            using Utils.PooledResource<PooledArrayBufferWriter> lease =
+                PooledArrayBufferWriter.Rent(out PooledArrayBufferWriter bufferWriter);
+            int maxDepth = WJsonCodecContext.EffectiveMaxDepth(options);
+            using Utils.PooledResource<Utf8JsonWriter> writerLease = RentJsonWriter(
+                options.WriteIndented,
+                options.Encoder,
+                out Utf8JsonWriter writer,
+                maxDepth
+            );
+            writer.Reset(bufferWriter);
+            if (!WJsonCodecs.TryWrite(writer, value, codec, options))
+            {
+                json = null;
+                return false;
+            }
+
+            json = SerializerEncoding.Encoding.GetString(bufferWriter.WrittenSpan);
+            return true;
+        }
+
         private static string SerializeValueAotSafe(
             object value,
             Type type,
@@ -3703,13 +3805,16 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         {
             if (value == null)
             {
-                return JsonSerializer.Serialize(value, type ?? typeof(object), options);
+                return WJsonCodecs.TryGetCodec(type, options, out _)
+                    ? "null"
+                    : JsonSerializer.Serialize(value, type ?? typeof(object), options);
             }
 
-            Type effectiveType =
-                type == null || type == typeof(object) || type.IsAbstract || type.IsInterface
-                    ? ResolveRuntimeWriteType(value.GetType(), options)
-                    : type;
+            Type effectiveType = EffectiveWriteType(value, type, options);
+            if (TryStringifyGenerated(value, effectiveType, options, out string generated))
+            {
+                return generated;
+            }
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
@@ -3759,14 +3864,26 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             using (JsonWriterPool.Get(out Utf8JsonWriter writer))
             {
                 writer.Reset(buffer);
+                object data = input;
                 Type parameterType = typeof(T);
+                if (data != null && 0 < WJsonCodecRegistry.Count)
+                {
+                    Type effectiveType = EffectiveWriteType(data, parameterType, options);
+                    if (WJsonCodecs.TryGetCodec(effectiveType, options, out WJsonCodec codec))
+                    {
+                        if (WJsonCodecs.TryWrite(writer, data, codec, options))
+                        {
+                            return;
+                        }
+                    }
+                }
+
                 if (
                     parameterType.IsAbstract
                     || parameterType.IsInterface
                     || parameterType == typeof(object)
                 )
                 {
-                    object data = input;
                     if (data == null)
                     {
                         writer.WriteStartObject();
@@ -3780,13 +3897,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 }
                 else
                 {
-                    WriteValueAotSafe(writer, input, typeof(T), options);
+                    WriteValueAotSafe(writer, data, parameterType, options);
                 }
                 writer.Flush();
             }
         }
 
-        private static Utf8JsonWriter CreateJsonWriter(bool indented, JavaScriptEncoder encoder)
+        private static Utf8JsonWriter CreateJsonWriter(
+            bool indented,
+            JavaScriptEncoder encoder,
+            int maxDepth
+        )
         {
             return new Utf8JsonWriter(
                 JsonWriterNullBuffer.Instance,
@@ -3795,17 +3916,19 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     SkipValidation = true,
                     Indented = indented,
                     Encoder = encoder,
+                    MaxDepth = maxDepth,
                 }
             );
         }
 
         private static Utils.WallstopGenericPool<Utf8JsonWriter> CreateJsonWriterPool(
             bool indented,
-            JavaScriptEncoder encoder
+            JavaScriptEncoder encoder,
+            int maxDepth = 0
         )
         {
             return new Utils.WallstopGenericPool<Utf8JsonWriter>(
-                () => CreateJsonWriter(indented, encoder),
+                () => CreateJsonWriter(indented, encoder, maxDepth),
                 onRelease: writer =>
                 {
                     writer.Reset(JsonWriterNullBuffer.Instance);
@@ -4417,6 +4540,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             ThrowIfDisposed();
             EnsureCapacity(sizeHint);
             return _buffer.AsSpan(_written);
+        }
+
+        /// <summary>Forgets what was written and keeps the rented buffer.</summary>
+        public void Clear()
+        {
+            ThrowIfDisposed();
+            _written = 0;
         }
 
         public void Preallocate(int sizeHint)

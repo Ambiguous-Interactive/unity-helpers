@@ -67,7 +67,7 @@ See [create-csharp-file](./skills/create-csharp-file.md) for detailed C# rules.
 17. **The package ships four compiler-input assemblies; diagnostics belong to their matching analyzer.**
     `WPROTO###` (`Generator~/WallstopStudios.UnityHelpers.Proto.Generator`) reports a serialization
     contract that cannot be honoured, so it is an **error** -- the alternative is an exception from
-    inside a shipped player. `WUH###`
+    inside a shipped player. The same DLL reports `WJSON001` as a warning when a `[WJsonContract]` type keeps using reflection, and `WJSON002` as an error when another generator changed one. `WUH###`
     (`Generator~/WallstopStudios.UnityHelpers.Analyzers`) reports an allocation or footgun in code
     that already works, so it is **capped at `DiagnosticSeverity.Warning` and suppressible**:
     taking a package upgrade must never fail a consumer's build. On by default, with eleven exceptions --
