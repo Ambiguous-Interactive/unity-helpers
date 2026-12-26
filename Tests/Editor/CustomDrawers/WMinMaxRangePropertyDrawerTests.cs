@@ -196,6 +196,80 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
         }
 
         [Test]
+        public void ReturningABroadIntervalToItsStartKeepsTheLowBits()
+        {
+            MinMaxRangeTarget first = CreateScriptableObject<MinMaxRangeTarget>();
+            MinMaxRangeTarget second = CreateScriptableObject<MinMaxRangeTarget>();
+            first.whole = new Vector2Int(20000001, 50000001);
+            second.whole = new Vector2Int(3000000, 4000000);
+            WMinMaxRangeAttribute range = new(0f, 100000000f);
+            using SerializedObject selection = new(new Object[] { first, second });
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.whole));
+
+            (float, float) shown = (20000000f, 50000000f);
+            (float, float) moved = (45000000f, 75000000f);
+            WMinMaxRangePropertyDrawer.ApplySliderChange(property, range, shown, moved);
+            selection.ApplyModifiedProperties();
+            Assert.AreEqual(new Vector2Int(45000001, 75000001), first.whole);
+            Assert.AreEqual(new Vector2Int(28000000, 29000000), second.whole);
+
+            WMinMaxRangePropertyDrawer.ApplySliderChange(property, range, moved, shown);
+            selection.ApplyModifiedProperties();
+            Assert.AreEqual(new Vector2Int(20000001, 50000001), first.whole);
+            Assert.AreEqual(new Vector2Int(3000000, 4000000), second.whole);
+        }
+
+        [Test]
+        public void ReturningAcrossFloatScalesUsesTheExactPressedValue()
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.whole = new Vector2Int(45000002, 75000002);
+            WMinMaxRangeAttribute range = new(0f, 100000000f);
+            using SerializedObject selection = new(target);
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.whole));
+            (float, double) press = (45000000f, 45000002d);
+
+            WMinMaxRangePropertyDrawer.ApplySliderChange(
+                property,
+                range,
+                (45000000f, 75000000f),
+                (20000000f, 50000000f),
+                press
+            );
+            selection.ApplyModifiedProperties();
+            Assert.AreEqual(new Vector2Int(20000002, 50000002), target.whole);
+
+            WMinMaxRangePropertyDrawer.ApplySliderChange(
+                property,
+                range,
+                (20000002f, 50000000f),
+                (45000000f, 75000000f),
+                press
+            );
+            selection.ApplyModifiedProperties();
+            Assert.AreEqual(new Vector2Int(45000002, 75000002), target.whole);
+        }
+
+        [Test]
+        public void AHalfStepDoesNotCollapseANarrowFloatInterval()
+        {
+            MinMaxRangeTarget target = CreateScriptableObject<MinMaxRangeTarget>();
+            target.range = new Vector2(100000008f, 100000016f);
+            using SerializedObject selection = new(target);
+            SerializedProperty property = selection.FindProperty(nameof(MinMaxRangeTarget.range));
+
+            WMinMaxRangePropertyDrawer.ApplySliderChange(
+                property,
+                new WMinMaxRangeAttribute(100000000f, 100000032f),
+                (8f, 16f),
+                (12f, 20f)
+            );
+            selection.ApplyModifiedProperties();
+
+            Assert.AreEqual(new Vector2(100000016f, 100000024f), target.range);
+        }
+
+        [Test]
         public void MovingSeveralRangesPreservesEachWidthAndUndo()
         {
             MinMaxRangeTarget first = CreateScriptableObject<MinMaxRangeTarget>();
@@ -209,7 +283,8 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
             WMinMaxRangePropertyDrawer.ApplySliderChange(property, ZeroToTen, (1f, 3f), (5f, 7f));
             selection.ApplyModifiedProperties();
 
-            Assert.AreEqual(new Vector2(5f, 7f), first.range);
+            // The second interval can move only two units before it hits the upper bound.
+            Assert.AreEqual(new Vector2(3f, 5f), first.range);
             Assert.AreEqual(new Vector2(6f, 10f), second.range);
             Undo.PerformUndo();
             Assert.AreEqual(new Vector2(1f, 3f), first.range);

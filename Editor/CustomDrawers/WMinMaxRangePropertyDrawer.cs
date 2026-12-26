@@ -28,6 +28,10 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         private const float MinSliderWidth = 30f;
         private const float Spacing = 4f;
 
+        // A drawer may serve multiple fields. Only the slider that captured the press owns this origin.
+        private int _dragControl;
+        private (float position, double value) _dragStart;
+
         /// <summary>
         /// Width of each number field. Without room for a slider the two fields share the line.
         /// </summary>
@@ -151,7 +155,8 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             SerializedProperty property,
             WMinMaxRangeAttribute range,
             (float lower, float upper) shown,
-            (float lower, float upper) edited
+            (float lower, float upper) edited,
+            (float position, double value)? dragStart = null
         )
         {
             bool whole = IsWhole(property);
@@ -173,7 +178,15 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             {
                 if (noise < Mathf.Abs(lowerDelta))
                 {
-                    MoveRange(property, minimum, maximum, lowerValue, upperValue);
+                    // Compute integer movement from the press. The float handle can lose low bits at each step.
+                    double delta = (double)edited.lower - (dragStart?.position ?? shown.lower);
+                    MoveRange(
+                        property,
+                        (minimum, maximum),
+                        (lowerValue, upperValue),
+                        whole ? Math.Floor(delta + 0.5d) : delta,
+                        dragStart?.value
+                    );
                 }
                 return;
             }
@@ -198,13 +211,34 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
         private static void ApplyToEach<T>(
             SerializedProperty property,
             T edit,
-            Action<SerializedProperty, T> apply
+            Action<SerializedProperty, T> apply,
+            Func<SerializedProperty, T, T> constrain = null
         )
         {
             SerializedObject selection = property.serializedObject;
             string path = property.propertyPath;
             selection.ApplyModifiedProperties();
-            foreach (UnityEngine.Object target in selection.targetObjects)
+            UnityEngine.Object[] targets = selection.targetObjects;
+            if (constrain != null)
+            {
+                // Stop the whole selection together so reversing the drag preserves relative positions.
+                foreach (UnityEngine.Object target in targets)
+                {
+                    if (target == null)
+                    {
+                        continue;
+                    }
+
+                    using SerializedObject single = new(target);
+                    SerializedProperty item = single.FindProperty(path);
+                    if (item != null)
+                    {
+                        edit = constrain(item, edit);
+                    }
+                }
+            }
+
+            foreach (UnityEngine.Object target in targets)
             {
                 if (target == null)
                 {
@@ -251,15 +285,31 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
 
         private static void MoveRange(
             SerializedProperty property,
-            double minimum,
-            double maximum,
-            double lower,
-            double upper
+            (double minimum, double maximum) bounds,
+            (double lower, double upper) edited,
+            double shift,
+            double? originalStart
         )
         {
+            (double minimum, double maximum) = bounds;
             (double start, double end) = VisibleRange(property, minimum, maximum);
-            // The upper handle can hit the stop even when the slider lost a unit of width.
-            double shift = upper == maximum ? maximum - end : lower - start;
+            // Always reach an exact stop, even when the slider lost a unit of width.
+            if (originalStart.HasValue && shift == 0d)
+            {
+                shift = originalStart.Value - start;
+            }
+            else if (edited.upper == maximum)
+            {
+                shift = maximum - end;
+            }
+            else if (edited.lower == minimum)
+            {
+                shift = minimum - start;
+            }
+            else if (originalStart.HasValue)
+            {
+                shift += originalStart.Value - start;
+            }
             if (shift == 0d)
             {
                 return;
@@ -271,14 +321,23 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 return;
             }
 
-            ApplyToEach(property, (minimum, maximum, shift), static (item, edit) =>
-                Shift(
-                    item,
-                    edit.minimum,
-                    edit.maximum,
-                    edit.shift,
-                    VisibleRange(item, edit.minimum, edit.maximum)
-                )
+            ApplyToEach(
+                property,
+                (minimum, maximum, shift),
+                static (item, edit) =>
+                    Shift(
+                        item,
+                        edit.minimum,
+                        edit.maximum,
+                        edit.shift,
+                        VisibleRange(item, edit.minimum, edit.maximum)
+                    ),
+                static (item, edit) =>
+                {
+                    (double x, double y) = VisibleRange(item, edit.minimum, edit.maximum);
+                    edit.shift = Math.Max(edit.minimum - x, Math.Min(edit.maximum - y, edit.shift));
+                    return edit;
+                }
             );
         }
 
@@ -307,6 +366,12 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
             double left = minimum - visible.start;
             double right = maximum - visible.end;
             shift = Math.Max(left, Math.Min(right, shift));
+            if (!IsWhole(property) && shift != left && shift != right)
+            {
+                // Use one representable displacement. Two half-step ties can collapse a narrow float interval.
+                shift = (float)(visible.start + shift) - visible.start;
+                shift = Math.Max(left, Math.Min(right, shift));
+            }
             if (shift != 0d)
             {
                 // Set the exact stop when adding a large offset would lose the smaller bound.
@@ -481,14 +546,42 @@ namespace WallstopStudios.UnityHelpers.Editor.CustomDrawers
                 current.Use();
             }
 
+            EventType input = current.type;
+            int previousControl = GUIUtility.hotControl;
             EditorGUI.BeginChangeCheck();
             EditorGUI.MinMaxSlider(position, ref lower, ref upper, min, max);
-            if (!EditorGUI.EndChangeCheck() || endsTextEdit)
+            bool changed = EditorGUI.EndChangeCheck();
+            if (
+                whole
+                && input == EventType.MouseDown
+                && previousControl == 0
+                && GUIUtility.hotControl != 0
+            )
+            {
+                _dragControl = GUIUtility.hotControl;
+                _dragStart = (shownLower, VisibleRange(property, minimum, maximum).start);
+            }
+            if (GUIUtility.hotControl == 0)
+            {
+                _dragControl = 0;
+            }
+            if (!changed || endsTextEdit)
             {
                 return;
             }
 
-            ApplySliderChange(property, range, (shownLower, shownUpper), (lower, upper));
+            bool dragging =
+                whole
+                && input == EventType.MouseDrag
+                && _dragControl != 0
+                && _dragControl == GUIUtility.hotControl;
+            ApplySliderChange(
+                property,
+                range,
+                (shownLower, shownUpper),
+                (lower, upper),
+                dragging ? _dragStart : null
+            );
         }
 
         private string GetProblem(SerializedProperty property)
