@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>A serializable collection must not keep the entries that were removed from it.</summary>
     [TestFixture]
@@ -18,6 +19,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
     public sealed class RemovedEntryRetentionTests
     {
         private const int AddedCount = 900;
+        private const int CollectionPasses = 3;
         private const int KeptInterval = 20;
 
         // The conservative collector can see an old reference on the stack.
@@ -146,9 +148,7 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             List<int> keptIds
         )
         {
-            // A stale reference to one tree node or an old list buffer can keep many
-            // entries alive on Mono. Keep just IDs here and handle entries in a deeper
-            // frame that unwinds before the conservative collector scans the stack.
+            // Keep references to entries out of this frame and out of discarded list buffers.
             Span<int> removalIds = stackalloc int[AddedCount];
             return AddAndRemoveEntries(collection, order, keptInterval, keptIds, removalIds);
         }
@@ -232,13 +232,28 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             return added;
         }
 
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static void CollectAfterRemoval(int remainingPasses)
+        {
+            /*
+                A stale pointer in the collector's stack frame can keep an entire detached
+                tree or buffer alive on Mono. Collect at successive depths as these cleared
+                frames unwind so the three scans do not reuse the same stack slots.
+            */
+            Span<byte> scratch = stackalloc byte[StackAllocation.MaxByteBudget / CollectionPasses];
+            scratch.Clear();
+            if (1 < remainingPasses)
+            {
+                CollectAfterRemoval(remainingPasses - 1);
+            }
+
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
         private static int CountAlive(List<WeakReference> references)
         {
-            for (int pass = 0; pass < 3; ++pass)
-            {
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-            }
+            CollectAfterRemoval(CollectionPasses);
 
             int alive = 0;
             foreach (WeakReference reference in references)
@@ -267,8 +282,8 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
                 new List<int>()
             );
 
-            Assert.AreEqual(AddedCount, removed.Count);
             Assert.LessOrEqual(CountAlive(removed), StrayReferences);
+            Assert.AreEqual(AddedCount, removed.Count);
             GC.KeepAlive(collection);
         }
 
@@ -289,8 +304,8 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             List<WeakReference> removed = AddAndRemove(collection, order, KeptInterval, expected);
 
             const int keptCount = (AddedCount + KeptInterval - 1) / KeptInterval;
-            Assert.AreEqual(AddedCount - keptCount, removed.Count);
             Assert.LessOrEqual(CountAlive(removed), StrayReferences);
+            Assert.AreEqual(AddedCount - keptCount, removed.Count);
             List<int> saved = SavedIds(collection);
             if (savedCount < 0 || kind == SavedCollectionKind.SortedDictionary)
             {
