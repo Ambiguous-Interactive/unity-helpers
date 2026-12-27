@@ -5,12 +5,14 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
 {
 #if UNITY_EDITOR
     using System;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
 
     /// <summary>
     /// Persistent identity of a sprite, including a sprite within a shared asset.
     /// </summary>
     [Serializable]
-    public sealed class AnimationSpriteReference
+    [WJsonContract]
+    public sealed partial class AnimationSpriteReference
     {
         /// <summary>
         /// GUID of the containing asset, preserved when the asset moves.

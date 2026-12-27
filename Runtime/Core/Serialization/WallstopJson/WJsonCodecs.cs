@@ -271,7 +271,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson
         {
             return resolver == null
 #if UNITY_5_3_OR_NEWER
-                || ReferenceEquals(resolver, JsonConverters.GeometryJsonTypeInfoResolver.Default)
+                || ReferenceEquals(resolver, JsonConverters.PresetJsonTypeInfoResolver.Default)
 #endif
                 || (
                     resolver.GetType() == typeof(DefaultJsonTypeInfoResolver)

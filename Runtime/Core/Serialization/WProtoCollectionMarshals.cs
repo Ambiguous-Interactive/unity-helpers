@@ -360,16 +360,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             }
 
             int itemCount = wrapper.Items?.Length ?? 0;
-            int capacity = wrapper.Capacity;
-            if (capacity <= 0)
-            {
-                capacity = 0 < itemCount ? itemCount : Deque<T>.DefaultCapacity;
-            }
-
-            // Clamp the untrusted growth hint; the deque can grow when more elements arrive.
-            capacity = SerializationCapacityLimits.Clamp(capacity, itemCount);
-
-            Deque<T> restored = new Deque<T>(capacity);
+            Deque<T> restored = new Deque<T>(wrapper.GetRestoredCapacity());
             for (int index = 0; index < itemCount; ++index)
             {
                 restored.PushBack(wrapper.Items[index]);

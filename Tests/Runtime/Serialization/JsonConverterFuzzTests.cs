@@ -17,9 +17,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using WallstopStudios.UnityHelpers.Core.DataStructure.Adapters;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Math;
+    using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
+    using WallstopStudios.UnityHelpers.Tags;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.TestUtils;
+    using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
 
     /// <summary>
     /// Feeds structure-aware malformed JSON to every Unity-aware converter and asserts what a
@@ -948,12 +951,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 new(typeof(Bounds), new Bounds(Vector3.one, Vector3.one * 2f)),
                 new(typeof(BoundsInt), new BoundsInt(Vector3Int.one, Vector3Int.one * 2)),
                 new(typeof(BoundingSphere), new BoundingSphere(Vector3.one, 2f)),
-                FuzzTarget.Geometry(new BoundingBox3D(Vector3.zero, Vector3.one)),
-                FuzzTarget.Geometry(new Circle(Vector2.one, 3f)),
-                FuzzTarget.Geometry(new Sphere(Vector3.one, 2f)),
-                FuzzTarget.Geometry(new Line2D(Vector2.zero, Vector2.one)),
-                FuzzTarget.Geometry(new Line3D(Vector3.zero, Vector3.one)),
-                FuzzTarget.Geometry(new Parabola(maxHeight: 3f, length: 8f)),
+                FuzzTarget.Preset(new BoundingBox3D(Vector3.zero, Vector3.one)),
+                FuzzTarget.Preset(new Circle(Vector2.one, 3f)),
+                FuzzTarget.Preset(new Sphere(Vector3.one, 2f)),
+                FuzzTarget.Preset(new Line2D(Vector2.zero, Vector2.one)),
+                FuzzTarget.Preset(new Line3D(Vector3.zero, Vector3.one)),
+                FuzzTarget.Preset(new Parabola(maxHeight: 3f, length: 8f)),
+                FuzzTarget.Preset(new Attribute(100f, 125f)),
+                FuzzTarget.Preset(
+                    new AttributeModification("Health", ModificationAction.Multiplication, 1.5f)
+                ),
+                FuzzTarget.Preset(new PcgRandom(42)),
+                FuzzTarget.Preset(
+                    new RandomState(1, 2, 0.25, new byte[] { 0, 1, 255 }, 3, 4, 5, 6)
+                ),
                 new(typeof(Plane), new Plane(Vector3.up, 3f)),
                 new(typeof(Ray), new Ray(Vector3.zero, Vector3.forward)),
                 new(typeof(Ray2D), new Ray2D(Vector2.zero, Vector2.right)),
@@ -1734,7 +1745,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 return new FuzzTarget(type, seed) { ReadSupported = false };
             }
 
-            internal static FuzzTarget Geometry<T>(T seed)
+            internal static FuzzTarget Preset<T>(T seed)
             {
                 return new FuzzTarget(typeof(T), seed) { _usePresetMetadata = true };
             }
@@ -1749,7 +1760,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
                 if (_usePresetMetadata)
                 {
-                    /* Let Serializer select its geometry contracts. Then call System.Text.Json
+                    /* Let Serializer select its typed contracts. Then call System.Text.Json
                        directly so the exception wrapper cannot hide a converter failure. */
                     _ = Serializer.JsonStringify(_seed, options);
                 }

@@ -16,7 +16,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     /// </summary>
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
-    [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
     public sealed class AttributeSerializationTests : AttributeTagsTestBase
     {
         [SetUp]

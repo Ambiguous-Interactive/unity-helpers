@@ -148,7 +148,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         [TestCase(false, 0)]
         [TestCase(false, 1)]
         [TestCase(false, 2)]
-        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         [Parallelizable(ParallelScope.None)]
         public void JsonSnapshotResumesMixedDraws(bool seeded, int gaussianDraws)
         {

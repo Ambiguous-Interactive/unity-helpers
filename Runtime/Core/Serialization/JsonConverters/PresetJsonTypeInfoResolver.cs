@@ -11,16 +11,17 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
     using WallstopStudios.UnityHelpers.Core.Math;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
 
-    /// <summary>Builds geometry contracts without reflected constructor converters.</summary>
-    internal sealed class GeometryJsonTypeInfoResolver : IJsonTypeInfoResolver
+    /// <summary>Builds preset contracts without reflected constructor converters.</summary>
+    internal sealed partial class PresetJsonTypeInfoResolver : IJsonTypeInfoResolver
     {
-        internal static readonly GeometryJsonTypeInfoResolver Default = new();
+        internal static readonly PresetJsonTypeInfoResolver Default = new();
 
         private readonly DefaultJsonTypeInfoResolver _fallback =
             JsonSerializer.IsReflectionEnabledByDefault ? new DefaultJsonTypeInfoResolver() : null;
 
-        private GeometryJsonTypeInfoResolver() { }
+        private PresetJsonTypeInfoResolver() { }
 
         /// <summary>Identifies roots for which the preset supplies a complete contract.</summary>
         internal static bool SupportsWithoutReflection(Type type)
@@ -30,7 +31,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 || type == typeof(Sphere)
                 || type == typeof(Line2D)
                 || type == typeof(Line3D)
-                || type == typeof(Parabola);
+                || type == typeof(Parabola)
+                || SupportsSave(type);
         }
 
         private static JsonTypeInfo<T> SuppliedInfo<T>(JsonSerializerOptions options)
@@ -240,7 +242,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 return SuppliedInfo<Parabola>(options) ?? CreateParabola(options);
             }
 
-            return _fallback?.GetTypeInfo(type, options);
+            return SaveInfo(type, options) ?? _fallback?.GetTypeInfo(type, options);
         }
 
         /* Use the typed metadata entry points that System.Text.Json's generator calls.
@@ -256,6 +258,41 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 _options = options;
             }
 
+            private static JsonConverter ScalarConverter(Type type)
+            {
+                if (type == typeof(float))
+                {
+                    return JsonMetadataServices.SingleConverter;
+                }
+
+                if (type == typeof(bool))
+                {
+                    return JsonMetadataServices.BooleanConverter;
+                }
+
+                if (type == typeof(string))
+                {
+                    return JsonMetadataServices.StringConverter;
+                }
+
+                if (type == typeof(ulong))
+                {
+                    return JsonMetadataServices.UInt64Converter;
+                }
+
+                if (type == typeof(uint))
+                {
+                    return JsonMetadataServices.UInt32Converter;
+                }
+
+                if (type == typeof(int))
+                {
+                    return JsonMetadataServices.Int32Converter;
+                }
+
+                return type == typeof(byte[]) ? JsonMetadataServices.ByteArrayConverter : null;
+            }
+
             internal void Property<TValue>(
                 string name,
                 Func<T, TValue> getter,
@@ -263,6 +300,71 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             )
             {
                 AddMember(name, getter, info, isField: false);
+            }
+
+            internal void SavedProperty<TValue>(
+                string name,
+                Func<T, TValue> getter,
+                string jsonName = null
+            )
+            {
+                AddMember(
+                    name,
+                    getter,
+                    null,
+                    isField: false,
+                    ignore: JsonIgnoreCondition.Never,
+                    jsonName: jsonName
+                );
+            }
+
+            internal void IncludedProperty<TValue>(
+                string name,
+                Func<T, TValue> getter,
+                Action<object, TValue> setter
+            )
+            {
+                AddMember(name, getter, null, isField: false, setter: setter);
+            }
+
+            internal void IgnoredProperty<TValue>(string name)
+            {
+                AddMember<TValue>(
+                    name,
+                    null,
+                    null,
+                    isField: false,
+                    ignore: JsonIgnoreCondition.Always
+                );
+            }
+
+            internal void MutableField<TValue>(string name, Func<T, TValue> getter)
+            {
+                /*
+                    Constructor binding consumes the field value. Without a setter System.Text.Json
+                    would mistake these mutable fields for readonly ones and omit them on write.
+                */
+                JsonIgnoreCondition? ignore = null;
+                if (_options.IgnoreReadOnlyFields)
+                {
+                    ignore = JsonIgnoreCondition.Never;
+                    if (_options.DefaultIgnoreCondition == JsonIgnoreCondition.WhenWritingDefault)
+                    {
+                        ignore = JsonIgnoreCondition.WhenWritingDefault;
+                    }
+                    else if (
+                        default(TValue) == null
+                        && (
+                            _options.DefaultIgnoreCondition == JsonIgnoreCondition.WhenWritingNull
+                            || WJsonCodecs.IgnoresNulls(_options)
+                        )
+                    )
+                    {
+                        ignore = JsonIgnoreCondition.WhenWritingNull;
+                    }
+                }
+
+                AddMember(name, getter, null, isField: true, ignore: ignore);
             }
 
             internal void Field<TValue>(string name, Func<T, TValue> getter)
@@ -310,6 +412,31 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 return CreateInfo(Construct, Parameters);
             }
 
+            internal JsonTypeInfo<T> CreateSaveInfo(
+                Func<object[], T> create,
+                Func<JsonParameterInfoValues[]> parameters
+            )
+            {
+#if NET5_0_OR_GREATER
+                return CreateInfo(create, parameters);
+#else
+                T Construct(object[] args)
+                {
+                    try
+                    {
+                        return create(args);
+                    }
+                    catch (Exception error)
+                    {
+                        // Keep the exception boundary of the .NET Standard short constructor converter.
+                        throw new System.Reflection.TargetInvocationException(error);
+                    }
+                }
+
+                return CreateInfo(Construct, parameters);
+#endif
+            }
+
             internal JsonTypeInfo<T> CreateInfo(
                 Func<object[], T> create = null,
                 Func<JsonParameterInfoValues[]> parameters = null
@@ -329,7 +456,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
             internal JsonTypeInfo<TValue> GeneratedMemberInfo<TValue>()
             {
-                /* A generated context can register the geometry contract without its nested types.
+                /* A generated context can register a contract without its nested types.
                    Use the caller's converters for any members it omitted. */
                 if (
                     (
@@ -357,17 +484,23 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 string name,
                 Func<T, TValue> getter,
                 JsonTypeInfo<TValue> info,
-                bool isField
+                bool isField,
+                JsonIgnoreCondition? ignore = null,
+                string jsonName = null,
+                Action<object, TValue> setter = null
             )
             {
                 JsonPropertyInfoValues<TValue> member = new()
                 {
                     DeclaringType = typeof(T),
                     PropertyName = name,
+                    JsonPropertyName = jsonName,
                     IsPublic = true,
                     IsProperty = !isField,
-                    HasJsonInclude = isField,
-                    Getter = source => getter((T)source),
+                    HasJsonInclude = isField || setter != null,
+                    IgnoreCondition = ignore,
+                    Getter = getter == null ? null : source => getter((T)source),
+                    Setter = setter,
                     PropertyTypeInfo = info ?? GeneratedMemberInfo<TValue>(),
                 };
                 JsonPropertyInfo property = JsonMetadataServices.CreatePropertyInfo(
@@ -379,26 +512,18 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
 
             private JsonTypeInfo<TValue> CreateMemberInfo<TValue>()
             {
-                JsonTypeInfo<TValue> custom = SuppliedInfo<TValue>(_options);
-                if (custom != null)
+                JsonTypeInfo<TValue> supplied = (JsonTypeInfo<TValue>)
+                    SaveInfo(typeof(TValue), _options)
+                    ?? SuppliedInfo<TValue>(_options);
+                if (supplied != null)
                 {
-                    return custom;
+                    return supplied;
                 }
 
-                if (typeof(TValue) == typeof(float))
-                {
-                    return JsonMetadataServices.CreateValueInfo<TValue>(
-                        _options,
-                        JsonMetadataServices.SingleConverter
-                    );
-                }
-
-                return typeof(TValue) == typeof(bool)
-                    ? JsonMetadataServices.CreateValueInfo<TValue>(
-                        _options,
-                        JsonMetadataServices.BooleanConverter
-                    )
-                    : null;
+                JsonConverter scalar = ScalarConverter(typeof(TValue));
+                return scalar == null
+                    ? null
+                    : JsonMetadataServices.CreateValueInfo<TValue>(_options, scalar);
             }
         }
     }

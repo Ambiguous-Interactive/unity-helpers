@@ -1249,6 +1249,25 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 #endif
         [WProtoMember(2)]
         public int Capacity;
+
+        // Older object and interface writes stored the head in field 2 and capacity in field 5.
+#if !WALLSTOP_PROTO_ONLY
+        [ProtoMember(5)]
+#endif
+        [WProtoMember(5)]
+        public int LegacyCapacity;
+
+        internal int GetRestoredCapacity()
+        {
+            int count = Items?.Length ?? 0;
+            int capacity = 0 < LegacyCapacity ? LegacyCapacity : Capacity;
+            if (capacity <= 0)
+            {
+                capacity = 0 < count ? count : Deque<T>.DefaultCapacity;
+            }
+
+            return SerializationCapacityLimits.Clamp(capacity, count);
+        }
     }
 
     /// <summary>

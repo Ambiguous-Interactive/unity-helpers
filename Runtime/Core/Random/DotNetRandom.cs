@@ -127,6 +127,17 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 payload: CaptureSerializedState()
             );
 
+#if !WALLSTOP_PROTO_ONLY
+        [ProtoMember(8)]
+#endif
+        [WProtoMember(8)]
+        [JsonInclude]
+        internal byte[] SerializedState
+        {
+            get => CaptureSerializedState();
+            set => _pendingStatePayload = value;
+        }
+
         [DataMember(Name = nameof(SerializedState), IsRequired = true)]
         [JsonIgnore]
         private byte[] DataContractState
@@ -140,17 +151,6 @@ namespace WallstopStudios.UnityHelpers.Core.Random
                 }
                 return snapshot;
             }
-            set => _pendingStatePayload = value;
-        }
-
-#if !WALLSTOP_PROTO_ONLY
-        [ProtoMember(8)]
-#endif
-        [WProtoMember(8)]
-        [JsonInclude]
-        private byte[] SerializedState
-        {
-            get => CaptureSerializedState();
             set => _pendingStatePayload = value;
         }
 
@@ -189,12 +189,19 @@ namespace WallstopStudios.UnityHelpers.Core.Random
 
         [JsonConstructor]
         public DotNetRandom(RandomState internalState)
+            : this(internalState, deferInitialization: false) { }
+
+        // A legacy Fast JSON save supplies its only snapshot through a post-construction setter.
+        internal DotNetRandom(RandomState internalState, bool deferInitialization)
         {
             _seed = unchecked((int)internalState.State1);
             _numberGenerated = internalState.State2;
             _pendingStatePayload = CopyPayload(internalState.PayloadBytes);
             RestoreCommonState(internalState);
-            EnsureRandomInitialized();
+            if (!deferInitialization)
+            {
+                EnsureRandomInitialized();
+            }
         }
 
         private static byte[] CopyPayload(IReadOnlyList<byte> payload)
@@ -462,6 +469,16 @@ namespace WallstopStudios.UnityHelpers.Core.Random
         protected override void OnAfterDeserialization()
         {
             EnsureRandomInitialized();
+        }
+
+        internal void FinishJsonRestore()
+        {
+            /*
+                An explicit InternalState already initialized the generator. Discard any duplicate
+                snapshot so it cannot replace that state or keep the caller's byte array alive.
+            */
+            EnsureRandomInitialized();
+            _pendingStatePayload = null;
         }
 
         private void EnsureRandomInitialized()

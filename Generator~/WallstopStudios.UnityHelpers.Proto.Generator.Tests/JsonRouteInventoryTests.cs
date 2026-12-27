@@ -29,7 +29,7 @@ namespace WallstopStudios.UnityHelpers.Proto.Generator.Tests
 
         private static readonly HashSet<string> ConverterTargets = RegisteredConverterTargets();
 
-        // These nested models have no JSON identifiers in their own declarations.
+        // Keep checking the public fields of nested models after opting them into generated JSON.
         private static readonly HashSet<string> IndirectModels = new(StringComparer.Ordinal)
         {
             "Editor/Sprites/AnimationCreatorConfig.cs",

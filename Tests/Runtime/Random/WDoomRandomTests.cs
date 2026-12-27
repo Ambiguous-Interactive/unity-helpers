@@ -8,7 +8,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Random
     using NUnit.Framework;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
-    using WallstopStudios.UnityHelpers.Tests.Core;
 
     /// <summary>
     /// WDoomRandom deliberately has a period of 1024, so it is the one generator that does not run
@@ -115,7 +114,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Random
         [TestCase(1023, false)]
         [TestCase(0, true)]
         [TestCase(1023, true)]
-        [SkipUnderIL2CPP]
         public void JsonRestoresTheIndexAndPendingMixedDraws(int seedIndex, bool primeCaches)
         {
             WDoomRandom original = new(seedIndex);

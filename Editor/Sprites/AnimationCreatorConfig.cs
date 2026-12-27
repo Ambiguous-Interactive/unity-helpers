@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     using System;
     using System.Collections.Generic;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
     using WallstopStudios.UnityHelpers.Core.Animation;
 
     /// <summary>
@@ -14,7 +15,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     /// Stored alongside sprite source folders as {folderPath}/.animation-creator.json.
     /// </summary>
     [Serializable]
-    public sealed class AnimationCreatorConfig
+    [WJsonContract]
+    public sealed partial class AnimationCreatorConfig
     {
         /// <summary>
         /// Configuration file name (without leading path).
@@ -155,6 +157,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <param name="preWrapMode">The pre-wrap mode for the curve.</param>
         /// <param name="postWrapMode">The post-wrap mode for the curve.</param>
         /// <returns>An AnimationCurve.</returns>
+        /// <exception cref="ArgumentException">A key in the supplied list is null.</exception>
         public static AnimationCurve DeserializeCurve(
             List<CurveKeyframe> keyframes,
             WrapMode preWrapMode,
@@ -169,7 +172,9 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
             Keyframe[] unityKeyframes = new Keyframe[keyframes.Count];
             for (int i = 0; i < keyframes.Count; ++i)
             {
-                unityKeyframes[i] = keyframes[i].ToKeyframe();
+                CurveKeyframe key = keyframes[i]
+                    ?? throw new ArgumentException($"Curve key {i} is null.", nameof(keyframes));
+                unityKeyframes[i] = key.ToKeyframe();
             }
 
             AnimationCurve curve = new(unityKeyframes)
@@ -185,7 +190,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// Does not include transient/UI-only fields like showPreview.
         /// </summary>
         [Serializable]
-        public sealed class AnimationDataEntry
+        [WJsonContract]
+        public sealed partial class AnimationDataEntry
         {
             /// <summary>
             /// Name of the animation clip.
@@ -247,7 +253,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// Serializable version of AnimationCurve keyframes.
         /// </summary>
         [Serializable]
-        public sealed class CurveKeyframe
+        [WJsonContract]
+        public sealed partial class CurveKeyframe
         {
             /// <summary>
             /// The time of the keyframe.

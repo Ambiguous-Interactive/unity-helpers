@@ -13,6 +13,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor
     using System.Text.Json.Serialization.Metadata;
     using NUnit.Framework;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Animation;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
     using WallstopStudios.UnityHelpers.Editor.Sprites;
@@ -216,6 +217,181 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor
         }
 
         [Test]
+        public void AnimationSidecarKeepsSparseFramesAndWeightedTangents()
+        {
+            AnimationSpriteReference sprite = new()
+            {
+                guid = "00112233445566778899aabbccddeeff",
+                localFileId = long.MinValue,
+            };
+            AnimationCreatorConfig.CurveKeyframe key = new()
+            {
+                time = 0.25f,
+                value = 12f,
+                inTangent = float.NegativeInfinity,
+                outTangent = float.PositiveInfinity,
+                inWeight = 0.125f,
+                outWeight = 0.75f,
+                weightedMode = WeightedMode.Both,
+            };
+            AnimationCreatorConfig.AnimationDataEntry clip = new()
+            {
+                animationName = "épisode <雪>",
+                framePaths = { "Assets/Run.png", null, "Assets/Run.png" },
+                frameReferences = { sprite, null, sprite },
+                framerateMode = FramerateMode.Curve,
+                curveKeyframes = { key },
+                curvePreWrapMode = WrapMode.PingPong,
+                curvePostWrapMode = WrapMode.ClampForever,
+            };
+            AnimationCreatorConfig config = new() { animationEntries = { clip } };
+            CheckContract(sprite);
+            CheckContract(key);
+            CheckContract(clip);
+            CheckContract(config);
+            string text = Serializer.JsonStringify(config, pretty: true);
+            AnimationCreatorConfig saved = Serializer.JsonDeserialize<AnimationCreatorConfig>(text);
+            AnimationCreatorConfig.AnimationDataEntry restored = saved.animationEntries[0];
+            Assert.AreEqual(long.MinValue, restored.frameReferences[2].localFileId);
+            Assert.IsTrue(restored.frameReferences[1] == null);
+            Assert.AreEqual(WrapMode.PingPong, restored.curvePreWrapMode);
+            Assert.AreEqual(WrapMode.ClampForever, restored.curvePostWrapMode);
+            Assert.AreEqual(WeightedMode.Both, restored.curveKeyframes[0].weightedMode);
+            Assert.IsTrue(float.IsNegativeInfinity(restored.curveKeyframes[0].inTangent));
+            Assert.IsTrue(float.IsPositiveInfinity(restored.curveKeyframes[0].outTangent));
+            Assert.AreEqual("{}", Encoding.UTF8.GetString(Serializer.JsonSerializeFast(config)));
+        }
+
+        [Test]
+        public void EarlyAnimationSidecarsRetainDefaultsUntilMigration()
+        {
+            const string Text =
+                "{\"version\":0,\"AnimationEntries\":[{\"framePaths\":[\"Assets/Walk.png\"],"
+                + "\"curvePostWrapMode\":\"Loop\",\"unknown\":[{}]}]}";
+            AnimationCreatorConfig config = Serializer.JsonDeserialize<AnimationCreatorConfig>(
+                Text
+            );
+            Assert.AreEqual(0, config.version);
+            Assert.AreEqual(".*", config.spriteNameRegex);
+            Assert.IsTrue(config.autoRefresh);
+            Assert.IsTrue(config.resolveDuplicateAnimationNames);
+            AnimationCreatorConfig.AnimationDataEntry clip = config.animationEntries[0];
+            Assert.AreEqual("Assets/Walk.png", clip.framePaths[0]);
+            Assert.IsEmpty(clip.frameReferences);
+            Assert.IsEmpty(clip.curveKeyframes);
+            Assert.AreEqual(AnimationData.DefaultFramesPerSecond, clip.framesPerSecond);
+            Assert.AreEqual(WrapMode.Clamp, clip.curvePreWrapMode);
+            Assert.AreEqual(WrapMode.Loop, clip.curvePostWrapMode);
+            AnimationCreatorConfig.MigrateConfig(config);
+            Assert.AreEqual(AnimationCreatorConfig.CurrentVersion, config.version);
+            Assert.AreEqual("Assets/Walk.png", clip.framePaths[0]);
+        }
+
+        [Test]
+        public void AnimationReferenceConverterKeepsControlOfBothDirections()
+        {
+            SpriteReferenceConverter converter = new();
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.Converters.Insert(0, converter);
+            Assert.IsFalse(Serializer.IsJsonGenerated<AnimationCreatorConfig>(options));
+            AnimationCreatorConfig config = new()
+            {
+                animationEntries =
+                {
+                    new()
+                    {
+                        frameReferences = { new AnimationSpriteReference { localFileId = 17 } },
+                    },
+                },
+            };
+            string text = Serializer.JsonStringify(config, options);
+            StringAssert.Contains("\"frameReferences\":[17]", text);
+            AnimationCreatorConfig restored = Serializer.JsonDeserialize<AnimationCreatorConfig>(
+                text,
+                options: options
+            );
+            Assert.AreEqual(17, restored.animationEntries[0].frameReferences[0].localFileId);
+            Assert.AreEqual(1, converter.Reads);
+            Assert.AreEqual(1, converter.Writes);
+            converter.Reject = true;
+            Assert.IsFalse(
+                Serializer.TryJsonDeserialize(text, out AnimationCreatorConfig _, options: options)
+            );
+            Assert.AreEqual(2, converter.Reads);
+            Assert.Throws<SerializationCorruptDataException>(() =>
+                Serializer.JsonStringify(config, options)
+            );
+            Assert.AreEqual(2, converter.Writes);
+        }
+
+        [Test]
+        public void ReleasedAnimationSidecarKeepsItsWireFormat()
+        {
+            // Captured from the package byte serializer in 3.8.0 with Pretty options.
+            const string Released =
+                "{\"version\":1,\"spriteNameRegex\":\"^walk[0-9]\\u002B_(?\\u003Cframe\\u003E[0-9]\\u002B)$\","
+                + "\"autoRefresh\":false,\"groupingCaseInsensitive\":false,\"includeFolderNameInAnimName\":true,"
+                + "\"includeFullFolderPathInAnimName\":true,\"autoParseNamePrefix\":\"\\u00E9pisode/\\u96EA\","
+                + "\"autoParseNameSuffix\":\"_\\u0022A\\u0022\",\"useCustomGroupRegex\":true,"
+                + "\"customGroupRegex\":\"^(?\\u003Cbase\\u003E.\\u002B)_(?\\u003Cindex\\u003E[0-9]\\u002B)$\","
+                + "\"customGroupRegexIgnoreCase\":false,\"resolveDuplicateAnimationNames\":false,"
+                + "\"strictNumericOrdering\":true,\"animationEntries\":[{\"animationName\":\"Rune_0_\\u96EA\","
+                + "\"framePaths\":[\"Assets/Sheets/Run_0.png\"],"
+                + "\"frameReferences\":[{\"guid\":\"00000000000000000000000000000011\","
+                + "\"localFileId\":9223372036854775807}],\"framesPerSecond\":11.5,\"isCreatedFromAutoParse\":true,"
+                + "\"loop\":true,\"framerateMode\":\"Curve\",\"curveKeyframes\":[{\"time\":0,\"value\":6,"
+                + "\"inTangent\":-1.5,\"outTangent\":0.25,\"inWeight\":0.125,\"outWeight\":0.75,"
+                + "\"weightedMode\":\"None\"}],\"curvePreWrapMode\":\"PingPong\",\"curvePostWrapMode\":\"ClampForever\","
+                + "\"cycleOffset\":0.125}]}";
+            AnimationCreatorConfig config = Serializer.JsonDeserialize<AnimationCreatorConfig>(
+                Released
+            );
+            Assert.IsFalse(config.autoRefresh);
+            AnimationCreatorConfig.AnimationDataEntry entry = config.animationEntries[0];
+            Assert.AreEqual("Rune_0_雪", entry.animationName);
+            Assert.AreEqual(long.MaxValue, entry.frameReferences[0].localFileId);
+            Assert.AreEqual(FramerateMode.Curve, entry.framerateMode);
+            Assert.AreEqual(0.75f, entry.curveKeyframes[0].outWeight);
+            Assert.AreEqual(Released, Serializer.JsonStringify(config));
+            CollectionAssert.AreEqual(
+                Encoding.UTF8.GetBytes(Released),
+                Serializer.JsonSerialize(config, SerializerEncoding.PrettyJsonOptions)
+            );
+        }
+
+        [TestCase(
+            "{\"frameReferences\":[{\"localFileId\":9223372036854775808}]}",
+            TestName = "AnimationSidecar.InvalidSpriteId.Rejected"
+        )]
+        [TestCase(
+            "{\"curveKeyframes\":[{\"weightedMode\":\"missing\"}]}",
+            TestName = "AnimationSidecar.InvalidWeight.Rejected"
+        )]
+        [TestCase(
+            "{\"framerateMode\":\"missing\"}",
+            TestName = "AnimationSidecar.InvalidFrameMode.Rejected"
+        )]
+        public void MalformedAnimationFieldsReportDecodeFailures(string entry)
+        {
+            string text = "{\"animationEntries\":[" + entry + "]}";
+            Assert.Throws<JsonException>(() =>
+                JsonSerializer.Deserialize<AnimationCreatorConfig>(
+                    text,
+                    Serializer.CreateNormalJsonOptions()
+                )
+            );
+            SerializationCorruptDataException error =
+                Assert.Throws<SerializationCorruptDataException>(() =>
+                    Serializer.JsonDeserialize<AnimationCreatorConfig>(text)
+                );
+            Assert.AreEqual(SerializationStage.Decode, error.Stage);
+            Assert.AreEqual(typeof(AnimationCreatorConfig), error.DeclaredType);
+            Assert.IsInstanceOf<JsonException>(error.InnerException);
+            Assert.IsTrue(error.InnerException.InnerException != null);
+            Assert.IsFalse(Serializer.TryJsonDeserialize(text, out AnimationCreatorConfig _));
+        }
+
+        [Test]
         public void ValidationExportAndNestedRecordsMatchBothLayouts()
         {
             ValidationReport.FindingRecord finding = new()
@@ -340,6 +516,43 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor
             finally
             {
                 File.Delete(path);
+            }
+        }
+
+        private sealed class SpriteReferenceConverter : JsonConverter<AnimationSpriteReference>
+        {
+            internal bool Reject;
+            internal int Reads;
+            internal int Writes;
+
+            public override AnimationSpriteReference Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                ++Reads;
+                if (Reject)
+                {
+                    throw new JsonException();
+                }
+
+                return new AnimationSpriteReference { localFileId = reader.GetInt64() };
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                AnimationSpriteReference value,
+                JsonSerializerOptions options
+            )
+            {
+                ++Writes;
+                if (Reject)
+                {
+                    throw new JsonException();
+                }
+
+                writer.WriteNumberValue(value.localFileId);
             }
         }
 

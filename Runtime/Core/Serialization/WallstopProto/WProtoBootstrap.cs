@@ -14,10 +14,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
     /// </summary>
     /// <remarks>
     /// <para>
-    /// This is the only file under <c>WallstopProto/</c> that references <c>UnityEngine</c>, and
-    /// deliberately so: the rest of the serializer compiles outside Unity, which is what lets the
-    /// wire core and every formatter be differential-tested against protobuf-net in a plain
-    /// <c>dotnet</c> harness.
+    /// Unity startup hooks and Unity-specific member registrations are guarded so the wire
+    /// core can be differential-tested against protobuf-net outside Unity.
     /// </para>
     /// <para>
     /// <b>Why <see cref="RuntimeInitializeOnLoadMethodAttribute"/> rather than a module
