@@ -162,9 +162,10 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             {
                 long read = Volatile.Read(ref _consumed);
                 int marker = Position(read);
-                length = Volatile.Read(ref _published[marker]);
-                if (length == 0)
+                int recordLength = Volatile.Read(ref _published[marker]);
+                if (recordLength == 0)
                 {
+                    length = 0;
                     return false;
                 }
                 /* A writer can move an empty ring's head to zero. Its former position might
@@ -174,22 +175,24 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
                     continue;
                 }
 
-                if (length == LargeRecord)
+                if (recordLength == LargeRecord)
                 {
-                    length = _largeLengths[marker / LargeRecord];
+                    recordLength = _largeLengths[marker / LargeRecord];
                 }
-                if (destination.Length < length)
+                if (destination.Length < recordLength)
                 {
+                    length = recordLength;
                     return false;
                 }
 
                 int remaining = CapacityBytes - marker;
-                int padding = length <= remaining ? 0 : remaining;
+                int padding = recordLength <= remaining ? 0 : remaining;
                 int start = padding == 0 ? marker : 0;
-                _payload.AsSpan(start, length).CopyTo(destination);
+                _payload.AsSpan(start, recordLength).CopyTo(destination);
                 // The next producer may only reuse these bytes after the copy and marker clear.
                 Volatile.Write(ref _published[marker], (byte)0);
-                Volatile.Write(ref _consumed, Advance(read, (long)padding + length));
+                Volatile.Write(ref _consumed, Advance(read, (long)padding + recordLength));
+                length = recordLength;
                 return true;
             }
         }
