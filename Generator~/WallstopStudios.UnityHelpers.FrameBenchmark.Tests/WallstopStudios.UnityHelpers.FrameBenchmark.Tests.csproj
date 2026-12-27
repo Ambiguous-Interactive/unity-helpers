@@ -11,6 +11,10 @@
   <ItemGroup>
     <Compile Include="*.cs" />
     <Compile Include="../../Runtime/Core/Helper/FrameBenchmark*.cs" />
+    <Compile
+      Include="../../Runtime/Core/Helper/FrameCounterPolicy.cs"
+      Link="FrameCounterPolicy.cs"
+    />
     <Compile Include="../../Runtime/Core/Helper/FrameTimeSummary.cs" Link="FrameTimeSummary.cs" />
     <Compile
       Include="../../Runtime/Core/Helper/StopwatchTimestamp.cs"

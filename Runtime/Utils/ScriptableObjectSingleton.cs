@@ -64,6 +64,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static ScriptableObjectSingletonMetadata _metadataAsset;
         private static bool _metadataLoadAttempted;
         private static bool _isClearingInstance;
+        private static bool _isLoadingInstance;
         private static bool _metadataMissingWarningLogged;
         private static bool _metadataLoadFailureWarningLogged;
         private static readonly HashSet<string> _metadataFolderWarnings = new(
@@ -395,7 +396,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </summary>
         /// <remarks>
         /// Live cached assets remain readable during clearing and shutdown. Uncached reads return null
-        /// until clearing ends and after shutdown begins. A reset or destruction during loading also returns null.
+        /// until clearing ends and after shutdown begins. Reading the same singleton from a load callback
+        /// returns null until the original load finishes. A reset or destruction during loading also returns null.
         /// </remarks>
         /// <example>
         /// <code>
@@ -437,7 +439,11 @@ namespace WallstopStudios.UnityHelpers.Utils
 
                 UnityMainThreadGuard.EnsureMainThread();
 
-                if (_isClearingInstance || ScriptableObjectSingletonRegistry.IsClearingInstances)
+                if (
+                    _isLoadingInstance
+                    || _isClearingInstance
+                    || ScriptableObjectSingletonRegistry.IsClearingInstances
+                )
                 {
                     return null;
                 }
@@ -455,8 +461,19 @@ namespace WallstopStudios.UnityHelpers.Utils
                 }
 
                 Lazy<T> loading = _lazyInstance;
-                T loaded = loading.Value;
-                return ReferenceEquals(loading, _lazyInstance) && loaded != null ? loaded : null;
+                // A recursive read would make Lazy cache the callback failure.
+                _isLoadingInstance = true;
+                try
+                {
+                    T loaded = loading.Value;
+                    return ReferenceEquals(loading, _lazyInstance) && loaded != null
+                        ? loaded
+                        : null;
+                }
+                finally
+                {
+                    _isLoadingInstance = false;
+                }
             }
         }
 

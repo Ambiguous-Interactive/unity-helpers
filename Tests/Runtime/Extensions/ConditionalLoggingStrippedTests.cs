@@ -20,6 +20,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
     using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Core.Extension;
     using WallstopStudios.UnityHelpers.Core.Helper;
+    using WallstopStudios.UnityHelpers.Core.Helper.Logging;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Core.TestTypes;
 
@@ -92,6 +93,80 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             LoggingCallSiteProbe.Receiver.LogError($"stripped {LoggingCallSiteProbe.Argument}");
 
             AssertCallSiteRemoved();
+        }
+
+        [Test]
+        public void LogWithContextEvaluatesNothing()
+        {
+            WallstopStudiosLogger.LogWithContext(
+                $"stripped {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertCallSiteRemoved();
+        }
+
+        [Test]
+        public void LogDebugWithContextEvaluatesNothing()
+        {
+            WallstopStudiosLogger.LogDebugWithContext(
+                $"stripped {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertCallSiteRemoved();
+        }
+
+        [Test]
+        public void LogWarnWithContextEvaluatesNothing()
+        {
+            WallstopStudiosLogger.LogWarnWithContext(
+                $"stripped {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertCallSiteRemoved();
+        }
+
+        [Test]
+        public void LogErrorWithContextEvaluatesNothing()
+        {
+            WallstopStudiosLogger.LogErrorWithContext(
+                $"stripped {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertCallSiteRemoved();
+        }
+
+        [Test]
+        public void AlwaysWritesBothLevelsWithoutSymbols()
+        {
+            IWallstopLogSink previous = WallstopStudiosLogger.Sink;
+            try
+            {
+                WallstopStudiosLogger.Sink = null;
+                WallstopStudiosLogger.SetGlobalLoggingEnabled(true);
+                ExpectError(LogType.Warning, "^Release warning 1$");
+                ExpectError(LogType.Error, "^Release error 2$");
+
+                WallstopStudiosLogger.LogWarnAlways(
+                    $"Release warning {LoggingCallSiteProbe.Argument}",
+                    pretty: false
+                );
+                WallstopStudiosLogger.LogErrorAlways(
+                    $"Release error {LoggingCallSiteProbe.Argument}",
+                    context: LoggingCallSiteProbe.Receiver,
+                    pretty: false
+                );
+
+                Assert.That(LoggingCallSiteProbe.ReceiverEvaluations, Is.EqualTo(1));
+                Assert.That(LoggingCallSiteProbe.ArgumentEvaluations, Is.EqualTo(2));
+            }
+            finally
+            {
+                WallstopStudiosLogger.Sink = previous;
+            }
         }
 
         [Test]

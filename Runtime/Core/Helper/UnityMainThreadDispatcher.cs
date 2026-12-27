@@ -67,18 +67,21 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         internal static bool TryDispatchToMainThread(Action action)
         {
-            if (action == null)
-            {
-                return false;
-            }
-
             UnityMainThreadDispatcher dispatcher = _instance;
-            if (dispatcher == null)
-            {
-                return false;
-            }
+            return action != null
+                && !ReferenceEquals(dispatcher, null)
+                && dispatcher.TryRunOnMainThread(action);
+        }
 
-            return dispatcher.TryRunOnMainThread(action);
+        /* Only accepted work owns the callback. It receives true on execution or false on
+           retirement. A rejected submission leaves the caller free to try another route. */
+        internal static bool TryDispatchWithResult(Action<bool> complete)
+        {
+            UnityMainThreadDispatcher dispatcher = _instance;
+            // Checking the managed reference is safe on a worker. The queue gate checks retirement.
+            return complete != null
+                && !ReferenceEquals(dispatcher, null)
+                && dispatcher.TryEnqueueInternal(new QueuedAction(complete), out _);
         }
 
         internal static int GetLiveDispatcherCount()
@@ -601,7 +604,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 try
                 {
-                    queued.onDiscard?.Invoke();
+                    queued.Discard();
                 }
                 finally
                 {
@@ -637,7 +640,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         {
             try
             {
-                queued.action();
+                queued.Execute();
             }
             catch (Exception e)
             {
@@ -912,13 +915,45 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         internal readonly struct QueuedAction
         {
-            internal readonly Action action;
-            internal readonly Action onDiscard;
+            /* Ordinary actions have an optional cancellation callback. Work that needs both
+               outcomes uses one completion delegate instead. Keep two references per queue slot. */
+            private readonly Action _action;
+            private readonly Delegate _callback;
 
             internal QueuedAction(Action action, Action onDiscard)
             {
-                this.action = action;
-                this.onDiscard = onDiscard;
+                _action = action;
+                _callback = onDiscard;
+            }
+
+            internal QueuedAction(Action<bool> complete)
+            {
+                _action = null;
+                _callback = complete;
+            }
+
+            internal void Execute()
+            {
+                if (_action != null)
+                {
+                    _action();
+                }
+                else
+                {
+                    ((Action<bool>)_callback)(true);
+                }
+            }
+
+            internal void Discard()
+            {
+                if (_callback is Action<bool> complete)
+                {
+                    complete(false);
+                }
+                else
+                {
+                    ((Action)_callback)?.Invoke();
+                }
             }
         }
     }

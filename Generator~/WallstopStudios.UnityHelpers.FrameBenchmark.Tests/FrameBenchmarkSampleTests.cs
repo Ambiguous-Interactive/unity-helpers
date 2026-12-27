@@ -10,6 +10,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     using Unity.Profiling;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Tests.Core;
+    using CollectionCounter = WallstopStudios.UnityHelpers.Core.Helper.GC;
 
     [TestFixture]
     [NonParallelizable]
@@ -66,9 +67,30 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             return samples;
         }
 
+        private static void AssertSamplingDoesNotAllocate(FrameBenchmark benchmark)
+        {
+            benchmark.Start();
+            long total = 0;
+            Action body = () =>
+            {
+                for (int index = 0; index < 100; ++index)
+                {
+                    EndFrame(16, 1);
+                    ProfilerRecorder.Collect(Gpu, TimestampNanoseconds);
+                    if (benchmark.TrySample(out FrameBenchmarkSample sample))
+                    {
+                        total += sample.Index;
+                    }
+                }
+            };
+            Assert.That(ThreadAllocationCounter.MinimumAllocatedBytes(body), Is.Zero);
+            Assert.That(total, Is.GreaterThan(400));
+        }
+
         [SetUp]
         public void SetUp()
         {
+            CollectionCounter.Reset();
             Stopwatch.Now = 5000000;
             _liveBefore = ProfilerRecorder.LiveCount;
         }
@@ -76,6 +98,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         [TearDown]
         public void TearDown()
         {
+            CollectionCounter.Reset();
             ProfilerRecorder.AbsentCounters.Clear();
             Assert.That(ProfilerRecorder.LiveCount, Is.EqualTo(_liveBefore), "A recorder leaked.");
         }
@@ -116,6 +139,337 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
                 report.MainThread.MeanSeconds,
                 Is.EqualTo(mainThreadMean / 1000d).Within(Tolerance)
             );
+        }
+
+        [TestCase(null, false, 4, 8.75d)]
+        [TestCase(FrameCounterPolicy.Latest, false, 4, 8.75d)]
+        [TestCase((FrameCounterPolicy)99, false, 4, 8.75d)]
+        [TestCase(FrameCounterPolicy.FreshOnly, false, 2, 12.5d)]
+        [TestCase(FrameCounterPolicy.FreshOnly, true, 3, 10d)]
+        public void CounterPolicyOnlyChangesReportRetention(
+            FrameCounterPolicy? policy,
+            bool repeatFive,
+            int expectedCount,
+            double expectedMean
+        )
+        {
+            using FrameBenchmark benchmark = policy.HasValue
+                ? new FrameBenchmark(16, policy.Value)
+                : new FrameBenchmark(16);
+            int?[] readings = { 1, 2, 3, 4, 5, null, repeatFive ? 5 : null, 20 };
+            for (int mix = 0; mix < 3; ++mix)
+            {
+                benchmark.Start();
+                for (int index = 0; index < readings.Length; ++index)
+                {
+                    int? value = readings[index];
+                    Stopwatch.Now += 10 * TicksPerMillisecond;
+                    if (value.HasValue)
+                    {
+                        ProfilerRecorder.Collect(MainThread, value.Value * 1_000_000L);
+                    }
+                    if (mix == 1 || (mix == 2 && index % 2 == 0))
+                    {
+                        benchmark.Sample();
+                        continue;
+                    }
+                    Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                    double? expected = index < 4 ? null : value / 1000d;
+                    Assert.That(sample.MainThreadSeconds, Is.EqualTo(expected));
+                    Assert.That(sample.GarbageCollections, Is.Zero);
+                }
+                Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+                Assert.That(report.Wall.Count, Is.EqualTo(7));
+                Assert.That(report.MainThread.Count, Is.EqualTo(expectedCount));
+                Assert.That(
+                    report.MainThread.MeanSeconds,
+                    Is.EqualTo(expectedMean / 1000d).Within(Tolerance)
+                );
+                Assert.That(report.GarbageCollections, Is.Zero);
+            }
+        }
+
+        [TestCase(1)]
+        [TestCase(16)]
+        public void FreshCountersWrapAndFillIndependently(int capacity)
+        {
+            using FrameBenchmark benchmark = new(capacity, FrameCounterPolicy.FreshOnly);
+            benchmark.Start();
+            benchmark.Sample();
+            for (int index = 0; index < FrameBenchmark.CounterDelayFrames; ++index)
+            {
+                EndFrame(10, 1);
+                ProfilerRecorder.Collect(RenderThread, 1_000_000);
+                ProfilerRecorder.Collect(Gpu, 1_000_000);
+                benchmark.Sample();
+            }
+            for (int frame = 1; frame <= 48; ++frame)
+            {
+                Stopwatch.Now += 10 * TicksPerMillisecond;
+                bool reject = frame == 24;
+                if (frame % 2 == 0)
+                {
+                    ProfilerRecorder.Collect(MainThread, reject ? TimestampNanoseconds : 5_000_000);
+                }
+                if (frame % 3 == 0)
+                {
+                    ProfilerRecorder.Collect(
+                        RenderThread,
+                        reject ? TimestampNanoseconds : 7_000_000
+                    );
+                }
+                if (frame % 4 == 0)
+                {
+                    ProfilerRecorder.Collect(Gpu, reject ? TimestampNanoseconds : 11_000_000);
+                }
+                Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                double? main = !reject && frame % 2 == 0 ? 0.005d : null;
+                double? render = !reject && frame % 3 == 0 ? 0.007d : null;
+                double? gpu = !reject && frame % 4 == 0 ? 0.011d : null;
+                Assert.That(sample.MainThreadSeconds, Is.EqualTo(main));
+                Assert.That(sample.RenderThreadSeconds, Is.EqualTo(render));
+                Assert.That(sample.GpuSeconds, Is.EqualTo(gpu));
+            }
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(capacity));
+            Assert.That(report.MainThread.Count, Is.EqualTo(capacity));
+            Assert.That(report.RenderThread.Count, Is.EqualTo(Math.Min(capacity, 15)));
+            Assert.That(report.Gpu.Count, Is.EqualTo(Math.Min(capacity, 11)));
+            Assert.That(report.MainThread.MeanSeconds, Is.EqualTo(0.005d).Within(Tolerance));
+            Assert.That(report.RenderThread.MeanSeconds, Is.EqualTo(0.007d).Within(Tolerance));
+            Assert.That(report.Gpu.MeanSeconds, Is.EqualTo(0.011d).Within(Tolerance));
+            Assert.That(report.RejectedCounterSamples, Is.EqualTo((1L, 1L, 1L)));
+        }
+
+        [Test]
+        public void FreshReportDiscardsThePriorWindowAndWaitsForNewReadings()
+        {
+            using FrameBenchmark benchmark = new(1, FrameCounterPolicy.FreshOnly);
+            benchmark.Start();
+            ReadIssueFrames(benchmark);
+            ProfilerRecorder.AbsentCounters.Add(Gpu);
+            benchmark.Start();
+            for (int frame = 0; frame < 10; ++frame)
+            {
+                Stopwatch.Now += TicksPerMillisecond;
+                if (frame < FrameBenchmark.CounterDelayFrames)
+                {
+                    ProfilerRecorder.Collect(MainThread, 5_000_000);
+                }
+                benchmark.Sample();
+            }
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(1));
+            Assert.That(report.MainThread.Count, Is.Zero);
+            Assert.That(report.RenderThread.Count, Is.Zero);
+            Assert.That(report.Gpu.Count, Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CollectionDeltasIncludeTheFirstIntervalAndContinuePastCapacity(bool mixed)
+        {
+            using FrameBenchmark benchmark = new(1, FrameCounterPolicy.FreshOnly);
+            Assert.IsFalse(benchmark.TrySample(out _));
+            Assert.IsFalse(benchmark.TryStop(out _));
+            Assert.That(CollectionCounter.Reads, Is.Zero);
+            CollectionCounter.Count = 9;
+            benchmark.Start();
+            int[] deltas = { 2, 1, 0, 3, 1, 0 };
+            int total = 0;
+            for (int index = 0; index < deltas.Length; ++index)
+            {
+                int delta = deltas[index];
+                total += delta;
+                CollectionCounter.Count += delta;
+                EndFrame(10, 1);
+                if (mixed && index % 2 == 0)
+                {
+                    benchmark.Sample();
+                }
+                else
+                {
+                    Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+                    Assert.That(sample.GarbageCollections, Is.EqualTo(delta));
+                }
+            }
+            ++CollectionCounter.Count;
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(1));
+            Assert.That(report.GarbageCollections, Is.EqualTo(total));
+            Assert.IsFalse(benchmark.TrySample(out FrameBenchmarkSample stopped));
+            Assert.That(stopped.GarbageCollections, Is.Zero);
+            Assert.That(CollectionCounter.Reads, Is.EqualTo(1 + deltas.Length));
+        }
+
+        [Test]
+        public void StartResetsTheCollectionBaselineAndTotal()
+        {
+            using FrameBenchmark benchmark = new();
+            benchmark.Start();
+            CollectionCounter.Count = 14;
+            benchmark.Sample();
+            CollectionCounter.Count = 20;
+            benchmark.Start();
+            CollectionCounter.Count = 23;
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample first));
+            Assert.That(first.GarbageCollections, Is.EqualTo(3));
+            Assert.IsFalse(benchmark.TryStop(out FrameBenchmarkReport shortWindow));
+            Assert.That(shortWindow.GarbageCollections, Is.EqualTo(3));
+            CollectionCounter.Count = 37;
+            benchmark.Start();
+            benchmark.Sample();
+            benchmark.Sample();
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport next));
+            Assert.That(next.GarbageCollections, Is.Zero);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void UnsupportedCollectionCounterIsTriedOncePerWindow(bool missing)
+        {
+            using FrameBenchmark benchmark = new(1);
+            CollectionCounter.Failure = missing
+                ? new NotImplementedException()
+                : new PlatformNotSupportedException();
+            benchmark.Start();
+            benchmark.Sample();
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+            Assert.That(sample.GarbageCollections, Is.Zero);
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.GarbageCollections, Is.Zero);
+            Assert.That(CollectionCounter.Reads, Is.EqualTo(1));
+            CollectionCounter.Failure = null;
+            benchmark.Start();
+            ++CollectionCounter.Count;
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample available));
+            Assert.That(available.GarbageCollections, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void FailedBaselineReleasesTheRecordersBeforeRetry()
+        {
+            using FrameBenchmark benchmark = new(1);
+            benchmark.Start();
+            InvalidOperationException failure = new();
+            CollectionCounter.Failure = failure;
+            Assert.That(
+                Assert.Throws<InvalidOperationException>(benchmark.Start),
+                Is.SameAs(failure)
+            );
+            Assert.IsFalse(benchmark.Running);
+            Assert.That(ProfilerRecorder.LiveCount, Is.EqualTo(_liveBefore));
+            CollectionCounter.Failure = null;
+            benchmark.Start();
+            Assert.That(ProfilerRecorder.LiveCount, Is.EqualTo(_liveBefore + 3));
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample first));
+            Assert.That(first.Index, Is.Zero);
+        }
+
+        [Test]
+        public void AFailedCounterReadKeepsThePreviousIntervalBoundary()
+        {
+            using FrameBenchmark benchmark = new(1);
+            benchmark.Start();
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample first));
+            EndFrame(3, 1);
+            CollectionCounter.Failure = new InvalidOperationException();
+            Assert.Throws<InvalidOperationException>(benchmark.Sample);
+            CollectionCounter.Failure = null;
+            EndFrame(7, 1);
+            ++CollectionCounter.Count;
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample next));
+            Assert.That(next.Index, Is.EqualTo(1));
+            Assert.That(next.StartTimestamp, Is.EqualTo(first.EndTimestamp));
+            Assert.That(next.Seconds, Is.EqualTo(0.010d).Within(Tolerance));
+            Assert.That(next.GarbageCollections, Is.EqualTo(1));
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.Wall.Count, Is.EqualTo(1));
+            Assert.That(report.Wall.MeanSeconds, Is.EqualTo(next.Seconds));
+        }
+
+        [Test]
+        public void LosingTheCounterKeepsPastCollectionsAndFrameTimes()
+        {
+            using FrameBenchmark benchmark = new(4, FrameCounterPolicy.FreshOnly);
+            benchmark.Start();
+            CollectionCounter.Count = 2;
+            benchmark.Sample();
+            CollectionCounter.Failure = new NotSupportedException();
+            EndFrame(3, 1);
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample missing));
+            Assert.That(missing.GarbageCollections, Is.Zero);
+            CollectionCounter.Failure = null;
+            CollectionCounter.Count = 8;
+            EndFrame(7, 1);
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample later));
+            Assert.That(later.GarbageCollections, Is.Zero);
+            Assert.That(CollectionCounter.Reads, Is.EqualTo(3));
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.GarbageCollections, Is.EqualTo(2));
+            Assert.That(report.Wall.Count, Is.EqualTo(2));
+            Assert.That(report.Wall.MeanSeconds, Is.EqualTo(0.005d).Within(Tolerance));
+        }
+
+        [Test]
+        public void ACounterResetUsesTheNextBaselineAndAnUnavailableReadingEndsCounting()
+        {
+            using FrameBenchmark benchmark = new(1);
+            CollectionCounter.Count = 100;
+            benchmark.Start();
+            CollectionCounter.Count = 5;
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample reset));
+            Assert.That(reset.GarbageCollections, Is.Zero);
+            CollectionCounter.Count = 8;
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample next));
+            Assert.That(next.GarbageCollections, Is.EqualTo(3));
+            CollectionCounter.Count = -1;
+            benchmark.Sample();
+            CollectionCounter.Count = 11;
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample unavailable));
+            Assert.That(unavailable.GarbageCollections, Is.Zero);
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.GarbageCollections, Is.EqualTo(3));
+        }
+
+        [Test]
+        public void ACollectionCounterResetCannotMakeTheTotalOverflow()
+        {
+            using FrameBenchmark benchmark = new(1);
+            benchmark.Start();
+            CollectionCounter.Count = int.MaxValue;
+            benchmark.Sample();
+            CollectionCounter.Count = 0;
+            benchmark.Sample();
+            CollectionCounter.Count = 1;
+            Assert.IsTrue(benchmark.TrySample(out FrameBenchmarkSample sample));
+            Assert.That(sample.GarbageCollections, Is.EqualTo(1));
+            Assert.IsTrue(benchmark.TryStop(out FrameBenchmarkReport report));
+            Assert.That(report.GarbageCollections, Is.EqualTo(int.MaxValue));
+        }
+
+        [Test]
+        public void CollectionCountsParticipateInSampleAndReportEqualityAndHashing()
+        {
+            FrameBenchmarkSample sample = new(4, 10, 20, null, null, null);
+            FrameBenchmarkSample changedSample = new(4, 10, 20, null, null, null, 1);
+            Assert.That(sample.GarbageCollections, Is.Zero);
+            Assert.IsTrue(sample != changedSample);
+            Assert.IsFalse(sample.Equals((object)changedSample));
+            Assert.That(sample.GetHashCode(), Is.Not.EqualTo(changedSample.GetHashCode()));
+            FrameBenchmarkReport report = new(default, default, default, default, default);
+            FrameBenchmarkReport changedReport = new(
+                default,
+                default,
+                default,
+                default,
+                default,
+                1
+            );
+            Assert.That(report.GarbageCollections, Is.Zero);
+            Assert.IsTrue(report != changedReport);
+            Assert.IsFalse(report.Equals((object)changedReport));
+            Assert.That(report.GetHashCode(), Is.Not.EqualTo(changedReport.GetHashCode()));
         }
 
         [TestCase(1)]
@@ -537,22 +891,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
         public void SamplingDoesNotAllocate()
         {
             using FrameBenchmark benchmark = new(4);
-            benchmark.Start();
-            long total = 0;
-            Action body = () =>
-            {
-                for (int index = 0; index < 100; ++index)
-                {
-                    EndFrame(16, 1);
-                    ProfilerRecorder.Collect(Gpu, TimestampNanoseconds);
-                    if (benchmark.TrySample(out FrameBenchmarkSample sample))
-                    {
-                        total += sample.Index;
-                    }
-                }
-            };
-            Assert.That(ThreadAllocationCounter.MinimumAllocatedBytes(body), Is.Zero);
-            Assert.That(total, Is.GreaterThan(400));
+            AssertSamplingDoesNotAllocate(benchmark);
+        }
+
+        [Test]
+        public void FreshSamplingDoesNotAllocate()
+        {
+            using FrameBenchmark benchmark = new(4, FrameCounterPolicy.FreshOnly);
+            AssertSamplingDoesNotAllocate(benchmark);
         }
     }
 }

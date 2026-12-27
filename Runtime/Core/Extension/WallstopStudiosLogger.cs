@@ -17,43 +17,42 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 #endif
 
     /// <summary>
-    /// Provides advanced logging extensions for Unity Objects with metadata extraction, thread-aware logging,
-    /// and per-object logging control. Enabled in development builds, debug builds, and Unity Editor.
+    /// Logs interpolated messages with an optional Unity context and per-object logging control.
     /// </summary>
     /// <remarks>
-    /// Thread Safety: Thread-safe. Automatically routes logs to Unity main thread when necessary.
-    /// Performance: Uses reflection-based metadata caching with periodic cleanup. Metadata is cached per type.
-    /// Allocations: When disabled, none: the entry points are
-    /// <see cref="System.Diagnostics.ConditionalAttribute"/>, so the compiler removes the entire
-    /// call site -- receiver and arguments included. Nothing is evaluated and no
-    /// <see cref="System.FormattableString"/> is built. When enabled, uses the metadata cache and
-    /// pooled dictionary resources to minimize allocations.
-    /// Configuration: enabled automatically wherever Unity defines UNITY_EDITOR,
-    /// DEVELOPMENT_BUILD or DEBUG. To enable logging in a release build, define
-    /// ENABLE_UBERLOGGING (or the per-level DEBUG_LOGGING / WARN_LOGGING / ERROR_LOGGING)
-    /// <b>project-wide</b> -- for example in Player Settings' scripting define symbols. A
-    /// [Conditional] symbol is evaluated in the assembly that <i>calls</i> the method, so
-    /// defining it only inside this package has no effect on consumer code.
+    /// The extension methods and their <c>WithContext</c> counterparts use
+    /// <see cref="System.Diagnostics.ConditionalAttribute"/>. If the calling assembly defines none
+    /// of UNITY_EDITOR, DEVELOPMENT_BUILD, DEBUG, ENABLE_UBERLOGGING or the relevant per-level symbol
+    /// (DEBUG_LOGGING, WARN_LOGGING or ERROR_LOGGING), the compiler removes the entire call including
+    /// context and argument evaluation.
+    /// <para>
+    /// Use <see cref="LogWarnAlways"/> and <see cref="LogErrorAlways"/> for release diagnostics.
+    /// They evaluate arguments in every build. All these entry points respect global and per-object
+    /// filters before offering warnings and errors to <see cref="Sink"/> on the calling thread.
+    /// Remaining messages are routed to Unity for formatting and output.
+    /// </para>
     /// </remarks>
     public static class WallstopStudiosLogger
     {
         private const int LogsPerCacheClean = 5;
 
+        // During startup we may receive a worker log before Unity has supplied a main thread.
         private static bool ShouldLogOnMainThread =>
-            UnityMainThreadGuard.IsInitialized
-                ? UnityMainThreadGuard.IsMainThread
-                : Equals(Thread.CurrentThread, UnityMainThread)
-                    || (UnityMainThread == null && !Application.isPlaying);
+            UnityMainThreadGuard.IsInitialized && UnityMainThreadGuard.IsMainThread;
 
         public static readonly UnityLogTagFormatter LogInstance = new(
             createDefaultDecorators: true
         );
 
-        private static Thread UnityMainThread;
+        private static readonly FormattableString EmptyMessage = $"";
+        private static IWallstopLogSink _sink;
+
+        [ThreadStatic]
+        private static bool _handlingSink;
 
         // Volatile integer access publishes worker changes without a separate synchronization barrier.
         private static int LoggingEnabled = 1;
-        private static long _cacheAccessCount;
+        private static int _cacheAccessCount;
 
         // Reads and writes share the lock so log filtering cannot race set mutation.
         private static readonly object DisabledLock = new();
@@ -72,6 +71,29 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
 #endif
 
         /// <summary>
+        /// Gets or replaces the optional sink for warnings and errors that pass the runtime filters.
+        /// </summary>
+        /// <remarks>
+        /// Calls run synchronously on the originating thread. Replacing the sink leaves any calls
+        /// already in progress alone. Use <see cref="TryClearSink"/> to detach a particular instance.
+        /// Register after subsystem initialization, which clears the sink for each play session.
+        /// </remarks>
+        public static IWallstopLogSink Sink
+        {
+            get => Volatile.Read(ref _sink);
+            set => Volatile.Write(ref _sink, value);
+        }
+
+        /// <summary>Detaches a sink if it is still the registered instance.</summary>
+        /// <param name="sink">The instance whose registration the caller owns.</param>
+        /// <returns>True if this call removed that instance, false for null or a different owner.</returns>
+        public static bool TryClearSink(IWallstopLogSink sink)
+        {
+            return sink != null
+                && ReferenceEquals(Interlocked.CompareExchange(ref _sink, null, sink), sink);
+        }
+
+        /// <summary>
         /// Globally enables logging for all Unity Objects.
         /// </summary>
         /// <param name="component">The Unity Object requesting the enable (not used, can be any Object).</param>
@@ -79,7 +101,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// Thread-safe: Yes.
         /// Performance: O(1).
         /// Allocations: None.
-        /// Edge cases: Overrides any per-object disable settings when global logging is re-enabled.
+        /// Per-object disable settings remain in effect when global logging resumes.
         /// </remarks>
         public static void GlobalEnableLogging(this Object component)
         {
@@ -310,6 +332,148 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             LogErrorCore(component, message, e, pretty, stackTrace);
         }
 
+        /// <summary>Logs an informational message with the same call-site symbols as <see cref="Log"/>.</summary>
+        /// <param name="message">An interpolated message with optional formatter tags.</param>
+        /// <param name="context">Optional Unity object for filtering, pretty output and Console selection.</param>
+        /// <param name="e">Optional exception to include with the message.</param>
+        /// <param name="pretty">Include the time and context in the Unity output.</param>
+        /// <param name="stackTrace">Request a stack trace from Unity when writing to the Console.</param>
+        [HideInCallstack]
+        [System.Diagnostics.Conditional(CompilationSymbols.EnableUberLogging)]
+#pragma warning disable UAC0009 // Development builds are part of the public logging contract.
+        [System.Diagnostics.Conditional(CompilationSymbols.DevelopmentBuild)]
+#pragma warning restore UAC0009
+        [System.Diagnostics.Conditional(CompilationSymbols.Debug)]
+        [System.Diagnostics.Conditional(CompilationSymbols.UnityEditor)]
+        [System.Diagnostics.Conditional(CompilationSymbols.DebugLogging)]
+        public static void LogWithContext(
+            FormattableString message,
+            Object context = null,
+            Exception e = null,
+            bool pretty = true,
+            bool stackTrace = true
+        )
+        {
+            LogDebugCore(context, message, e, pretty, stackTrace);
+        }
+
+        /// <summary>Logs a debug message with the same call-site symbols as <see cref="LogDebug"/>.</summary>
+        /// <param name="message">An interpolated message with optional formatter tags.</param>
+        /// <param name="context">Optional Unity object for filtering, pretty output and Console selection.</param>
+        /// <param name="e">Optional exception to include with the message.</param>
+        /// <param name="pretty">Include the time and context in the Unity output.</param>
+        /// <param name="stackTrace">Request a stack trace from Unity when writing to the Console.</param>
+        [HideInCallstack]
+        [System.Diagnostics.Conditional(CompilationSymbols.EnableUberLogging)]
+#pragma warning disable UAC0009 // Development builds are part of the public logging contract.
+        [System.Diagnostics.Conditional(CompilationSymbols.DevelopmentBuild)]
+#pragma warning restore UAC0009
+        [System.Diagnostics.Conditional(CompilationSymbols.Debug)]
+        [System.Diagnostics.Conditional(CompilationSymbols.UnityEditor)]
+        [System.Diagnostics.Conditional(CompilationSymbols.DebugLogging)]
+        public static void LogDebugWithContext(
+            FormattableString message,
+            Object context = null,
+            Exception e = null,
+            bool pretty = true,
+            bool stackTrace = true
+        )
+        {
+            LogDebugCore(context, message, e, pretty, stackTrace);
+        }
+
+        /// <summary>Logs a warning with the same call-site symbols as <see cref="LogWarn"/>.</summary>
+        /// <param name="message">An interpolated message with optional formatter tags.</param>
+        /// <param name="context">Optional Unity object for filtering, pretty output and Console selection.</param>
+        /// <param name="e">Optional exception to include with the message.</param>
+        /// <param name="pretty">Include the time and context in the Unity output.</param>
+        /// <param name="stackTrace">Request a stack trace from Unity when writing to the Console.</param>
+        [HideInCallstack]
+        [System.Diagnostics.Conditional(CompilationSymbols.EnableUberLogging)]
+#pragma warning disable UAC0009 // Development builds are part of the public logging contract.
+        [System.Diagnostics.Conditional(CompilationSymbols.DevelopmentBuild)]
+#pragma warning restore UAC0009
+        [System.Diagnostics.Conditional(CompilationSymbols.Debug)]
+        [System.Diagnostics.Conditional(CompilationSymbols.UnityEditor)]
+        [System.Diagnostics.Conditional(CompilationSymbols.WarnLogging)]
+        public static void LogWarnWithContext(
+            FormattableString message,
+            Object context = null,
+            Exception e = null,
+            bool pretty = true,
+            bool stackTrace = true
+        )
+        {
+            LogWarnCore(context, message, e, pretty, stackTrace);
+        }
+
+        /// <summary>Logs an error with the same call-site symbols as <see cref="LogError"/>.</summary>
+        /// <param name="message">An interpolated message with optional formatter tags.</param>
+        /// <param name="context">Optional Unity object for filtering, pretty output and Console selection.</param>
+        /// <param name="e">Optional exception to include with the message.</param>
+        /// <param name="pretty">Include the time and context in the Unity output.</param>
+        /// <param name="stackTrace">Request a stack trace from Unity when writing to the Console.</param>
+        [HideInCallstack]
+        [System.Diagnostics.Conditional(CompilationSymbols.EnableUberLogging)]
+#pragma warning disable UAC0009 // Development builds are part of the public logging contract.
+        [System.Diagnostics.Conditional(CompilationSymbols.DevelopmentBuild)]
+#pragma warning restore UAC0009
+        [System.Diagnostics.Conditional(CompilationSymbols.Debug)]
+        [System.Diagnostics.Conditional(CompilationSymbols.UnityEditor)]
+        [System.Diagnostics.Conditional(CompilationSymbols.ErrorLogging)]
+        public static void LogErrorWithContext(
+            FormattableString message,
+            Object context = null,
+            Exception e = null,
+            bool pretty = true,
+            bool stackTrace = true
+        )
+        {
+            LogErrorCore(context, message, e, pretty, stackTrace);
+        }
+
+        /// <summary>Logs a warning in every build, subject to the runtime filters.</summary>
+        /// <param name="message">An interpolated message with optional formatter tags.</param>
+        /// <param name="context">Optional Unity object for filtering, pretty output and Console selection.</param>
+        /// <param name="e">Optional exception to include with the message.</param>
+        /// <param name="pretty">Include the time and context in the Unity output.</param>
+        /// <param name="stackTrace">Request a stack trace from Unity when writing to the Console.</param>
+        [HideInCallstack]
+        public static void LogWarnAlways(
+            FormattableString message,
+            Object context = null,
+            Exception e = null,
+            bool pretty = true,
+            bool stackTrace = true
+        )
+        {
+            LogWarnCore(context, message, e, pretty, stackTrace);
+        }
+
+        /// <summary>Logs an error in every build, subject to the runtime filters.</summary>
+        /// <param name="message">An interpolated message with optional formatter tags.</param>
+        /// <param name="context">Optional Unity object for filtering, pretty output and Console selection.</param>
+        /// <param name="e">Optional exception to include with the message.</param>
+        /// <param name="pretty">Include the time and context in the Unity output.</param>
+        /// <param name="stackTrace">Request a stack trace from Unity when writing to the Console.</param>
+        [HideInCallstack]
+        public static void LogErrorAlways(
+            FormattableString message,
+            Object context = null,
+            Exception e = null,
+            bool pretty = true,
+            bool stackTrace = true
+        )
+        {
+            LogErrorCore(context, message, e, pretty, stackTrace);
+        }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        internal static void ResetSink()
+        {
+            Sink = null;
+        }
+
         // Use unconditional cores internally: Conditional calls depend on the calling assembly symbols.
         [HideInCallstack]
         internal static void LogDebugCore(
@@ -320,37 +484,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             bool stackTrace = true
         )
         {
-            if (!LoggingAllowed(component))
-            {
-                return;
-            }
-
-            if (ShouldLogOnMainThread)
-            {
-                LogInstance.Log(message, component, e, pretty, stackTrace);
-            }
-            else
-            {
-                FormattableString localMessage = message;
-                Object localComponent = component;
-                Exception localE = e;
-                bool localPretty = pretty;
-                bool localStackTrace = stackTrace;
-                if (
-                    !TryInvokeOnMainThread(() =>
-                        LogInstance.Log(
-                            localMessage,
-                            localComponent,
-                            localE,
-                            localPretty,
-                            localStackTrace
-                        )
-                    )
-                )
-                {
-                    LogOffline(LogType.Log, localComponent, localMessage, localE);
-                }
-            }
+            Publish(LogType.Log, component, message, e, pretty, stackTrace);
         }
 
         [HideInCallstack]
@@ -362,37 +496,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             bool stackTrace = true
         )
         {
-            if (!LoggingAllowed(component))
-            {
-                return;
-            }
-
-            if (ShouldLogOnMainThread)
-            {
-                LogInstance.LogWarn(message, component, e, pretty, stackTrace);
-            }
-            else
-            {
-                FormattableString localMessage = message;
-                Object localComponent = component;
-                Exception localE = e;
-                bool localPretty = pretty;
-                bool localStackTrace = stackTrace;
-                if (
-                    !TryInvokeOnMainThread(() =>
-                        LogInstance.LogWarn(
-                            localMessage,
-                            localComponent,
-                            localE,
-                            localPretty,
-                            localStackTrace
-                        )
-                    )
-                )
-                {
-                    LogOffline(LogType.Warning, localComponent, localMessage, localE);
-                }
-            }
+            Publish(LogType.Warning, component, message, e, pretty, stackTrace);
         }
 
         [HideInCallstack]
@@ -404,35 +508,140 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             bool stackTrace = true
         )
         {
-            if (!LoggingAllowed(component))
+            Publish(LogType.Error, component, message, e, pretty, stackTrace);
+        }
+
+        [HideInCallstack]
+        private static void Publish(
+            LogType level,
+            Object context,
+            FormattableString message,
+            Exception exception,
+            bool pretty,
+            bool stackTrace
+        )
+        {
+            if (!LoggingAllowed(context))
+            {
+                return;
+            }
+
+            WallstopLogRecord record = new(level, context, message ?? EmptyMessage, exception);
+            if (level != LogType.Log && TryHandle(in record))
             {
                 return;
             }
 
             if (ShouldLogOnMainThread)
             {
-                LogInstance.LogError(message, component, e, pretty, stackTrace);
+                WriteToUnity(in record, pretty, stackTrace);
             }
             else
             {
-                FormattableString localMessage = message;
-                Object localComponent = component;
-                Exception localE = e;
-                bool localPretty = pretty;
-                bool localStackTrace = stackTrace;
-                if (
-                    !TryInvokeOnMainThread(() =>
-                        LogInstance.LogError(
-                            localMessage,
-                            localComponent,
-                            localE,
-                            localPretty,
-                            localStackTrace
-                        )
-                    )
-                )
+                DispatchToUnity(level, context, record.Message, exception, pretty, stackTrace);
+            }
+        }
+
+        [HideInCallstack]
+        private static bool TryHandle(in WallstopLogRecord record)
+        {
+            IWallstopLogSink sink = Sink;
+            if (sink == null || _handlingSink)
+            {
+                return false;
+            }
+
+            // A callback can log, change filters or replace itself. Hold no logger lock here.
+            _handlingSink = true;
+            try
+            {
+                return sink.TryHandle(in record);
+            }
+            catch (Exception)
+            {
+                // Keep the original diagnostic even when the reporting service fails.
+                return false;
+            }
+            finally
+            {
+                _handlingSink = false;
+            }
+        }
+
+        [HideInCallstack]
+        private static void WriteToUnity(in WallstopLogRecord record, bool pretty, bool stackTrace)
+        {
+            switch (record.Level)
+            {
+                case LogType.Warning:
+                    LogInstance.LogWarn(
+                        record.Message,
+                        record.Context,
+                        record.Exception,
+                        pretty,
+                        stackTrace
+                    );
+                    break;
+                case LogType.Error:
+                    LogInstance.LogError(
+                        record.Message,
+                        record.Context,
+                        record.Exception,
+                        pretty,
+                        stackTrace
+                    );
+                    break;
+                default:
+                    LogInstance.Log(
+                        record.Message,
+                        record.Context,
+                        record.Exception,
+                        pretty,
+                        stackTrace
+                    );
+                    break;
+            }
+        }
+
+        // Keep the closure on the worker path. A consumed record never needs one.
+        [HideInCallstack]
+        private static void DispatchToUnity(
+            LogType level,
+            Object context,
+            FormattableString pending,
+            Exception exception,
+            bool pretty,
+            bool stackTrace
+        )
+        {
+            if (
+                !UnityMainThreadDispatcher.TryDispatchWithResult(Complete)
+                && !UnityMainThreadGuard.TryPostToMainThread(() => Complete(true))
+            )
+            {
+                Complete(false);
+            }
+
+            void Complete(bool dispatched)
+            {
+                /* A context can enqueue a callback and then throw during shutdown. The original
+                   message is never null here. Only one of the callback and fallback can take it. */
+                FormattableString message = Interlocked.Exchange(ref pending, null);
+                if (message == null)
                 {
-                    LogOffline(LogType.Error, localComponent, localMessage, localE);
+                    return;
+                }
+                WallstopLogRecord record = new(level, context, message, exception);
+                // The post can outlive delivery. Only this local record still needs its arguments.
+                context = null;
+                exception = null;
+                if (dispatched && ShouldLogOnMainThread)
+                {
+                    WriteToUnity(in record, pretty, stackTrace);
+                }
+                else
+                {
+                    LogOffline(in record);
                 }
             }
         }
@@ -440,11 +649,11 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
         private static void InitializeMainThread()
         {
-            UnityMainThread = Thread.CurrentThread;
-            UnityMainThreadGuard.Capture(UnityMainThread);
+            UnityMainThreadGuard.Capture(Thread.CurrentThread);
             lock (DisabledLock)
             {
                 Disabled.Clear();
+                _cacheAccessCount = 0;
             }
         }
 
@@ -466,11 +675,22 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
                 return false;
             }
 
-            // Unity object liveness and Application state are main-thread-only; skip both when logging is disabled.
-            if (
-                Interlocked.Increment(ref _cacheAccessCount) % LogsPerCacheClean == 0
-                && ShouldLogOnMainThread
-            )
+            lock (DisabledLock)
+            {
+                // With no disabled objects there is nothing to sweep or to look up.
+                if (Disabled.Count == 0)
+                {
+                    return true;
+                }
+                if (++_cacheAccessCount < LogsPerCacheClean)
+                {
+                    return !Disabled.Contains(component);
+                }
+                _cacheAccessCount = 0;
+            }
+
+            // Unity liveness checks stay outside the lock and on the main thread.
+            if (ShouldLogOnMainThread)
             {
                 SweepDestroyedDisabledObjects();
             }
@@ -521,36 +741,69 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
         }
 
-        private static bool TryInvokeOnMainThread(Action action)
+        private static string FormatOffline(FormattableString message)
         {
-            return UnityMainThreadDispatcher.TryDispatchToMainThread(action)
-                || UnityMainThreadGuard.TryPostToMainThread(action);
+            object[] arguments = message.GetArguments();
+            int argumentCount = arguments.Length;
+            object[] safeArguments = null;
+            for (int i = 0; i < argumentCount; ++i)
+            {
+                if (arguments[i] is Object unityObject)
+                {
+                    /* Unity's ToString reads native state. Replace just those arguments in a
+                       private copy so the sink and caller retain their original references. */
+                    if (safeArguments == null)
+                    {
+                        safeArguments = new object[argumentCount];
+                        arguments.CopyTo(safeArguments, 0);
+                    }
+                    safeArguments[i] = $"[{unityObject.GetType().Name}]";
+                }
+            }
+            return string.Format(message.Format, safeArguments ?? arguments);
         }
 
-        private static void LogOffline(
-            LogType type,
-            Object component,
-            FormattableString message,
-            Exception exception
-        )
+        [HideInCallstack]
+        private static void LogOffline(in WallstopLogRecord record)
         {
             try
             {
-                string contextLabel = ReferenceEquals(component, null)
+                string contextLabel = ReferenceEquals(record.Context, null)
                     ? "null"
-                    : component.GetType().Name;
-                string formattedMessage = message?.ToString() ?? string.Empty;
-                if (exception != null)
+                    : record.Context.GetType().Name;
+                string formattedMessage;
+                try
                 {
-                    formattedMessage = $"{formattedMessage} :: {exception}";
+                    formattedMessage = FormatOffline(record.Message);
+                }
+                catch (Exception)
+                {
+                    // A custom tag or argument can require the Unity formatter. Keep the template.
+                    formattedMessage = record.Message.Format;
+                }
+                if (record.Exception != null)
+                {
+                    string details;
+                    try
+                    {
+                        details = record.Exception.ToString();
+                    }
+                    catch (Exception)
+                    {
+                        details = record.Exception.GetType().Name;
+                    }
+                    formattedMessage = $"{formattedMessage} :: {details}";
                 }
 
                 Debug.unityLogger.Log(
-                    type,
+                    record.Level,
                     $"[WallstopMainThreadLogger:{contextLabel}] {formattedMessage}"
                 );
             }
-            catch { }
+            catch (Exception)
+            {
+                // A failing Unity handler must not interrupt dispatcher teardown.
+            }
         }
     }
 }

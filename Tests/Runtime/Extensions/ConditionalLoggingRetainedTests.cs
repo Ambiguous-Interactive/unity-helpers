@@ -91,6 +91,62 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
         }
 
         [Test]
+        public void LogWithContextEvaluatesContextAndArguments()
+        {
+            WallstopStudiosLogger.LogWithContext(
+                $"retained {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertCallSiteRetained();
+        }
+
+        [Test]
+        public void LogDebugWithContextEvaluatesContextAndArguments()
+        {
+            WallstopStudiosLogger.LogDebugWithContext(
+                $"retained {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertCallSiteRetained();
+        }
+
+        [Test]
+        public void LogWarnWithContextEvaluatesContextAndArguments()
+        {
+            WallstopStudiosLogger.LogWarnWithContext(
+                $"retained {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertCallSiteRetained();
+        }
+
+        [Test]
+        public void LogErrorWithContextEvaluatesContextAndArguments()
+        {
+            WallstopStudiosLogger.LogErrorWithContext(
+                $"retained {LoggingCallSiteProbe.Argument}",
+                context: LoggingCallSiteProbe.Receiver
+            );
+
+            AssertCallSiteRetained();
+        }
+
+        [Test]
+        public void LegacyNullAndDefaultArgumentsStillBind()
+        {
+            // Reversed overloads with the same names would make these existing calls ambiguous.
+            WallstopStudiosLogger.Log(null, null);
+            WallstopStudiosLogger.LogDebug(default, default);
+            WallstopStudiosLogger.LogWarn(null, null, null);
+            WallstopStudiosLogger.LogError(null, null, null, false, false);
+
+            Assert.That(WallstopStudiosLogger.IsGlobalLoggingEnabled(), Is.False);
+        }
+
+        [Test]
         public void LogNotAssignedEvaluatesReceiverAndArguments()
         {
             LoggingCallSiteProbe.Receiver.LogNotAssigned(

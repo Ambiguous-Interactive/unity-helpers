@@ -3,7 +3,7 @@
 Bring structured, color-coded logs to any Unity project without sprinkling `Debug.Log` everywhere. `WallstopStudiosLogger` adds extension methods (`this.Log`, `this.LogWarn`, `this.LogError`, `this.LogDebug`) that automatically capture component metadata, thread info, timestamps, and user-defined tags rendered by `UnityLogTagFormatter`.
 
 - **Thread-safe:** Logs from background workers are marshaled back to the Unity main thread when a dispatcher or Unity's captured main-thread context is available.
-- **Readable output:** Pretty mode prefixes `time|GameObject[Component]` when logging on the main thread and inserts `|thread|` only when background workers emit messages, keeping logs deterministic without extra noise.
+- Pretty mode prefixes messages formatted on the main thread with `time|GameObject[Component]`, including messages dispatched there by a worker.
 - **Tag formatter:** Apply rich text decorations inline (`$"{name:b,color=cyan}"`) without string concatenation. Tags deduplicate automatically and can be stacked in any order.
 
 > Supported tags and decoration APIs are listed below. The package sample demonstrates the default formatter, runtime toggles, and custom decorations.
@@ -41,15 +41,15 @@ public sealed class EnemyHUD : MonoBehaviour
 ```
 
 - Pass interpolated strings directly; the formatter applies tags before Unity renders the message.
-- Use `pretty: false` if you only want the decorated text without the timestamp (or optional thread) prefix.
+- Use `pretty: false` to keep the decorated text and omit the timestamp and context prefix.
 - Call `this.LogWarn`, `this.LogError`, or `this.LogDebug` for severity-specific output; all overloads accept `Exception e` to append stack traces.
 - Diagnostic catch blocks log the full exception with their operation context, so the Console keeps its type, inner exceptions, and original stack trace.
 
 ### Enabling logging in builds
 
-Logging is on wherever Unity defines `UNITY_EDITOR`, `DEVELOPMENT_BUILD`, or `DEBUG`, so the editor and development builds need no configuration. To keep it in a release build, define `ENABLE_UBERLOGGING` (or the per-severity `DEBUG_LOGGING` / `WARN_LOGGING` / `ERROR_LOGGING`) in **Player Settings → Scripting Define Symbols**.
+The extension methods and the four `WithContext` methods are active wherever Unity defines `UNITY_EDITOR`, `DEVELOPMENT_BUILD` or `DEBUG`. To keep those methods in a release build, define `ENABLE_UBERLOGGING` or individual severities (`DEBUG_LOGGING`, `WARN_LOGGING`, `ERROR_LOGGING`) in **Player Settings → Scripting Define Symbols**. For individual diagnostics that must survive every build, use [`LogWarnAlways` or `LogErrorAlways`](#static-calls-and-release-diagnostics).
 
-The define has to be project-wide. Each entry point is a [`[Conditional]`](https://learn.microsoft.com/dotnet/api/system.diagnostics.conditionalattribute) method, and the compiler decides whether to keep a call by looking at the symbols of the assembly that **calls** it, not the ones this package was compiled with. That is what makes a disabled call genuinely free:
+The compiler checks [conditional attributes](https://learn.microsoft.com/dotnet/api/system.diagnostics.conditionalattribute) against the symbols of the **calling assembly**. Set symbols project-wide to enable every caller. If no applicable symbol is present, the compiler removes the entire call.
 
 ```csharp
 // Logging off: this whole line is removed, so Instance is never read and no
@@ -58,6 +58,94 @@ CoroutineHandler.Instance.Log($"Finished unloading {scene.name}.");
 ```
 
 The same applies to `Helpers.LogNotAssigned` and `ValidateAssignments`, whose only observable effect is a log; with logging off, `ValidateAssignments` does not perform its reflection walk. Use `AreAnyAssignmentsInvalid` when you need the answer in every build configuration.
+
+---
+
+## Static calls and release diagnostics
+
+Use a static call when the code reporting a problem has no Unity receiver. Pass a context to make the Console entry select that object and honor its `DisableLogging()` setting. Omitting the context gives the pretty label `NO_NAME[NO_TYPE]`.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Extension;
+
+public static class SaveDiagnostics
+{
+    public static void Started(int slot)
+    {
+        WallstopStudiosLogger.LogWithContext($"Saving slot {slot}");
+    }
+
+    public static void Failed(int slot, Exception cause, UnityEngine.Object owner)
+    {
+        WallstopStudiosLogger.LogErrorAlways(
+            $"Could not save slot {slot}",
+            context: owner,
+            e: cause
+        );
+    }
+}
+```
+
+| Static entry points                         | When the compiler keeps the call                                           |
+| ------------------------------------------- | -------------------------------------------------------------------------- |
+| `LogWithContext`, `LogDebugWithContext`     | Same symbols as `component.Log` and `component.LogDebug`                   |
+| `LogWarnWithContext`, `LogErrorWithContext` | Same symbols as `component.LogWarn` and `component.LogError`, respectively |
+| `LogWarnAlways`, `LogErrorAlways`           | Every build, including a release player with no logging symbols            |
+
+All six take `FormattableString message` followed by optional `context`, `e`, `pretty` and `stackTrace`. The distinct names preserve existing calls such as `WallstopStudiosLogger.Log(null, null)`. The two `Always` methods still respect runtime filters. Their arguments are evaluated before those filters run, so interpolation can allocate a message, an argument array and boxed values even if the log is disabled.
+
+## Structured warnings and errors
+
+Install an `IWallstopLogSink` to receive each enabled warning or error before formatting and Unity dispatch. This works for extension calls, conditional static calls and release diagnostics. A stripped call never reaches the sink. Informational messages, direct calls to `UnityLogTagFormatter` and Unity's own messages bypass it.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System.Threading;
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Extension;
+using WallstopStudios.UnityHelpers.Core.Helper.Logging;
+
+public sealed class ErrorCounter : IWallstopLogSink
+{
+    private int _errors;
+
+    public int Count => Volatile.Read(ref _errors);
+
+    public void Install()
+    {
+        WallstopStudiosLogger.Sink = this;
+    }
+
+    public bool Uninstall()
+    {
+        return WallstopStudiosLogger.TryClearSink(this);
+    }
+
+    public bool TryHandle(in WallstopLogRecord record)
+    {
+        if (record.Level == LogType.Error)
+        {
+            Interlocked.Increment(ref _errors);
+        }
+        return false;
+    }
+}
+```
+
+- Return `false` to keep Unity output, including tags, the click target and stack trace settings. Return `true` to consume the record and skip both formatting and dispatch. If the sink throws, the original message continues to Unity. A log issued inside the callback on that thread bypasses the sink.
+- Read `record.Message.Format` and `record.Message.GetArgument(index)` for the template and raw arguments. `Context` and `Exception` are the caller's original references. Copy just the data you need. Retaining a record can keep objects alive, and its arguments may change.
+- The callback runs synchronously on the logging thread and can overlap calls from other threads. Keep it short. On a worker, avoid Unity properties such as `record.Context.name` and formatting arguments that could touch Unity.
+- Register after subsystem initialization, for example in `Awake`. The logger clears its single sink at the start of each play session, including when domain reload is disabled. Replacing it leaves callbacks already in progress alone. `TryClearSink(this)` keeps a different owner's later registration intact.
+
+### Worker delivery and shutdown
+
+An active dispatcher sends the message to Unity's main thread. If no dispatcher accepts it, the logger tries the captured synchronization context. During startup or shutdown, a failed post, a callback on the wrong thread or a discarded queue entry falls back to one offline message with a `[WallstopMainThreadLogger:Type]` prefix. Even if a synchronization context keeps a completed callback, the logger releases its captured message, context and exception. A late callback cannot deliver that record twice.
+
+Offline output goes directly to Unity's logger with no click target or tag decoration. It uses Unity's stack trace settings and its own prefix regardless of `pretty` or `stackTrace`. Unity object arguments appear as managed type labels such as `[GameObject]`, because a worker cannot safely read their names. Pass plain data for other arguments and exceptions so their formatting is safe on the calling thread. A null message becomes an empty template, which lets an accompanying exception reach the log.
 
 ---
 
@@ -123,14 +211,14 @@ Use negative priorities for “outer” wrappers (run earlier) and higher number
 | `component.Log(FormattableString, Exception e = null, bool pretty = true, bool stackTrace = true)`       | Sends an info log through the formatter. `[Conditional]` on `ENABLE_UBERLOGGING`/`DEBUG_LOGGING`. |
 | `component.LogWarn(...)`, `component.LogError(...)`, `component.LogDebug(...)`                           | Severity-specific variants with the same signature.                                               |
 | `component.GenericToString()`                                                                            | Serializes all public fields/properties into JSON (used by the formatter when you pass `:json`).  |
-| `component.EnableLogging()` / `component.DisableLogging()`                                               | Per-object toggle. Disabled components are skipped without allocations.                           |
+| `component.EnableLogging()` / `component.DisableLogging()`                                               | Per-object toggle checked before sink delivery and text formatting.                               |
 | `component.GlobalEnableLogging()` / `component.GlobalDisableLogging()` / `SetGlobalLoggingEnabled(bool)` | Global kill switch suitable for in-game consoles or dev toggles.                                  |
 | `WallstopStudiosLogger.IsGlobalLoggingEnabled()`                                                         | Query current state (useful for tooling UIs).                                                     |
 
 Additional behavior:
 
-- **Thread routing:** A log from a background thread is dispatched to the main thread through `UnityMainThreadDispatcher` when an instance exists, then through Unity's captured main-thread context. If neither is available, the message is emitted as an “offline” log with a `[WallstopMainThreadLogger:*]` prefix.
-- **Pretty output:** Keeps logs uniform (`timestamp|GameObject[Component]|message` on the main thread, inserting `|thread|` only for worker threads). Pass `pretty: false` when emitting data the Unity console already decorates (for example, performance CSV dumps).
+- [Worker delivery and shutdown](#worker-delivery-and-shutdown) covers main-thread routing and offline output.
+- The optional `|thread|` label identifies the thread that formats the message. A worker message delivered on the main thread uses the main thread layout. To capture the caller's thread, record it inside the sink.
 - **Context awareness:** Unity context objects are forwarded to `Debug.Log*`, preserving click-to-focus navigation even when logs originate from pooled helper classes.
 - **`stackTrace: false` for a diagnostic that repeats:** Unity captures a managed stack trace for every log whose type is configured `ScriptOnly`, which is the default for all three severities. Pass `stackTrace: false` for anything logged once per object at load or once per frame; the message, its context and its click-to-focus survive. Keep the default everywhere else: a one-off error is worth a stack.
 
@@ -142,7 +230,7 @@ Additional behavior:
 2. **Prefer interpolation**: `$"{health:json}"` keeps minimal formatting allocations compared to `string.Format`.
 3. **Use `stackTrace: false` for repeated diagnostics**: A message that already names its component, field and type gains nothing from a stack trace that repeats the same internal path on every call.
 4. **Use `pretty: false` for exporters**: When writing to files or parsing logs, disable prefixes to simplify downstream tooling.
-5. **Gate release builds**: If you plan to leave logging enabled in production, define `ENABLE_UBERLOGGING` (or `DEBUG_LOGGING` / `WARN_LOGGING` / `ERROR_LOGGING`) project-wide and make sure log volume is acceptable (or wrap noisy calls in your own `#define`s). Leaving them undefined costs nothing at all; the calls are not compiled.
+5. Reserve `LogWarnAlways` and `LogErrorAlways` for release diagnostics. Use the conditional methods for high-volume traces and keep their symbols off in release builds.
 6. **Verify custom decorations**: Cover custom tags and their priority order in a scene or test so new decorations cannot change the output of existing log calls.
 
 ---

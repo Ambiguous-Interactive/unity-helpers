@@ -32,6 +32,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
          * longer than the delay cannot tell when the values from before the window have passed.
          */
         private const int MinimumRecorderCapacity = 16;
+        private const int UnavailableCollectionCount = -1;
         private const long NanosecondsPerSecond = 1_000_000_000;
         private const long MaximumCounterNanoseconds = 60 * NanosecondsPerSecond;
 
@@ -39,6 +40,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         public bool Running { get; private set; }
 
         private readonly int _capacity;
+        private readonly bool _freshOnly;
         private readonly double[] _wallSamples;
         private readonly double[] _mainThreadSamples;
         private readonly double[] _renderThreadSamples;
@@ -50,6 +52,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         private int _mainThreadPosition;
         private int _renderThreadPosition;
         private int _gpuPosition;
+        private int _previousCollectionCount;
+        private int _garbageCollections;
         private (long MainThread, long RenderThread, long Gpu) _rejectedCounterSamples;
         private long _nextIndex;
         private long _lastTimestamp;
@@ -59,9 +63,17 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         /// <summary>Creates a sampler retaining at most the given number of frames per series.</summary>
         /// <param name="capacity">The maximum number of frames retained per series.</param>
-        /// <remarks>The capacity is clamped to the range 1 to <see cref="MaximumCapacity"/>.</remarks>
+        /// <remarks>Uses <see cref="FrameCounterPolicy.Latest"/> and clamps capacity to the range 1 to <see cref="MaximumCapacity"/>.</remarks>
         public FrameBenchmark(int capacity = DefaultCapacity)
+            : this(capacity, FrameCounterPolicy.Latest) { }
+
+        /// <summary>Creates a sampler with a policy for which profiler readings enter the report.</summary>
+        /// <param name="capacity">The maximum number of frames retained per series, clamped to the range 1 to <see cref="MaximumCapacity"/>.</param>
+        /// <param name="counterPolicy">Use <see cref="FrameCounterPolicy.FreshOnly"/> to retain only new readings from this window. Other values use <see cref="FrameCounterPolicy.Latest"/>.</param>
+        /// <remarks>The policy leaves streamed readings, wall times, collection counts and rejection counts unchanged.</remarks>
+        public FrameBenchmark(int capacity, FrameCounterPolicy counterPolicy)
         {
+            _freshOnly = counterPolicy == FrameCounterPolicy.FreshOnly;
             int clampedCapacity = capacity;
             if (clampedCapacity < 1)
             {
@@ -98,6 +110,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             ReadOnlySpan<double> retained = new ReadOnlySpan<double>(samples, 0, count);
             bool created = FrameTimeSummary.TryCreate(retained, out FrameTimeSummary summary);
             return created ? summary : default;
+        }
+
+        private static int ReadCollectionCount()
+        {
+            try
+            {
+                return GC.CollectionCount(0);
+            }
+            catch (NotSupportedException)
+            {
+                return UnavailableCollectionCount;
+            }
+            catch (NotImplementedException)
+            {
+                return UnavailableCollectionCount;
+            }
         }
 
         /// <summary>Starts sampling, discarding any window already in progress.</summary>
@@ -138,23 +166,24 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     recorderCapacity,
                     ProfilerRecorderOptions.WrapAroundWhenCapacityReached
                 );
+                _previousCollectionCount = ReadCollectionCount();
+                _lastTimestamp = Stopwatch.GetTimestamp();
             }
             catch
             {
                 StopRecorders();
                 throw;
             }
-            _lastTimestamp = Stopwatch.GetTimestamp();
+            _garbageCollections = 0;
             Running = true;
         }
 
-        /// <summary>Records the current frame's wall-clock time and the latest profiler frame times.</summary>
+        /// <summary>Records a wall-clock interval, garbage collections and profiler frame times.</summary>
         /// <remarks>
         /// This is a no-op while sampling is not running. The first call after
-        /// <see cref="Start"/> only sets the wall-clock baseline, so every wall sample is the time
-        /// between two successive calls. Unity documents a delay of four frames for these counters,
-        /// so the first four samples read no counter series and the first counter values would
-        /// belong to frames before the window.
+        /// <see cref="Start"/> counts collections and sets the wall-clock baseline. Every wall sample
+        /// measures the time between two successive calls. Unity delays profiler readings by four
+        /// frames, so the first four calls skip them.
         /// </remarks>
         public void Sample()
         {
@@ -167,8 +196,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         /// <remarks>
         /// Call this once per frame, as early in the frame as possible, in place of
         /// <see cref="Sample"/>. The first interval of a window
-        /// starts at <see cref="Start"/>; the report leaves it out, as it does for
-        /// <see cref="Sample"/>. Both calls end the current interval, so a window can mix them.
+        /// starts at <see cref="Start"/>. The wall summary omits this interval, but the collection
+        /// total includes it. Both calls end the current interval, so a window can mix them.
         /// </remarks>
         public bool TrySample(out FrameBenchmarkSample sample)
         {
@@ -179,6 +208,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             }
             long start = _lastTimestamp;
             long now = Stopwatch.GetTimestamp();
+            int garbageCollections = CountCollections();
             _lastTimestamp = now;
             long index = _nextIndex;
             ++_nextIndex;
@@ -214,13 +244,22 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     ref _rejectedCounterSamples.Gpu
                 );
             }
-            sample = new FrameBenchmarkSample(index, start, now, mainThread, renderThread, gpu);
+            sample = new FrameBenchmarkSample(
+                index,
+                start,
+                now,
+                mainThread,
+                renderThread,
+                gpu,
+                garbageCollections
+            );
             return true;
         }
 
         /// <summary>Stops sampling and builds the frame-time report for the window.</summary>
         /// <param name="report">The report for the window, or <see langword="default"/> when sampling was not running.</param>
         /// <returns><see langword="true"/> when sampling was running and at least one wall-clock frame was recorded.</returns>
+        /// <remarks>A single interval contributes its collection count even when this method returns <see langword="false"/>.</remarks>
         public bool TryStop(out FrameBenchmarkReport report)
         {
             if (!Running)
@@ -239,7 +278,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 mainThread,
                 renderThread,
                 gpu,
-                _rejectedCounterSamples
+                _rejectedCounterSamples,
+                _garbageCollections
             );
             return 0 < report.Wall.Count;
         }
@@ -257,6 +297,25 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 StopRecorders();
             }
             Running = false;
+        }
+
+        private int CountCollections()
+        {
+            int previous = _previousCollectionCount;
+            if (previous < 0)
+            {
+                return 0;
+            }
+            int current = ReadCollectionCount();
+            _previousCollectionCount = current;
+            if (current <= previous)
+            {
+                return 0;
+            }
+            int delta = current - previous;
+            int remaining = int.MaxValue - _garbageCollections;
+            _garbageCollections += Math.Min(delta, remaining);
+            return delta;
         }
 
         private double? ReadCounter(
@@ -286,11 +345,15 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             {
                 return null;
             }
-            ProfilerRecorderSample sample = recorder.GetSample(sampleIndex);
             // The first four collected values describe frames from before Start.
             bool fresh =
                 position != previousPosition
                 && (CounterDelayFrames < position || recorder.WrappedAround);
+            if (_freshOnly && !fresh)
+            {
+                return null;
+            }
+            ProfilerRecorderSample sample = recorder.GetSample(sampleIndex);
             if (!TryGetCounterSeconds(sample.Value, out double seconds))
             {
                 if (fresh && 0 < sample.Value)
@@ -299,7 +362,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
                 return null;
             }
-            // Preserve the released report's sampling of valid values even on a repeated read.
             if (count < _capacity)
             {
                 samples[count] = seconds;
