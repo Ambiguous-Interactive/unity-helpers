@@ -31,6 +31,28 @@ Explicit component menu entries use `Wallstop Studios > Unity Helpers`, includin
 Optimizer and the relational integration installers. Spaces are display names. Resource keys remain
 filesystem paths and must match their resource folders.
 
+## Editor JSON files
+
+Keep your existing profiles, sprite sheet settings and validation tools. The editor uses
+[generated JSON code](../serialization/serialization.md#generated-json-code) for these operations.
+
+| Operation                          | How the editor handles the data                                                                                                                                                                                        |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Save or load sprite profiles       | The Sprite Settings Applier copies each `SpriteSettings` with Normal JSON. Unity stores the profiles as an asset. The check that compares the whole list uses System.Text.Json.                                        |
+| Save or load sprite sheet settings | The extractor writes `SpriteSheetConfig` as Pretty text and reads it with Normal options. This includes the optional `CachedAlgorithmResult`. Loading upgrades older versions in memory and leaves the file untouched. |
+| Export validation results          | `ValidationReport.ToJson` writes the document, findings and failures. Both the default indented report and the compact form keep the same field order and schema version.                                              |
+
+Use the Normal or Pretty preset when reading or writing these types yourself. They store data in
+public fields. Fast excludes fields by default and writes `{}` for a non-null instance.
+Use `Serializer.JsonStringify` with `pretty: true` for indented text. `Serializer.JsonSerialize`
+returns compact bytes even with Pretty options.
+
+Custom converters and metadata resolvers still control their own contracts through System.Text.Json.
+These types belong to the editor assembly, so they add no generated code to a player build.
+
+The [package inventory](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Tests/InternalDocs/json-routes.md)
+lists the other saved formats, converters and fallbacks.
+
 ## Programmatic window operations
 
 This inventory covers the 21 `EditorWindow` and `ScriptableWizard` types in the package.

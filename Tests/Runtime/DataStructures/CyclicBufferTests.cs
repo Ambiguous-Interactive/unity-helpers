@@ -87,6 +87,20 @@ namespace WallstopStudios.UnityHelpers.Tests.DataStructures
             }
         }
 
+        [TestCase(2)]
+        [TestCase(1_073_741_825)]
+        [TestCase(int.MaxValue)]
+        public void PhysicalIndexFromLastSlotWrapsWithoutOverflow(int capacity)
+        {
+            int head = capacity - 1;
+            Assert.AreEqual(head, CyclicBuffer<byte>.PhysicalIndexFor(head, 0, capacity));
+            Assert.AreEqual(0, CyclicBuffer<byte>.PhysicalIndexFor(head, 1, capacity));
+            Assert.AreEqual(
+                capacity - 2,
+                CyclicBuffer<byte>.PhysicalIndexFor(head, capacity - 1, capacity)
+            );
+        }
+
         [Test]
         public void OneCapacityOk()
         {

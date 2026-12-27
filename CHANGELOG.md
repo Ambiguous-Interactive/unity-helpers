@@ -11,7 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `[WJsonContract]` to let `Serializer` read and write the JSON of a `partial` class or struct with generated code instead of reflection. The JSON stays the same, and types that generated code cannot match keep using reflection ([guide](./docs/features/serialization/serialization.md#generated-json-code), [#561](https://github.com/Ambiguous-Interactive/unity-helpers/issues/561)).
+- Add `Reserve`, `TryReserve` and `AddRange` to [`CyclicBuffer<T>`](./docs/features/utilities/data-structures.md#cyclic-buffer-ring-buffer) so callers can preallocate a sampling window and append arrays or spans while keeping the newest values ([#1770](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1770)).
+- Add `InstantiateIn`, `TryInstantiateIn` and `KeepInSceneOf` to [create or move roots in their owner's scene](./docs/features/utilities/helper-utilities.md#keep-objects-in-the-right-scene) so they survive when another scene closes ([#1719](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1719)).
+- Add `[WJsonContract]` to generate JSON readers and writers for `partial` classes and structs. Existing formats and reflection fallbacks stay available, and registering a type keeps converter selection unchanged for other byte writes ([guide](./docs/features/serialization/serialization.md#generated-json-code), [#561](https://github.com/Ambiguous-Interactive/unity-helpers/issues/561), [#1767](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1767)).
 - Add [second-order springs](./docs/features/utilities/math-and-extensions.md#second-order-springs) to follow numbers, vectors and angles, with adjustable frequency, damping and response to target velocity ([#1721](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1721)).
 - Add `[RequiresGraphicsDevice]` and `GraphicsDevice.IgnoreWhenMissing()` to [guard rendering tests](./docs/contributing/testing-patterns.md#require-a-graphics-device) when Unity has no graphics device. Pass `-requireGraphicsDevice` to fail those tests when a device is required ([#1725](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1725)).
 - Add `AllocationMeasurement` to [check the bytes and allocation events of one action](./docs/contributing/testing-patterns.md#measure-one-action) and fail a test when its counters miss a known allocation ([#1722](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1722)).
@@ -39,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fix valid reads and removals throwing in a wrapped `CyclicBuffer<T>` with more than 1,073,741,824 slots ([#1772](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1772)).
+- Fix `IsDontDestroyOnLoad` treating objects in regular or Editor preview scenes named `DontDestroyOnLoad` as persistent ([#1719](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1719)).
+- Fix the Fast JSON sample saving an empty object. It now reloads and checks all four fields. Old empty saves contain no values to recover ([guide](./docs/features/serialization/serialization.md#read-only-data-in-fast-mode), [#1762](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1762)).
+- Fix package asset paths using an author name when it appears before the package name in `package.json` ([guide](./docs/features/utilities/helper-utilities.md#directory-utilities), [#1766](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1766)).
 - Keep finite `NextFloat` and `NextDouble` draws below the exclusive upper bound without consuming extra draws ([#1750](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1750)).
 - Fix the hull sample scene losing its `Grid` when opened. Press Play to see both hulls ([guide](./docs/features/spatial/hulls.md#gridless-vs-grid-aware-quickstart), [#1720](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1720)).
 - Fix a bad profiler reading spoiling the mean and longest frame in `FrameBenchmark`. The report now excludes readings over 60 seconds and counts them for each counter ([guide](./docs/features/utilities/frame-benchmark.md#the-four-series), [#1710](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1710)).
@@ -133,6 +139,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Reduce the time and memory needed to copy sprite profiles, read and write sprite sheet settings, and produce JSON validation reports. Existing files need no conversion ([guide](./docs/features/editor-tools/editor-tools-guide.md#editor-json-files), [#1760](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1760)).
 - Make overwriting in the Sprite Sheet Extractor replace only files that are known to come from the same sheet. Files extracted with 3.8.0 or earlier have no record, so they are kept and reported ([guide](./docs/features/editor-tools/editor-tools-guide.md#sprite-sheet-extractor), [#1678](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1678)).
 - Reduce the memory allocated by `EnumValues.GetNames` and `TryGetNames` for callers that only read names ([#1656](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1656)).
 - Stop allocating on repeated `ToCachedName` calls for flag combinations of enums that use at most eight distinct bits, even when the bits are far apart ([#1640](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1640)).

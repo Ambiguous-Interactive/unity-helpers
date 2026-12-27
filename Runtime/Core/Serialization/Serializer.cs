@@ -3602,7 +3602,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             Type type,
             JsonSerializerOptions options,
             (Type DeclaredType, SerializationFormat Format) root,
-            HashSet<object> visited = null
+            HashSet<object> visited = null,
+            Type resolvedType = null
         )
         {
             if (value == null)
@@ -3625,7 +3626,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 return;
             }
 
-            Type effectiveType = EffectiveWriteType(value, type, options);
+            Type effectiveType = resolvedType ?? EffectiveWriteType(value, type, options);
 
             if (!RequiresReflectionLightObjectWriter(effectiveType, options))
             {
@@ -4140,45 +4141,43 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     writer.Reset(buffer);
                     object data = input;
                     Type parameterType = typeof(T);
-                    if (data != null && 0 < WJsonCodecRegistry.Count)
-                    {
-                        Type effectiveType = EffectiveWriteType(data, parameterType, options);
-                        if (WJsonCodecs.TryGetCodec(effectiveType, options, out WJsonCodec codec))
-                        {
-                            if (WJsonCodecs.TryWrite(writer, data, codec, options))
-                            {
-                                return;
-                            }
-                        }
-                    }
-
                     if (
-                        parameterType.IsAbstract
-                        || parameterType.IsInterface
-                        || parameterType == typeof(object)
+                        data == null
+                        && (
+                            parameterType.IsAbstract
+                            || parameterType.IsInterface
+                            || parameterType == typeof(object)
+                        )
                     )
                     {
-                        if (data == null)
+                        writer.WriteStartObject();
+                        writer.WriteEndObject();
+                        writer.Flush();
+                        return;
+                    }
+
+                    Type resolvedType = null;
+                    if (data != null && 0 < WJsonCodecRegistry.Count)
+                    {
+                        resolvedType = EffectiveWriteType(data, parameterType, options);
+                        if (
+                            WJsonCodecs.TryGetCodec(resolvedType, options, out WJsonCodec codec)
+                            && WJsonCodecs.TryWrite(writer, data, codec, options)
+                        )
                         {
-                            writer.WriteStartObject();
-                            writer.WriteEndObject();
-                            writer.Flush();
                             return;
                         }
+                    }
 
-                        // Defer runtime type selection so a registered base-type converter can claim the value.
-                        WriteValueAotSafe(writer, data, null, options, (parameterType, format));
-                    }
-                    else
-                    {
-                        WriteValueAotSafe(
-                            writer,
-                            data,
-                            parameterType,
-                            options,
-                            (parameterType, format)
-                        );
-                    }
+                    // Probing an unrelated codec must not select the caller's base converter twice.
+                    WriteValueAotSafe(
+                        writer,
+                        data,
+                        parameterType,
+                        options,
+                        (parameterType, format),
+                        resolvedType: resolvedType
+                    );
                     writer.Flush();
                 }
             }

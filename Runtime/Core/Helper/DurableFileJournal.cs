@@ -156,25 +156,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
             }
 
-            ReadOnlySpan<char> stem = name.AsSpan();
-            int dot = stem.IndexOf('.');
-            if (0 <= dot)
-            {
-                stem = stem.Slice(0, dot);
-            }
-
-            return !stem.Equals("CON".AsSpan(), StringComparison.OrdinalIgnoreCase)
-                && !stem.Equals("PRN".AsSpan(), StringComparison.OrdinalIgnoreCase)
-                && !stem.Equals("AUX".AsSpan(), StringComparison.OrdinalIgnoreCase)
-                && !stem.Equals("NUL".AsSpan(), StringComparison.OrdinalIgnoreCase)
-                && !(
-                    stem.Length == 4
-                    && (
-                        stem.StartsWith("COM".AsSpan(), StringComparison.OrdinalIgnoreCase)
-                        || stem.StartsWith("LPT".AsSpan(), StringComparison.OrdinalIgnoreCase)
-                    )
-                    && stem[3] is >= '0' and <= '9'
-                );
+            return !PortableFileName.HasReservedDeviceStem(name);
         }
 
         private static void FlushDirectory(string path)

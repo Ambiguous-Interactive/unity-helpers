@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System;
     using System.IO;
     using System.Runtime.CompilerServices;
+    using System.Text.Json;
     using UnityEngine;
 #if UNITY_EDITOR
     using UnityEditor;
@@ -19,6 +20,12 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     /// </remarks>
     public static class DirectoryHelper
     {
+        private static readonly JsonDocumentOptions ManifestOptions = new()
+        {
+            CommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        };
+
         /// <summary>
         /// Ensures a directory exists in the project. In the editor, the directory must be inside <c>Assets/</c> and is created via <c>AssetDatabase</c>.
         /// </summary>
@@ -310,11 +317,11 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
         /// <summary>
         /// Resolves a path relative to the package root (identified by package.json) to a Unity-loadable path.
-        /// Supports Assets, embedded and cached packages, and external package checkouts.
         /// </summary>
+        /// <remarks>Supports Assets, embedded and cached packages, and external package checkouts.</remarks>
         /// <param name="relativePath">The path relative to the package root (e.g., "Editor/Styles/MyStyle.uss").</param>
         /// <param name="sourceFilePath">Leave as default to use the calling script's path. This parameter is automatically filled by the compiler.</param>
-        /// <returns>A Unity-loadable path, or empty when the path cannot be resolved or an external package has a blank ID.</returns>
+        /// <returns>A Unity-loadable path, or empty when the path cannot be resolved or an external package has no usable ID.</returns>
         public static string ResolvePackageAssetPath(
             string relativePath,
             [CallerFilePath] string sourceFilePath = ""
@@ -340,8 +347,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return string.Empty;
             }
 
-            string packageId = ReadPackageIdFromRoot(packageRootAbsolute);
-
             string normalizedPath = relativePath.SanitizePath().Trim('/');
             string targetPathAbsolute = Path.Combine(
                     packageRootAbsolute,
@@ -358,9 +363,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return projectPath;
             }
 
-            if (string.IsNullOrWhiteSpace(packageId))
+            /* Project paths need no package ID. For external checkouts the decoded
+               name occupies a single segment, even when the manifest uses escapes. */
+            string packageId = ReadPackageIdFromRoot(packageRootAbsolute);
+            if (
+                string.IsNullOrWhiteSpace(packageId)
+                || packageId[packageId.Length - 1] == '.'
+                || PortableFileName.HasReservedDeviceStem(packageId)
+            )
             {
                 return string.Empty;
+            }
+
+            /* Check the decoded name on every host, including characters Windows treats
+               as path syntax. Keep mixed-case and non-ASCII letters in existing projects. */
+            foreach (char character in packageId)
+            {
+                if (!char.IsLetterOrDigit(character) && character is not ('.' or '-' or '_'))
+                {
+                    return string.Empty;
+                }
             }
 
             return normalizedPath.Length == 0
@@ -369,8 +391,9 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         }
 
         /// <summary>
-        /// Reads the package ID ("name" field) from a package.json file in the specified directory.
+        /// Reads the top-level <c>name</c> string in a package.json file.
         /// </summary>
+        /// <remarks>Nested names such as the author do not identify the package.</remarks>
         /// <param name="packageRootPath">The absolute path to the package root containing package.json.</param>
         /// <returns>The package ID, or empty string if not found or could not be read.</returns>
         public static string ReadPackageIdFromRoot(string packageRootPath)
@@ -383,39 +406,39 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
             string packageJsonPath = Path.Combine(packageRootPath, "package.json");
             try
             {
-                string json = File.ReadAllText(packageJsonPath);
-                // Read the package name without adding a runtime JSON-library dependency.
-                const string nameKey = "\"name\"";
-                int nameIndex = json.IndexOf(nameKey, StringComparison.Ordinal);
-                if (nameIndex < 0)
+                const string nameKey = "name";
+                using FileStream stream = File.OpenRead(packageJsonPath);
+                using JsonDocument manifest = ReadManifest(stream);
+                JsonElement root = manifest.RootElement;
+                if (
+                    root.ValueKind != JsonValueKind.Object
+                    || !root.TryGetProperty(nameKey, out JsonElement id)
+                    || id.ValueKind != JsonValueKind.String
+                )
                 {
                     return string.Empty;
                 }
 
-                int colonIndex = json.IndexOf(':', nameIndex + nameKey.Length);
-                if (colonIndex < 0)
-                {
-                    return string.Empty;
-                }
-
-                int firstQuote = json.IndexOf('"', colonIndex + 1);
-                if (firstQuote < 0)
-                {
-                    return string.Empty;
-                }
-
-                int secondQuote = json.IndexOf('"', firstQuote + 1);
-                if (secondQuote < 0)
-                {
-                    return string.Empty;
-                }
-
-                return json.Substring(firstQuote + 1, secondQuote - firstQuote - 1);
+                return id.GetString() ?? string.Empty;
             }
             catch
             {
                 return string.Empty;
             }
+        }
+
+        private static JsonDocument ReadManifest(FileStream stream)
+        {
+            // Preserve the UTF-16 and UTF-32 BOM detection of File.ReadAllText for older files.
+            int first = stream.ReadByte();
+            stream.Position = 0;
+            if (first is 0 or 0xFF or 0xFE)
+            {
+                using StreamReader reader = new(stream);
+                return JsonDocument.Parse(reader.ReadToEnd(), ManifestOptions);
+            }
+
+            return JsonDocument.Parse(stream, ManifestOptions);
         }
 
 #if UNITY_EDITOR

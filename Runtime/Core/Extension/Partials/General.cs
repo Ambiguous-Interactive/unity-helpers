@@ -8,6 +8,9 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
     using UnityEngine;
     using UnityEngine.SceneManagement;
     using WallstopStudios.UnityHelpers.Core.Helper;
+#if UNITY_EDITOR
+    using UnityEditor.SceneManagement;
+#endif
 
     /// <summary>
     /// General-purpose helpers such as JSON formatting, input filtering, and scene membership checks.
@@ -41,16 +44,18 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         private static int _nextKnownSceneSlot;
 
         /// <summary>
-        /// Converts a Vector3 to a JSON-formatted string representation.
+        /// Formats the coordinates of a Vector3 with invariant culture for display.
         /// </summary>
+        /// <remarks>For a JSON document, use <c>Serializer.JsonStringify(vector)</c>.</remarks>
         public static string ToJsonString(this Vector3 vector)
         {
             return FormattableString.Invariant($"{{{vector.x}, {vector.y}, {vector.z}}}");
         }
 
         /// <summary>
-        /// Converts a Vector2 to a JSON-formatted string representation.
+        /// Formats the coordinates of a Vector2 with invariant culture for display.
         /// </summary>
+        /// <remarks>For a JSON document, use <c>Serializer.JsonStringify(vector)</c>.</remarks>
         public static string ToJsonString(this Vector2 vector)
         {
             return FormattableString.Invariant($"{{{vector.x}, {vector.y}}}");
@@ -83,51 +88,54 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// </remarks>
         public static bool IsDontDestroyOnLoad(this GameObject gameObjectToCheck)
         {
-            if (gameObjectToCheck == null)
+            return gameObjectToCheck != null && gameObjectToCheck.scene.IsPersistentScene();
+        }
+
+        internal static bool IsValidNonPreviewScene(this Scene scene)
+        {
+            if (!scene.IsValid())
             {
                 return false;
             }
+#if UNITY_EDITOR
+            return !EditorSceneManager.IsPreviewScene(scene);
+#else
+            return true;
+#endif
+        }
 
-            Scene scene = gameObjectToCheck.scene;
-
+        internal static bool IsPersistentScene(this Scene scene)
+        {
             if (_dontDestroyOnLoadScene.IsValid())
             {
                 return scene == _dontDestroyOnLoadScene;
             }
 
-            if (scene.IsValid())
+            foreach (Scene known in ScenesKnownNotDontDestroyOnLoad)
             {
-                foreach (Scene known in ScenesKnownNotDontDestroyOnLoad)
+                if (known == scene)
                 {
-                    if (known == scene)
-                    {
-                        return false;
-                    }
+                    return false;
                 }
             }
 
-            bool isDontDestroyOnLoad = string.Equals(
-                scene.name,
-                DontDestroyOnLoadSceneName,
-                StringComparison.Ordinal
-            );
-
-            if (!scene.IsValid())
+            if (!scene.IsValidNonPreviewScene())
             {
-                return isDontDestroyOnLoad;
+                return false;
             }
 
-            if (isDontDestroyOnLoad)
+            if (
+                string.Equals(scene.name, DontDestroyOnLoadSceneName, StringComparison.Ordinal)
+                && !IsListedScene(scene)
+            )
             {
                 _dontDestroyOnLoadScene = scene;
-            }
-            else
-            {
-                ScenesKnownNotDontDestroyOnLoad[_nextKnownSceneSlot] = scene;
-                WallMath.WrappedAdd(ref _nextKnownSceneSlot, 1, KnownSceneCapacity);
+                return true;
             }
 
-            return isDontDestroyOnLoad;
+            ScenesKnownNotDontDestroyOnLoad[_nextKnownSceneSlot] = scene;
+            WallMath.WrappedAdd(ref _nextKnownSceneSlot, 1, KnownSceneCapacity);
+            return false;
         }
 
         /// <remarks>
@@ -137,11 +145,26 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         /// entry from answering for a scene that merely reuses its handle.
         /// </remarks>
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetSceneResidencyCache()
+        internal static void ResetSceneResidencyCache()
         {
             _dontDestroyOnLoadScene = default;
             _nextKnownSceneSlot = 0;
             Array.Clear(ScenesKnownNotDontDestroyOnLoad, 0, ScenesKnownNotDontDestroyOnLoad.Length);
+        }
+
+        private static bool IsListedScene(Scene scene)
+        {
+            // A regular scene can share the hidden persistent scene's name.
+            int count = SceneManager.sceneCount;
+            for (int index = 0; index < count; ++index)
+            {
+                if (SceneManager.GetSceneAt(index) == scene)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
     }
 }

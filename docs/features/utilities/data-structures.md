@@ -120,48 +120,50 @@ foreach (int state in visited)
 
 ## Cyclic Buffer (Ring Buffer)
 
-- What it is: Fixed-capacity circular array with head/tail indices that wrap.
-- Use for: Streaming data, fixed-size queues, audio/network buffers.
-- Operations: enqueue/dequeue in O(1); overwriting old data optional.
-- Pros: Constant-time, cache-friendly, no reallocations at steady size.
-- Cons: Fixed capacity unless resized; must handle wrap-around.
+Use `CyclicBuffer<T>` to retain a fixed number of recent samples. `Add` overwrites the
+oldest item when the buffer is full. `TryPopFront` and `TryPopBack` remove an item in
+constant time. Enumeration returns the remaining entries from oldest to newest.
+
+The constructor sets the logical `Capacity`. Storage grows as you add items. Call
+`buffer.Reserve(buffer.Capacity)` before sampling to allocate the full window without
+adding placeholders. A smaller reservation only guarantees that many physical slots.
+`Reserve` ignores requests below zero or above `Capacity`. Use `TryReserve` to
+check a size supplied at runtime. It returns `false` for an invalid size and
+`true` for a valid request, even if the storage was already available.
+`Clear` and smaller reservations keep the allocated space. Use `Resize` to change
+the logical limit. Shrinking keeps the newest entries.
 
 ![Cyclic Buffer](../../images/utilities/data-structures/cyclic-buffer.svg)
 
-When to use vs. DotNET queues
-
-- `Contains` searches live entries only. Removed slots do not count as stored `default` or `null` values.
-- Prefer `CyclicBuffer<T>` over `Queue<T>` when you want bounded memory with O(1) push/pop at both ends and predictable behavior under backpressure (drop/overwrite oldest, or pop proactively).
-- Use `Queue<T>` when you need unbounded growth without wrap semantics.
-
-API snapshot
+`AddRange` accepts an array or a `ReadOnlySpan<T>`. It gives the same order and
+next write position as calling `Add` for each item, even if the batch crosses the
+end of the ring. Only the last `Capacity` items need copying when a batch fills the
+whole window. A zero-capacity ring, a null array and empty inputs are no-ops.
 
 <!-- doc-sample: compiles -->
 
 ```csharp
+using System;
 using WallstopStudios.UnityHelpers.Core.DataStructure;
 
-var rb = new CyclicBuffer<int>(capacity: 4);
-rb.Add(10); rb.Add(20); rb.Add(30);
-
-// Pop from front/back
-if (rb.TryPopFront(out var first)) { /* first == 10 */ }
-if (rb.TryPopBack(out var last))  { /* last == 30  */ }
-
-// Remove by value / predicate
-rb.Add(40); rb.Add(50);
-rb.Remove(20);                  // O(n) compacting via temp buffer
-rb.RemoveAll(x => x % 2 == 0);  // remove evens
-
-// Resize in place (may drop tail elements)
-rb.Resize(8);
+var buffer = new CyclicBuffer<int>(capacity: 4);
+buffer.Reserve(buffer.Capacity);
+int[] samples = { 10, 20, 30, 40, 50 };
+buffer.AddRange(new ReadOnlySpan<int>(samples, 0, 3));
+buffer.AddRange(new ReadOnlySpan<int>(samples, 3, 2)); // 20, 30, 40, 50
+buffer.TryPopFront(out int first); // 20
+buffer.TryPopBack(out int last);   // 50
+buffer.Clear();
+buffer.AddRange(samples);          // 20, 30, 40, 50
+buffer.Remove(20);
+buffer.RemoveAll(value => value % 2 == 0);
+buffer.Resize(8);
 ```
 
-Tips and pitfalls
-
-- Know your overflow policy. `Add` will wrap and overwrite the oldest only once capacity is reached; use `TryPopFront` periodically to keep buffer from evicting data you still need.
-- Iteration enumerates logical order starting at the head, not the underlying storage order.
-- `Remove`/`RemoveAll` are O(n); keep hot paths to `Add`/`TryPop*` when possible.
+After reservation, reuse an existing array or pass a span over the relevant slice
+to avoid allocating on each batch. `Contains` searches live entries only, so a
+vacated slot cannot match `default`. `Remove` and `RemoveAll` take linear time.
+Use `Queue<T>` when you need growth without eviction.
 
 ## Deque (Double-Ended Queue)
 

@@ -20,6 +20,7 @@
       Link="DurableFileJournal.cs"
     />
     <Compile Include="../../Runtime/Core/Helper/DurableFileSync.cs" Link="DurableFileSync.cs" />
+    <Compile Include="../../Runtime/Core/Helper/PortableFileName.cs" Link="PortableFileName.cs" />
     <Compile
       Include="../../Tests/Runtime/Helper/DurableFileReadTests.cs"
       Link="DurableFileReadTests.cs"

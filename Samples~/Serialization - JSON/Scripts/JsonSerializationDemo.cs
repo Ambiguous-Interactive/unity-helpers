@@ -4,19 +4,28 @@
 namespace Samples.UnityHelpers.Serialization.Json
 {
     using System;
-    using System.Text.Json;
+    using System.Text.Json.Serialization;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Serialization;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
 
     /// <summary>Stores the values used by the JSON example.</summary>
     [Serializable]
-    public struct SampleSave : IEquatable<SampleSave>
+    [WJsonContract]
+    public partial struct SampleSave : IEquatable<SampleSave>
     {
 #pragma warning disable WPROTO028 // This sample demonstrates JSON, not WallstopProto serialization.
+        [JsonInclude]
         public Vector3 position;
+
+        [JsonInclude]
         public Quaternion rotation;
+
+        [JsonInclude]
         public Color color;
+
+        [JsonInclude]
         public Rect screenRect;
 #pragma warning restore WPROTO028
 
@@ -61,18 +70,16 @@ namespace Samples.UnityHelpers.Serialization.Json
             Debug.Log("Serialized (pretty):\n" + json);
 
             SampleSave roundtrip = Serializer.JsonDeserialize<SampleSave>(json);
-            Debug.Log(
-                $"Roundtrip → pos={roundtrip.position}, rot={roundtrip.rotation.eulerAngles}"
-            );
+            // Fast omits ordinary fields. JsonInclude selects the four values in this save.
+            byte[] bytes = Serializer.JsonSerializeFast(save);
+            SampleSave fastDecoded = Serializer.JsonDeserializeFast<SampleSave>(bytes);
+            if (!save.Equals(roundtrip) || !save.Equals(fastDecoded))
+            {
+                Debug.LogError("The text or Fast JSON round trip changed a saved value.");
+                return;
+            }
 
-            JsonSerializerOptions fast = Serializer.CreateFastJsonOptions();
-            byte[] bytes = Serializer.JsonSerialize(save, fast);
-            SampleSave fastDecoded = Serializer.JsonDeserialize<SampleSave>(
-                bytes,
-                typeof(SampleSave),
-                fast
-            );
-            Debug.Log($"Fast path bytes length: {bytes.Length}");
+            Debug.Log($"Both saves reloaded all four fields. Fast JSON used {bytes.Length} bytes.");
         }
     }
 }

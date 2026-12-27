@@ -16,7 +16,7 @@ Static helper classes and utilities that solve common programming problems witho
 - [Pooling Unity Objects That Outlive Their Scope](#pooling-unity-objects-that-outlive-their-scope): `TrackedObjectPool<T>`
 - [Threading](#threading): Main thread dispatcher, single-threaded pool teardown
 - [Path & File Helpers](#path--file-helpers): Path resolution, file operations
-- [Scene Helpers](#scene-helpers): Scene queries and loading
+- [Scene Helpers](#scene-helpers) for scene ownership, queries and loading
 - [Advanced Utilities](#advanced-utilities): `RestorableGlobal<T>`, `BitOps`, statistics, null checks, hashing, SHA-256, formatting
 - [Texture and Sprite Pixel Helpers](#texture-and-sprite-pixel-helpers): Rotation and sprite-region extraction
 - [Stopwatch Timestamps](#stopwatch-timestamps): Elapsed time and exact duration-to-counter conversions
@@ -1196,9 +1196,17 @@ Unity prefers forward slashes. Use this for cross-platform paths.
 `DirectoryHelper.ResolvePackageAssetPath` returns an AssetDatabase path for package-relative
 content, including local packages referenced from an external checkout. Assets installations
 retain their `Assets/` path; embedded, cached and external packages use `Packages/<package-id>/`.
-An external checkout with a missing or whitespace-only package identifier returns an empty path.
-`FindAbsolutePathToDirectory` uses the same resolver for directories in this package; an empty
-directory resolves the package root, while a null or whitespace-only directory returns an empty path.
+For external checkouts, `DirectoryHelper.ReadPackageIdFromRoot` reads the top-level `name`
+string in `package.json`, even when an author name appears first. JSON escapes are decoded.
+The path resolver returns an empty path if the manifest is unreadable or the external ID
+is empty, ends in a period, has a reserved device stem as in `aux.tools`,
+or uses characters other than letters, digits, hyphens, underscores and periods.
+The reader still returns the decoded name. For new packages, follow
+[Unity's lowercase naming rules](https://docs.unity3d.com/2021.3/Documentation/Manual/cus-naming.html).
+
+`DirectoryHelper.FindAbsolutePathToDirectory` uses the same resolver for directories in this
+package. Pass an empty string to get the package root. A null or whitespace-only input returns
+an empty path.
 
 **Create directories safely:**
 
@@ -1772,6 +1780,58 @@ the returned value. The size does not depend on the queue length. An idle path k
 <a id="scene-helpers"></a>
 
 ## Scene Helpers
+
+### Keep objects in the right scene
+
+When a menu loads a level additively, the menu can remain the active scene. A new root
+created there disappears when the menu closes. To keep it with the level, use the level's
+scene when you clone a prefab or move an existing root into its owner's scene.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public sealed class LevelSpawner : MonoBehaviour
+{
+    public Transform Spawn(Transform template)
+    {
+        return gameObject.scene.InstantiateIn(template);
+    }
+
+    public bool TrySpawn(Transform template, out Transform clone)
+    {
+        return gameObject.scene.TryInstantiateIn(template, out clone);
+    }
+
+    public bool Adopt(GameObject existing)
+    {
+        return existing.KeepInSceneOf(gameObject);
+    }
+}
+```
+
+Call these helpers on Unity's main thread in play mode. Wait for the owner's scene to finish
+loading. Its own `Awake` can run too early, so use `Start` or `SceneManager.sceneLoaded`.
+These helpers leave the active scene unchanged and reject Editor preview scenes as
+sources and destinations. Prefab assets are valid clone templates.
+
+- `InstantiateIn` clones a `GameObject` or `Component` as a root in the target scene before
+  the clone's `Awake` runs. It keeps the original's local pose and `activeSelf`. A child
+  with `activeSelf` set to `true` can activate as a root even if its old parent is inactive.
+  A missing, destroyed or unsupported original or an unavailable scene returns `null`.
+- `TryInstantiateIn` returns `true` and supplies the live clone through its output parameter.
+  A missing template, unavailable scene or clone destroyed during creation returns `false`
+  and clears the output to `null`. If a clone destroys itself during `Awake`,
+  `InstantiateIn` also returns `null`.
+- `KeepInSceneOf` returns `true` when the root moves or already belongs to the right scene.
+  It returns `false` for children, missing or destroyed objects and unavailable scenes.
+  Moving a root moves its children too. A move cannot change what an earlier `Awake` saw.
+
+A persistent owner places the root in `DontDestroyOnLoad`. A regular scene with the same
+name still unloads its own roots. On Unity 2021.3 and 2022.3, and for persistent clones,
+the clone helpers use a temporary inactive parent that Unity destroys at the end of the frame.
 
 ### Scene Queries
 

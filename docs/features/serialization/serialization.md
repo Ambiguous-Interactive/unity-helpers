@@ -571,6 +571,10 @@ declare the root as an interface, an abstract class or `object`, the package pre
 existing behavior. It uses the runtime type or a base type with a matching converter for a
 non-null value and writes `{}` for null. Register the actual types you plan to save.
 
+For a non-null dynamic root, both byte writers reuse the selected type if a generated codec
+declines the call. Registering an unrelated contract no longer repeats that selection.
+System.Text.Json can still query your converter when it builds metadata.
+
 On System.Text.Json 8, wrap the resolver **before** adding it to the chain. Assigning a wrapper
 around the live chain back to the same options makes the chain call itself and overflow the stack.
 For example, use `options.TypeInfoResolverChain.Add(myResolver.WithAddedModifier(rename))`.
@@ -602,6 +606,12 @@ it. The geometry types need the Unity converters. The FastPOCO options and a pla
 
 Fast saves that 3.8.0 and earlier wrote for these types hold no data, so they load as default values.
 The missing values cannot be recovered. `Parabola` still refuses such a save.
+
+The [JSON sample](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Samples~/Serialization%20-%20JSON/README.md)
+shows how to opt four Unity fields in with `[JsonInclude]`. The example checks each value
+after both the indented text and Fast byte round trips. When reading its populated bytes
+with an older, unannotated copy of `SampleSave`, use the Normal preset or enable
+`IncludeFields` on a fresh copy of the Fast options.
 
 ### Creating Custom Options
 

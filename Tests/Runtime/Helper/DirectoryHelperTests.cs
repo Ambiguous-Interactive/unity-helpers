@@ -5,6 +5,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
 {
     using System;
     using System.IO;
+    using System.Text;
     using NUnit.Framework;
     using UnityEngine;
     using UnityEngine.TestTools;
@@ -16,6 +17,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
     [NUnit.Framework.Category("Integration")]
     public sealed class DirectoryHelperTests : CommonTestBase
     {
+        private static void AssertExternalPackagePath(
+            string manifest,
+            string expectedId,
+            string expectedPath
+        )
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                File.WriteAllText(
+                    Path.Combine(directory, "package.json"),
+                    manifest,
+                    new UTF8Encoding(true)
+                );
+                Assert.AreEqual(expectedId, DirectoryHelper.ReadPackageIdFromRoot(directory));
+                Assert.AreEqual(
+                    expectedPath,
+                    DirectoryHelper.ResolvePackageAssetPath(
+                        "Editor/Theme.uss",
+                        Path.Combine(directory, "Source.cs")
+                    )
+                );
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+
 #if UNITY_EDITOR
         [OneTimeSetUp]
         public override void CommonOneTimeSetUp()
@@ -856,6 +887,121 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             Assert.AreEqual("com.wallstop-studios.unity-helpers", result);
         }
 
+        [TestCase(
+            "{\"author\":{\"name\":\"Nested\"},\"name\":\"com.test.root\"}",
+            "com.test.root",
+            TestName = "PackageManifest.AuthorBeforePackage.UsesRoot"
+        )]
+        [TestCase(
+            "{\"\\u006eame\":\"com.test.\\u0072oot\"}",
+            "com.test.root",
+            TestName = "PackageManifest.EscapedKeyAndValue.DecodesBoth"
+        )]
+        [TestCase(
+            "{/* \"name\":\"comment\" */\"name\":\"com.test.root\",}",
+            "com.test.root",
+            TestName = "PackageManifest.CommentAndTrailingComma.UsesRoot"
+        )]
+        [TestCase(
+            "{\"author\":{\"name\":\"Nested\"}}",
+            "",
+            TestName = "PackageManifest.AuthorOnly.ReturnsEmpty"
+        )]
+        [TestCase(
+            "{\"name\":null,\"description\":\"example\"}",
+            "",
+            TestName = "PackageManifest.NullName.ReturnsEmpty"
+        )]
+        [TestCase(
+            "{\"name\":123,\"description\":\"example\"}",
+            "",
+            TestName = "PackageManifest.NumericName.ReturnsEmpty"
+        )]
+        [TestCase(
+            "{\"name\":\"com.test.root\"",
+            "",
+            TestName = "PackageManifest.IncompleteObject.ReturnsEmpty"
+        )]
+        [TestCase(
+            "[{\"name\":\"com.test.root\"}]",
+            "",
+            TestName = "PackageManifest.ArrayRoot.ReturnsEmpty"
+        )]
+        [TestCase(
+            "{\"Name\":\"com.test.root\"}",
+            "",
+            TestName = "PackageManifest.DifferentCase.ReturnsEmpty"
+        )]
+        [TestCase(
+            "{\"name\":\"com.Previous-company.sample_v2\"}",
+            "com.Previous-company.sample_v2",
+            TestName = "PackageManifest.MixedCase.PreservesSpelling"
+        )]
+        [TestCase(
+            "{\"name\":\"CoM10.tools\"}",
+            "CoM10.tools",
+            TestName = "PackageManifest.LongerStem.PreservesSpelling"
+        )]
+        [TestCase(
+            "{\"name\":\"com.test.aux\"}",
+            "com.test.aux",
+            TestName = "PackageManifest.DeviceSuffix.UsesRoot"
+        )]
+        public void ExternalCheckoutUsesOnlyThePackageRootName(string manifest, string expectedId)
+        {
+            string expected =
+                expectedId.Length == 0
+                    ? string.Empty
+                    : "Packages/" + expectedId + "/Editor/Theme.uss";
+            AssertExternalPackagePath(manifest, expectedId, expected);
+        }
+
+        [TestCase(false, false, TestName = "PackageManifest.Utf16LittleEndian.ReadsReplacement")]
+        [TestCase(false, true, TestName = "PackageManifest.Utf16BigEndian.ReadsReplacement")]
+        [TestCase(true, false, TestName = "PackageManifest.Utf32LittleEndian.ReadsReplacement")]
+        [TestCase(true, true, TestName = "PackageManifest.Utf32BigEndian.ReadsReplacement")]
+        public void PackageIdReflectsEditsToTheSameEncodedManifest(bool utf32, bool bigEndian)
+        {
+            string directory = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            try
+            {
+                string path = Path.Combine(directory, "package.json");
+                Encoding encoding = utf32
+                    ? new UTF32Encoding(bigEndian, true)
+                    : new UnicodeEncoding(bigEndian, true);
+                File.WriteAllText(path, "{\"name\":\"com.test.first\"}", encoding);
+                Assert.AreEqual("com.test.first", DirectoryHelper.ReadPackageIdFromRoot(directory));
+
+                File.WriteAllText(path, "{\"name\":\"com.test.other\"}", encoding);
+                Assert.AreEqual("com.test.other", DirectoryHelper.ReadPackageIdFromRoot(directory));
+                File.WriteAllText(path, "{", encoding);
+                Assert.AreEqual(string.Empty, DirectoryHelper.ReadPackageIdFromRoot(directory));
+            }
+            finally
+            {
+                Directory.Delete(directory, true);
+            }
+        }
+
+        [TestCase("aux.tools", "aux.tools", TestName = "PackageIdentity.Auxiliary.RejectsPath")]
+        [TestCase("NUL", "NUL", TestName = "PackageIdentity.NullDevice.RejectsPath")]
+        [TestCase(
+            "C\\u004fm1.extra",
+            "COm1.extra",
+            TestName = "PackageIdentity.EscapedPort.RejectsPath"
+        )]
+        [TestCase("lpt9.Ext", "lpt9.Ext", TestName = "PackageIdentity.PrinterPort.RejectsPath")]
+        [TestCase("prN", "prN", TestName = "PackageIdentity.Printer.RejectsPath")]
+        [TestCase("con.lib.test", "con.lib.test", TestName = "PackageIdentity.Console.RejectsPath")]
+        public void ExternalDeviceNamesAreReadableButCannotFormAPackagePath(
+            string encoded,
+            string decoded
+        )
+        {
+            AssertExternalPackagePath("{\"name\":\"" + encoded + "\"}", decoded, string.Empty);
+        }
+
         [Test]
         public void ResolvePackageAssetPathWithNullReturnsEmpty()
         {
@@ -892,10 +1038,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Helper
             }
         }
 
+        [TestCase("com.test.\\u003astream", TestName = "PackageIdentity.EscapedColon.ReturnsEmpty")]
+        [TestCase("com.test.\\u000ab", TestName = "PackageIdentity.EscapedNewline.ReturnsEmpty")]
+        [TestCase("com.test.\\u002a", TestName = "PackageIdentity.EscapedStar.ReturnsEmpty")]
+        [TestCase("com.test.\\u002e", TestName = "PackageIdentity.TrailingDot.ReturnsEmpty")]
+        [TestCase("com.test.\\u0020", TestName = "PackageIdentity.TrailingSpace.ReturnsEmpty")]
         [TestCase("", TestName = "PackageIdentity.Empty.ReturnsEmpty")]
         [TestCase("   ", TestName = "PackageIdentity.Spaces.ReturnsEmpty")]
         [TestCase("\u2003", TestName = "PackageIdentity.UnicodeWhitespace.ReturnsEmpty")]
-        public void ResolvePackageAssetPathFromExternalCheckoutRejectsBlankPackageIdentity(
+        [TestCase(".", TestName = "PackageIdentity.CurrentDirectory.ReturnsEmpty")]
+        [TestCase("..", TestName = "PackageIdentity.ParentDirectory.ReturnsEmpty")]
+        [TestCase("a\\u002fb", TestName = "PackageIdentity.EscapedSlash.ReturnsEmpty")]
+        [TestCase("a\\u005cb", TestName = "PackageIdentity.EscapedBackslash.ReturnsEmpty")]
+        [TestCase("a\\u0000b", TestName = "PackageIdentity.EscapedNull.ReturnsEmpty")]
+        public void ResolvePackageAssetPathFromExternalCheckoutRejectsInvalidPackageIdentity(
             string packageIdentity
         )
         {

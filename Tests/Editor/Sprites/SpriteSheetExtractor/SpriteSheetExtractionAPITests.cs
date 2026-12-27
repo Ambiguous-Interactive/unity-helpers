@@ -8,6 +8,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
     using System.Collections.Generic;
     using System.IO;
     using System.Runtime.InteropServices;
+    using System.Text;
+    using System.Text.Json;
     using System.Text.RegularExpressions;
     using System.Threading;
     using System.Threading.Tasks;
@@ -1940,9 +1942,20 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
                 Assert.That(SpriteSheetConfig.GetConfigPath(texturePath), Is.EqualTo(configPath));
                 Assert.That(window.SaveConfig(saved), Is.True);
                 Assert.That(File.Exists(ToFullPath(configPath)), Is.True);
+                byte[] body = JsonSerializer.SerializeToUtf8Bytes(
+                    saved._loadedConfig,
+                    Serializer.CreatePrettyJsonOptions()
+                );
+                byte[] preamble = Encoding.UTF8.GetPreamble();
+                byte[] expected = new byte[preamble.Length + body.Length];
+                preamble.CopyTo(expected, 0);
+                body.CopyTo(expected, preamble.Length);
+                string fullPath = ToFullPath(configPath);
+                CollectionAssert.AreEqual(expected, File.ReadAllBytes(fullPath));
                 string savedJson = Serializer.JsonStringify(saved._loadedConfig);
                 SpriteSheetExtractor.SpriteSheetEntry loaded = new() { _assetPath = texturePath };
                 Assert.That(window.LoadConfig(loaded), Is.True);
+                CollectionAssert.AreEqual(expected, File.ReadAllBytes(fullPath));
                 Assert.That(Serializer.JsonStringify(loaded._loadedConfig), Is.EqualTo(savedJson));
                 Assert.That(loaded._assetPath, Is.EqualTo(texturePath));
                 Assert.That(loaded._configLoaded, Is.True);
@@ -1961,6 +1974,52 @@ namespace WallstopStudios.UnityHelpers.Tests.Editor.Sprites
             finally
             {
                 AssetDatabase.DeleteAsset(folder);
+            }
+        }
+
+        [TestCase("1", AutoDetectionAlgorithm.AutoBest, TestName = "WindowSheet.V1.KeepsBytes")]
+        [TestCase("2", AutoDetectionAlgorithm.UniformGrid, TestName = "WindowSheet.V2.KeepsBytes")]
+        public void WindowLeavesOlderSheetsIntactOnLoadAndFailedSave(
+            string version,
+            AutoDetectionAlgorithm expectedAlgorithm
+        )
+        {
+            string path = ToFullPath(SpriteSheetConfig.GetConfigPath(Source));
+            Assert.IsFalse(File.Exists(path));
+            Assert.IsFalse(File.Exists(path + ".meta"));
+            string stored =
+                "{\"version\":"
+                + version
+                + ",\"algorithm\":2,\"pivotMode\":\"Custom\",\"expectedSpriteCount\":12,"
+                + "\"snapToTextureDivisor\":false,\"extra\":[{}]}";
+            try
+            {
+                File.WriteAllText(path, stored, Encoding.UTF8);
+                byte[] original = File.ReadAllBytes(path);
+                SpriteSheetExtractor window = Track(
+                    ScriptableObject.CreateInstance<SpriteSheetExtractor>()
+                );
+                SpriteSheetExtractor.SpriteSheetEntry entry = new() { _assetPath = Source };
+                Assert.IsTrue(window.LoadConfig(entry));
+                SpriteSheetConfig loaded = entry._loadedConfig;
+                Assert.AreEqual(SpriteSheetConfig.CurrentVersion, loaded.version);
+                Assert.AreEqual(expectedAlgorithm, entry._autoDetectionAlgorithmOverride);
+                Assert.AreEqual(12, entry._expectedSpriteCountOverride);
+                Assert.That(entry._snapToTextureDivisorOverride, Is.True);
+                Assert.IsFalse(entry._useGlobalSettings);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+
+                entry._customPivotOverride = new Vector2(float.NaN, 0.5f);
+                LogAssert.Expect(LogType.Error, new Regex("Failed to save config for"));
+                Assert.IsFalse(window.SaveConfig(entry));
+                Assert.AreSame(loaded, entry._loadedConfig);
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+                LogAssert.NoUnexpectedReceived();
+            }
+            finally
+            {
+                File.Delete(path);
+                File.Delete(path + ".meta");
             }
         }
 
