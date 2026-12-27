@@ -1115,23 +1115,6 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
         }
 
-        private float GetFrequencyAdjustedIdleTimeoutLocked(float baseIdleTimeoutSeconds)
-        {
-            if (
-                _cachedRentalsPerMinute <= LowFrequencyThreshold
-                && 0f < _cachedRentalsPerMinute
-                && 0 < _totalRentalCount
-            )
-            {
-                return PoolPurgeSettings.ScaleIdleTimeout(
-                    baseIdleTimeoutSeconds,
-                    LowFrequencyTimeoutMultiplier
-                );
-            }
-
-            return baseIdleTimeoutSeconds;
-        }
-
         /// <summary>
         /// Gets a snapshot of the current frequency statistics.
         /// </summary>
@@ -1241,6 +1224,23 @@ namespace WallstopStudios.UnityHelpers.Utils
 
             _lastReturnTime = currentTime;
             _rollingHighWaterMark.RecordCore(currentTime, _currentlyRented);
+        }
+
+        private float GetFrequencyAdjustedIdleTimeoutLocked(float baseIdleTimeoutSeconds)
+        {
+            if (
+                _cachedRentalsPerMinute <= LowFrequencyThreshold
+                && 0f < _cachedRentalsPerMinute
+                && 0 < _totalRentalCount
+            )
+            {
+                return PoolPurgeSettings.ScaleIdleTimeout(
+                    baseIdleTimeoutSeconds,
+                    LowFrequencyTimeoutMultiplier
+                );
+            }
+
+            return baseIdleTimeoutSeconds;
         }
 
         // Time zero is a valid rental timestamp, including when the clock never advances.
