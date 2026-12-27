@@ -1,9 +1,9 @@
 // MIT License - Copyright (c) 2026 wallstop
 // Full license text: https://github.com/wallstop/unity-helpers/blob/main/LICENSE
 
-#if !WALLSTOP_PROTO_ONLY
 namespace WallstopStudios.UnityHelpers.Core.Serialization
 {
+#if !WALLSTOP_PROTO_ONLY
     using System;
     using System.Collections.Concurrent;
 #if ENABLE_IL2CPP && !UNITY_2022_3_OR_NEWER
@@ -41,5 +41,5 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         }
 #endif
     }
-}
 #endif
+}
