@@ -333,6 +333,63 @@ Related helpers: `GetAllLoadedTypes`, `GetTypesFromAssembly`, `GetTypesFromAssem
 
 ---
 
+## Implemented generic interfaces
+
+Use `GetImplementedGenericInterfaces` to find every closed form of a generic interface.
+For example, a handler can accept more than one message type. This method passes each
+message type to a caller that sets up the routes.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System;
+using WallstopStudios.UnityHelpers.Core.Helper;
+
+public interface IHandle<T>
+{
+    void Handle(T message);
+}
+
+public static class HandlerRoutes
+{
+    public static void Register(Type handler, Action<Type> register)
+    {
+        ReadOnlySpan<Type> matches = ReflectionHelpers.GetImplementedGenericInterfaces(
+            handler, typeof(IHandle<>));
+        foreach (Type match in matches)
+        {
+            ReadOnlySpan<Type> arguments = ReflectionHelpers.GetGenericArguments(match);
+            if (!arguments.IsEmpty)
+            {
+                register(arguments[0]);
+            }
+        }
+    }
+}
+```
+
+The results follow `Type.GetInterfaces()` on the current runtime. They include interfaces
+inherited through base classes and other interfaces. An interface does not include itself.
+The order can differ between runtimes. To select only the first match, use
+`TryGetImplementedGenericInterface(handler, typeof(IHandle<>), out Type match)`.
+To get its first argument directly, use
+`TryGetImplementedGenericInterfaceArgument(handler, typeof(IHandle<>), 0, out Type message)`.
+
+Supply a closed type and a generic interface definition such as `typeof(IHandle<>)`.
+Null inputs, open handler types, invalid definitions, missing matches and unavailable
+metadata give an empty span or `false` with a null output. An argument index outside the
+first match's range also returns `false`. When called directly, `GetGenericArguments` mirrors
+`Type.GetGenericArguments()` and includes the parameters of an open type.
+
+The first lookup builds an index of the type's generic interfaces. It stores arguments
+when you first request them. Later lookups and span traversal allocate no managed objects
+for runtime types. Keep the views read-only. Copy with `ToArray()` if you need to edit one.
+The cache uses weak keys even for runtime types from dynamic assemblies. It reads custom
+`Type` projections and unfinished type builders afresh because their metadata can change.
+Preserve the interfaces and implementations you discover in stripped players.
+
+---
+
 ## Component state
 
 `enabled` lives on `Behaviour`, `Collider` and `Renderer` but not on `Component`, so generic code

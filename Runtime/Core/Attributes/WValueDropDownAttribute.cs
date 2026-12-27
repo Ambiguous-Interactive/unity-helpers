@@ -338,67 +338,6 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             _getOptions = optionFactory ?? EmptyFactory;
         }
 
-        private static Type InferInstanceMethodValueType(Type providerType, string methodName)
-        {
-            if (providerType == null || string.IsNullOrWhiteSpace(methodName))
-            {
-                return null;
-            }
-
-            BindingFlags flags =
-                BindingFlags.Instance
-                | BindingFlags.Static
-                | BindingFlags.Public
-                | BindingFlags.NonPublic;
-
-            MethodInfo method = providerType.GetMethod(
-                methodName,
-                flags,
-                null,
-                Type.EmptyTypes,
-                null
-            );
-
-            if (method == null)
-            {
-                return null;
-            }
-
-            Type returnType = method.ReturnType;
-            if (returnType == null || returnType == typeof(void))
-            {
-                return null;
-            }
-
-            if (returnType.IsArray)
-            {
-                return returnType.GetElementType();
-            }
-
-            if (returnType.IsGenericType)
-            {
-                Type[] genericArgs = returnType.GetGenericArguments();
-                if (genericArgs.Length == 1)
-                {
-                    return genericArgs[0];
-                }
-            }
-
-            Type[] interfaces = returnType.GetInterfaces();
-            foreach (Type iface in interfaces)
-            {
-                if (
-                    iface.IsGenericType
-                    && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>)
-                )
-                {
-                    return iface.GetGenericArguments()[0];
-                }
-            }
-
-            return typeof(object);
-        }
-
         private static MethodValidationResult ValidateInstanceMethod(
             Type providerType,
             string methodName
@@ -428,55 +367,11 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return new MethodValidationResult(false, false, null);
             }
 
-            Type returnType = method.ReturnType;
-            if (returnType == null || returnType == typeof(void))
-            {
-                return new MethodValidationResult(true, false, null);
-            }
-
-            bool isEnumerable =
-                returnType.IsArray
-                || (
-                    returnType != typeof(string) && typeof(IEnumerable).IsAssignableFrom(returnType)
-                );
-
-            if (!isEnumerable)
-            {
-                return new MethodValidationResult(true, false, null);
-            }
-
-            Type elementType = null;
-
-            if (returnType.IsArray)
-            {
-                elementType = returnType.GetElementType();
-            }
-            else if (returnType.IsGenericType)
-            {
-                Type[] genericArgs = returnType.GetGenericArguments();
-                if (genericArgs.Length == 1)
-                {
-                    elementType = genericArgs[0];
-                }
-            }
-
-            if (elementType == null)
-            {
-                Type[] interfaces = returnType.GetInterfaces();
-                foreach (Type iface in interfaces)
-                {
-                    if (
-                        iface.IsGenericType
-                        && iface.GetGenericTypeDefinition() == typeof(IEnumerable<>)
-                    )
-                    {
-                        elementType = iface.GetGenericArguments()[0];
-                        break;
-                    }
-                }
-            }
-
-            return new MethodValidationResult(true, true, elementType ?? typeof(object));
+            bool valid = DropDownValueProvider.TryGetElementType(
+                method.ReturnType,
+                out Type elementType
+            );
+            return new MethodValidationResult(true, valid, elementType);
         }
 
         private static Func<object, object[]> WrapStatic<T>(Func<T[]> provider)

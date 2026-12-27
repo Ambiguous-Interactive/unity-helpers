@@ -89,7 +89,7 @@ public sealed class RegisteredLevelStatus : MonoBehaviour
 | `CopyTo(destination)`           | Reconcile and replace a reusable list with all active matches. Null is ignored.          |
 | `CopyToAllocating(destination)` | Do the same, but find built-in types with Unity's search, which allocates on every call. |
 
-Results retain first-discovery order. Initial discovery order is unspecified. Inactive GameObjects,
+Global and scene results retain first-discovery order. Initial discovery order is unspecified. Inactive GameObjects,
 disabled `Behaviour` components and destroyed objects are excluded. Enabling, adding, instantiating,
 and moving components take effect in subsequent queries, even within the same frame.
 A cached first match remains first when later components are discovered. No negative result is
@@ -110,9 +110,60 @@ results. Subsystem registration clears type caches. The next query discovers sur
 including when domain or scene reload is disabled. Existing component callbacks are untouched.
 
 All operations require Unity's initialized main thread. Worker calls return empty results or false;
-both copy calls leave their destination untouched on a worker. In Edit Mode, queries visit loaded scenes.
+copy calls leave their destination untouched on a worker. In Edit Mode, queries visit loaded scenes.
 During Play Mode, results exclude objects belonging only to an editor or prefab world. A class that
 is neither a component class nor an interface produces empty results.
+
+### Find components under one owner
+
+Use `TryGetInHierarchy` or the owner overload of `CopyTo` when several objects in one scene
+have their own children. Pass any component on the root. The query visits that GameObject
+first, then its descendants in Unity's depth-first order. It keeps the order of
+`GetComponentsInChildren` on each object. Each matching component appears separately, even
+when two on one GameObject implement the same interface.
+
+<!-- doc-sample: compiles -->
+
+```csharp
+using System.Collections.Generic;
+using UnityEngine;
+using WallstopStudios.UnityHelpers.Utils;
+
+public sealed class OwnerAudio : MonoBehaviour
+{
+    private readonly List<AudioSource> _sources = new();
+
+    public void StopAll()
+    {
+        LiveComponents<AudioSource>.CopyTo(
+            this, _sources, includeDisabled: true, includeInactive: true
+        );
+        foreach (AudioSource source in _sources)
+        {
+            source.Stop();
+        }
+    }
+
+    public bool TryGetActiveSource(out AudioSource source)
+    {
+        return LiveComponents<AudioSource>.TryGetInHierarchy(this, out source);
+    }
+}
+```
+
+By default, only active GameObjects and enabled `Behaviour` components qualify.
+Use `includeDisabled` for disabled behaviours and `includeInactive` for inactive GameObjects,
+including an inactive root. Set both to get every match. The state of the component you
+pass as owner does not control the search.
+
+Each call reads just this hierarchy. Adding, removing, enabling, disabling or moving a
+component changes the next result, even in the same frame. A component scheduled for
+`Destroy` can still match until Unity destroys it. A missing or destroyed owner returns
+false with a null output or clears the destination. Preview scenes are excluded.
+
+Queries reuse a list for each type and release its references after the call. They keep no
+per-owner entries or callbacks. The cost grows with the owner's hierarchy. Reuse the
+destination list to avoid managed allocations once both lists have room.
 
 ### Occasional queries for built-in types
 

@@ -307,7 +307,13 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(WalksScenes<Behaviour>());
             Assert.IsTrue(WalksScenes<Component>());
             LiveComponents<Canvas>.CopyTo(new List<Canvas>());
-            Assert.IsTrue(TryFindAnchor(out _));
+            Assert.IsTrue(TryFindAnchor(out GameObject anchor));
+            Assert.IsFalse(
+                LiveComponents<Transform>.TryGetInHierarchy(anchor.transform, out _, true, true)
+            );
+            List<Transform> matches = new() { expected.transform };
+            LiveComponents<Transform>.CopyTo(anchor.transform, matches, true, true);
+            Assert.IsEmpty(matches);
         }
 
         [Test]
@@ -544,6 +550,252 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.AreSame(component, found);
         }
 
+        [Test]
+        public void HierarchyQueriesFollowTheCurrentOwnerAndSiblingOrder()
+        {
+            Transform owner = Track(new GameObject("Owner")).transform;
+            Transform other = Track(new GameObject("Other")).transform;
+            Transform group = Track(new GameObject("Group")).transform;
+            group.SetParent(owner);
+            LiveRegistryTestComponent outside =
+                other.gameObject.AddComponent<LiveRegistryTestComponent>();
+            Assert.IsTrue(LiveComponents<ILiveRegistryTestComponent>.TryGetFirst(out _));
+            Assert.IsFalse(
+                LiveComponents<ILiveRegistryTestComponent>.TryGetInHierarchy(owner, out _)
+            );
+            Assert.IsFalse(LiveComponents<LiveRegistryTestComponent>.TryGetIn(default, out _));
+
+            LiveRegistryDerivedComponent nested = Track(new GameObject("Nested"))
+                .AddComponent<LiveRegistryDerivedComponent>();
+            nested.transform.SetParent(group);
+            LiveRegistryTestComponent sibling = Track(new GameObject("Sibling"))
+                .AddComponent<LiveRegistryTestComponent>();
+            sibling.transform.SetParent(owner);
+            List<ILiveRegistryTestComponent> actual = new() { outside };
+            LiveComponents<ILiveRegistryTestComponent>.CopyTo(owner, actual);
+            CollectionAssert.AreEqual(new ILiveRegistryTestComponent[] { nested, sibling }, actual);
+            Assert.IsTrue(
+                LiveComponents<LiveRegistryTestComponent>.TryGetInHierarchy(
+                    owner,
+                    out LiveRegistryTestComponent first
+                )
+            );
+            Assert.AreSame(nested, first);
+
+            sibling.transform.SetAsFirstSibling();
+            Assert.IsTrue(
+                LiveComponents<LiveRegistryTestComponent>.TryGetInHierarchy(owner, out first)
+            );
+            Assert.AreSame(sibling, first);
+            LiveRegistryTestComponent root =
+                owner.gameObject.AddComponent<LiveRegistryTestComponent>();
+            LiveComponents<ILiveRegistryTestComponent>.CopyTo(root, actual);
+            CollectionAssert.AreEqual(
+                new ILiveRegistryTestComponent[] { root, sibling, nested },
+                actual
+            );
+
+            group.SetParent(other);
+            LiveComponents<ILiveRegistryTestComponent>.CopyTo(owner, actual);
+            CollectionAssert.AreEqual(new ILiveRegistryTestComponent[] { root, sibling }, actual);
+            LiveComponents<ILiveRegistryTestComponent>.CopyTo(other, actual);
+            CollectionAssert.AreEqual(new ILiveRegistryTestComponent[] { outside, nested }, actual);
+            LiveComponentRegistry.OnSubsystemRegistration();
+            Assert.IsTrue(
+                LiveComponents<LiveRegistryDerivedComponent>.TryGetInHierarchy(
+                    other,
+                    out LiveRegistryDerivedComponent survivor
+                )
+            );
+            Assert.AreSame(nested, survivor);
+            Assert.IsFalse(
+                LiveComponents<LiveRegistryDerivedComponent>.TryGetInHierarchy(owner, out _)
+            );
+        }
+
+        [TestCase(false, false)]
+        [TestCase(true, false)]
+        [TestCase(false, true)]
+        [TestCase(true, true)]
+        public void HierarchyFiltersDisabledComponentsAndInactiveObjectsIndependently(
+            bool includeDisabled,
+            bool includeInactive
+        )
+        {
+            GameObject root = Track(new GameObject("Root"));
+            LiveRegistryTestComponent disabled = root.AddComponent<LiveRegistryTestComponent>();
+            disabled.enabled = false;
+            LiveRegistryTestComponent enabled = root.AddComponent<LiveRegistryTestComponent>();
+            GameObject child = Track(new GameObject("Child"));
+            child.transform.SetParent(root.transform);
+            LiveRegistryTestComponent inactive = child.AddComponent<LiveRegistryTestComponent>();
+            LiveRegistryTestComponent both = child.AddComponent<LiveRegistryTestComponent>();
+            both.enabled = false;
+            child.SetActive(false);
+            List<LiveRegistryTestComponent> expected = new();
+            if (includeDisabled)
+            {
+                expected.Add(disabled);
+            }
+            expected.Add(enabled);
+            if (includeInactive)
+            {
+                expected.Add(inactive);
+                if (includeDisabled)
+                {
+                    expected.Add(both);
+                }
+            }
+            List<LiveRegistryTestComponent> actual = new();
+            LiveComponents<LiveRegistryTestComponent>.CopyTo(
+                disabled,
+                actual,
+                includeDisabled,
+                includeInactive
+            );
+            CollectionAssert.AreEqual(expected, actual);
+            Assert.IsTrue(
+                LiveComponents<LiveRegistryTestComponent>.TryGetInHierarchy(
+                    disabled,
+                    out LiveRegistryTestComponent first,
+                    includeDisabled,
+                    includeInactive
+                )
+            );
+            Assert.AreSame(expected[0], first);
+            root.SetActive(false);
+            if (!includeInactive)
+            {
+                expected.Clear();
+            }
+            LiveComponents<LiveRegistryTestComponent>.CopyTo(
+                disabled,
+                actual,
+                includeDisabled,
+                includeInactive
+            );
+            CollectionAssert.AreEqual(expected, actual);
+            Assert.AreEqual(
+                includeInactive,
+                LiveComponents<LiveRegistryTestComponent>.TryGetInHierarchy(
+                    disabled,
+                    out first,
+                    includeDisabled,
+                    includeInactive
+                )
+            );
+            if (includeInactive)
+            {
+                Assert.AreSame(expected[0], first);
+            }
+            else
+            {
+                Assert.IsTrue(first == null);
+            }
+            List<Transform> transforms = new();
+            LiveComponents<Transform>.CopyTo(
+                disabled,
+                transforms,
+                includeDisabled,
+                includeInactive
+            );
+            Assert.AreEqual(includeInactive ? 2 : 0, transforms.Count);
+            if (includeInactive)
+            {
+                Assert.AreSame(root.transform, transforms[0]);
+                Assert.AreSame(child.transform, transforms[1]);
+            }
+        }
+
+        [Test]
+        public void HierarchyForgetsRemovedComponentsAndDestroyedOwnersWithoutWaitingAFrame()
+        {
+            GameObject parent = Track(new GameObject("Parent"));
+            Transform owner = parent.transform;
+            GameObject child = Track(new GameObject("Child"));
+            child.transform.SetParent(owner);
+            LiveRegistryTestComponent item = child.AddComponent<LiveRegistryTestComponent>();
+            List<ILiveRegistryTestComponent> actual = new();
+            LiveComponents<ILiveRegistryTestComponent>.CopyTo(owner, actual);
+            Assert.AreSame(item, actual[0]);
+            item.enabled = false;
+            Assert.IsFalse(
+                LiveComponents<ILiveRegistryTestComponent>.TryGetInHierarchy(owner, out _)
+            );
+            item.enabled = true;
+            Assert.IsTrue(
+                LiveComponents<ILiveRegistryTestComponent>.TryGetInHierarchy(owner, out _)
+            );
+            UnityEngine.Object.DestroyImmediate(item); // UNH-SUPPRESS: Check the same-frame query after native removal.
+            LiveComponents<ILiveRegistryTestComponent>.CopyTo(owner, actual, true, true);
+            Assert.IsEmpty(actual);
+            LiveRegistryDerivedComponent next = child.AddComponent<LiveRegistryDerivedComponent>();
+            LiveComponents<ILiveRegistryTestComponent>.CopyTo(owner, actual);
+            Assert.AreSame(next, actual[0]);
+            UnityEngine.Object.DestroyImmediate(parent); // UNH-SUPPRESS: Retain the destroyed owner reference for the query.
+            Assert.IsFalse(
+                LiveComponents<ILiveRegistryTestComponent>.TryGetInHierarchy(
+                    owner,
+                    out ILiveRegistryTestComponent missing,
+                    true,
+                    true
+                )
+            );
+            Assert.IsTrue(missing == null);
+            LiveComponents<ILiveRegistryTestComponent>.CopyTo(owner, actual, true, true);
+            Assert.IsEmpty(actual);
+        }
+
+        [Test]
+        public void HierarchyRejectsMissingOwnersAndUnsupportedTypes()
+        {
+            Transform owner = Track(new GameObject("Owner")).transform;
+            List<Transform> actual = new() { owner };
+            LiveComponents<Transform>.CopyTo(null, actual);
+            Assert.IsEmpty(actual);
+            Assert.IsFalse(
+                LiveComponents<Transform>.TryGetInHierarchy(null, out Transform missing)
+            );
+            Assert.IsTrue(missing == null);
+            LiveComponents<Transform>.CopyTo(owner, null);
+            List<string> unsupported = new() { "stale" };
+            LiveComponents<string>.CopyTo(owner, unsupported);
+            Assert.IsEmpty(unsupported);
+            Assert.IsFalse(LiveComponents<string>.TryGetInHierarchy(owner, out string text));
+            Assert.IsTrue(text == null);
+        }
+
+        [TestCase(1)]
+        [TestCase(16)]
+        public void WarmHierarchyQueriesReuseStorageAcrossOwners(int count)
+        {
+            AllocationProbe.IgnoreWhenUnmeasurable();
+            Transform owner = Track(new GameObject("Owner")).transform;
+            Transform other = Track(new GameObject("Other")).transform;
+            for (int index = 0; index < count; ++index)
+            {
+                GameObject child = Track(new GameObject("Match"));
+                child.transform.SetParent(owner);
+                child.AddComponent<LiveRegistryDerivedComponent>();
+            }
+            List<ILiveRegistryTestComponent> results = new(count);
+            ILiveRegistryTestComponent[] allocated = null;
+            TestDelegate baseline = () =>
+                allocated = owner.GetComponentsInChildren<ILiveRegistryTestComponent>();
+            TestDelegate query = () =>
+            {
+                _ = LiveComponents<ILiveRegistryTestComponent>.TryGetInHierarchy(owner, out _);
+                LiveComponents<ILiveRegistryTestComponent>.CopyTo(other, results);
+                LiveComponents<ILiveRegistryTestComponent>.CopyTo(owner, results);
+            };
+            baseline();
+            query();
+            Assert.That(baseline, AllocationIs.AllocatingGCMemory());
+            Assert.That(query, AllocationIs.Not.AllocatingGCMemory());
+            Assert.AreEqual(count, results.Count);
+            CollectionAssert.AreEqual(allocated, results);
+        }
+
         [TestCase(0)]
         [TestCase(1)]
         [TestCase(16)]
@@ -580,6 +832,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Exception failure = null;
             bool found = true;
             bool inScene = true;
+            bool inHierarchy = true;
             int count = -1;
             Scene scene = item.gameObject.scene;
             Thread worker = ProgressJoin.CreateWorker(() =>
@@ -588,6 +841,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
                 {
                     found = LiveComponents<ILiveRegistryTestComponent>.TryGetFirst(out _);
                     inScene = LiveComponents<ILiveRegistryTestComponent>.TryGetIn(scene, out _);
+                    inHierarchy = LiveComponents<ILiveRegistryTestComponent>.TryGetInHierarchy(
+                        item,
+                        out _
+                    );
+                    LiveComponents<Canvas>.CopyTo(item, canvases);
                     count = LiveComponents<ILiveRegistryTestComponent>.Count;
                     LiveComponents<ILiveRegistryTestComponent>.CopyTo(destination);
                     LiveComponents<Canvas>.CopyToAllocating(canvases);
@@ -605,6 +863,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             Assert.IsTrue(failure == null, failure?.ToString());
             Assert.IsFalse(found);
             Assert.IsFalse(inScene);
+            Assert.IsFalse(inHierarchy);
             Assert.AreEqual(0, count);
             Assert.AreEqual(1, LiveComponents<ILiveRegistryTestComponent>.Count);
             CollectionAssert.AreEqual(new ILiveRegistryTestComponent[] { item }, destination);

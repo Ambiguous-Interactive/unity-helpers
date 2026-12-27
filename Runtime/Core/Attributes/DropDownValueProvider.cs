@@ -376,6 +376,52 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             };
         }
 
+        internal static bool TryGetElementType(Type returnType, out Type elementType)
+        {
+            if (returnType == null || returnType == typeof(void) || returnType == typeof(string))
+            {
+                elementType = null;
+                return false;
+            }
+
+            if (returnType.IsArray)
+            {
+                elementType = returnType.GetElementType();
+                return elementType != null;
+            }
+
+            if (!typeof(IEnumerable).IsAssignableFrom(returnType))
+            {
+                elementType = null;
+                return false;
+            }
+
+            ReadOnlySpan<Type> arguments = ReflectionHelpers.GetGenericArguments(returnType);
+            if (arguments.Length == 1)
+            {
+                elementType = arguments[0];
+                return true;
+            }
+
+            ReadOnlySpan<Type> matches = ReflectionHelpers.GetImplementedGenericInterfaces(
+                returnType,
+                typeof(IEnumerable<>),
+                includeOpen: true
+            );
+            if (!matches.IsEmpty)
+            {
+                ReadOnlySpan<Type> itemTypes = ReflectionHelpers.GetGenericArguments(matches[0]);
+                if (itemTypes.Length == 1)
+                {
+                    elementType = itemTypes[0];
+                    return true;
+                }
+            }
+
+            elementType = typeof(object);
+            return true;
+        }
+
         private static object[] NormalizeResult(object result, Type valueType, string attributeName)
         {
             if (result is Array array)
@@ -553,75 +599,6 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 }
 
                 return candidate;
-            }
-
-            return null;
-        }
-
-        private static bool TryGetElementType(Type returnType, out Type elementType)
-        {
-            if (returnType == null || returnType == typeof(void))
-            {
-                elementType = null;
-                return false;
-            }
-
-            if (returnType.IsArray)
-            {
-                elementType = returnType.GetElementType();
-                return elementType != null;
-            }
-
-            if (typeof(IEnumerable).IsAssignableFrom(returnType))
-            {
-                if (returnType.IsGenericType)
-                {
-                    Type[] genericArguments = returnType.GetGenericArguments();
-                    if (genericArguments.Length == 1)
-                    {
-                        elementType = genericArguments[0];
-                        return true;
-                    }
-                }
-
-                Type enumerableInterface = FindEnumerableInterface(returnType);
-                if (enumerableInterface != null)
-                {
-                    elementType = enumerableInterface.GetGenericArguments()[0];
-                    return true;
-                }
-
-                elementType = typeof(object);
-                return true;
-            }
-
-            elementType = null;
-            return false;
-        }
-
-        private static Type FindEnumerableInterface(Type type)
-        {
-            if (
-                type.IsInterface
-                && type.IsGenericType
-                && type.GetGenericTypeDefinition() == typeof(IEnumerable<>)
-            )
-            {
-                return type;
-            }
-
-            Type[] interfaces = type.GetInterfaces();
-            int interfacesLength = interfaces.Length;
-            for (int index = 0; index < interfacesLength; index += 1)
-            {
-                Type candidate = interfaces[index];
-                if (
-                    candidate.IsGenericType
-                    && candidate.GetGenericTypeDefinition() == typeof(IEnumerable<>)
-                )
-                {
-                    return candidate;
-                }
             }
 
             return null;

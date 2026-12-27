@@ -13,10 +13,11 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// <summary>Discovers active components by component class, base class or interface.</summary>
     /// <typeparam name="T">The component or interface type to track.</typeparam>
     /// <remarks>
-    /// No object setup or lifecycle changes are required. Valid first matches use the cache;
+    /// Hierarchy queries inspect just the owner and its descendants in current hierarchy order.
+    /// No object setup or lifecycle changes are required. For scene and global queries, valid first matches use the cache;
     /// misses, counts and copies reconcile loaded scenes, including DontDestroyOnLoad.
     /// CopyToAllocating on a built-in type uses Unity's object search instead.
-    /// Results retain first-discovery order and exclude inactive objects and disabled Behaviours.
+    /// Scene and global results retain first-discovery order and exclude inactive objects and disabled Behaviours.
     /// Main-thread operations observe same-frame changes. Workers return empty results and leave buffers unchanged.
     /// </remarks>
     public static class LiveComponents<T>
@@ -96,11 +97,49 @@ namespace WallstopStudios.UnityHelpers.Utils
             return false;
         }
 
+        /// <summary>Finds the first match on the owner or its descendants in depth-first order.</summary>
+        /// <remarks>
+        /// The owner's GameObject is first. Disabled Behaviours and inactive GameObjects are excluded
+        /// independently. A missing or destroyed owner or a miss returns false with a null output.
+        /// </remarks>
+        public static bool TryGetInHierarchy(
+            Component owner,
+            out T found,
+            bool includeDisabled = false,
+            bool includeInactive = false
+        )
+        {
+            T match = QueryHierarchy(owner, null, includeDisabled, includeInactive);
+            found = match;
+            return match != null;
+        }
+
         /// <summary>Replaces a caller list with all active matches in first-discovery order.</summary>
         /// <remarks>Null is ignored. Initial discovery, scene loading and buffer growth can allocate.</remarks>
         public static void CopyTo(List<T> destination)
         {
             Copy(destination, false);
+        }
+
+        /// <summary>Replaces a list with matches on the owner and its descendants in depth-first order.</summary>
+        /// <remarks>
+        /// Each call reads the current hierarchy. Set includeDisabled for disabled Behaviours and
+        /// includeInactive for inactive GameObjects, including the owner. Set both for all matches.
+        /// Missing or destroyed owners yield an empty list. Null lists and worker calls are ignored.
+        /// </remarks>
+        public static void CopyTo(
+            Component owner,
+            List<T> destination,
+            bool includeDisabled = false,
+            bool includeInactive = false
+        )
+        {
+            if (destination == null || !LiveComponentRegistry.CanAccess)
+            {
+                return;
+            }
+            destination.Clear();
+            QueryHierarchy(owner, destination, includeDisabled, includeInactive);
         }
 
         /// <summary>Copies like CopyTo, but finds built-in component types with Unity's search, which allocates on every call.</summary>
@@ -113,6 +152,60 @@ namespace WallstopStudios.UnityHelpers.Utils
         public static void CopyToAllocating(List<T> destination)
         {
             Copy(destination, BuiltIn);
+        }
+
+        private static T QueryHierarchy(
+            Component owner,
+            List<T> destination,
+            bool includeDisabled,
+            bool includeInactive
+        )
+        {
+            if (!Prepare() || !LiveComponentRegistry.IsDiscoverable(owner))
+            {
+                return null;
+            }
+#if UNITY_EDITOR
+            if (Application.isPlaying && !Application.IsPlaying(owner))
+            {
+                return null;
+            }
+#endif
+            GameObject root = owner.gameObject;
+            // Unity searches the root even when includeInactive is false.
+            if (
+                LiveComponentRegistry.IsAnchor(root)
+                || (!includeInactive && !root.activeInHierarchy)
+            )
+            {
+                return null;
+            }
+
+            try
+            {
+                root.GetComponentsInChildren(includeInactive, Scratch);
+                foreach (T item in Scratch)
+                {
+                    if (item is not Component component || component == null)
+                    {
+                        continue;
+                    }
+                    if (!includeDisabled && component is Behaviour behaviour && !behaviour.enabled)
+                    {
+                        continue;
+                    }
+                    if (destination == null)
+                    {
+                        return item;
+                    }
+                    destination.Add(item);
+                }
+                return null;
+            }
+            finally
+            {
+                Scratch.Clear();
+            }
         }
 
         private static void Copy(List<T> destination, bool search)

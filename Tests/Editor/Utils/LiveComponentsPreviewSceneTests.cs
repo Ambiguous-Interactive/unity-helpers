@@ -29,6 +29,29 @@ namespace WallstopStudios.UnityHelpers.Tests.Utils
             return actual.Contains(expected);
         }
 
+        [Test]
+        public void HierarchyQueriesExcludePreviewOwnersEvenWhenIncludingInactive()
+        {
+            Light owner = Track(new GameObject("Owner")).AddComponent<Light>();
+            List<Light> matches = new() { owner };
+            Scene main = owner.gameObject.scene;
+            Scene preview = EditorSceneManager.NewPreviewScene();
+            try
+            {
+                SceneManager.MoveGameObjectToScene(owner.gameObject, preview);
+                LiveComponents<Light>.CopyTo(owner, matches, true, true);
+                Assert.IsEmpty(matches);
+                Assert.IsFalse(LiveComponents<Light>.TryGetInHierarchy(owner, out _, true, true));
+                SceneManager.MoveGameObjectToScene(owner.gameObject, main);
+                Assert.IsTrue(LiveComponents<Light>.TryGetInHierarchy(owner, out Light found));
+                Assert.AreSame(owner, found);
+            }
+            finally
+            {
+                EditorSceneManager.ClosePreviewScene(preview);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void CopiesLeaveOutObjectsInPreviewScenes(bool search)
