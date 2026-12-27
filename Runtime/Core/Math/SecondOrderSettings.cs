@@ -10,10 +10,15 @@ namespace WallstopStudios.UnityHelpers.Core.Math
     /// <summary>Shared tuning for second-order springs.</summary>
     /// <remarks>
     /// Each spring keeps its own motion state. Reading a value applies its limits without changing the serialized fields.
+    /// Expand the settings in the Inspector to preview the response to a target step from zero to one.
     /// </remarks>
     [Serializable]
     public sealed class SecondOrderSettings
     {
+        internal const string FrequencyFieldName = nameof(_frequency);
+        internal const string DampingFieldName = nameof(_damping);
+        internal const string ResponseFieldName = nameof(_response);
+
         private const float DefaultFrequency = 3f;
         private const float DefaultDamping = 1f;
         private const float DefaultResponse = 0f;
