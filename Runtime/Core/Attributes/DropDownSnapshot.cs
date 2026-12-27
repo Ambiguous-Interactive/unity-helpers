@@ -53,8 +53,7 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return true;
             }
 
-            // Only compare known scalar types by value. Custom equality can ignore fields.
-            // Signed zero and distinct NaN payloads can be visible to option consumers.
+            // Preserve signed zero and NaN payloads without trusting custom equality.
             if (valueType == typeof(float))
             {
                 return value is float single
@@ -70,6 +69,11 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                         == BitConverter.DoubleToInt64Bits(oldNumber);
             }
             return (valueType.IsPrimitive || valueType.IsEnum) && Equals(value, prior);
+        }
+
+        private static int NextCapacity(int count)
+        {
+            return count == 0 ? InitialCapacity : (int)Math.Min(int.MaxValue, 2L * count);
         }
 
         internal void Add(T value)
@@ -95,11 +99,6 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             }
             _changed[_count] = value;
             ++_count;
-        }
-
-        private static int NextCapacity(int count)
-        {
-            return count == 0 ? InitialCapacity : (int)Math.Min(int.MaxValue, 2L * count);
         }
 
         internal T[] Finish()

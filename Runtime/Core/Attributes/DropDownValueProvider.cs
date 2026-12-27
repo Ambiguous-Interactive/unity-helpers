@@ -262,8 +262,7 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             Func<object, T[]> convert = null
         )
         {
-            // Construct one reader for the lifetime of the attribute. Typed providers can
-            // compare their values directly without a second closure or a conversion delegate.
+            // Share one reader so typed providers need no extra closure or conversion delegate.
             Func<object[], object> invoke = null;
             T[] previous = Array.Empty<T>();
             return () =>
