@@ -259,13 +259,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Extensions
             {
                 _sink.Callback = null;
                 WallstopStudiosLogger.LogErrorAlways($"Structured nested", pretty: false);
+                WallstopStudiosLogger.LogErrorAlways($"Still nested", pretty: false);
             };
             ExpectError(LogType.Error, "^Structured nested$");
+            ExpectError(LogType.Error, "^Still nested$");
 
             WallstopStudiosLogger.LogWarnAlways($"Structured outer");
 
             Assert.That(_sink.Calls, Is.EqualTo(1));
             Assert.That(_sink.Last.Level, Is.EqualTo(LogType.Warning));
+            WallstopStudiosLogger.LogErrorAlways($"After nested");
+            Assert.That(_sink.Calls, Is.EqualTo(2));
+            Assert.That(_sink.Last.Level, Is.EqualTo(LogType.Error));
         }
 
         [Test]

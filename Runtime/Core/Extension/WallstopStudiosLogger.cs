@@ -546,7 +546,13 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
         private static bool TryHandle(in WallstopLogRecord record)
         {
             IWallstopLogSink sink = Sink;
-            if (sink == null || _handlingSink)
+            if (sink == null)
+            {
+                return false;
+            }
+
+            bool wasHandlingSink = _handlingSink;
+            if (wasHandlingSink)
             {
                 return false;
             }
@@ -564,7 +570,7 @@ namespace WallstopStudios.UnityHelpers.Core.Extension
             }
             finally
             {
-                _handlingSink = false;
+                _handlingSink = wasHandlingSink;
             }
         }
 

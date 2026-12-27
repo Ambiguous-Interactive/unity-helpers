@@ -112,7 +112,8 @@ namespace WallstopStudios.UnityHelpers.Utils
         internal static void ClearInstance()
         {
             UnityMainThreadGuard.EnsureMainThread();
-            if (_isClearingInstance)
+            bool wasClearingInstance = _isClearingInstance;
+            if (wasClearingInstance)
             {
                 return;
             }
@@ -139,7 +140,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 _lazyInstance = CreateLazy();
                 _metadataAsset = null;
                 _metadataLoadAttempted = false;
-                _isClearingInstance = false;
+                _isClearingInstance = wasClearingInstance;
             }
         }
 
@@ -439,8 +440,9 @@ namespace WallstopStudios.UnityHelpers.Utils
 
                 UnityMainThreadGuard.EnsureMainThread();
 
+                bool wasLoadingInstance = _isLoadingInstance;
                 if (
-                    _isLoadingInstance
+                    wasLoadingInstance
                     || _isClearingInstance
                     || ScriptableObjectSingletonRegistry.IsClearingInstances
                 )
@@ -472,7 +474,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 }
                 finally
                 {
-                    _isLoadingInstance = false;
+                    _isLoadingInstance = wasLoadingInstance;
                 }
             }
         }

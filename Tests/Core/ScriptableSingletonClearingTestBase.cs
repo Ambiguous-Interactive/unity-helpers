@@ -175,6 +175,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
                 Assert.IsFalse(ClearingScriptableSingleton.HasInstance);
                 Assert.IsFalse(ClearingScriptableSingleton.TryGetInstance(out _));
                 nested = ClearingScriptableSingleton.Instance;
+                Assert.IsTrue(ReferenceEquals(ClearingScriptableSingleton.Instance, null));
             }
 
             ClearingPeerScriptableSingleton._lazyInstance =
@@ -245,6 +246,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Core
             ClearingScriptableSingleton._lazyInstance = new Lazy<ClearingScriptableSingleton>(() =>
             {
                 ClearingScriptableSingleton.ClearInstance();
+                Assert.IsTrue(ReferenceEquals(ClearingScriptableSingleton.Instance, null));
+                Assert.IsFalse(ClearingScriptableSingleton.HasInstance);
                 return original;
             });
 

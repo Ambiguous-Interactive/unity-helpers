@@ -237,7 +237,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
 
             _pendingClears.Enqueue(clearAction);
-            if (_isClearingInstances)
+            bool wasClearingInstances = _isClearingInstances;
+            if (wasClearingInstances)
             {
                 return;
             }
@@ -264,7 +265,7 @@ namespace WallstopStudios.UnityHelpers.Utils
             }
             finally
             {
-                _isClearingInstances = false;
+                _isClearingInstances = wasClearingInstances;
             }
         }
 
