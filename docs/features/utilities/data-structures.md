@@ -215,30 +215,17 @@ byte per position. With a record limit of 255 bytes or more it needs one extra
 integer per group of 255 positions. The example reserves 65,536 payload bytes,
 65,536 publication bytes and 258 integers. No write or read grows the storage.
 
-### Measured record costs
+### Measuring record costs
 
-These are median nanoseconds per 32-byte record on Linux x64. One producer filled
-batches of 2,048 records and one reader drained them on the same thread. The reference
-queue used `ConcurrentQueue<byte[]>` with `ToArray()` to take an owned copy.
-Every reader copied into reusable storage and checked the record order and size.
-The default writer used compare-exchange without contention in this workload.
+Compare queues that own their payloads. For example, a producer can enqueue a
+copy made with `ToArray()` in a `ConcurrentQueue<byte[]>`. Give both readers a
+reusable destination and check record contents and order. Measure the allocation
+cost of the copy after warmup.
 
-| Managed runtime        | Queue write | Single-producer write | Default write | Default read |
-| ---------------------- | ----------: | --------------------: | ------------: | -----------: |
-| .NET 11.0.1            |        18.4 |                   6.0 |           8.2 |          6.0 |
-| Unity 2021.3.45f1 Mono |        28.9 |                  21.6 |          26.2 |         19.2 |
-| Unity 2022.3.45f1 Mono |        30.5 |                  21.5 |          25.7 |         18.0 |
-
-The ring allocated zero managed bytes per transfer after warmup. The reference allocated
-56 bytes on .NET and 64 bytes on Mono. Adding a timestamp and writing its eight bytes
-raised the .NET write times to 39.3 ns for the queue, 23.9 ns for the single producer and
-27.0 ns for the default writer.
-
-The .NET measurement ran a `net10.0` Release assembly on .NET 11.0.1 with tiered
-compilation disabled. Each of three processes measured 15 rounds of 819,200 records.
-Each Unity command-line Mono host measured nine rounds of 81,920 records. These
-measurements exclude file output and formatting. Profile the target player separately
-for IL2CPP and for contention between producers.
+Time writing and reading separately. Run a second pass with multiple producers
+to measure contention. Count refused writes alongside successful transfers so
+dropping records cannot look like a throughput improvement. Profile the target
+player with the scripting backend you ship.
 
 ## Deque (Double-Ended Queue)
 

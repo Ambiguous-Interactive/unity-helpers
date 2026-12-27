@@ -210,9 +210,9 @@ using FrameBenchmark benchmark = new FrameBenchmark(256, FrameCounterPolicy.Fres
 benchmark.Start();
 ```
 
-For example, suppose the main thread records 5 ms, misses two updates, then records 20 ms.
-The default report counts four readings averaging 8.75 ms. `FreshOnly` counts two readings
-averaging 12.5 ms.
+Suppose the main thread records a short frame, misses two updates, then records a long frame.
+The default report counts the short frame three times and the long frame once. `FreshOnly`
+counts each frame once, giving both frames equal weight in the average.
 
 ## Capacity
 
