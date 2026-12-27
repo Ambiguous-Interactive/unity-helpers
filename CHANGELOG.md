@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `LiveComponents<T>.TryGetInHierarchy` and an owner overload of `CopyTo` to [find components under one owner](./docs/features/utilities/helper-utilities.md#find-components-under-one-owner), with options for disabled components and inactive objects ([#1775](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1775)).
 - Find [implemented generic interfaces and their type arguments](./docs/features/utilities/reflection-helpers.md#implemented-generic-interfaces) with `ReflectionHelpers`. Repeated lookups reuse the metadata for each runtime type ([#1774](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1774)).
 - Add `Reserve`, `TryReserve` and `AddRange` to [`CyclicBuffer<T>`](./docs/features/utilities/data-structures.md#cyclic-buffer-ring-buffer) so callers can preallocate a sampling window and append arrays or spans while keeping the newest values ([#1770](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1770)).
 - Add `InstantiateIn`, `TryInstantiateIn` and `KeepInSceneOf` to [create or move roots in their owner's scene](./docs/features/utilities/helper-utilities.md#keep-objects-in-the-right-scene) so they survive when another scene closes ([#1719](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1719)).
