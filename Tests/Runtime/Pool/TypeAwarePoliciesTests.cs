@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     using System.Collections.Generic;
     using System.Text;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Runtime.Pool.TestTypes;
     using WallstopStudios.UnityHelpers.Utils;
 
@@ -18,7 +19,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     [NUnit.Framework.Category("Fast")]
     public sealed class TypeAwarePoliciesTests
     {
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         private static IEnumerable<TestCaseData> ArrayTypeTestCases()
         {
@@ -40,17 +41,16 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
         [SetUp]
         public void SetUp()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            PoolStateTestUtilities.ReinitializeBuiltInDefaults();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings(
+                PoolStateTestUtilities.ReinitializeBuiltInDefaults
+            );
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         [Test]

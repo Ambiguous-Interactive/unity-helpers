@@ -6,6 +6,7 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
 #if UNITY_EDITOR
     using System.Globalization;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Core.Attributes;
     using WallstopStudios.UnityHelpers.Editor.CustomDrawers;
 
     /// <summary>
@@ -23,6 +24,13 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
     [NUnit.Framework.Category("Fast")]
     public sealed class WValueDropDownDisplayLabelCacheTests
     {
+        private static readonly string[] Choices = { "alpha", "beta" };
+
+        private static string[] GetChoices()
+        {
+            return Choices;
+        }
+
         private static string PropertyPath(int index)
         {
             return "probe." + index.ToString(CultureInfo.InvariantCulture);
@@ -38,6 +46,39 @@ namespace WallstopStudios.UnityHelpers.Tests.CustomDrawers
         public void TearDown()
         {
             WValueDropDownDrawerTestAccess.ClearCaches();
+        }
+
+        [TestCase(false, TestName = "StaticOptions.External.RefreshLabels")]
+        [TestCase(true, TestName = "StaticOptions.Context.RefreshLabels")]
+        public void SamePropertyShowsNewLabelsWhenAStaticProviderReusesItsArray(bool onContext)
+        {
+            WValueDropDownAttribute attribute = onContext
+                ? new WValueDropDownAttribute(nameof(GetChoices), typeof(string))
+                : new WValueDropDownAttribute(
+                    typeof(WValueDropDownDisplayLabelCacheTests),
+                    nameof(GetChoices)
+                );
+            string path = PropertyPath(0);
+            string[] before = WValueDropDownDrawerTestAccess.GetOrCreateDisplayLabels(
+                path,
+                attribute.GetOptions(this)
+            );
+            CollectionAssert.AreEqual(Choices, before);
+            string original = Choices[1];
+            try
+            {
+                Choices[1] = "gamma";
+                string[] after = WValueDropDownDrawerTestAccess.GetOrCreateDisplayLabels(
+                    path,
+                    attribute.GetOptions(this)
+                );
+                CollectionAssert.AreEqual(Choices, after);
+                Assert.AreEqual(original, before[1]);
+            }
+            finally
+            {
+                Choices[1] = original;
+            }
         }
 
         [Test]

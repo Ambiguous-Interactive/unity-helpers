@@ -14,6 +14,7 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
     using System.Runtime.CompilerServices;
 #if !SINGLE_THREADED
     using System.Collections.Concurrent;
+    using System.Threading;
 #endif
 
     public static partial class ReflectionHelpers
@@ -49,8 +50,8 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
         ///   <item>Caches successful delegates for future use</item>
         /// </list>
         /// <para>
-        /// The factory uses <see cref="CapabilityKey{T}"/> to uniquely identify cache entries
-        /// by both member and strategy, allowing different strategies to coexist in the cache.
+        /// Boxed static invokers use one cache per strategy. Other boxed caches use
+        /// <see cref="CapabilityKey{T}"/> to identify the member and strategy together.
         /// </para>
         /// </remarks>
         private static class DelegateFactory
@@ -61,6 +62,26 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 Delegate,
                 StrategyHolder
             > DelegateStrategyTable = new();
+            private static readonly Func<object[], object> UnavailableStaticInvoker = static _ =>
+                throw new InvalidOperationException("Unavailable invoker strategy.");
+            private static readonly StaticMethodCache<Func<object[], object>> ExpressionInvokers =
+                new();
+#if EMIT_DYNAMIC_IL
+            private static readonly StaticMethodCache<Func<object[], object>> DynamicIlInvokers =
+                new();
+#endif
+            private static readonly StaticMethodCache<Func<object[], object>> ReflectionInvokers =
+                new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticInvoker0 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticInvoker1 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticInvoker2 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticInvoker3 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticInvoker4 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticAction0 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticAction1 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticAction2 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticAction3 = new();
+            private static readonly StaticMethodCache<Delegate> TypedStaticAction4 = new();
 #if !SINGLE_THREADED
             private static readonly ConcurrentDictionary<
                 CapabilityKey<FieldInfo>,
@@ -167,14 +188,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 byte
             > MethodInvokerStrategyBlocklist = new();
             private static readonly ConcurrentDictionary<
-                CapabilityKey<MethodInfo>,
-                Func<object[], object>
-            > StaticMethodInvokers = new();
-            private static readonly ConcurrentDictionary<
-                CapabilityKey<MethodInfo>,
-                byte
-            > StaticMethodInvokerStrategyBlocklist = new();
-            private static readonly ConcurrentDictionary<
                 CapabilityKey<ConstructorInfo>,
                 Func<object[], object>
             > Constructors = new();
@@ -214,26 +227,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 (PropertyInfo property, Type value),
                 Delegate
             > TypedStaticPropertySetters = new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticInvoker0 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticInvoker1 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticInvoker2 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticInvoker3 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticInvoker4 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticAction0 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticAction1 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticAction2 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticAction3 =
-                new();
-            private static readonly ConcurrentDictionary<MethodInfo, Delegate> TypedStaticAction4 =
-                new();
             private static readonly ConcurrentDictionary<
                 (MethodInfo method, Type instance),
                 Delegate
@@ -368,13 +361,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 byte
             > MethodInvokerStrategyBlocklist = new();
             private static readonly Dictionary<
-                CapabilityKey<MethodInfo>,
-                Func<object[], object>
-            > StaticMethodInvokers = new();
-            private static readonly HashSet<
-                CapabilityKey<MethodInfo>
-            > StaticMethodInvokerStrategyBlocklist = new();
-            private static readonly Dictionary<
                 CapabilityKey<ConstructorInfo>,
                 Func<object[], object>
             > Constructors = new();
@@ -411,16 +397,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 (PropertyInfo property, Type value),
                 Delegate
             > TypedStaticPropertySetters = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticInvoker0 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticInvoker1 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticInvoker2 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticInvoker3 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticInvoker4 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticAction0 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticAction1 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticAction2 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticAction3 = new();
-            private static readonly Dictionary<MethodInfo, Delegate> TypedStaticAction4 = new();
             private static readonly Dictionary<
                 (MethodInfo method, Type instance),
                 Delegate
@@ -825,29 +801,35 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                     throw new ArgumentException("Method must be static", nameof(method));
                 }
 
-                if (
-                    TryGetOrCreateStaticMethodInvoker(
-                        method,
-                        ReflectionDelegateStrategy.Expressions,
-                        out Func<object[], object> invoker
-                    )
-                )
+                if (SupportsExpressions)
                 {
-                    return invoker;
-                }
-
-                if (
-                    TryGetOrCreateStaticMethodInvoker(
+                    Func<object[], object> invoker = ExpressionInvokers.GetOrAdd(
                         method,
-                        ReflectionDelegateStrategy.DynamicIl,
-                        out invoker
-                    )
-                )
-                {
-                    return invoker;
+                        static key =>
+                            CreateTrackedStaticInvoker(key, ReflectionDelegateStrategy.Expressions)
+                    );
+                    if (!ReferenceEquals(invoker, UnavailableStaticInvoker))
+                    {
+                        return invoker;
+                    }
                 }
-
-                return GetOrCreateReflectionStaticMethodInvoker(method);
+#if EMIT_DYNAMIC_IL
+                if (SupportsDynamicIl)
+                {
+                    Func<object[], object> invoker = DynamicIlInvokers.GetOrAdd(
+                        method,
+                        static key =>
+                            CreateTrackedStaticInvoker(key, ReflectionDelegateStrategy.DynamicIl)
+                    );
+                    if (!ReferenceEquals(invoker, UnavailableStaticInvoker))
+                    {
+                        return invoker;
+                    }
+                }
+#endif
+                return ReflectionInvokers.GetOrAdd(method, static key =>
+                    CreateTrackedStaticInvoker(key, ReflectionDelegateStrategy.Reflection)
+                );
             }
 
             public static Func<object[], object> GetConstructorInvoker(ConstructorInfo ctor)
@@ -3116,36 +3098,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 MethodInvokerStrategyBlocklist.TryAdd(key, StrategyUnavailableSentinel);
             }
 
-            private static bool TryGetStaticMethodInvokerFromCache(
-                CapabilityKey<MethodInfo> key,
-                out Func<object[], object> invoker
-            )
-            {
-                return StaticMethodInvokers.TryGetValue(key, out invoker);
-            }
-
-            private static Func<object[], object> AddOrGetStaticMethodInvoker(
-                CapabilityKey<MethodInfo> key,
-                Func<object[], object> invoker
-            )
-            {
-                return StaticMethodInvokers.GetOrAdd(key, invoker);
-            }
-
-            private static bool IsStaticMethodInvokerStrategyUnavailable(
-                CapabilityKey<MethodInfo> key
-            )
-            {
-                return StaticMethodInvokerStrategyBlocklist.ContainsKey(key);
-            }
-
-            private static void MarkStaticMethodInvokerStrategyUnavailable(
-                CapabilityKey<MethodInfo> key
-            )
-            {
-                StaticMethodInvokerStrategyBlocklist.TryAdd(key, StrategyUnavailableSentinel);
-            }
-
             private static bool TryGetConstructorInvokerFromCache(
                 CapabilityKey<ConstructorInfo> key,
                 out Func<object[], object> invoker
@@ -3659,42 +3611,6 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 MethodInvokerStrategyBlocklist[key] = StrategyUnavailableSentinel;
             }
 
-            private static bool TryGetStaticMethodInvokerFromCache(
-                CapabilityKey<MethodInfo> key,
-                out Func<object[], object> invoker
-            )
-            {
-                return StaticMethodInvokers.TryGetValue(key, out invoker);
-            }
-
-            private static Func<object[], object> AddOrGetStaticMethodInvoker(
-                CapabilityKey<MethodInfo> key,
-                Func<object[], object> invoker
-            )
-            {
-                if (StaticMethodInvokers.TryGetValue(key, out Func<object[], object> existing))
-                {
-                    return existing;
-                }
-
-                StaticMethodInvokers[key] = invoker;
-                return invoker;
-            }
-
-            private static bool IsStaticMethodInvokerStrategyUnavailable(
-                CapabilityKey<MethodInfo> key
-            )
-            {
-                return StaticMethodInvokerStrategyBlocklist.Contains(key);
-            }
-
-            private static void MarkStaticMethodInvokerStrategyUnavailable(
-                CapabilityKey<MethodInfo> key
-            )
-            {
-                StaticMethodInvokerStrategyBlocklist.Add(key);
-            }
-
             private static bool TryGetConstructorInvokerFromCache(
                 CapabilityKey<ConstructorInfo> key,
                 out Func<object[], object> invoker
@@ -4027,17 +3943,13 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
 
             public static void ClearMethodCache()
             {
-#if !SINGLE_THREADED
                 MethodInvokers.Clear();
                 MethodInvokerStrategyBlocklist.Clear();
-                StaticMethodInvokers.Clear();
-                StaticMethodInvokerStrategyBlocklist.Clear();
-#else
-                MethodInvokers.Clear();
-                MethodInvokerStrategyBlocklist.Clear();
-                StaticMethodInvokers.Clear();
-                StaticMethodInvokerStrategyBlocklist.Clear();
+                ExpressionInvokers.Clear();
+#if EMIT_DYNAMIC_IL
+                DynamicIlInvokers.Clear();
 #endif
+                ReflectionInvokers.Clear();
                 TypedStaticInvoker0.Clear();
                 TypedStaticInvoker1.Clear();
                 TypedStaticInvoker2.Clear();
@@ -4106,19 +4018,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticInvoker0.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildTypedStaticInvoker0<TReturn>(method);
-                    TypedStaticInvoker0[method] = del;
-                }
-                return (Func<TReturn>)del;
-#else
                 Delegate del = TypedStaticInvoker0.GetOrAdd(method, static m =>
                     BuildTypedStaticInvoker0<TReturn>(m)
                 );
                 return (Func<TReturn>)del;
-#endif
             }
 
             public static Func<T1, TReturn> GetStaticMethodInvokerTyped<T1, TReturn>(
@@ -4129,19 +4032,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticInvoker1.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildTypedStaticInvoker1<T1, TReturn>(method);
-                    TypedStaticInvoker1[method] = del;
-                }
-                return (Func<T1, TReturn>)del;
-#else
                 Delegate del = TypedStaticInvoker1.GetOrAdd(method, static m =>
                     BuildTypedStaticInvoker1<T1, TReturn>(m)
                 );
                 return (Func<T1, TReturn>)del;
-#endif
             }
 
             public static Func<T1, T2, TReturn> GetStaticMethodInvokerTyped<T1, T2, TReturn>(
@@ -4152,19 +4046,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticInvoker2.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildTypedStaticInvoker2<T1, T2, TReturn>(method);
-                    TypedStaticInvoker2[method] = del;
-                }
-                return (Func<T1, T2, TReturn>)del;
-#else
                 Delegate del = TypedStaticInvoker2.GetOrAdd(method, static m =>
                     BuildTypedStaticInvoker2<T1, T2, TReturn>(m)
                 );
                 return (Func<T1, T2, TReturn>)del;
-#endif
             }
 
             public static Func<T1, T2, T3, TReturn> GetStaticMethodInvokerTyped<
@@ -4178,19 +4063,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticInvoker3.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildTypedStaticInvoker3<T1, T2, T3, TReturn>(method);
-                    TypedStaticInvoker3[method] = del;
-                }
-                return (Func<T1, T2, T3, TReturn>)del;
-#else
                 Delegate del = TypedStaticInvoker3.GetOrAdd(method, static m =>
                     BuildTypedStaticInvoker3<T1, T2, T3, TReturn>(m)
                 );
                 return (Func<T1, T2, T3, TReturn>)del;
-#endif
             }
 
             public static Func<T1, T2, T3, T4, TReturn> GetStaticMethodInvokerTyped<
@@ -4205,19 +4081,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticInvoker4.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildTypedStaticInvoker4<T1, T2, T3, T4, TReturn>(method);
-                    TypedStaticInvoker4[method] = del;
-                }
-                return (Func<T1, T2, T3, T4, TReturn>)del;
-#else
                 Delegate del = TypedStaticInvoker4.GetOrAdd(method, static m =>
                     BuildTypedStaticInvoker4<T1, T2, T3, T4, TReturn>(m)
                 );
                 return (Func<T1, T2, T3, T4, TReturn>)del;
-#endif
             }
 
             public static Action GetStaticActionInvokerTyped(MethodInfo method)
@@ -4226,19 +4093,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticAction0.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildStaticActionInvoker0(method);
-                    TypedStaticAction0[method] = del;
-                }
-                return (Action)del;
-#else
                 Delegate del = TypedStaticAction0.GetOrAdd(method, static m =>
                     BuildStaticActionInvoker0(m)
                 );
                 return (Action)del;
-#endif
             }
 
             public static Action<T1> GetStaticActionInvokerTyped<T1>(MethodInfo method)
@@ -4247,19 +4105,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticAction1.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildStaticActionInvoker1<T1>(method);
-                    TypedStaticAction1[method] = del;
-                }
-                return (Action<T1>)del;
-#else
                 Delegate del = TypedStaticAction1.GetOrAdd(method, static m =>
                     BuildStaticActionInvoker1<T1>(m)
                 );
                 return (Action<T1>)del;
-#endif
             }
 
             public static Action<T1, T2> GetStaticActionInvokerTyped<T1, T2>(MethodInfo method)
@@ -4268,19 +4117,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticAction2.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildStaticActionInvoker2<T1, T2>(method);
-                    TypedStaticAction2[method] = del;
-                }
-                return (Action<T1, T2>)del;
-#else
                 Delegate del = TypedStaticAction2.GetOrAdd(method, static m =>
                     BuildStaticActionInvoker2<T1, T2>(m)
                 );
                 return (Action<T1, T2>)del;
-#endif
             }
 
             public static Action<T1, T2, T3> GetStaticActionInvokerTyped<T1, T2, T3>(
@@ -4291,19 +4131,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticAction3.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildStaticActionInvoker3<T1, T2, T3>(method);
-                    TypedStaticAction3[method] = del;
-                }
-                return (Action<T1, T2, T3>)del;
-#else
                 Delegate del = TypedStaticAction3.GetOrAdd(method, static m =>
                     BuildStaticActionInvoker3<T1, T2, T3>(m)
                 );
                 return (Action<T1, T2, T3>)del;
-#endif
             }
 
             public static Action<T1, T2, T3, T4> GetStaticActionInvokerTyped<T1, T2, T3, T4>(
@@ -4314,19 +4145,10 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 {
                     throw new ArgumentNullException(nameof(method));
                 }
-#if SINGLE_THREADED
-                if (!TypedStaticAction4.TryGetValue(method, out Delegate del))
-                {
-                    del = BuildStaticActionInvoker4<T1, T2, T3, T4>(method);
-                    TypedStaticAction4[method] = del;
-                }
-                return (Action<T1, T2, T3, T4>)del;
-#else
                 Delegate del = TypedStaticAction4.GetOrAdd(method, static m =>
                     BuildStaticActionInvoker4<T1, T2, T3, T4>(m)
                 );
                 return (Action<T1, T2, T3, T4>)del;
-#endif
             }
 
             public static Func<TInstance, TReturn> GetInstanceMethodInvokerTyped<
@@ -4783,77 +4605,24 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 return resolved;
             }
 
-            private static bool TryGetOrCreateStaticMethodInvoker(
+            private static Func<object[], object> CreateTrackedStaticInvoker(
                 MethodInfo method,
-                ReflectionDelegateStrategy strategy,
-                out Func<object[], object> invoker
+                ReflectionDelegateStrategy strategy
             )
             {
-                if (strategy == ReflectionDelegateStrategy.Expressions && !SupportsExpressions)
+                Func<object[], object> invoker =
+                    strategy == ReflectionDelegateStrategy.Reflection
+                        ? CreateReflectionStaticMethodInvoker(method)
+                        : CreateStaticMethodInvoker(method, strategy);
+                if (invoker == null)
                 {
-                    invoker = null;
-                    return false;
+                    return UnavailableStaticInvoker;
                 }
-#if EMIT_DYNAMIC_IL
-                if (strategy == ReflectionDelegateStrategy.DynamicIl && !SupportsDynamicIl)
-                {
-                    invoker = null;
-                    return false;
-                }
-#else
-                if (strategy == ReflectionDelegateStrategy.DynamicIl)
-                {
-                    invoker = null;
-                    return false;
-                }
-#endif
 
+                // Publish the strategy with its delegate so concurrent callers can use both immediately.
                 CapabilityKey<MethodInfo> key = new(method, strategy);
-                if (TryGetStaticMethodInvokerFromCache(key, out Func<object[], object> cached))
-                {
-                    invoker = cached;
-                    return true;
-                }
-
-                if (IsStaticMethodInvokerStrategyUnavailable(key))
-                {
-                    invoker = null;
-                    return false;
-                }
-
-                Func<object[], object> candidate = CreateStaticMethodInvoker(method, strategy);
-                if (candidate == null)
-                {
-                    MarkStaticMethodInvokerStrategyUnavailable(key);
-                    invoker = null;
-                    return false;
-                }
-
-                Func<object[], object> resolved = AddOrGetStaticMethodInvoker(key, candidate);
-                TrackDelegateStrategy(resolved, key);
-                invoker = resolved;
-                return true;
-            }
-
-            private static Func<object[], object> GetOrCreateReflectionStaticMethodInvoker(
-                MethodInfo method
-            )
-            {
-                CapabilityKey<MethodInfo> key = new(method, ReflectionDelegateStrategy.Reflection);
-                if (TryGetStaticMethodInvokerFromCache(key, out Func<object[], object> cached))
-                {
-                    return cached;
-                }
-
-                Func<object[], object> reflectionInvoker = CreateReflectionStaticMethodInvoker(
-                    method
-                );
-                Func<object[], object> resolved = AddOrGetStaticMethodInvoker(
-                    key,
-                    reflectionInvoker
-                );
-                TrackDelegateStrategy(resolved, key);
-                return resolved;
+                TrackDelegateStrategy(invoker, key);
+                return invoker;
             }
 
             private static Func<object, object[], object> CreateMethodInvoker(
@@ -5159,6 +4928,73 @@ namespace WallstopStudios.UnityHelpers.Core.Helper
                 }
 #endif
                 return setter ?? (value => property.SetValue(null, value));
+            }
+
+            private sealed class StaticMethodCache<TInvoker>
+                where TInvoker : Delegate
+            {
+#if SINGLE_THREADED
+                private readonly Dictionary<MethodInfo, TInvoker> _methods = new();
+#else
+                private readonly ConcurrentDictionary<MethodInfo, TInvoker> _methods = new();
+#endif
+                private ConditionalWeakTable<MethodInfo, TInvoker> _generated;
+
+                internal TInvoker GetOrAdd(
+                    MethodInfo method,
+                    ConditionalWeakTable<MethodInfo, TInvoker>.CreateValueCallback create
+                )
+                {
+                    /*
+                        Dynamic methods have independent lifetimes, even when they share a name.
+                        Ordinary method lookups must still respect equality across metadata objects.
+                    */
+                    if (method is System.Reflection.Emit.DynamicMethod)
+                    {
+                        return GetGeneratedMethods().GetValue(method, create);
+                    }
+
+                    if (_methods.TryGetValue(method, out TInvoker existing))
+                    {
+                        return existing;
+                    }
+
+                    TInvoker candidate = create(method);
+#if SINGLE_THREADED
+                    _methods[method] = candidate;
+                    return candidate;
+#else
+                    return _methods.GetOrAdd(method, candidate);
+#endif
+                }
+
+                internal void Clear()
+                {
+                    _methods.Clear();
+#if SINGLE_THREADED
+                    _generated = null;
+#else
+                    Volatile.Write(ref _generated, null);
+#endif
+                }
+
+                private ConditionalWeakTable<MethodInfo, TInvoker> GetGeneratedMethods()
+                {
+#if SINGLE_THREADED
+                    return _generated ??= new();
+#else
+                    ConditionalWeakTable<MethodInfo, TInvoker> current = Volatile.Read(
+                        ref _generated
+                    );
+                    if (current != null)
+                    {
+                        return current;
+                    }
+
+                    ConditionalWeakTable<MethodInfo, TInvoker> created = new();
+                    return Interlocked.CompareExchange(ref _generated, created, null) ?? created;
+#endif
+                }
             }
 
             private readonly struct CapabilityKey<T> : IEquatable<CapabilityKey<T>>

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from lint_yaml import main, sources
@@ -314,3 +317,93 @@ def test_every_checkout_can_retry_a_stalled_fetch() -> None:
                 re.MULTILINE,
             ), f"{source.name}: {step[:120]}"
     assert found
+
+
+def test_windows_checkout_bounds_fetch_and_releases_its_helper(repository: Path) -> None:
+    steps = yaml.safe_load(
+        (ROOT / ".github/workflows/local-gates.yml").read_text(encoding="utf-8")
+    )["jobs"]["windows-tool-phases"]["steps"]
+    setup = steps[0]["run"]
+    assert setup.count("38000") == 1
+    assert "WaitForExit(3000)" in setup
+    output = repository / "step output"
+    temp = repository / "runner temp"
+    temp.mkdir()
+    env = {**os.environ, "GITHUB_OUTPUT": str(output), "RUNNER_TEMP": str(temp)}
+    shell = shutil.which("pwsh")
+    assert shell
+    subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-Command", setup.replace("38000", "1500")],
+        env=env,
+        cwd=repository,
+        check=True,
+        timeout=60,
+    )
+    (line,) = output.read_text(encoding="utf-8").splitlines()
+    name, _, path = line.partition("=")
+    assert name == "path"
+    directory, _, original = path.partition(os.pathsep)
+    # PowerShell can prepend its own installation on startup.
+    assert original.endswith(env["PATH"])
+    assert (Path(directory) / "path.txt").read_text(encoding="utf-8") == original
+    wrapper = Path(directory) / ("git.exe" if sys.platform == "win32" else "git")
+    assert wrapper.is_file()
+    assert wrapper.is_relative_to(temp)
+    located = shutil.which("git", path=path)
+    assert located
+    assert Path(located).samefile(wrapper)
+    env["PATH"] = path
+
+    def invoke(*args: str) -> subprocess.CompletedProcess[bytes]:
+        return subprocess.run(
+            [str(wrapper), *args],
+            env=env,
+            cwd=repository,
+            capture_output=True,
+            timeout=8,
+            check=False,
+        )
+
+    key = "example.value"
+    for value in ("two words", "", 'some & % "quotes"'):
+        result = invoke("-c", f"{key}={value}", "config", "--get", key)
+        assert result.returncode == 0
+        assert result.stdout.splitlines() == [value.encode()]
+    assert invoke("config", "--get", "example.unset").returncode == 1
+    git(
+        repository,
+        "-c",
+        "user.name=Actor",
+        "-c",
+        "user.email=a@example.com",
+        "commit",
+        "--quiet",
+        "--allow-empty",
+        "-m",
+        "fixture",
+    )
+    assert invoke("fetch", "--depth=1", ".", "HEAD").returncode == 0
+    helper = repository / "wait for fetch.py"
+    helper.write_text(
+        "import sys, time\n"
+        "print('transfer helper started', file=sys.stderr, flush=True)\n"
+        "time.sleep(15)\n",
+        encoding="utf-8",
+    )
+    upload = shlex.join([Path(sys.executable).as_posix(), helper.as_posix()])
+    stalled = invoke(
+        "-c",
+        "protocol.version=2",
+        "-c",
+        "gc.auto=0",
+        "fetch",
+        "--no-tags",
+        "--depth=1",
+        f"--upload-pack={upload}",
+        ".",
+        "HEAD",
+    )
+    assert b"transfer helper started" in stalled.stderr
+    assert b"Git fetch exceeded its checkout deadline." in stalled.stderr
+    assert stalled.returncode == 124
+    assert invoke("fetch", "--depth=1", ".", "HEAD").returncode == 0

@@ -10,12 +10,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
     using UnityEngine;
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Tags;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Tests.Tags.Helpers;
+    using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
+    using Object = UnityEngine.Object;
 
     [TestFixture]
     [NUnit.Framework.Category("Fast")]
     public sealed class AttributesComponentTests : TagsTestBase
     {
+        private const string Health = nameof(TestAttributesComponent.health);
+        private const string Armor = nameof(TestAttributesComponent.armor);
+
         private static IEnumerable<AttributeModification> EnumerateModifications(
             IEnumerable<AttributeModification> modifications
         )
@@ -26,10 +32,542 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             }
         }
 
+        private static List<AttributeModification> ModificationsWithMissingTargets()
+        {
+            return new List<AttributeModification>
+            {
+                new(Health, ModificationAction.Addition, 7f),
+                new(Armor, ModificationAction.Addition, 5f),
+                default,
+                new(null, ModificationAction.Addition, 11f),
+                new(string.Empty, ModificationAction.Addition, 13f),
+                new("missing", ModificationAction.Addition, 17f),
+                new(Health, ModificationAction.Multiplication, 2f),
+            };
+        }
+
+        private static void AssertHealthChanges(TestAttributesComponent stats)
+        {
+            Assert.AreEqual(214f, stats.health.CurrentValue);
+            Assert.AreEqual(2, stats.notifications.Count);
+            Assert.AreEqual((Health, 100f, 107f), stats.notifications[0]);
+            Assert.AreEqual((Health, 107f, 214f), stats.notifications[1]);
+        }
+
         [SetUp]
         public void SetUp()
         {
             ResetEffectHandleId();
+        }
+
+        [TestCase(false, TestName = "ClearingTheDefinitionStillRemovesTheHealthGrant")]
+        [TestCase(true, TestName = "NullingTheDefinitionListStillRemovesTheHealthGrant")]
+        public void RemovingAnEditedEffectRestoresHealth(bool discardList)
+        {
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            AttributeEffect effect = CreateHealthGrant();
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            Assert.AreEqual(105f, stats.health.CurrentValue);
+            if (discardList)
+            {
+                effect.modifications = null;
+            }
+            else
+            {
+                effect.modifications.Clear();
+            }
+
+            handler.RemoveEffect(handle);
+            handler.RemoveEffect(handle);
+
+            Assert.IsFalse(handle.IsActive);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(2, stats.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), stats.notifications[1]);
+        }
+
+        [Test]
+        public void ExpiringOneEditedStackPreservesTheOtherStackAndDirectChanges()
+        {
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.stackingMode = EffectStackingMode.Stack;
+            EffectHandle direct = stats.health.Add(3f);
+            EffectHandle first = handler.ApplyEffectAtTime(effect, 10f, 1f).Value;
+            EffectHandle second = handler.ApplyEffectAtTime(effect, 10f, 4f).Value;
+            Assert.AreEqual(113f, stats.health.CurrentValue);
+            effect.modifications[0] = new AttributeModification(
+                Armor,
+                ModificationAction.Addition,
+                7f
+            );
+            stats.notifications.Clear();
+
+            handler.ProcessEffectExpirations(11.5f);
+
+            Assert.IsFalse(first.IsActive);
+            Assert.IsTrue(second.IsActive);
+            Assert.AreEqual(108f, stats.health.CurrentValue);
+            Assert.AreEqual(50f, stats.armor.CurrentValue);
+            Assert.AreEqual(1, stats.notifications.Count);
+            Assert.AreEqual((Health, 113f, 108f), stats.notifications[0]);
+            second.Remove();
+            Assert.AreEqual(103f, stats.health.CurrentValue);
+            Assert.AreEqual(2, stats.notifications.Count);
+            Assert.AreEqual((Health, 108f, 103f), stats.notifications[1]);
+            Assert.IsTrue(stats.health.RemoveAttributeModification(direct));
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+        }
+
+        [Test]
+        public void RemovalUsesTheOriginalAttributeWhenTheFieldWasReplaced()
+        {
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            Attribute original = stats.health;
+            EffectHandle handle = handler.ApplyEffect(CreateHealthGrant()).Value;
+            Assert.AreEqual(105f, original.CurrentValue);
+            stats.ResetAttributes(200f);
+
+            handle.Remove();
+
+            Assert.AreEqual(100f, original.CurrentValue);
+            Assert.AreEqual(200f, stats.health.CurrentValue);
+            Assert.AreEqual(2, stats.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), stats.notifications[1]);
+        }
+
+        [Test]
+        public void RemovalRestoresTheGrantEvenAfterTheDefinitionIsDestroyed()
+        {
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            AttributeEffect effect = CreateHealthGrant();
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            Assert.AreEqual(105f, stats.health.CurrentValue);
+            Object.DestroyImmediate(effect); // UNH-SUPPRESS UNH001: simulate an unloaded authored definition before explicit removal
+
+            handler.RemoveEffect(handle);
+
+            Assert.IsFalse(handle.IsActive);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(2, stats.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), stats.notifications[1]);
+        }
+
+        [Test]
+        public void DestroyingTheStatsComponentReleasesOnlyItsOwnTrackedContributions()
+        {
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            Attribute original = stats.health;
+            EffectHandle direct = original.Add(3f);
+            AttributeEffect effect = CreateHealthGrant();
+            EffectHandle hold = handler.ApplyEffect(effect).Value;
+            Assert.AreEqual(108f, original.CurrentValue);
+            int removalCallbacks = 0;
+            stats.OnAttributeModified += (_, _, _) => ++removalCallbacks;
+            effect.modifications.Clear();
+
+            Object.DestroyImmediate(stats); // UNH-SUPPRESS UNH001: unregister the component while its handler survives
+
+            Assert.IsTrue(hold.IsActive);
+            Assert.AreEqual(103f, original.CurrentValue);
+            hold.Remove();
+            Assert.AreEqual(0, removalCallbacks);
+            Assert.IsTrue(original.RemoveAttributeModification(direct));
+            Assert.AreEqual(100f, original.CurrentValue);
+        }
+
+        [TestCase(true, TestName = "DestroyingTheFirstSiblingPreservesTheSharedHealthGrant")]
+        [TestCase(false, TestName = "DestroyingTheSecondSiblingPreservesTheSharedHealthGrant")]
+        public void DestroyingOneSiblingReleasesOnlyItsOwnChanges(bool destroyFirst)
+        {
+            const string tag = "Protected";
+            TestAttributesComponent first = CreateStats();
+            TestAttributesComponent second =
+                first.gameObject.AddComponent<TestAttributesComponent>();
+            Attribute health = first.health;
+            second.health = health;
+            TestAttributesComponent removed = destroyFirst ? first : second;
+            TestAttributesComponent survivor = destroyFirst ? second : first;
+            Attribute removedArmor = removed.armor;
+            EffectHandler handler = first.GetComponent<EffectHandler>();
+            TagHandler tags = first.GetComponent<TagHandler>();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.stackingMode = EffectStackingMode.Refresh;
+            effect.effectTags.Add(tag);
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            EffectHandle handle = handler.ApplyEffect(effect).Value;
+            Assert.AreEqual(110f, health.CurrentValue);
+            Assert.AreEqual(57f, removedArmor.CurrentValue);
+
+            Object.DestroyImmediate(removed); // UNH-SUPPRESS UNH001: destroy one sibling while the other still owns a grant
+
+            Assert.AreEqual(105f, health.CurrentValue);
+            Assert.AreEqual(50f, removedArmor.CurrentValue);
+            Assert.AreEqual(57f, survivor.armor.CurrentValue);
+            Assert.IsTrue(handle.IsActive);
+            Assert.IsTrue(tags.HasTag(tag));
+            Assert.IsTrue(handle.Equals(handler.ApplyEffect(effect).Value));
+            Assert.AreEqual(105f, health.CurrentValue);
+            Assert.AreEqual(2, survivor.notifications.Count);
+
+            handle.Dispose();
+            handle.Dispose();
+
+            Assert.IsFalse(handle.IsActive);
+            Assert.IsFalse(tags.HasTag(tag));
+            Assert.AreEqual(100f, health.CurrentValue);
+            Assert.AreEqual(50f, survivor.armor.CurrentValue);
+            Assert.AreEqual(4, survivor.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), survivor.notifications[2]);
+        }
+
+        [Test]
+        public void ReapplyingDuplicateModifiersPreservesSiblingAndDirectChanges()
+        {
+            TestAttributesComponent first = CreateStats();
+            TestAttributesComponent second =
+                first.gameObject.AddComponent<TestAttributesComponent>();
+            Attribute health = first.health;
+            second.health = health;
+            AttributeEffect effect = CreateHealthGrant();
+            effect.modifications.Add(
+                new AttributeModification(Health, ModificationAction.Addition, 2f)
+            );
+            EffectHandle handle = first.GetComponent<EffectHandler>().ApplyEffect(effect).Value;
+            health.ApplyAttributeModification(
+                new AttributeModification(Health, ModificationAction.Addition, 3f),
+                handle
+            );
+            Assert.AreEqual(117f, health.CurrentValue);
+
+            first.ForceRemoveAttributeModifications(handle);
+            first.ForceRemoveAttributeModifications(handle);
+            Assert.AreEqual(110f, health.CurrentValue);
+            first.ForceApplyAttributeModifications(handle);
+            Assert.AreEqual(117f, health.CurrentValue);
+            second.ForceRemoveAttributeModifications(handle);
+            Assert.AreEqual(110f, health.CurrentValue);
+
+            handle.Remove();
+
+            Assert.AreEqual(103f, health.CurrentValue);
+            Assert.IsTrue(health.RemoveAttributeModification(handle));
+            Assert.AreEqual(100f, health.CurrentValue);
+        }
+
+        [Test]
+        public void DirectRemovalByHandleStillClearsAllContributionsForThatHandle()
+        {
+            TestAttributesComponent first = CreateStats();
+            TestAttributesComponent second =
+                first.gameObject.AddComponent<TestAttributesComponent>();
+            Attribute health = first.health;
+            second.health = health;
+            EffectHandle other = health.Add(4f);
+            EffectHandle handle = first
+                .GetComponent<EffectHandler>()
+                .ApplyEffect(CreateHealthGrant())
+                .Value;
+            health.ApplyAttributeModification(
+                new AttributeModification(Health, ModificationAction.Addition, 3f),
+                handle
+            );
+            Assert.AreEqual(117f, health.CurrentValue);
+
+            Assert.IsTrue(health.RemoveAttributeModification(handle));
+            Assert.IsFalse(health.RemoveAttributeModification(handle));
+            Assert.AreEqual(104f, health.CurrentValue);
+            handle.Remove();
+            Assert.AreEqual(104f, health.CurrentValue);
+            Assert.IsTrue(health.RemoveAttributeModification(other));
+            Assert.AreEqual(100f, health.CurrentValue);
+        }
+
+        [Test]
+        public void RemovingSharedOverridesKeepsTheOrderOfRemainingGrants()
+        {
+            TestAttributesComponent first = CreateStats();
+            TestAttributesComponent second = CreateStats();
+            Attribute health = first.health;
+            second.health = health;
+            AttributeEffect effect = CreateEffect("Override");
+            effect.modifications.Add(
+                new AttributeModification(Health, ModificationAction.Override, 120f)
+            );
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            first.ForceApplyAttributeModifications(handle);
+            EffectHandle other = EffectHandle.CreateInstance(effect);
+            health.ApplyAttributeModification(
+                new AttributeModification(Health, ModificationAction.Override, 130f),
+                other
+            );
+            effect.modifications[0] = new AttributeModification(
+                Health,
+                ModificationAction.Override,
+                140f
+            );
+            second.ForceApplyAttributeModifications(handle);
+            Assert.AreEqual(140f, health.CurrentValue);
+
+            second.ForceRemoveAttributeModifications(handle);
+
+            Assert.AreEqual(130f, health.CurrentValue);
+            Assert.IsTrue(health.RemoveAttributeModification(other));
+            Assert.AreEqual(120f, health.CurrentValue);
+            first.ForceRemoveAttributeModifications(handle);
+            Assert.AreEqual(100f, health.CurrentValue);
+        }
+
+        [UnityTest]
+        public IEnumerator OwnerTeardownRestoresRemoteStatsWhenLocalRemovalEditsTheDefinition()
+        {
+            EffectHandler owner = CreateTrackedGameObject(
+                    nameof(EffectHandler),
+                    typeof(EffectHandler)
+                )
+                .GetComponent<EffectHandler>();
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler remote = stats.GetComponent<EffectHandler>();
+            AttributeEffect effect = owner.CreateTransientEffect(
+                nameof(OwnerTeardownRestoresRemoteStatsWhenLocalRemovalEditsTheDefinition),
+                ModifierDurationType.Infinite,
+                new[] { Health }
+            );
+            effect.modifications.Add(
+                new AttributeModification(Health, ModificationAction.Addition, 5f)
+            );
+            EffectHandle hold = remote.ApplyEffect(effect).Value;
+            Assert.IsTrue(owner.ApplyEffect(effect).HasValue);
+            Assert.AreEqual(105f, stats.health.CurrentValue);
+            bool edited = false;
+            owner.OnEffectRemoved += _ =>
+            {
+                edited = true;
+                effect.modifications.Clear();
+            };
+
+            Object.DestroyImmediate(owner.gameObject); // UNH-SUPPRESS UNH001: trigger owner teardown before the remote target
+
+            Assert.IsTrue(edited);
+            Assert.IsFalse(hold.IsActive);
+            Assert.IsFalse(stats.GetComponent<TagHandler>().HasTag(Health));
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(2, stats.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), stats.notifications[1]);
+            yield return WaitUntilDestroyed(effect);
+            Assert.IsTrue(effect == null);
+        }
+
+        [Test]
+        public void ReapplyingDuringTheFirstGrantStopsTheInterruptedApplication()
+        {
+            TestAttributesComponent stats = CreateStats();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            bool replaced = false;
+            stats.OnAttributeModified += (_, _, _) =>
+            {
+                if (replaced)
+                {
+                    return;
+                }
+                replaced = true;
+                stats.ForceRemoveAttributeModifications(handle);
+                stats.ForceApplyAttributeModifications(handle);
+            };
+
+            stats.ForceApplyAttributeModifications(handle);
+
+            Assert.IsTrue(replaced);
+            Assert.AreEqual(105f, stats.health.CurrentValue);
+            Assert.AreEqual(57f, stats.armor.CurrentValue);
+            Assert.AreEqual(4, stats.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), stats.notifications[1]);
+            Assert.AreEqual((Health, 100f, 105f), stats.notifications[2]);
+            Assert.AreEqual((Armor, 50f, 57f), stats.notifications[3]);
+            stats.ForceRemoveAttributeModifications(handle);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(50f, stats.armor.CurrentValue);
+            Assert.AreEqual(6, stats.notifications.Count);
+        }
+
+        [TestCase(true, false, TestName = "FirstFieldLookup.ShorterReplacement")]
+        [TestCase(true, true, TestName = "FirstFieldLookup.LongerReplacement")]
+        [TestCase(false, false, TestName = "LaterFieldLookup.ShorterReplacement")]
+        [TestCase(false, true, TestName = "LaterFieldLookup.LongerReplacement")]
+        public void ReplacingAGrantDuringFieldLookupKeepsOnlyTheNewBonuses(bool first, bool grow)
+        {
+            TestAttributesComponent stats = CreateStats();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            Dictionary<string, Func<object, Attribute>> getters =
+                AttributeUtilities.GetOptimizedAttributeFields(typeof(TestAttributesComponent));
+            string field = first ? Health : Armor;
+            Assert.IsTrue(getters.TryGetValue(field, out Func<object, Attribute> original));
+            try
+            {
+                getters[field] = owner =>
+                {
+                    getters[field] = original;
+                    stats.ForceRemoveAttributeModifications(handle);
+                    effect.modifications.Clear();
+                    effect.modifications.Add(
+                        new AttributeModification(Health, ModificationAction.Addition, 3f)
+                    );
+                    if (grow)
+                    {
+                        effect.modifications.Add(default);
+                        effect.modifications.Add(
+                            new AttributeModification(Health, ModificationAction.Addition, 2f)
+                        );
+                    }
+                    stats.ForceApplyAttributeModifications(handle);
+                    return original(owner);
+                };
+                stats.ForceApplyAttributeModifications(handle);
+                Assert.AreEqual(grow ? 105f : 103f, stats.health.CurrentValue);
+                Assert.AreEqual(50f, stats.armor.CurrentValue);
+                int priorNotifications = first ? 0 : 2;
+                Assert.AreEqual(priorNotifications + (grow ? 2 : 1), stats.notifications.Count);
+                stats.ForceRemoveAttributeModifications(handle);
+                Assert.AreEqual(100f, stats.health.CurrentValue);
+                Assert.AreEqual(50f, stats.armor.CurrentValue);
+                Assert.AreEqual(priorNotifications + (grow ? 4 : 2), stats.notifications.Count);
+            }
+            finally
+            {
+                getters[field] = original;
+            }
+        }
+
+        [TestCase(false, TestName = "ShorterReplacementDropsUnusedGrantEntries")]
+        [TestCase(true, TestName = "LongerReplacementSurvivesGrantStorageGrowth")]
+        public void ReapplyingACopiedHandleDuringNotificationKeepsOnlyTheNewGrant(bool grow)
+        {
+            TestAttributesComponent stats = CreateStats();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            EffectHandle copy = handle;
+            bool replaced = false;
+            stats.OnAttributeModified += (_, _, _) =>
+            {
+                if (replaced)
+                {
+                    return;
+                }
+
+                replaced = true;
+                stats.ForceRemoveAttributeModifications(copy);
+                effect.modifications.Clear();
+                effect.modifications.Add(
+                    new AttributeModification(Armor, ModificationAction.Addition, 4f)
+                );
+                if (grow)
+                {
+                    effect.modifications.Add(default);
+                    effect.modifications.Add(
+                        new AttributeModification(Health, ModificationAction.Addition, 3f)
+                    );
+                }
+                stats.ForceApplyAttributeModifications(copy);
+            };
+
+            stats.ForceApplyAttributeModifications(handle);
+            Assert.IsTrue(replaced);
+            Assert.AreEqual(grow ? 103f : 100f, stats.health.CurrentValue);
+            Assert.AreEqual(54f, stats.armor.CurrentValue);
+            Assert.AreEqual(grow ? 4 : 3, stats.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), stats.notifications[1]);
+            Assert.AreEqual((Armor, 50f, 54f), stats.notifications[2]);
+
+            stats.notifications.Clear();
+            stats.ForceRemoveAttributeModifications(handle);
+            stats.ForceRemoveAttributeModifications(copy);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(50f, stats.armor.CurrentValue);
+            Assert.AreEqual(grow ? 2 : 1, stats.notifications.Count);
+            Assert.AreEqual((Armor, 54f, 50f), stats.notifications[0]);
+            if (grow)
+            {
+                Assert.AreEqual((Health, 103f, 100f), stats.notifications[1]);
+            }
+        }
+
+        [Test]
+        public void EditingTheListDuringApplicationStillGrantsAndReleasesTheOriginalEntries()
+        {
+            TestAttributesComponent stats = CreateStats();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            stats.OnAttributeModified += (_, _, _) => effect.modifications.Clear();
+            EffectHandle handle = stats.GetComponent<EffectHandler>().ApplyEffect(effect).Value;
+
+            Assert.AreEqual(105f, stats.health.CurrentValue);
+            Assert.AreEqual(57f, stats.armor.CurrentValue);
+            handle.Remove();
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(50f, stats.armor.CurrentValue);
+            Assert.AreEqual(4, stats.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), stats.notifications[2]);
+            Assert.AreEqual((Armor, 57f, 50f), stats.notifications[3]);
+        }
+
+        [Test]
+        public void LargeEffectsApplyEveryGrantAndModificationBeyondTheReuseLimits()
+        {
+            AssertGrantBurst(129, 1, measure: false);
+            AssertGrantBurst(512, 1, measure: false);
+            AssertGrantBurst(1, 513, measure: false);
+        }
+
+        [Test]
+        public void ApplyingAndRemovingAttributeStacksAllocatesNothingAfterWarmup()
+        {
+            ThreadAllocationCounter.IgnoreWhenUnavailable();
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.stackingMode = EffectStackingMode.Stack;
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            void Exercise()
+            {
+                stats.notifications.Clear();
+                EffectHandle first = handler.ApplyEffectAtTime(effect, 10f, 1f).Value;
+                EffectHandle second = handler.ApplyEffectAtTime(effect, 10f, 4f).Value;
+                handler.ProcessEffectExpirations(11.5f);
+                second.Remove();
+                first.Dispose();
+            }
+
+            Exercise();
+            Assert.AreEqual(0, ThreadAllocationCounter.MinimumAllocatedBytes(Exercise));
+            Assert.AreEqual(8, stats.notifications.Count);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(50f, stats.armor.CurrentValue);
+            Assert.IsEmpty(handler.GetActiveEffects());
+            AssertGrantBurst(128, 1, measure: true);
+            AssertGrantBurst(1, 512, measure: true);
         }
 
         [UnityTest]
@@ -464,6 +1002,169 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.IsTrue(handler.IsEffectActive(effect));
         }
 
+        [TestCase(ModifierDurationType.Instant, TestName = "InstantEffectsSkipMissingAttributes")]
+        [TestCase(ModifierDurationType.Duration, TestName = "TimedEffectsSkipMissingAttributes")]
+        [TestCase(ModifierDurationType.Infinite, TestName = "InfiniteEffectsSkipMissingAttributes")]
+        public void EffectsSkipMissingAttributesAndKeepValidChangesInOrder(
+            ModifierDurationType durationType
+        )
+        {
+            const string tag = "Boost";
+            TestAttributesComponent stats = CreateStats();
+            stats.armor = null;
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            TagHandler tags = stats.GetComponent<TagHandler>();
+            AttributeEffect effect = CreateEffect(tag);
+            effect.durationType = durationType;
+            effect.effectTags.Add(tag);
+            effect.modifications = ModificationsWithMissingTargets();
+
+            EffectHandle? handle = handler.ApplyEffect(effect);
+
+            Assert.IsTrue(tags.HasTag(tag));
+            AssertHealthChanges(stats);
+            if (durationType == ModifierDurationType.Instant)
+            {
+                Assert.IsFalse(handle.HasValue);
+                Assert.IsFalse(handler.IsEffectActive(effect));
+                return;
+            }
+
+            Assert.IsTrue(handle.HasValue);
+            Assert.IsTrue(handle.Value.IsActive);
+            handle.Value.Remove();
+            Assert.IsFalse(handle.Value.IsActive);
+            Assert.IsFalse(tags.HasTag(tag));
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(4, stats.notifications.Count);
+        }
+
+        [Test]
+        public void PeriodicEffectsSkipMissingAttributesAndKeepTheTickAfterRemoval()
+        {
+            const string tag = "Regeneration";
+            TestAttributesComponent stats = CreateStats();
+            stats.armor = null;
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            TagHandler tags = stats.GetComponent<TagHandler>();
+            AttributeEffect effect = CreateEffect(tag);
+            effect.durationType = ModifierDurationType.Infinite;
+            effect.effectTags.Add(tag);
+            effect.periodicEffects.Add(
+                new PeriodicEffectDefinition
+                {
+                    interval = 1f,
+                    modifications = ModificationsWithMissingTargets(),
+                }
+            );
+
+            Assert.IsTrue(handler.TryApplyEffect(effect, out EffectHandle handle));
+            Assert.IsEmpty(stats.notifications);
+            Assert.AreEqual(1, handler.ProcessPeriodicEffects(Time.time, 0f));
+            Assert.IsTrue(tags.HasTag(tag));
+            AssertHealthChanges(stats);
+
+            handle.Remove();
+
+            Assert.IsFalse(tags.HasTag(tag));
+            Assert.AreEqual(0, handler.ProcessPeriodicEffects(Time.time + 1f, 1f));
+            AssertHealthChanges(stats);
+        }
+
+        [Test]
+        public void ApplyingAndRemovingAnEffectPreservesAWhitespaceOnlyFieldKey()
+        {
+            const string key = "  ";
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            AttributeEffect effect = CreateEffect(
+                nameof(ApplyingAndRemovingAnEffectPreservesAWhitespaceOnlyFieldKey)
+            );
+            effect.modifications.Add(
+                new AttributeModification(key, ModificationAction.Addition, 7f)
+            );
+            Dictionary<string, Func<object, Attribute>> getters =
+                AttributeUtilities.GetOptimizedAttributeFields(typeof(TestAttributesComponent));
+            bool hadGetter = getters.TryGetValue(key, out Func<object, Attribute> previous);
+            try
+            {
+                Assert.IsTrue(
+                    getters.TryGetValue(Health, out Func<object, Attribute> healthGetter)
+                );
+                getters[key] = healthGetter;
+                EffectHandle handle = handler.ApplyEffect(effect).Value;
+
+                Assert.AreEqual(107f, stats.health.CurrentValue);
+                Assert.AreEqual((key, 100f, 107f), stats.notifications[0]);
+                handle.Remove();
+                Assert.AreEqual(100f, stats.health.CurrentValue);
+                Assert.AreEqual(2, stats.notifications.Count);
+                Assert.AreEqual((key, 107f, 100f), stats.notifications[1]);
+            }
+            finally
+            {
+                if (hadGetter)
+                {
+                    getters[key] = previous;
+                }
+                else
+                {
+                    getters.Remove(key);
+                }
+            }
+        }
+
+        [Test]
+        public void ReinitializedFieldsReceiveChangesAfterSkippingNullValues()
+        {
+            TestAttributesComponent stats = CreateStats();
+            stats.armor = null;
+            AttributeModification[] changes =
+            {
+                new AttributeModification(Armor, ModificationAction.Addition, 3f),
+            };
+
+            stats.ApplyAttributeModifications(changes, null);
+            Assert.IsEmpty(stats.notifications);
+            stats.armor = new Attribute(40f);
+            stats.ApplyAttributeModifications(changes, null);
+
+            Assert.AreEqual(43f, stats.armor.CurrentValue);
+            Assert.AreEqual(1, stats.notifications.Count);
+            Assert.AreEqual((Armor, 40f, 43f), stats.notifications[0]);
+        }
+
+        [Test]
+        public void SubscriberFailuresStillRollBackEffectsWithMissingAttributes()
+        {
+            const string tag = "Shield";
+            TestAttributesComponent stats = CreateStats();
+            EffectHandler handler = stats.GetComponent<EffectHandler>();
+            TagHandler tags = stats.GetComponent<TagHandler>();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.effectTags.Add(tag);
+            effect.modifications.Insert(0, default);
+            InvalidOperationException failure = new("Health subscriber failed");
+            stats.OnAttributeModified += (_, previous, current) =>
+            {
+                if (previous < current)
+                {
+                    throw failure;
+                }
+            };
+
+            Assert.AreSame(
+                failure,
+                Assert.Throws<InvalidOperationException>(() =>
+                    handler.TryApplyEffect(effect, out _)
+                )
+            );
+            Assert.IsFalse(handler.IsEffectActive(effect));
+            Assert.IsFalse(tags.HasTag(tag));
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(2, stats.notifications.Count);
+        }
+
         [UnityTest]
         public IEnumerator ForceApplyAttributeModificationsSkipsUnknownAttributes()
         {
@@ -521,6 +1222,68 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(100f, component.health.CurrentValue);
             Assert.IsEmpty(component.notifications);
             yield return null;
+        }
+
+        private void AssertGrantBurst(int grantCount, int modifierCount, bool measure)
+        {
+            TestAttributesComponent stats = CreateStats();
+            AttributeEffect effect = CreateEffect(nameof(AssertGrantBurst));
+            for (int i = 0; i < modifierCount; ++i)
+            {
+                effect.modifications.Add(
+                    new AttributeModification(Health, ModificationAction.Addition, 1f)
+                );
+            }
+
+            EffectHandle[] handles = new EffectHandle[grantCount];
+            for (int i = 0; i < handles.Length; ++i)
+            {
+                handles[i] = EffectHandle.CreateInstance(effect);
+            }
+
+            float peak = 0f;
+            void Exercise()
+            {
+                stats.notifications.Clear();
+                foreach (EffectHandle handle in handles)
+                {
+                    stats.ForceApplyAttributeModifications(handle);
+                }
+                peak = stats.health.CurrentValue;
+                foreach (EffectHandle handle in handles)
+                {
+                    stats.ForceRemoveAttributeModifications(handle);
+                }
+            }
+
+            Exercise();
+            if (measure)
+            {
+                Assert.AreEqual(0, ThreadAllocationCounter.MinimumAllocatedBytes(Exercise));
+            }
+            else
+            {
+                Exercise();
+            }
+            int total = grantCount * modifierCount;
+            Assert.AreEqual(100f + total, peak);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(2 * total, stats.notifications.Count);
+        }
+
+        private TestAttributesComponent CreateStats()
+        {
+            return CreateTrackedGameObject(nameof(CreateStats), typeof(TestAttributesComponent))
+                .GetComponent<TestAttributesComponent>();
+        }
+
+        private AttributeEffect CreateHealthGrant()
+        {
+            AttributeEffect effect = CreateEffect(nameof(CreateHealthGrant));
+            effect.modifications.Add(
+                new AttributeModification(Health, ModificationAction.Addition, 5f)
+            );
+            return effect;
         }
     }
 }

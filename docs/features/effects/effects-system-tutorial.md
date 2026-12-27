@@ -258,7 +258,7 @@ public class PlayerController : MonoBehaviour
 
 ### Stacking Effects
 
-Effects stack independently by default:
+Set `stackingMode` to `Stack` for independent [handles and timers](./effects-system.md#runtime-effects-and-handles). The default `Refresh` reuses a handle.
 
 ```csharp
 // Apply haste 3 times

@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     using System.Collections.Generic;
     using System.Threading;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
     /// <summary>
@@ -19,7 +20,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     public sealed class GradualPurgingTests
     {
         private float _currentTime;
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         [SetUp]
         public void SetUp()
@@ -27,16 +28,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             // Time 0 reads as uninitialized in the tracker.
             _currentTime = 1f;
             TestPoolItem.ResetIdCounter();
-            PoolPurgeSettings.ResetToDefaults();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings();
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         [Test]

@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Utils
 {
     using System;
+    using Core.Helper;
 
     /// <summary>
     /// Configuration options for <see cref="WallstopGenericPool{T}"/> auto-purging behavior.
@@ -59,7 +60,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         public const int DefaultWarmRetainCount = 2;
 
         /// <summary>
-        /// Default value for <see cref="IdleTimeoutSeconds"/> (0 = disabled).
+        /// Value that disables <see cref="IdleTimeoutSeconds"/>. Unset options inherit the policy.
         /// </summary>
         public const float DefaultIdleTimeoutSeconds = 0f;
 
@@ -94,18 +95,22 @@ namespace WallstopStudios.UnityHelpers.Utils
         public const int DefaultMaxPurgesPerOperation = 10;
 
         /// <summary>
-        /// Maximum number of items to retain in the pool.
-        /// Items exceeding this limit will be purged.
-        /// A value of 0 or null means unbounded (no size limit).
+        /// Maximum number of returned items to retain. Outstanding rentals are unrestricted.
+        /// Null inherits the effective policy at pool creation. Set zero to remove the limit.
+        /// The absolute <see cref="MinRetainCount"/> takes precedence over this limit.
         /// </summary>
         public int? MaxPoolSize { get; set; }
 
         /// <summary>
         /// Minimum number of items to always retain in the pool during purge operations.
-        /// This is the absolute floor - purge will never reduce the pool below this count.
-        /// Default is 0 (no minimum).
+        /// An unset option reads as zero and inherits the effective floor at pool creation.
+        /// Assign zero explicitly to remove the floor.
         /// </summary>
-        public int MinRetainCount { get; set; } = DefaultMinRetainCount;
+        public int MinRetainCount
+        {
+            get => _minRetainCount ?? DefaultMinRetainCount;
+            set => _minRetainCount = value;
+        }
 
         /// <summary>
         /// Warm retain count for active pools.
@@ -117,9 +122,9 @@ namespace WallstopStudios.UnityHelpers.Utils
         public int? WarmRetainCount { get; set; }
 
         /// <summary>
-        /// Time in seconds after which an idle item becomes eligible for purging.
-        /// An explicit value of 0 or less disables idle purging; null uses the effective defaults.
-        /// Items are tracked from the time they are returned to the pool.
+        /// Base idle timeout in seconds from the time an item returns to the pool.
+        /// An explicit value of 0 or less disables idle purging. Null uses the effective policy.
+        /// A low rental frequency can halve the interval, even with intelligent purging disabled.
         /// </summary>
         public float? IdleTimeoutSeconds { get; set; }
 
@@ -132,10 +137,14 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Specifies when automatic purge operations should be triggered.
-        /// Default is <see cref="PurgeTrigger.Periodic"/> for time-based cleanup that avoids
-        /// per-operation overhead in hot paths.
+        /// Defaults to <see cref="PurgeTrigger.Periodic"/>. When a positive size limit is
+        /// inherited, the pool also checks returns unless these flags were explicitly assigned.
         /// </summary>
-        public PurgeTrigger Triggers { get; set; } = PurgeTrigger.Periodic;
+        public PurgeTrigger Triggers
+        {
+            get => _triggers ?? PurgeTrigger.Periodic;
+            set => _triggers = value;
+        }
 
         /// <summary>
         /// Optional callback invoked when an item is purged from the pool.
@@ -160,7 +169,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// <summary>
         /// When true, enables intelligent purging that tracks usage patterns to avoid GC churn.
         /// If null, consults <see cref="PoolPurgeSettings"/> for the effective setting.
-        /// Default is null (uses global settings, which default to disabled).
+        /// The global setting enables intelligent purging by default. Idle timeout is independent.
         /// </summary>
         /// <remarks>
         /// <para>
@@ -222,5 +231,82 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </para>
         /// </remarks>
         public int? MaxPurgesPerOperation { get; set; }
+
+        private int? _minRetainCount;
+        private PurgeTrigger? _triggers;
+
+        /// <summary>
+        /// Creates options that trim excess items on return and periodically purge idle items.
+        /// </summary>
+        /// <param name="maxIdleItems">Maximum number of returned items to retain.</param>
+        /// <param name="idleSeconds">Base idle timeout in seconds. Low rental frequency can halve this interval.</param>
+        /// <param name="onPurge">Optional notification when an item leaves the pool during a purge.</param>
+        /// <returns>New options with intelligent purging disabled and both retention floors set to zero.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// A limit is zero or negative, or <paramref name="idleSeconds"/> is not finite.
+        /// </exception>
+        public static PoolOptions<T> Bounded(
+            int maxIdleItems,
+            float idleSeconds,
+            Action<T, PurgeReason> onPurge = null
+        )
+        {
+            if (maxIdleItems <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(maxIdleItems),
+                    maxIdleItems,
+                    "The maximum number of idle items must be positive."
+                );
+            }
+
+            if (idleSeconds <= 0f || !WallMath.IsFinite(idleSeconds))
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(idleSeconds),
+                    idleSeconds,
+                    "The idle timeout must be finite and positive."
+                );
+            }
+
+            return new PoolOptions<T>
+            {
+                MaxPoolSize = maxIdleItems,
+                MinRetainCount = 0,
+                IdleTimeoutSeconds = idleSeconds,
+                Triggers = PurgeTrigger.OnReturn | PurgeTrigger.Periodic,
+                UseIntelligentPurging = false,
+                WarmRetainCount = 0,
+                OnPurge = onPurge,
+            };
+        }
+
+        internal static PoolPurgeEffectiveOptions ResolvePolicy(PoolOptions<T> options)
+        {
+            return PoolPurgeSettings.ResolveSizeAwarePolicy(
+                typeof(T),
+                keepDefaultsWhenDisabled: options?.UseIntelligentPurging == true
+            );
+        }
+
+        internal static (
+            int MaxPoolSize,
+            int MinRetainCount,
+            float IdleTimeoutSeconds,
+            PurgeTrigger Triggers
+        ) ResolveRetention(PoolOptions<T> options, in PoolPurgeEffectiveOptions policy)
+        {
+            int? requestedLimit = options?.MaxPoolSize;
+            PurgeTrigger defaults =
+                !requestedLimit.HasValue && 0 < policy.MaxPoolSize
+                    ? PurgeTrigger.Periodic | PurgeTrigger.OnReturn
+                    : PurgeTrigger.Periodic;
+            return (
+                requestedLimit ?? policy.MaxPoolSize,
+                options?._minRetainCount ?? policy.MinRetainCount,
+                options?.IdleTimeoutSeconds ?? policy.IdleTimeoutSeconds,
+                options?._triggers ?? defaults
+            );
+        }
     }
 }

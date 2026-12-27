@@ -44,7 +44,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
             effect.behaviors.Add(behavior);
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 10f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 10f).Value;
             Assert.AreEqual(1, RecordingEffectBehavior.ApplyCount);
             Assert.AreEqual(
                 1,
@@ -129,7 +129,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
             effect.behaviors.Add(behavior);
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 20f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 20f).Value;
 
             int ticks = handler.ProcessPeriodicEffects(currentTime: 20.11f, deltaTime: 0.11f);
             Assert.AreEqual(3, ticks);

@@ -381,33 +381,13 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return EmptyFactory;
             }
 
-            T[] cachedTypedValues = null;
-            object[] cachedBoxedValues = null;
-
+            object[] previous = Empty;
             return _ =>
             {
-                T[] typedValues = provider();
-                if (typedValues == null || typedValues.Length == 0)
-                {
-                    return Empty;
-                }
-
-                if (ReferenceEquals(typedValues, cachedTypedValues) && cachedBoxedValues != null)
-                {
-                    return cachedBoxedValues;
-                }
-
-                int typedValuesLength = typedValues.Length;
-                object[] boxedValues = new object[typedValuesLength];
-                for (int index = 0; index < typedValuesLength; index += 1)
-                {
-                    boxedValues[index] = typedValues[index];
-                }
-
-                cachedTypedValues = typedValues;
-                cachedBoxedValues = boxedValues;
-
-                return boxedValues;
+                T[] values = provider();
+                previous =
+                    values == null ? Empty : DropDownValueProvider.BoxOptions(values, previous);
+                return previous;
             };
         }
 
@@ -464,24 +444,24 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return Empty;
             }
 
-            object result;
             try
             {
-                result = provider.Invoke(context);
+                return ConvertResult(
+                    provider.Invoke(context),
+                    provider.Method.DeclaringType ?? lookupType,
+                    provider.Method.Name
+                );
             }
-            catch (Exception e)
+            catch (Exception error)
             {
-                Debug.LogWarning(
-                    $"{AttributeName}: Invocation of '{lookupType.FullName}.{provider.Method.Name}' threw {e.GetType().Name}."
+                DropDownValueProvider.LogProviderFailure(
+                    error,
+                    lookupType,
+                    provider.Method,
+                    AttributeName
                 );
                 return Empty;
             }
-
-            return ConvertResult(
-                result,
-                provider.Method.DeclaringType ?? lookupType,
-                provider.Method.Name
-            );
         }
 
         private InstanceProviderEntry GetOrResolveInstanceProvider(Type providerType)
@@ -619,6 +599,8 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             internal readonly Func<object, object[], object> InstanceInvoker;
             internal readonly Func<object[], object> StaticInvoker;
 
+            private object[] _staticOptions;
+
             internal InstanceProviderEntry(
                 MethodInfo method,
                 Func<object, object[], object> instanceInvoker,
@@ -633,9 +615,42 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
 
             internal object Invoke(object context)
             {
-                return IsStatic
-                    ? StaticInvoker?.Invoke(Array.Empty<object>())
-                    : InstanceInvoker?.Invoke(context, Array.Empty<object>());
+                if (!IsStatic)
+                {
+                    return InstanceInvoker?.Invoke(context, Array.Empty<object>());
+                }
+
+                // Preserve the static array's runtime type without aliasing earlier results.
+                object[] previous = _staticOptions;
+                _staticOptions = null;
+                object result = StaticInvoker?.Invoke(Array.Empty<object>());
+                if (result is not object[] options)
+                {
+                    return result;
+                }
+
+                if (
+                    previous != null
+                    && previous.GetType() == options.GetType()
+                    && previous.Length == options.Length
+                )
+                {
+                    int index = 0;
+                    while (
+                        index < options.Length && ReferenceEquals(previous[index], options[index])
+                    )
+                    {
+                        ++index;
+                    }
+                    if (index == options.Length)
+                    {
+                        _staticOptions = previous;
+                        return previous;
+                    }
+                }
+
+                _staticOptions = (object[])options.Clone();
+                return _staticOptions;
             }
         }
 

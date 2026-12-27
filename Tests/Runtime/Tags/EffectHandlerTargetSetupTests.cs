@@ -146,7 +146,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             (GameObject target, EffectHandler handler, TagHandler tags) = CreateTarget();
             CollectionAssert.IsEmpty(CreatedCollections(handler), "after attaching the handler");
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 0f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
             Assert.IsTrue(tags.HasTag(FirstTag));
             Assert.IsTrue(tags.HasTag(SecondTag));
             RunUpdatePasses(handler, currentTime: Lifetime * 2f);
@@ -172,12 +172,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
         {
             (_, EffectHandler handler, TagHandler tags) = CreateTarget();
             AttributeEffect tagEffect = CreateTagEffect("TagOnly");
-            EffectHandle tagHandle = handler.ApplyEffect(tagEffect, currentTime: 0f).Value;
+            EffectHandle tagHandle = handler.ApplyEffectAtTime(tagEffect, currentTime: 0f).Value;
             handler.RemoveEffect(tagHandle);
             CollectionAssert.IsEmpty(CreatedCollections(handler));
 
             AttributeEffect effect = CreateFeatureEffect(feature);
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 0f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
 
             CollectionAssert.AreEquivalent(expectedCollections, CreatedCollections(handler));
             AssertFeatureRunsAndEnds(handler, feature, effect, handle);
@@ -196,7 +196,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             {
                 if (handle.effect == outer)
                 {
-                    innerHandle = handler.ApplyEffect(inner, currentTime: 0f);
+                    innerHandle = handler.ApplyEffectAtTime(inner, currentTime: 0f);
                 }
             }
 
@@ -209,7 +209,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 handler.OnEffectRemoved += ApplyInner;
             }
 
-            EffectHandle outerHandle = handler.ApplyEffect(outer, currentTime: 0f).Value;
+            EffectHandle outerHandle = handler.ApplyEffectAtTime(outer, currentTime: 0f).Value;
             handler.RemoveEffect(outerHandle);
 
             Assert.IsTrue(innerHandle.HasValue, "the callback applied the inner effect");
@@ -233,10 +233,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     }
                 );
             });
-            EffectHandle tickingHandle = handler.ApplyEffect(ticking, currentTime: 0f).Value;
+            EffectHandle tickingHandle = handler.ApplyEffectAtTime(ticking, currentTime: 0f).Value;
             EffectHandle? periodicHandle = null;
             ReentrantEffectBehavior.TickHook = context =>
-                periodicHandle ??= context.handler.ApplyEffect(periodic, currentTime: 0f);
+                periodicHandle ??= context.handler.ApplyEffectAtTime(periodic, currentTime: 0f);
 
             Assert.AreEqual(1, handler.ProcessBehaviorTicks(BehaviorDelta));
             Assert.IsTrue(periodicHandle.HasValue);
@@ -258,14 +258,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             (_, EffectHandler handler, _) = CreateTarget();
             AttributeEffect first = CreateFeatureEffect(EffectFeature.Behavior);
             AttributeEffect second = CreateFeatureEffect(EffectFeature.Behavior);
-            EffectHandle firstHandle = handler.ApplyEffect(first, currentTime: 0f).Value;
+            EffectHandle firstHandle = handler.ApplyEffectAtTime(first, currentTime: 0f).Value;
             EffectHandle? secondHandle = null;
             List<EffectHandle> ticked = new();
             List<EffectHandle> removed = new();
             ReentrantEffectBehavior.TickHook = context =>
             {
                 ticked.Add(context.handle);
-                secondHandle ??= context.handler.ApplyEffect(second, currentTime: 0f);
+                secondHandle ??= context.handler.ApplyEffectAtTime(second, currentTime: 0f);
             };
             ReentrantEffectBehavior.RemoveHook = context => removed.Add(context.handle);
 
@@ -288,14 +288,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             (_, EffectHandler handler, _) = CreateTarget();
             AttributeEffect first = CreatePeriodicBehaviorEffect("First");
             AttributeEffect second = CreatePeriodicBehaviorEffect("Second");
-            EffectHandle firstHandle = handler.ApplyEffect(first, currentTime: 0f).Value;
+            EffectHandle firstHandle = handler.ApplyEffectAtTime(first, currentTime: 0f).Value;
             EffectHandle? secondHandle = null;
             List<EffectHandle> ticked = new();
             List<EffectHandle> removed = new();
             ReentrantEffectBehavior.PeriodicTickHook = (context, _) =>
             {
                 ticked.Add(context.handle);
-                secondHandle ??= context.handler.ApplyEffect(second, currentTime: 0f);
+                secondHandle ??= context.handler.ApplyEffectAtTime(second, currentTime: 0f);
             };
             ReentrantEffectBehavior.RemoveHook = context => removed.Add(context.handle);
 
@@ -324,10 +324,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
         {
             (_, EffectHandler handler, _) = CreateTarget();
             EffectHandle first = handler
-                .ApplyEffect(CreateFeatureEffect(EffectFeature.Behavior), currentTime: 0f)
+                .ApplyEffectAtTime(CreateFeatureEffect(EffectFeature.Behavior), currentTime: 0f)
                 .Value;
             EffectHandle second = handler
-                .ApplyEffect(CreateFeatureEffect(EffectFeature.Behavior), currentTime: 0f)
+                .ApplyEffectAtTime(CreateFeatureEffect(EffectFeature.Behavior), currentTime: 0f)
                 .Value;
             int waiting = 0;
             ReentrantEffectBehavior.TickHook = context =>
@@ -349,7 +349,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             (_, EffectHandler owner, _) = CreateTarget();
             (_, EffectHandler other, _) = CreateTarget();
             AttributeEffect timed = CreateFeatureEffect(EffectFeature.Timed);
-            EffectHandle handle = owner.ApplyEffect(timed, currentTime: 0f).Value;
+            EffectHandle handle = owner.ApplyEffectAtTime(timed, currentTime: 0f).Value;
 
             Assert.IsFalse(other.RefreshEffect(handle, ignoreReapplicationPolicy: true));
             Assert.IsFalse(other.TryGetRemainingDuration(handle, 0f, out _));
@@ -364,8 +364,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
         {
             (_, EffectHandler handler, TagHandler tags) = CreateTarget();
             AttributeEffect effect = CreateTagEffect("TagOnly");
-            EffectHandle oldest = handler.ApplyEffect(effect, currentTime: 0f).Value;
-            EffectHandle newest = handler.ApplyEffect(effect, currentTime: 0f).Value;
+            EffectHandle oldest = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
+            EffectHandle newest = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
             CollectionAssert.AreEqual(new[] { oldest, newest }, handler.GetActiveEffects());
 
             EffectHandle first = oldestFirst ? oldest : newest;
@@ -391,19 +391,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.stackGroup = EffectStackGroup.CustomKey;
                 e.stackGroupKey = "original";
             });
-            EffectHandle original = handler.ApplyEffect(effect, currentTime: 0f).Value;
+            EffectHandle original = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
             effect.stackGroupKey = "changed";
-            EffectHandle changed = handler.ApplyEffect(effect, currentTime: 0f).Value;
-            Assert.AreNotEqual(original, changed, "another key is another stack");
+            EffectHandle changed = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
+            Assert.IsFalse(original.Equals(changed), "another key is another stack");
 
             handler.RemoveEffect(original);
             effect.stackGroupKey = "original";
-            EffectHandle reapplied = handler.ApplyEffect(effect, currentTime: 0f).Value;
-            Assert.AreNotEqual(original, reapplied, "the removed handle left its first stack");
+            EffectHandle reapplied = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
+            Assert.IsFalse(original.Equals(reapplied), "the removed handle left its first stack");
             Assert.IsTrue(handler.IsHandleActive(reapplied));
 
             effect.stackGroupKey = "changed";
-            Assert.AreEqual(changed, handler.ApplyEffect(effect, currentTime: 0f).Value);
+            Assert.IsTrue(changed.Equals(handler.ApplyEffectAtTime(effect, currentTime: 0f).Value));
         }
 
         [TestCase(true)]
@@ -429,7 +429,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 }
             };
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 0f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
             Assert.AreEqual(!duringApply, handler.IsHandleActive(handle));
             handler.RemoveEffect(handle);
 
@@ -457,7 +457,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.duration = Lifetime;
                 }
             });
-            EffectHandle warmHandle = handler.ApplyEffect(effect, currentTime: 0f).Value;
+            EffectHandle warmHandle = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
             RunUpdatePasses(handler, currentTime: 1f);
             handler.RemoveEffect(warmHandle);
 
@@ -471,7 +471,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 }
 
                 long before = ThreadAllocationCounter.Read();
-                EffectHandle? handle = handler.ApplyEffect(effect, currentTime: 0f);
+                EffectHandle? handle = handler.ApplyEffectAtTime(effect, currentTime: 0f);
                 RunUpdatePasses(handler, currentTime: 1f);
                 handler.RemoveEffect(handle.Value);
                 least = Math.Min(least, ThreadAllocationCounter.Read() - before);

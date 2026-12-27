@@ -35,7 +35,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     authored.duration = 5f;
                     authored.resetDurationOnReapplication = true;
                 });
-                handles.Add(handler.ApplyEffect(effect, 0f).Value);
+                handles.Add(handler.ApplyEffectAtTime(effect, 0f).Value);
             }
 
             int removedCount = 0;
@@ -58,14 +58,15 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     }
                     else if (refreshMode == 1)
                     {
-                        Assert.AreEqual(
-                            handle,
-                            handler.EnsureHandle(handle.effect, true, 10f).Value
+                        Assert.IsTrue(
+                            handle.Equals(handler.EnsureHandle(handle.effect, true, 10f).Value)
                         );
                     }
                     else
                     {
-                        Assert.AreEqual(handle, handler.ApplyEffect(handle.effect, 10f).Value);
+                        Assert.IsTrue(
+                            handle.Equals(handler.ApplyEffectAtTime(handle.effect, 10f).Value)
+                        );
                     }
                 }
                 if (throws)

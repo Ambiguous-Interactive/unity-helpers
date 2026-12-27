@@ -145,7 +145,7 @@ Runtime/Core/Helper/Logging/UnityLogTagFormatter.cs | ToJson
 Runtime/Tags/Attribute.cs | Json JsonConstructor JsonIgnore*2 JsonIgnoreCondition*2
 Runtime/Tags/AttributeEffect.cs | Json JsonIgnore*2 ToJson
 Runtime/Tags/AttributeModification.cs | Json JsonConstructor JsonInclude*3 ToJson
-Runtime/Tags/EffectHandle.cs | ToJson
+Runtime/Tags/EffectHandle.cs | Json JsonIgnore ToJson
 Runtime/Tags/PeriodicEffectDefinition.cs | fields(PeriodicEffectDefinition.name:string,PeriodicEffectDefinition.initialDelay:float,PeriodicEffectDefinition.interval:float,PeriodicEffectDefinition.maxTicks:int,PeriodicEffectDefinition.modifications:List<AttributeModification>)
 Runtime/Utils/AnimatorEnumStateMachine.cs | Json JsonIgnore*3 JsonInclude*2 ToJson
 

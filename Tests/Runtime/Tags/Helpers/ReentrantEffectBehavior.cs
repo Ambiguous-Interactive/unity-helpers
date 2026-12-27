@@ -17,6 +17,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags.Helpers
     /// </remarks>
     public sealed class ReentrantEffectBehavior : EffectBehavior
     {
+        public static Action<ReentrantEffectBehavior> EnableHook { get; set; }
+
         public static Action<EffectBehaviorContext> ApplyHook { get; set; }
 
         public static Action<EffectBehaviorContext> TickHook { get; set; }
@@ -40,6 +42,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags.Helpers
 
         public static void ResetForTests()
         {
+            EnableHook = null;
             ApplyHook = null;
             TickHook = null;
             PeriodicTickHook = null;
@@ -81,6 +84,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags.Helpers
             ++RemoveCount;
             EffectLifecycleLog.Record(EffectLifecycleLog.BehaviorRemoved);
             RemoveHook?.Invoke(context);
+        }
+
+        private void OnEnable()
+        {
+            EnableHook?.Invoke(this);
         }
     }
 }

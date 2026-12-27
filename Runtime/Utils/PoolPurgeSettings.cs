@@ -35,6 +35,7 @@ namespace WallstopStudios.UnityHelpers.Utils
     /// (Edit > Project Settings > Unity Helpers > Pool Purging).
     /// </para>
     /// <para>
+    /// Pools capture the effective policy during construction. Configure shared pools before first use.
     /// The retention model uses two settings:
     /// <list type="bullet">
     ///   <item><description><see cref="DefaultGlobalMinRetainCount"/> (default 0) - Absolute floor. Pools never purge below this.</description></item>
@@ -161,12 +162,13 @@ namespace WallstopStudios.UnityHelpers.Utils
 
         /// <summary>
         /// Gets or sets the default idle timeout in seconds for pools without type-specific configuration.
-        /// Items idle longer than this are eligible for purging when intelligent purging is enabled.
+        /// The override also applies with intelligent purging off when a type inherits this timeout.
+        /// Set zero to disable idle cleanup for those pools.
         /// </summary>
         public static float DefaultGlobalIdleTimeoutSeconds
         {
-            get => Volatile.Read(ref _defaultIdleTimeoutSeconds);
-            set => Volatile.Write(ref _defaultIdleTimeoutSeconds, value);
+            get => ConfiguredGlobalIdleTimeoutSeconds ?? DefaultIdleTimeoutSeconds;
+            set => ConfiguredGlobalIdleTimeoutSeconds = value;
         }
 
         /// <summary>
@@ -422,6 +424,27 @@ namespace WallstopStudios.UnityHelpers.Utils
         }
 
         /// <summary>
+        /// Gets or sets the global override. Null selects the automatic timeout.
+        /// </summary>
+        internal static float? ConfiguredGlobalIdleTimeoutSeconds
+        {
+            get
+            {
+                lock (ConfigLock)
+                {
+                    return _configuredGlobalIdleTimeoutSeconds;
+                }
+            }
+            set
+            {
+                lock (ConfigLock)
+                {
+                    _configuredGlobalIdleTimeoutSeconds = value;
+                }
+            }
+        }
+
+        /// <summary>
         /// Gets whether built-in type-aware defaults have been initialized.
         /// </summary>
         internal static bool BuiltInDefaultsInitialized =>
@@ -438,11 +461,27 @@ namespace WallstopStudios.UnityHelpers.Utils
             PoolPurgeTypeOptions
         > BuiltInGenericTypeConfigurations = new Dictionary<Type, PoolPurgeTypeOptions>();
         internal static int _builtInDefaultsInitialized;
+
+        internal static readonly Dictionary<Type, PoolPurgeTypeOptions> TypeConfigurations =
+            new Dictionary<Type, PoolPurgeTypeOptions>();
+        internal static readonly Dictionary<Type, PoolPurgeTypeOptions> GenericTypeConfigurations =
+            new Dictionary<Type, PoolPurgeTypeOptions>();
+        internal static readonly HashSet<Type> DisabledTypes = new HashSet<Type>();
+
+        // Settings-based per-type configurations (lower priority than programmatic API)
+        internal static readonly Dictionary<Type, PoolPurgeTypeOptions> SettingsTypeConfigurations =
+            new Dictionary<Type, PoolPurgeTypeOptions>();
+        internal static readonly Dictionary<
+            Type,
+            PoolPurgeTypeOptions
+        > SettingsGenericTypeConfigurations = new Dictionary<Type, PoolPurgeTypeOptions>();
+        internal static readonly HashSet<Type> SettingsDisabledTypes = new HashSet<Type>();
+
         private static int _globalEnabled = 1;
         private static int _purgeOnLowMemory = 1;
         private static int _purgeOnAppBackground = 1;
         private static int _purgeOnSceneUnload = 1;
-        private static float _defaultIdleTimeoutSeconds = DefaultIdleTimeoutSeconds;
+        private static float? _configuredGlobalIdleTimeoutSeconds;
         private static int _defaultMinRetainCount = DefaultMinRetainCount;
         private static int _defaultWarmRetainCount = DefaultWarmRetainCount;
         private static float _defaultBufferMultiplier = DefaultBufferMultiplier;
@@ -458,20 +497,6 @@ namespace WallstopStudios.UnityHelpers.Utils
         private static int _largeObjectWarmRetainCount = DefaultLargeObjectWarmRetainCount;
 
         private static int _sizeAwarePoliciesEnabled = 1;
-        private static readonly Dictionary<Type, PoolPurgeTypeOptions> TypeConfigurations =
-            new Dictionary<Type, PoolPurgeTypeOptions>();
-        private static readonly Dictionary<Type, PoolPurgeTypeOptions> GenericTypeConfigurations =
-            new Dictionary<Type, PoolPurgeTypeOptions>();
-        private static readonly HashSet<Type> DisabledTypes = new HashSet<Type>();
-
-        // Settings-based per-type configurations (lower priority than programmatic API)
-        private static readonly Dictionary<Type, PoolPurgeTypeOptions> SettingsTypeConfigurations =
-            new Dictionary<Type, PoolPurgeTypeOptions>();
-        private static readonly Dictionary<
-            Type,
-            PoolPurgeTypeOptions
-        > SettingsGenericTypeConfigurations = new Dictionary<Type, PoolPurgeTypeOptions>();
-        private static readonly HashSet<Type> SettingsDisabledTypes = new HashSet<Type>();
 
         private static readonly Dictionary<
             Type,
@@ -723,7 +748,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         public static void ResetToDefaults()
         {
             GlobalEnabled = true;
-            DefaultGlobalIdleTimeoutSeconds = DefaultIdleTimeoutSeconds;
+            ConfiguredGlobalIdleTimeoutSeconds = null;
             DefaultGlobalMinRetainCount = DefaultMinRetainCount;
             DefaultGlobalWarmRetainCount = DefaultWarmRetainCount;
             DefaultGlobalMaxPoolSize = DefaultMaxPoolSize;
@@ -749,8 +774,9 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// Equivalent to setting <c>GlobalEnabled = false</c>.
         /// </summary>
         /// <remarks>
-        /// Call this method early in application initialization if you prefer to manage pool memory manually
-        /// or if the automatic purging behavior is undesirable for your use case.
+        /// Call this method before creating pools. It opts out of the automatic default timeout.
+        /// An inherited size limit does not turn on default idle cleanup. Explicit idle timeouts
+        /// still apply when selected, including a global timeout inherited by a type policy.
         /// </remarks>
         /// <example>
         /// <code>
@@ -811,26 +837,143 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </remarks>
         public static PoolPurgeEffectiveOptions GetEffectiveOptions(Type type)
         {
+            return ResolvePolicy(type, keepDefaultsWhenDisabled: true);
+        }
+
+        /// <summary>
+        /// Checks if intelligent purging is enabled for a specific type.
+        /// </summary>
+        /// <typeparam name="T">The type to check.</typeparam>
+        /// <returns><c>true</c> if intelligent purging is enabled; otherwise, <c>false</c>.</returns>
+        public static bool IsEnabled<T>()
+        {
+            return GetEffectiveOptions<T>().Enabled;
+        }
+
+        /// <summary>
+        /// Checks if intelligent purging is enabled for a specific type.
+        /// </summary>
+        /// <param name="type">The type to check.</param>
+        /// <returns><c>true</c> if intelligent purging is enabled; otherwise, <c>false</c>.</returns>
+        /// <exception cref="ArgumentNullException">Thrown when type is null.</exception>
+        public static bool IsEnabled(Type type)
+        {
+            return GetEffectiveOptions(type).Enabled;
+        }
+
+        /// <summary>
+        /// Gets the effective configuration for a specific type, with size-aware policy adjustments.
+        /// Large objects (above <see cref="LargeObjectThresholdBytes"/>) receive stricter policies.
+        /// </summary>
+        /// <typeparam name="T">The type to get configuration for.</typeparam>
+        /// <returns>The effective purge configuration for the type, adjusted for size.</returns>
+        /// <remarks>
+        /// <para>
+        /// When <see cref="SizeAwarePoliciesEnabled"/> is <c>true</c> and the type is estimated to
+        /// exceed <see cref="LargeObjectThresholdBytes"/>, the returned options are adjusted:
+        /// <list type="bullet">
+        ///   <item><description><see cref="PoolPurgeEffectiveOptions.BufferMultiplier"/> is reduced to <see cref="LargeObjectBufferMultiplier"/></description></item>
+        ///   <item><description><see cref="PoolPurgeEffectiveOptions.IdleTimeoutSeconds"/> is multiplied by <see cref="LargeObjectIdleTimeoutMultiplier"/></description></item>
+        ///   <item><description><see cref="PoolPurgeEffectiveOptions.WarmRetainCount"/> is reduced to <see cref="LargeObjectWarmRetainCount"/></description></item>
+        /// </list>
+        /// </para>
+        /// </remarks>
+        public static PoolPurgeEffectiveOptions GetSizeAwareEffectiveOptions<T>()
+        {
+            return GetSizeAwareEffectiveOptions(typeof(T));
+        }
+
+        /// <summary>
+        /// Gets the effective configuration for a specific type, with size-aware policy adjustments.
+        /// Large objects (above <see cref="LargeObjectThresholdBytes"/>) receive stricter policies.
+        /// </summary>
+        /// <param name="type">The type to get configuration for.</param>
+        /// <returns>The effective purge configuration for the type, adjusted for size.</returns>
+        /// <remarks>
+        /// <para>
+        /// If <paramref name="type"/> is <c>null</c>, returns the result of <see cref="GetEffectiveOptions(Type)"/>
+        /// with a null type (which uses global defaults).
+        /// </para>
+        /// <para>
+        /// When <see cref="SizeAwarePoliciesEnabled"/> is <c>true</c> and the type is estimated to
+        /// exceed <see cref="LargeObjectThresholdBytes"/>, the returned options are adjusted:
+        /// <list type="bullet">
+        ///   <item><description><see cref="PoolPurgeEffectiveOptions.BufferMultiplier"/> is reduced to <see cref="LargeObjectBufferMultiplier"/></description></item>
+        ///   <item><description><see cref="PoolPurgeEffectiveOptions.IdleTimeoutSeconds"/> is multiplied by <see cref="LargeObjectIdleTimeoutMultiplier"/></description></item>
+        ///   <item><description><see cref="PoolPurgeEffectiveOptions.WarmRetainCount"/> is reduced to <see cref="LargeObjectWarmRetainCount"/></description></item>
+        /// </list>
+        /// </para>
+        /// </remarks>
+        public static PoolPurgeEffectiveOptions GetSizeAwareEffectiveOptions(Type type)
+        {
+            return ResolveSizeAwarePolicy(type, keepDefaultsWhenDisabled: true);
+        }
+
+        /// <summary>
+        /// Checks if a type is considered a large object based on its estimated size.
+        /// </summary>
+        /// <typeparam name="T">The type to check.</typeparam>
+        /// <returns><c>true</c> if the type's estimated size exceeds <see cref="LargeObjectThresholdBytes"/>; otherwise, <c>false</c>.</returns>
+        public static bool IsLargeObject<T>()
+        {
+            return IsLargeObject(typeof(T));
+        }
+
+        /// <summary>
+        /// Checks if a type is considered a large object based on its estimated size.
+        /// </summary>
+        /// <param name="type">The type to check.</param>
+        /// <returns><c>true</c> if the type's estimated size exceeds <see cref="LargeObjectThresholdBytes"/>; otherwise, <c>false</c>.</returns>
+        /// <remarks>
+        /// Returns <c>false</c> if <paramref name="type"/> is <c>null</c>.
+        /// </remarks>
+        public static bool IsLargeObject(Type type)
+        {
             if (type == null)
             {
-                return new PoolPurgeEffectiveOptions(
-                    enabled: GlobalEnabled,
-                    idleTimeoutSeconds: DefaultGlobalIdleTimeoutSeconds,
-                    minRetainCount: DefaultGlobalMinRetainCount,
-                    warmRetainCount: DefaultGlobalWarmRetainCount,
-                    bufferMultiplier: DefaultGlobalBufferMultiplier,
-                    rollingWindowSeconds: DefaultGlobalRollingWindowSeconds,
-                    hysteresisSeconds: DefaultGlobalHysteresisSeconds,
-                    spikeThresholdMultiplier: DefaultGlobalSpikeThresholdMultiplier,
-                    maxPurgesPerOperation: DefaultGlobalMaxPurgesPerOperation,
-                    maxPoolSize: DefaultGlobalMaxPoolSize,
-                    source: PoolPurgeConfigurationSource.GlobalDefaults
-                );
+                return false;
+            }
+
+            int estimatedSize = PoolSizeEstimator.EstimateItemSizeBytes(type);
+            return LargeObjectThresholdBytes <= estimatedSize;
+        }
+
+        /// <summary>
+        /// Purges all registered pools.
+        /// </summary>
+        /// <param name="respectHysteresis">
+        /// If <c>true</c>, pools in their hysteresis period (after a usage spike) will skip purging.
+        /// If <c>false</c>, all pools are purged regardless of hysteresis state (emergency purge).
+        /// </param>
+        /// <param name="reason">The reason for purging (used in callbacks and statistics).</param>
+        /// <returns>The total number of items purged across all pools.</returns>
+        public static int PurgeAllPools(bool respectHysteresis, PurgeReason reason)
+        {
+            return GlobalPoolRegistry.PurgeAll(respectHysteresis, reason);
+        }
+
+        /// <summary>
+        /// Purges all registered pools with the <see cref="PurgeReason.Explicit"/> reason.
+        /// </summary>
+        /// <returns>The total number of items purged across all pools.</returns>
+        public static int PurgeAllPools()
+        {
+            return PurgeAllPools(respectHysteresis: true, reason: PurgeReason.Explicit);
+        }
+
+        // Policy queries report configured defaults. Construction can suppress automatic timeouts.
+        internal static PoolPurgeEffectiveOptions ResolvePolicy(
+            Type type,
+            bool keepDefaultsWhenDisabled
+        )
+        {
+            if (type == null)
+            {
+                return GetGlobalDefaultEffectiveOptions(keepDefaultsWhenDisabled);
             }
 
             EnsureBuiltInDefaultsInitialized();
 
-            bool globalEnabled = GlobalEnabled;
             bool typeDisabled;
             bool settingsTypeDisabled;
             PoolPurgeTypeOptions typeOptions = null;
@@ -960,7 +1103,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return BuildEffectiveOptions(
                     typeOptions,
-                    PoolPurgeConfigurationSource.TypeSpecific
+                    PoolPurgeConfigurationSource.TypeSpecific,
+                    keepDefaultsWhenDisabled
                 );
             }
 
@@ -968,7 +1112,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return BuildEffectiveOptions(
                     settingsTypeOptions,
-                    PoolPurgeConfigurationSource.UnityHelpersSettingsPerType
+                    PoolPurgeConfigurationSource.UnityHelpersSettingsPerType,
+                    keepDefaultsWhenDisabled
                 );
             }
 
@@ -1015,7 +1160,8 @@ namespace WallstopStudios.UnityHelpers.Utils
 
                 return BuildEffectiveOptions(
                     attributeOptions,
-                    PoolPurgeConfigurationSource.Attribute
+                    PoolPurgeConfigurationSource.Attribute,
+                    keepDefaultsWhenDisabled
                 );
             }
 
@@ -1023,7 +1169,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return BuildEffectiveOptions(
                     bestProgrammaticGenericOptions,
-                    PoolPurgeConfigurationSource.GenericPattern
+                    PoolPurgeConfigurationSource.GenericPattern,
+                    keepDefaultsWhenDisabled
                 );
             }
 
@@ -1031,7 +1178,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return BuildEffectiveOptions(
                     bestSettingsGenericOptions,
-                    PoolPurgeConfigurationSource.UnityHelpersSettingsPerType
+                    PoolPurgeConfigurationSource.UnityHelpersSettingsPerType,
+                    keepDefaultsWhenDisabled
                 );
             }
 
@@ -1039,7 +1187,8 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return BuildEffectiveOptions(
                     builtInTypeOptions,
-                    PoolPurgeConfigurationSource.BuiltInDefaults
+                    PoolPurgeConfigurationSource.BuiltInDefaults,
+                    keepDefaultsWhenDisabled
                 );
             }
 
@@ -1047,87 +1196,28 @@ namespace WallstopStudios.UnityHelpers.Utils
             {
                 return BuildEffectiveOptions(
                     bestBuiltInGenericOptions,
-                    PoolPurgeConfigurationSource.BuiltInDefaults
+                    PoolPurgeConfigurationSource.BuiltInDefaults,
+                    keepDefaultsWhenDisabled
                 );
             }
 
-            return GetGlobalDefaultEffectiveOptions();
+            return GetGlobalDefaultEffectiveOptions(keepDefaultsWhenDisabled);
         }
 
-        /// <summary>
-        /// Checks if intelligent purging is enabled for a specific type.
-        /// </summary>
-        /// <typeparam name="T">The type to check.</typeparam>
-        /// <returns><c>true</c> if intelligent purging is enabled; otherwise, <c>false</c>.</returns>
-        public static bool IsEnabled<T>()
+        internal static float ScaleIdleTimeout(float seconds, float multiplier)
         {
-            return GetEffectiveOptions<T>().Enabled;
+            float scaled = seconds * multiplier;
+            // Zero disables expiry. Preserve that opt-out only when an input was zero.
+            return scaled == 0f && 0f < seconds && 0f < multiplier ? Mathf.Epsilon : scaled;
         }
 
-        /// <summary>
-        /// Checks if intelligent purging is enabled for a specific type.
-        /// </summary>
-        /// <param name="type">The type to check.</param>
-        /// <returns><c>true</c> if intelligent purging is enabled; otherwise, <c>false</c>.</returns>
-        /// <exception cref="ArgumentNullException">Thrown when type is null.</exception>
-        public static bool IsEnabled(Type type)
+        internal static PoolPurgeEffectiveOptions ResolveSizeAwarePolicy(
+            Type type,
+            bool keepDefaultsWhenDisabled
+        )
         {
-            return GetEffectiveOptions(type).Enabled;
-        }
-
-        /// <summary>
-        /// Gets the effective configuration for a specific type, with size-aware policy adjustments.
-        /// Large objects (above <see cref="LargeObjectThresholdBytes"/>) receive stricter policies.
-        /// </summary>
-        /// <typeparam name="T">The type to get configuration for.</typeparam>
-        /// <returns>The effective purge configuration for the type, adjusted for size.</returns>
-        /// <remarks>
-        /// <para>
-        /// When <see cref="SizeAwarePoliciesEnabled"/> is <c>true</c> and the type is estimated to
-        /// exceed <see cref="LargeObjectThresholdBytes"/>, the returned options are adjusted:
-        /// <list type="bullet">
-        ///   <item><description><see cref="PoolPurgeEffectiveOptions.BufferMultiplier"/> is reduced to <see cref="LargeObjectBufferMultiplier"/></description></item>
-        ///   <item><description><see cref="PoolPurgeEffectiveOptions.IdleTimeoutSeconds"/> is multiplied by <see cref="LargeObjectIdleTimeoutMultiplier"/></description></item>
-        ///   <item><description><see cref="PoolPurgeEffectiveOptions.WarmRetainCount"/> is reduced to <see cref="LargeObjectWarmRetainCount"/></description></item>
-        /// </list>
-        /// </para>
-        /// </remarks>
-        public static PoolPurgeEffectiveOptions GetSizeAwareEffectiveOptions<T>()
-        {
-            return GetSizeAwareEffectiveOptions(typeof(T));
-        }
-
-        /// <summary>
-        /// Gets the effective configuration for a specific type, with size-aware policy adjustments.
-        /// Large objects (above <see cref="LargeObjectThresholdBytes"/>) receive stricter policies.
-        /// </summary>
-        /// <param name="type">The type to get configuration for.</param>
-        /// <returns>The effective purge configuration for the type, adjusted for size.</returns>
-        /// <remarks>
-        /// <para>
-        /// If <paramref name="type"/> is <c>null</c>, returns the result of <see cref="GetEffectiveOptions(Type)"/>
-        /// with a null type (which uses global defaults).
-        /// </para>
-        /// <para>
-        /// When <see cref="SizeAwarePoliciesEnabled"/> is <c>true</c> and the type is estimated to
-        /// exceed <see cref="LargeObjectThresholdBytes"/>, the returned options are adjusted:
-        /// <list type="bullet">
-        ///   <item><description><see cref="PoolPurgeEffectiveOptions.BufferMultiplier"/> is reduced to <see cref="LargeObjectBufferMultiplier"/></description></item>
-        ///   <item><description><see cref="PoolPurgeEffectiveOptions.IdleTimeoutSeconds"/> is multiplied by <see cref="LargeObjectIdleTimeoutMultiplier"/></description></item>
-        ///   <item><description><see cref="PoolPurgeEffectiveOptions.WarmRetainCount"/> is reduced to <see cref="LargeObjectWarmRetainCount"/></description></item>
-        /// </list>
-        /// </para>
-        /// </remarks>
-        public static PoolPurgeEffectiveOptions GetSizeAwareEffectiveOptions(Type type)
-        {
-            if (type == null)
-            {
-                return GetGlobalDefaultEffectiveOptions();
-            }
-
-            PoolPurgeEffectiveOptions baseOptions = GetEffectiveOptions(type);
-
-            if (!SizeAwarePoliciesEnabled)
+            PoolPurgeEffectiveOptions baseOptions = ResolvePolicy(type, keepDefaultsWhenDisabled);
+            if (type == null || !SizeAwarePoliciesEnabled)
             {
                 return baseOptions;
             }
@@ -1140,8 +1230,10 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return baseOptions;
             }
 
-            float adjustedIdleTimeout =
-                baseOptions.IdleTimeoutSeconds * LargeObjectIdleTimeoutMultiplier;
+            float adjustedIdleTimeout = ScaleIdleTimeout(
+                baseOptions.IdleTimeoutSeconds,
+                LargeObjectIdleTimeoutMultiplier
+            );
             float adjustedBufferMultiplier = LargeObjectBufferMultiplier;
             int adjustedWarmRetainCount = LargeObjectWarmRetainCount;
 
@@ -1167,58 +1259,6 @@ namespace WallstopStudios.UnityHelpers.Utils
                 maxPoolSize: baseOptions.MaxPoolSize,
                 source: baseOptions.Source
             );
-        }
-
-        /// <summary>
-        /// Checks if a type is considered a large object based on its estimated size.
-        /// </summary>
-        /// <typeparam name="T">The type to check.</typeparam>
-        /// <returns><c>true</c> if the type's estimated size exceeds <see cref="LargeObjectThresholdBytes"/>; otherwise, <c>false</c>.</returns>
-        public static bool IsLargeObject<T>()
-        {
-            return IsLargeObject(typeof(T));
-        }
-
-        /// <summary>
-        /// Checks if a type is considered a large object based on its estimated size.
-        /// </summary>
-        /// <param name="type">The type to check.</param>
-        /// <returns><c>true</c> if the type's estimated size exceeds <see cref="LargeObjectThresholdBytes"/>; otherwise, <c>false</c>.</returns>
-        /// <remarks>
-        /// Returns <c>false</c> if <paramref name="type"/> is <c>null</c>.
-        /// </remarks>
-        public static bool IsLargeObject(Type type)
-        {
-            if (type == null)
-            {
-                return false;
-            }
-
-            int estimatedSize = PoolSizeEstimator.EstimateItemSizeBytes(type);
-            return LargeObjectThresholdBytes <= estimatedSize;
-        }
-
-        /// <summary>
-        /// Purges all registered pools.
-        /// </summary>
-        /// <param name="respectHysteresis">
-        /// If <c>true</c>, pools in their hysteresis period (after a usage spike) will skip purging.
-        /// If <c>false</c>, all pools are purged regardless of hysteresis state (emergency purge).
-        /// </param>
-        /// <param name="reason">The reason for purging (used in callbacks and statistics).</param>
-        /// <returns>The total number of items purged across all pools.</returns>
-        public static int PurgeAllPools(bool respectHysteresis, PurgeReason reason)
-        {
-            return GlobalPoolRegistry.PurgeAll(respectHysteresis, reason);
-        }
-
-        /// <summary>
-        /// Purges all registered pools with the <see cref="PurgeReason.Explicit"/> reason.
-        /// </summary>
-        /// <returns>The total number of items purged across all pools.</returns>
-        public static int PurgeAllPools()
-        {
-            return PurgeAllPools(respectHysteresis: true, reason: PurgeReason.Explicit);
         }
 
         /// <summary>
@@ -1421,42 +1461,50 @@ namespace WallstopStudios.UnityHelpers.Utils
             };
         }
 
-        /// <summary>
-        /// Gets the global default effective options with no type-specific configuration.
-        /// </summary>
-        /// <returns>The global default purge configuration.</returns>
-        private static PoolPurgeEffectiveOptions GetGlobalDefaultEffectiveOptions()
+        private static PoolPurgeEffectiveOptions GetGlobalDefaultEffectiveOptions(
+            bool keepDefaultsWhenDisabled
+        )
         {
-            return new PoolPurgeEffectiveOptions(
-                enabled: GlobalEnabled,
-                idleTimeoutSeconds: DefaultGlobalIdleTimeoutSeconds,
-                minRetainCount: DefaultGlobalMinRetainCount,
-                warmRetainCount: DefaultGlobalWarmRetainCount,
-                bufferMultiplier: DefaultGlobalBufferMultiplier,
-                rollingWindowSeconds: DefaultGlobalRollingWindowSeconds,
-                hysteresisSeconds: DefaultGlobalHysteresisSeconds,
-                spikeThresholdMultiplier: DefaultGlobalSpikeThresholdMultiplier,
-                maxPurgesPerOperation: DefaultGlobalMaxPurgesPerOperation,
-                maxPoolSize: DefaultGlobalMaxPoolSize,
-                source: PoolPurgeConfigurationSource.GlobalDefaults
+            return BuildEffectiveOptions(
+                null,
+                PoolPurgeConfigurationSource.GlobalDefaults,
+                keepDefaultsWhenDisabled
             );
         }
 
         private static PoolPurgeEffectiveOptions BuildEffectiveOptions(
             PoolPurgeTypeOptions options,
-            PoolPurgeConfigurationSource source
+            PoolPurgeConfigurationSource source,
+            bool keepDefaultsWhenDisabled
         )
         {
-            bool enabled = options.Enabled ?? GlobalEnabled;
-            float idleTimeout = options.IdleTimeoutSeconds ?? DefaultGlobalIdleTimeoutSeconds;
-            int minRetain = options.MinRetainCount ?? DefaultGlobalMinRetainCount;
-            int warmRetain = options.WarmRetainCount ?? DefaultGlobalWarmRetainCount;
-            float buffer = options.BufferMultiplier ?? DefaultGlobalBufferMultiplier;
-            float window = options.RollingWindowSeconds ?? DefaultGlobalRollingWindowSeconds;
-            float hysteresis = options.HysteresisSeconds ?? DefaultGlobalHysteresisSeconds;
-            float spike = options.SpikeThresholdMultiplier ?? DefaultGlobalSpikeThresholdMultiplier;
-            int maxPurges = options.MaxPurgesPerOperation ?? DefaultGlobalMaxPurgesPerOperation;
-            int maxPoolSize = options.MaxPoolSize ?? DefaultGlobalMaxPoolSize;
+            bool enabled = options?.Enabled ?? GlobalEnabled;
+            bool useDefaults = enabled || keepDefaultsWhenDisabled;
+            float? typeTimeout = options?.IdleTimeoutSeconds;
+            float idleTimeout;
+            if (typeTimeout.HasValue)
+            {
+                idleTimeout =
+                    useDefaults || source != PoolPurgeConfigurationSource.BuiltInDefaults
+                        ? typeTimeout.Value
+                        : 0f;
+            }
+            else
+            {
+                // A cap-only type policy still inherits the global timeout and its opt-out.
+                idleTimeout = ConfiguredGlobalIdleTimeoutSeconds
+                    ?? (useDefaults ? DefaultIdleTimeoutSeconds : 0f);
+            }
+
+            int minRetain = options?.MinRetainCount ?? DefaultGlobalMinRetainCount;
+            int warmRetain = options?.WarmRetainCount ?? DefaultGlobalWarmRetainCount;
+            float buffer = options?.BufferMultiplier ?? DefaultGlobalBufferMultiplier;
+            float window = options?.RollingWindowSeconds ?? DefaultGlobalRollingWindowSeconds;
+            float hysteresis = options?.HysteresisSeconds ?? DefaultGlobalHysteresisSeconds;
+            float spike = options?.SpikeThresholdMultiplier
+                ?? DefaultGlobalSpikeThresholdMultiplier;
+            int maxPurges = options?.MaxPurgesPerOperation ?? DefaultGlobalMaxPurgesPerOperation;
+            int maxPoolSize = options?.MaxPoolSize ?? DefaultGlobalMaxPoolSize;
 
             return new PoolPurgeEffectiveOptions(
                 enabled,
@@ -2489,7 +2537,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         public bool Enabled { get; }
 
         /// <summary>
-        /// Gets the idle timeout in seconds.
+        /// Gets the base policy timeout in seconds. A pool can override it or opt out of automatic defaults.
         /// </summary>
         public float IdleTimeoutSeconds { get; }
 

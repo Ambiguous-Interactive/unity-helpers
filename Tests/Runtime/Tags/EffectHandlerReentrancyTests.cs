@@ -371,7 +371,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.behaviors.Add(recording);
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 100f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 100f).Value;
             string cancellationAttribute = cancelOnArmor
                 ? nameof(TestAttributesComponent.armor)
                 : nameof(TestAttributesComponent.health);
@@ -433,7 +433,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.behaviors.Add(recording);
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 600f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 600f).Value;
             ReentrantEffectBehavior.PeriodicTickHook = (context, _) =>
             {
                 context.handler.RemoveEffect(context.handle);
@@ -785,6 +785,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             Assert.AreEqual(1, ReentrantCosmeticComponent.AppliedCount);
             Assert.AreEqual(0, RecordingCosmeticComponent.AppliedCount);
+            Assert.AreEqual(0, RecordingCosmeticComponent.RemovedCount);
             Assert.AreEqual(1, ReentrantCosmeticComponent.RemovedCount);
             Assert.IsFalse(handler.IsEffectActive(effect));
             Assert.AreEqual(0, handler.GetActiveEffects().Count);
@@ -849,9 +850,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(1, handler.GetEffectStackCount(bystander));
             List<EffectHandle> active = handler.GetActiveEffects();
             Assert.AreEqual(2, active.Count);
-            CollectionAssert.Contains(active, second);
-            CollectionAssert.Contains(active, bystanderHandle);
-            CollectionAssert.DoesNotContain(active, first);
+            Assert.IsTrue(active.Contains(second));
+            Assert.IsTrue(active.Contains(bystanderHandle));
+            Assert.IsFalse(active.Contains(first));
             AssertHandlerIsIdle(handler);
         }
 
@@ -897,9 +898,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(2, handler.GetEffectStackCount(effect));
             List<EffectHandle> active = handler.GetActiveEffects();
             Assert.AreEqual(2, active.Count);
-            CollectionAssert.DoesNotContain(active, first);
-            CollectionAssert.Contains(active, second);
-            CollectionAssert.Contains(active, reapplied);
+            Assert.IsFalse(active.Contains(first));
+            Assert.IsTrue(active.Contains(second));
+            Assert.IsTrue(active.Contains(reapplied));
             AssertHandlerIsIdle(handler);
         }
 
@@ -1429,7 +1430,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 RecordingCosmeticComponent.AppliedCount,
                 "a refresh of an already-applied effect must not start the cosmetic a second time"
             );
-            Assert.AreEqual(first, refreshed, "a refresh reuses the existing handle");
+            Assert.IsTrue(
+                Nullable.Equals(first, refreshed),
+                "a refresh reuses the existing handle"
+            );
 
             Assert.IsTrue(first.HasValue, "the first application returned a handle");
             handler.RemoveEffect(first.Value);
@@ -1488,7 +1492,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 );
                 e.behaviors.Add(reentrant);
             });
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 0f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 0f).Value;
             Assert.AreEqual(1, handler.ProcessPeriodicEffects(currentTime: 1f, deltaTime: 1f));
 
             InvalidOperationException failure = new("last tick");

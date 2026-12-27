@@ -336,7 +336,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         private long EpochFor(float currentTime)
         {
             // A denormal window can yield zero bucket duration; use the newest epoch to avoid undefined NaN conversion.
-            if (float.IsNaN(currentTime) || float.IsInfinity(currentTime) || _bucketSeconds <= 0f)
+            if (!WallMath.IsFinite(currentTime) || _bucketSeconds <= 0f)
             {
                 return _newestEpoch;
             }
@@ -869,24 +869,19 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             lock (_lock)
             {
-                float effectiveIdleTimeout = baseIdleTimeoutSeconds;
-                if (
-                    _cachedRentalsPerMinute <= LowFrequencyThreshold
-                    && 0f < _cachedRentalsPerMinute
-                    && 0 < _totalRentalCount
-                )
-                {
-                    effectiveIdleTimeout = baseIdleTimeoutSeconds * LowFrequencyTimeoutMultiplier;
-                }
+                float effectiveIdleTimeout = GetFrequencyAdjustedIdleTimeoutLocked(
+                    baseIdleTimeoutSeconds
+                );
 
                 int effectiveMinRetain = minRetainCount;
                 if (pressureLevel < MemoryPressureLevel.Medium)
                 {
-                    bool isActive =
-                        0f < baseIdleTimeoutSeconds
-                        && (currentTime - _lastRentalTime) < baseIdleTimeoutSeconds;
-                    int warmFloor = isActive ? warmRetainCount : 0;
-                    effectiveMinRetain = minRetainCount < warmFloor ? warmFloor : minRetainCount;
+                    effectiveMinRetain = GetRetentionFloorLocked(
+                        currentTime,
+                        baseIdleTimeoutSeconds,
+                        minRetainCount,
+                        warmRetainCount
+                    );
                 }
 
                 int comfortableSize;
@@ -1012,16 +1007,15 @@ namespace WallstopStudios.UnityHelpers.Utils
                 return minRetainCount;
             }
 
-            float lastRental;
             lock (_lock)
             {
-                lastRental = _lastRentalTime;
+                return GetRetentionFloorLocked(
+                    currentTime,
+                    idleTimeoutSeconds,
+                    minRetainCount,
+                    warmRetainCount
+                );
             }
-
-            bool isActive =
-                0f < idleTimeoutSeconds && (currentTime - lastRental) < idleTimeoutSeconds;
-            int warmFloor = isActive ? warmRetainCount : 0;
-            return minRetainCount < warmFloor ? warmFloor : minRetainCount;
         }
 
         /// <summary>
@@ -1117,16 +1111,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         {
             lock (_lock)
             {
-                if (
-                    _cachedRentalsPerMinute <= LowFrequencyThreshold
-                    && 0f < _cachedRentalsPerMinute
-                    && 0 < _totalRentalCount
-                )
-                {
-                    return baseIdleTimeoutSeconds * LowFrequencyTimeoutMultiplier;
-                }
-
-                return baseIdleTimeoutSeconds;
+                return GetFrequencyAdjustedIdleTimeoutLocked(baseIdleTimeoutSeconds);
             }
         }
 
@@ -1239,6 +1224,38 @@ namespace WallstopStudios.UnityHelpers.Utils
 
             _lastReturnTime = currentTime;
             _rollingHighWaterMark.RecordCore(currentTime, _currentlyRented);
+        }
+
+        private float GetFrequencyAdjustedIdleTimeoutLocked(float baseIdleTimeoutSeconds)
+        {
+            if (
+                _cachedRentalsPerMinute <= LowFrequencyThreshold
+                && 0f < _cachedRentalsPerMinute
+                && 0 < _totalRentalCount
+            )
+            {
+                return PoolPurgeSettings.ScaleIdleTimeout(
+                    baseIdleTimeoutSeconds,
+                    LowFrequencyTimeoutMultiplier
+                );
+            }
+
+            return baseIdleTimeoutSeconds;
+        }
+
+        // Time zero is a valid rental timestamp, including when the clock never advances.
+        private int GetRetentionFloorLocked(
+            float currentTime,
+            float idleTimeoutSeconds,
+            int minRetainCount,
+            int warmRetainCount
+        )
+        {
+            bool isActive =
+                0 < _totalRentalCount
+                && 0f < idleTimeoutSeconds
+                && (currentTime - _lastRentalTime) < idleTimeoutSeconds;
+            return isActive && minRetainCount < warmRetainCount ? warmRetainCount : minRetainCount;
         }
 
         private void UpdateFrequencyTracking(float currentTime)
@@ -1400,7 +1417,7 @@ namespace WallstopStudios.UnityHelpers.Utils
         /// </returns>
         public bool ApproximatelyEquals(PoolFrequencyStatistics other, float tolerance)
         {
-            if (float.IsNaN(tolerance) || float.IsInfinity(tolerance) || tolerance < 0f)
+            if (!WallMath.IsFinite(tolerance) || tolerance < 0f)
             {
                 return false;
             }

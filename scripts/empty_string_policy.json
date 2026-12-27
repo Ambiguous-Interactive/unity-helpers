@@ -285,6 +285,12 @@
     "reason": "Effect tags are literal identifiers; whitespace-only keys remain distinct tags."
   },
   {
+    "path": "Runtime/Tags/AttributesComponent.cs",
+    "sites": ["attributeName"],
+    "category": "identifier",
+    "reason": "Attribute names are exact reflected field keys. Preserve whitespace during lookup."
+  },
+  {
     "path": "Runtime/Tags/TagHandler.cs",
     "sites": [
       "_effectTag",

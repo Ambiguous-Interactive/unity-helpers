@@ -236,6 +236,9 @@ namespace WallstopStudios.UnityHelpers.Tags
         public int maximumStacks;
 
         [NonSerialized]
+        internal EffectLifetime transientOwner;
+
+        [NonSerialized]
         private bool _instantWithHandleDataReported;
 
         [NonSerialized]

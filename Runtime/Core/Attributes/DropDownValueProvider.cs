@@ -53,83 +53,37 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return EmptyFactory;
             }
 
-            object cachedSourceResult = null;
-            T[] cachedTypedResult = null;
-
-            return () =>
-            {
-                object result;
-                try
-                {
-                    result = ReflectionHelpers.InvokeStaticMethod(resolved);
-                }
-                catch (Exception e)
-                {
-                    // Reflection fallback wraps provider exceptions; diagnostics must report the original exception.
-                    Exception thrown = e
-                        is System.Reflection.TargetInvocationException { InnerException: { } inner }
-                        ? inner
-                        : e;
-                    Debug.LogWarning(
-                        $"{attributeName}: Invocation of '{providerType.FullName}.{methodName}' threw {thrown.GetType().Name}."
-                    );
-                    return Array.Empty<T>();
-                }
-
-                if (result == null)
-                {
-                    return Array.Empty<T>();
-                }
-
-                if (ReferenceEquals(result, cachedSourceResult) && cachedTypedResult != null)
-                {
-                    return cachedTypedResult;
-                }
-
-                T[] typedResult = ConvertResult(result, providerType, methodName, attributeName);
-                cachedSourceResult = result;
-                cachedTypedResult = typedResult;
-                return typedResult;
-            };
-        }
-
-        private static T[] ConvertResult(
-            object result,
-            Type providerType,
-            string methodName,
-            string attributeName
-        )
-        {
-            if (result is T[] typedArray)
-            {
-                return typedArray;
-            }
-
-            if (result is IEnumerable<T> enumerable)
-            {
-                return ConvertEnumerable(enumerable);
-            }
-
-            Debug.LogWarning(
-                $"{attributeName}: Method '{providerType.FullName}.{methodName}' returned incompatible type '{result.GetType().FullName}'. Expected {typeof(T).Name}[] or IEnumerable<{typeof(T).Name}>."
+            return DropDownValueProvider.CreateMethodFactory<T>(
+                resolved,
+                providerType,
+                attributeName
             );
-            return Array.Empty<T>();
         }
 
-        private static T[] ConvertEnumerable(IEnumerable<T> enumerable)
+        // A caller can edit the last projection even when its backing options are unchanged.
+        internal static T[] Project(object[] options, T[] previous, Func<object, T> convert)
         {
-            List<T> values = new();
-            foreach (T entry in enumerable.AsValueEnumerableRequired())
+            int count = options.Length;
+            T[] result = previous?.Length == count ? previous : new T[count];
+            for (int i = 0; i < count; ++i)
             {
-                values.Add(entry);
+                T value = convert(options[i]);
+                if (ReferenceEquals(previous, result))
+                {
+                    bool unchanged =
+                        typeof(T) == typeof(int)
+                            ? EqualityComparer<T>.Default.Equals(value, previous[i])
+                            : ReferenceEquals(value, previous[i]);
+                    if (unchanged)
+                    {
+                        continue;
+                    }
+                    result = new T[count];
+                    Array.Copy(previous, result, i);
+                }
+                result[i] = value;
             }
-
-            if (values.Count == 0)
-            {
-                return Array.Empty<T>();
-            }
-
-            return values.ToArray();
+            return result;
         }
 
         private static MethodInfo ResolveProviderMethod(
@@ -195,8 +149,9 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return EmptyFactory;
             }
 
-            object[] normalized = NormalizeValues(values, valueType, attributeName);
-            return () => normalized;
+            Normalizer normalizer = new(valueType, attributeName);
+            normalizer.Read(values);
+            return () => normalizer.Read(values);
         }
 
         public static Func<object[]> FromMethod(
@@ -238,44 +193,7 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return null;
             }
 
-            object cachedSourceResult = null;
-            object[] cachedNormalizedResult = null;
-
-            return () =>
-            {
-                object result;
-                try
-                {
-                    result = ReflectionHelpers.InvokeStaticMethod(resolved);
-                }
-                catch (Exception e)
-                {
-                    // Reflection fallback wraps provider exceptions; diagnostics must report the original exception.
-                    Exception thrown = e
-                        is System.Reflection.TargetInvocationException { InnerException: { } inner }
-                        ? inner
-                        : e;
-                    Debug.LogWarning(
-                        $"{attributeName}: Invocation of '{providerType.FullName}.{methodName}' threw {thrown.GetType().Name}."
-                    );
-                    return Array.Empty<object>();
-                }
-
-                if (result == null)
-                {
-                    return Array.Empty<object>();
-                }
-
-                if (ReferenceEquals(result, cachedSourceResult) && cachedNormalizedResult != null)
-                {
-                    return cachedNormalizedResult;
-                }
-
-                object[] normalized = NormalizeResult(result, valueType, attributeName);
-                cachedSourceResult = result;
-                cachedNormalizedResult = normalized;
-                return normalized;
-            };
+            return CreateMethodFactory(resolved, providerType, valueType, attributeName);
         }
 
         public static Func<object[]> FromMethod(
@@ -333,47 +251,104 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return null;
             }
 
-            Type conversionType = elementType ?? typeof(object);
+            resolvedValueType = elementType ?? typeof(object);
+            return CreateMethodFactory(resolved, providerType, resolvedValueType, attributeName);
+        }
 
-            object cachedSourceResult = null;
-            object[] cachedNormalizedResult = null;
-
-            resolvedValueType = conversionType;
+        internal static Func<T[]> CreateMethodFactory<T>(
+            MethodInfo method,
+            Type providerType,
+            string attributeName,
+            Func<object, T[]> convert = null
+        )
+        {
+            // Share one reader so typed providers need no extra closure or conversion delegate.
+            Func<object[], object> invoke = null;
+            T[] previous = Array.Empty<T>();
             return () =>
             {
-                object result;
                 try
                 {
-                    result = ReflectionHelpers.InvokeStaticMethod(resolved);
-                }
-                catch (Exception e)
-                {
-                    // Reflection fallback wraps provider exceptions; diagnostics must report the original exception.
-                    Exception thrown = e
-                        is System.Reflection.TargetInvocationException { InnerException: { } inner }
-                        ? inner
-                        : e;
-                    Debug.LogWarning(
-                        $"{attributeName}: Invocation of '{providerType.FullName}.{methodName}' threw {thrown.GetType().Name}."
-                    );
-                    return Array.Empty<object>();
-                }
+                    invoke ??= ReflectionHelpers.GetStaticMethodInvoker(method);
+                    object result = invoke(Array.Empty<object>());
+                    if (convert != null)
+                    {
+                        return convert(result);
+                    }
 
-                if (result == null)
-                {
-                    return Array.Empty<object>();
+                    if (result is IEnumerable<T> enumerable)
+                    {
+                        DropDownSnapshot<T> snapshot = new(previous, typeof(T));
+                        foreach (T entry in enumerable.AsValueEnumerableRequired())
+                        {
+                            snapshot.Add(entry);
+                        }
+                        previous = snapshot.Finish();
+                        return previous;
+                    }
+                    if (result != null)
+                    {
+                        Debug.LogWarning(
+                            $"{attributeName}: Method '{providerType.FullName}.{method.Name}' returned incompatible type '{result.GetType().FullName}'. Expected {typeof(T).Name}[] or IEnumerable<{typeof(T).Name}>."
+                        );
+                    }
                 }
-
-                if (ReferenceEquals(result, cachedSourceResult) && cachedNormalizedResult != null)
+                catch (Exception error)
                 {
-                    return cachedNormalizedResult;
+                    // A lazy provider can throw at any point through enumerator disposal.
+                    LogProviderFailure(error, providerType, method, attributeName);
+                    if (convert != null)
+                    {
+                        return convert(null);
+                    }
                 }
-
-                object[] normalized = NormalizeResult(result, conversionType, attributeName);
-                cachedSourceResult = result;
-                cachedNormalizedResult = normalized;
-                return normalized;
+                previous = Array.Empty<T>();
+                return previous;
             };
+        }
+
+        internal static void LogProviderFailure(
+            Exception error,
+            Type providerType,
+            MethodInfo method,
+            string attributeName
+        )
+        {
+            // Reflection fallback wraps provider exceptions. Report the original exception.
+            Exception thrown = error is TargetInvocationException { InnerException: { } inner }
+                ? inner
+                : error;
+            Debug.LogWarning(
+                $"{attributeName}: Invocation of '{providerType.FullName}.{method.Name}' threw {thrown.GetType().Name}."
+            );
+        }
+
+        // Compare primitive and string entries before boxing to avoid allocations on repaint.
+        internal static object[] BoxOptions<T>(IList<T> values, object[] previous)
+        {
+            int count = values.Count;
+            if (count == 0)
+            {
+                return Array.Empty<object>();
+            }
+
+            bool sameLength = previous.Length == count;
+            object[] result = sameLength ? previous : new object[count];
+            for (int i = 0; i < count; ++i)
+            {
+                T value = values[i];
+                if (sameLength && MatchesBoxed(value, previous[i]))
+                {
+                    continue;
+                }
+
+                if (ReferenceEquals(result, previous))
+                {
+                    result = (object[])previous.Clone();
+                }
+                result[i] = value;
+            }
+            return result;
         }
 
         internal static bool TryGetElementType(Type returnType, out Type elementType)
@@ -422,117 +397,41 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             return true;
         }
 
-        private static object[] NormalizeResult(object result, Type valueType, string attributeName)
+        private static Func<object[]> CreateMethodFactory(
+            MethodInfo resolved,
+            Type providerType,
+            Type valueType,
+            string attributeName
+        )
         {
-            if (result is Array array)
-            {
-                return NormalizeArray(array, valueType, attributeName);
-            }
-
-            if (result is IEnumerable enumerable)
-            {
-                return NormalizeEnumerable(enumerable, valueType, attributeName);
-            }
-
-            Debug.LogWarning(
-                $"{attributeName}: Provider returned incompatible type '{result.GetType().FullName}'. Expected an array or IEnumerable."
+            Normalizer normalizer = new(valueType, attributeName);
+            return CreateMethodFactory<object>(
+                resolved,
+                providerType,
+                attributeName,
+                normalizer.Read
             );
-            return Array.Empty<object>();
         }
 
-        private static object[] NormalizeValues(
-            object[] values,
-            Type valueType,
-            string attributeName
-        )
+        private static bool MatchesBoxed<T>(T value, object previous)
         {
-            List<object> normalized = new();
-            int valuesLength = values.Length;
-            for (int index = 0; index < valuesLength; index += 1)
+            if (typeof(T) == typeof(string))
             {
-                object current = values[index];
-                if (TryConvertValue(current, valueType, out object converted))
-                {
-                    normalized.Add(converted);
-                }
-                else
-                {
-                    Debug.LogWarning(
-                        $"{attributeName}: Unable to convert value at index {index} to {valueType.FullName}."
-                    );
-                }
+                return ReferenceEquals(value, previous);
             }
-
-            if (normalized.Count == 0)
+            if (typeof(T) == typeof(float))
             {
-                return Array.Empty<object>();
+                return previous is float single
+                    && BitConverter.SingleToInt32Bits((float)(object)value)
+                        == BitConverter.SingleToInt32Bits(single);
             }
-
-            return normalized.ToArray();
-        }
-
-        private static object[] NormalizeArray(Array array, Type valueType, string attributeName)
-        {
-            List<object> normalized = new();
-            ValueArrayEnumerator enumerator = new ValueArrayEnumerable(array).GetEnumerator();
-            int index = 0;
-            while (enumerator.MoveNext())
+            if (typeof(T) == typeof(double))
             {
-                object current = enumerator.Current;
-                if (TryConvertValue(current, valueType, out object converted))
-                {
-                    normalized.Add(converted);
-                }
-                else
-                {
-                    Debug.LogWarning(
-                        $"{attributeName}: Unable to convert value at index {index} to {valueType.FullName}."
-                    );
-                }
-
-                index += 1;
+                return previous is double number
+                    && BitConverter.DoubleToInt64Bits((double)(object)value)
+                        == BitConverter.DoubleToInt64Bits(number);
             }
-
-            if (normalized.Count == 0)
-            {
-                return Array.Empty<object>();
-            }
-
-            return normalized.ToArray();
-        }
-
-        private static object[] NormalizeEnumerable(
-            IEnumerable enumerable,
-            Type valueType,
-            string attributeName
-        )
-        {
-            List<object> normalized = new();
-            IEnumerator enumerator = enumerable.GetEnumerator();
-            int index = 0;
-            while (enumerator.MoveNext())
-            {
-                object current = enumerator.Current;
-                if (TryConvertValue(current, valueType, out object converted))
-                {
-                    normalized.Add(converted);
-                }
-                else
-                {
-                    Debug.LogWarning(
-                        $"{attributeName}: Unable to convert value at index {index} to {valueType.FullName}."
-                    );
-                }
-
-                index += 1;
-            }
-
-            if (normalized.Count == 0)
-            {
-                return Array.Empty<object>();
-            }
-
-            return normalized.ToArray();
+            return previous is T prior && EqualityComparer<T>.Default.Equals(value, prior);
         }
 
         private static MethodInfo ResolveProviderMethod(
@@ -669,6 +568,129 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             {
                 converted = null;
                 return false;
+            }
+        }
+
+        private sealed class Normalizer
+        {
+            private readonly Type _valueType;
+            private readonly string _attributeName;
+            private object[] _previous = Array.Empty<object>();
+            private HashSet<int> _invalidIndices;
+            private int _lastCount;
+
+            internal Normalizer(Type valueType, string attributeName)
+            {
+                _valueType = valueType;
+                _attributeName = attributeName;
+            }
+
+            internal object[] Read(object result)
+            {
+                if (result == null)
+                {
+                    _invalidIndices?.Clear();
+                    _lastCount = 0;
+                    _previous = Array.Empty<object>();
+                    return _previous;
+                }
+
+                // Only index exact built-in types. A List<T> subclass can change enumeration order.
+                Type sourceType = result.GetType();
+                if (IsExactSource<string>(sourceType))
+                {
+                    _previous = BoxOptions((IList<string>)result, _previous);
+                }
+                else if (IsExactSource<int>(sourceType))
+                {
+                    _previous = BoxOptions((IList<int>)result, _previous);
+                }
+                else if (IsExactSource<float>(sourceType))
+                {
+                    _previous = BoxOptions((IList<float>)result, _previous);
+                }
+                else if (IsExactSource<double>(sourceType))
+                {
+                    _previous = BoxOptions((IList<double>)result, _previous);
+                }
+                else
+                {
+                    _previous = ReadConverted(result);
+                    return _previous;
+                }
+
+                _invalidIndices?.Clear();
+                _lastCount = _previous.Length;
+                return _previous;
+            }
+
+            private bool IsExactSource<T>(Type sourceType)
+            {
+                return _valueType == typeof(T)
+                    && (sourceType == typeof(T[]) || sourceType == typeof(List<T>));
+            }
+
+            private object[] ReadConverted(object result)
+            {
+                DropDownSnapshot<object> snapshot = new(_previous, _valueType);
+                int index = 0;
+                if (result is Array array)
+                {
+                    foreach (object current in new ValueArrayEnumerable(array))
+                    {
+                        AppendValue(ref snapshot, current, index);
+                        ++index;
+                    }
+                }
+                else if (result is IEnumerable enumerable)
+                {
+                    foreach (object current in enumerable)
+                    {
+                        AppendValue(ref snapshot, current, index);
+                        ++index;
+                    }
+                }
+                else
+                {
+                    Debug.LogWarning(
+                        $"{_attributeName}: Provider returned incompatible type '{result.GetType().FullName}'. Expected an array or IEnumerable."
+                    );
+                }
+
+                if (_invalidIndices != null && index < _lastCount)
+                {
+                    ForgetRemovedIndices(index);
+                }
+                _lastCount = index;
+                return snapshot.Finish();
+            }
+
+            private void AppendValue(
+                ref DropDownSnapshot<object> snapshot,
+                object current,
+                int index
+            )
+            {
+                if (TryConvertValue(current, _valueType, out object converted))
+                {
+                    _invalidIndices?.Remove(index);
+                    snapshot.Add(converted);
+                    return;
+                }
+
+                // Keep retrying failed conversions, but do not log the same bad slot every repaint.
+                _invalidIndices ??= new HashSet<int>();
+                if (_invalidIndices.Add(index))
+                {
+                    Debug.LogWarning(
+                        $"{_attributeName}: Unable to convert value at index {index} to {_valueType.FullName}."
+                    );
+                }
+            }
+
+            private void ForgetRemovedIndices(int count)
+            {
+                _invalidIndices.RemoveWhere(index => count <= index);
             }
         }
     }

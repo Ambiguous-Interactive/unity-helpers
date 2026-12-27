@@ -15,16 +15,19 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     [NUnit.Framework.Category("Fast")]
     internal sealed class RollingHighWaterMarkTests
     {
+        private PoolPurgeSettingsScope _poolSettings;
+
         [SetUp]
         public void SetUp()
         {
-            PoolPurgeSettings.ResetToDefaults();
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings();
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         [Test]
@@ -441,27 +444,26 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     internal sealed class PoolUsageTrackerTests
     {
         private PoolUsageTracker _tracker;
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         [SetUp]
         public void SetUp()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
-            _tracker = new PoolUsageTracker(
-                rollingWindowSeconds: 300f,
-                hysteresisSeconds: 120f,
-                spikeThresholdMultiplier: 2.5f,
-                bufferMultiplier: 2.0f
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings(() =>
+                _tracker = new PoolUsageTracker(
+                    rollingWindowSeconds: 300f,
+                    hysteresisSeconds: 120f,
+                    spikeThresholdMultiplier: 2.5f,
+                    bufferMultiplier: 2.0f
+                )
             );
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         [Test]

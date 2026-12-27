@@ -372,13 +372,13 @@ be resumed into. Hold a `RandomState` instead -- every `IRandom` hands one out t
 
 ## `WUH006`: a discarded `EffectHandle`
 
-`ApplyEffect` hands back the `EffectHandle` that removes the effect. Two members return one:
-`EffectHandler.ApplyEffect(AttributeEffect)`, and the `AttributeUtilities.ApplyEffect(this Object,
-AttributeEffect)` extension that finds or adds the handler for you. Both answer `EffectHandle?`.
-Where the effect is `ModifierDurationType.Infinite` -- the default a designer lands on, because a
-duration is a number somebody has to choose -- nothing else expires it, and **the object carrying the
-effect routinely outlives whatever applied it**: a summoner, a trigger volume or a cutscene director
-applies a hold to the player and then goes away.
+`EffectHandler.ApplyEffect` and the `AttributeUtilities.ApplyEffect` extension return `EffectHandle?`,
+including the overloads that take seconds. Keep the handle so you can remove the application.
+[`TryApplyEffect`](./effects/effects-system.md#which-applications-return-a-handle) supplies it
+through an output parameter and distinguishes a refusal from a successful instant change.
+An effect with `ModifierDurationType.Infinite` needs explicit removal. For example, a summoner,
+trigger volume or cutscene director can apply a hold to a player who outlives it. Keep the handle
+so you can release the player when the source goes away.
 
 ```csharp
 // WUH006: if this effect is ever re-authored to Infinite, it can never come off.

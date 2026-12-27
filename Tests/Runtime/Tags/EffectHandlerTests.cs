@@ -79,7 +79,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             float seconds
         )
         {
-            _ = handler.ApplyEffect(effect, startTime).Value;
+            _ = handler.ApplyEffectAtTime(effect, startTime).Value;
             int frames = Mathf.CeilToInt(seconds / frameTime);
             for (int frame = 1; frame <= frames; ++frame)
             {
@@ -377,7 +377,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             EffectHandle? second = handler.ApplyEffect(effect);
             Assert.IsTrue(second.HasValue);
-            Assert.AreEqual(first, second.Value);
+            Assert.IsTrue(first.Equals(second.Value));
             Assert.AreEqual(afterFirst, attributes.health.CurrentValue);
 
             handler.RemoveEffect(first);
@@ -401,7 +401,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.resetDurationOnReapplication = false;
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 10f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 10f).Value;
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(
                     handle,
@@ -411,9 +411,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
             Assert.AreEqual(0.25f, beforeReapply, RemainingDurationEpsilon);
 
-            EffectHandle? reapplied = handler.ApplyEffect(effect, currentTime: 10.2f);
+            EffectHandle? reapplied = handler.ApplyEffectAtTime(effect, currentTime: 10.2f);
             Assert.IsTrue(reapplied.HasValue);
-            Assert.AreEqual(handle, reapplied.Value);
+            Assert.IsTrue(handle.Equals(reapplied.Value));
 
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(
@@ -563,7 +563,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.periodicEffects.Add(definition);
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, startTime).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, startTime).Value;
             Assert.AreEqual(expectedTicks, handler.ProcessPeriodicEffects(startTime, 0f));
             Assert.AreEqual(0, handler.ProcessPeriodicEffects(startTime, 0f));
             Assert.AreEqual(
@@ -592,7 +592,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     );
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, -float.MaxValue).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, -float.MaxValue).Value;
             Assert.AreEqual(32, handler.ProcessPeriodicEffects(10f, 0f));
             Assert.AreEqual(9, handler.ProcessPeriodicEffects(10f, 0f));
             Assert.AreEqual(0, handler.ProcessPeriodicEffects(10f, 0f));
@@ -615,11 +615,11 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.periodicEffects.Add(new PeriodicEffectDefinition { interval = 1f });
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, 100f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, 100f).Value;
             Assert.AreEqual(1, handler.ProcessPeriodicEffects(100f, 0f));
             if (reapply)
             {
-                Assert.AreEqual(handle, handler.ApplyEffect(effect, 100.5f).Value);
+                Assert.IsTrue(handle.Equals(handler.ApplyEffectAtTime(effect, 100.5f).Value));
             }
             else
             {
@@ -628,8 +628,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(0, handler.ProcessPeriodicEffects(100.5f, 0f));
             Assert.AreEqual(1, handler.ProcessPeriodicEffects(101f, 0f));
             handler.RemoveEffect(handle);
-            EffectHandle fresh = handler.ApplyEffect(effect, 101f).Value;
-            Assert.AreNotEqual(handle, fresh);
+            EffectHandle fresh = handler.ApplyEffectAtTime(effect, 101f).Value;
+            Assert.IsFalse(handle.Equals(fresh));
             Assert.AreEqual(1, handler.ProcessPeriodicEffects(101f, 0f));
             Assert.AreEqual(0, handler.ProcessPeriodicEffects(101f, 0f));
             handler.RemoveEffect(fresh);
@@ -666,7 +666,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.periodicEffects.Add(definition);
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 5f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 5f).Value;
             Assert.AreEqual(100f, attributes.health.CurrentValue, 0.01f);
 
             int beforeDelayTicks = handler.ProcessPeriodicEffects(
@@ -724,7 +724,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.periodicEffects.Add(definition);
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 20f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 20f).Value;
             int ticks = handler.ProcessPeriodicEffects(currentTime: 20.16f, deltaTime: 0.16f);
             Assert.Greater(ticks, 0);
             float afterTicks = attributes.health.CurrentValue;
@@ -871,7 +871,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     maxTicks,
                     value: -1f
                 );
-                _ = handler.ApplyEffect(effect, startTime).Value;
+                _ = handler.ApplyEffectAtTime(effect, startTime).Value;
                 double elapsed = 0d;
                 while (handler.IsEffectActive(effect))
                 {
@@ -975,7 +975,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                         maxTicks,
                         value: -1f
                     );
-                    _ = handler.ApplyEffect(effect, startTime).Value;
+                    _ = handler.ApplyEffectAtTime(effect, startTime).Value;
                     float frameTime = random.NextFloat(1f / 144f, 2f);
                     for (int frame = 1; handler.IsEffectActive(effect); ++frame)
                     {
@@ -1046,7 +1046,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             });
 
             ProbeCosmeticComponent probe = shared.GetComponent<ProbeCosmeticComponent>();
-            EffectHandle handle = handler.ApplyEffect(effect, 0f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, 0f).Value;
             Assert.AreEqual(1, probe.appliedTargets.Count);
             Assert.AreEqual(1, RecordingCosmeticComponent.AppliedCount);
             Assert.AreEqual(initialChildCount + 1, entity.transform.childCount);
@@ -1085,7 +1085,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.periodicEffects.Add(definition);
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 30f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 30f).Value;
             float overdueTime = 40f;
 
             int firstCatchUpTicks = handler.ProcessPeriodicEffects(overdueTime, deltaTime: 10f);
@@ -1151,7 +1151,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.periodicEffects.Add(armorGain);
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 50f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 50f).Value;
 
             int firstTicks = handler.ProcessPeriodicEffects(currentTime: 50.021f, deltaTime: 0.02f);
             Assert.AreEqual(1, firstTicks);
@@ -1216,7 +1216,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.duration = 0.5f;
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 70f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 70f).Value;
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(
                     handle,
@@ -1253,7 +1253,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.resetDurationOnReapplication = true;
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 100f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 100f).Value;
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(
                     handle,
@@ -1276,7 +1276,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 currentTime: 100.1f
             );
             Assert.IsTrue(ensured.HasValue);
-            Assert.AreEqual(handle, ensured.Value);
+            Assert.IsTrue(handle.Equals(ensured.Value));
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(
                     handle,
@@ -1299,7 +1299,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 currentTime: 100.18f
             );
             Assert.IsTrue(ensuredNoRefresh.HasValue);
-            Assert.AreEqual(handle, ensuredNoRefresh.Value);
+            Assert.IsTrue(handle.Equals(ensuredNoRefresh.Value));
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(
                     handle,
@@ -1329,7 +1329,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.resetDurationOnReapplication = false;
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 200f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 200f).Value;
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(
                     handle,
@@ -1380,7 +1380,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                 e.periodicEffects.Add(periodic);
             });
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 300f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 300f).Value;
             int ticks = handler.ProcessPeriodicEffects(currentTime: 300.35f, deltaTime: 0.35f);
             Assert.AreEqual(3, ticks);
             Assert.AreEqual(70f, attributes.health.CurrentValue, 0.01f);
@@ -1418,7 +1418,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
             effect.behaviors.Add(behavior);
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 400f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 400f).Value;
             Assert.AreEqual(1, RecordingEffectBehavior.ApplyCount);
 
             int tickCount = handler.ProcessBehaviorTicks(deltaTime: 0.033f);
@@ -1498,7 +1498,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             );
             effect.behaviors.Add(behavior);
 
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime: 500f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime: 500f).Value;
             int tickCount = handler.ProcessBehaviorTicks(deltaTime: 0.1f);
             Assert.AreEqual(1, tickCount);
 
@@ -1531,9 +1531,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             List<EffectHandle> active = handler.GetActiveEffects();
             Assert.AreEqual(2, active.Count);
-            CollectionAssert.DoesNotContain(active, first);
-            CollectionAssert.Contains(active, second);
-            CollectionAssert.Contains(active, third);
+            Assert.IsFalse(active.Contains(first));
+            Assert.IsTrue(active.Contains(second));
+            Assert.IsTrue(active.Contains(third));
 
             handler.RemoveAllEffects();
         }
@@ -1637,8 +1637,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             List<EffectHandle> active = handler.GetActiveEffects();
             Assert.AreEqual(1, active.Count);
-            Assert.AreEqual(second, active[0]);
-            Assert.AreNotEqual(first, second);
+            Assert.IsTrue(second.Equals(active[0]));
+            Assert.IsFalse(first.Equals(second));
 
             handler.RemoveAllEffects();
         }
@@ -1676,10 +1676,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
 
             List<EffectHandle> active = handler.GetActiveEffects();
             Assert.AreEqual(1, active.Count);
-            Assert.AreEqual(second, active[0]);
+            Assert.IsTrue(second.Equals(active[0]));
             Assert.IsFalse(handler.IsEffectActive(effectA));
             Assert.IsTrue(handler.IsEffectActive(effectB));
-            Assert.AreNotEqual(first, second);
+            Assert.IsFalse(first.Equals(second));
 
             handler.RemoveAllEffects();
         }
@@ -1707,7 +1707,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.resetDurationOnReapplication = true;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, currentTime).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, currentTime).Value;
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(handle, currentTime, out float remaining)
             );
@@ -1716,7 +1716,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.IsTrue(handler.TryGetRemainingDuration(handle, currentTime, out remaining));
             Assert.That(remaining, Is.EqualTo(duration));
             EffectHandle ensured = handler.EnsureHandle(effect, true, currentTime).Value;
-            Assert.AreEqual(handle, ensured);
+            Assert.IsTrue(handle.Equals(ensured));
             Assert.IsTrue(handler.TryGetRemainingDuration(ensured, currentTime, out remaining));
             Assert.That(remaining, Is.EqualTo(duration));
         }
@@ -1735,9 +1735,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.resetDurationOnReapplication = reset;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, 33554432f).Value;
-            EffectHandle reapplied = handler.ApplyEffect(effect, 33554436f).Value;
-            Assert.AreEqual(handle, reapplied);
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, 33554432f).Value;
+            EffectHandle reapplied = handler.ApplyEffectAtTime(effect, 33554436f).Value;
+            Assert.IsTrue(handle.Equals(reapplied));
             Assert.IsTrue(handler.TryGetRemainingDuration(handle, 33554436f, out float remaining));
             Assert.That(remaining, Is.EqualTo(reset ? 3f : 0f));
         }
@@ -1769,7 +1769,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.duration = duration;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, startTime).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, startTime).Value;
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(handle, currentTime, out float remaining)
             );
@@ -1794,7 +1794,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.duration = float.MaxValue;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, startTime).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, startTime).Value;
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(handle, float.MaxValue, out float remaining)
             );
@@ -1820,7 +1820,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.resetDurationOnReapplication = reset;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, 1f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, 1f).Value;
             Assert.AreEqual(reset, handler.RefreshEffect(handle, false, -1f));
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(handle, float.MaxValue, out float remaining)
@@ -1883,7 +1883,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.duration = duration;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, start).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, start).Value;
             int removed = 0;
             handler.OnEffectRemoved += _ => ++removed;
             Assert.IsTrue(
@@ -1929,14 +1929,14 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.duration = 2f;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, 16777216f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, 16777216f).Value;
             effect.duration = 100f;
             Assert.IsTrue(handler.TryGetRemainingDuration(handle, 16777216f, out float remaining));
             Assert.That(remaining, Is.EqualTo(2f));
             handler.ProcessEffectExpirations(16777218f);
             Assert.IsFalse(handler.IsEffectActive(effect));
             effect.durationType = ModifierDurationType.Infinite;
-            handle = handler.ApplyEffect(effect, float.MaxValue).Value;
+            handle = handler.ApplyEffectAtTime(effect, float.MaxValue).Value;
             handler.ProcessEffectExpirations(float.MaxValue);
             Assert.IsTrue(handler.IsEffectActive(effect));
             Assert.IsFalse(handler.TryGetRemainingDuration(handle, float.MaxValue, out remaining));
@@ -1975,7 +1975,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.duration = duration;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, start).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, start).Value;
             Assert.IsTrue(
                 handler.TryGetRemainingDuration(handle, currentTime, out float remaining)
             );
@@ -1998,7 +1998,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
                     e.resetDurationOnReapplication = false;
                 }
             );
-            EffectHandle handle = handler.ApplyEffect(effect, 16777216f).Value;
+            EffectHandle handle = handler.ApplyEffectAtTime(effect, 16777216f).Value;
             Assert.AreEqual(ignorePolicy, handler.RefreshEffect(handle, ignorePolicy, 16777218f));
             handler.ProcessEffectExpirations(16777220f);
             Assert.AreEqual(ignorePolicy, handler.IsEffectActive(effect));

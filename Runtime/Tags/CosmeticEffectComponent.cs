@@ -116,5 +116,17 @@ namespace WallstopStudios.UnityHelpers.Tags
                 OnRemoveEffect(appliedTarget);
             }
         }
+
+        // A shared template can outlive a never-activated target that missed OnDestroy.
+        internal void ForgetDestroyedTargets()
+        {
+            for (int index = _appliedTargets.Count - 1; 0 <= index; --index)
+            {
+                if (_appliedTargets[index] == null)
+                {
+                    _appliedTargets.RemoveAtSwapBack(index);
+                }
+            }
+        }
     }
 }

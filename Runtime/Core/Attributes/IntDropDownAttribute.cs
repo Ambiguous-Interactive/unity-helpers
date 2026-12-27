@@ -53,6 +53,7 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
     public sealed class IntDropDownAttribute : PropertyAttribute
     {
         private static readonly int[] Empty = Array.Empty<int>();
+        private static readonly Func<object, int> ConvertOption = ToOption;
 
         /// <summary>
         /// Gets the set of allowed integer values that the dropdown will display without context.
@@ -75,7 +76,6 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
 
         private readonly WValueDropDownAttribute _backingAttribute;
 
-        private object[] _cachedSourceOptions;
         private int[] _cachedIntOptions;
 
         /// <summary>
@@ -111,6 +111,22 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             _backingAttribute = new WValueDropDownAttribute(methodName, typeof(int));
         }
 
+        private static int ToOption(object option)
+        {
+            if (option is int number)
+            {
+                return number;
+            }
+            try
+            {
+                return Convert.ToInt32(option);
+            }
+            catch
+            {
+                return 0;
+            }
+        }
+
         /// <summary>
         /// Retrieves the allowed integer options for the supplied context object.
         /// </summary>
@@ -126,39 +142,16 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             object[] options = _backingAttribute.GetOptions(context);
             if (options == null || options.Length == 0)
             {
+                _cachedIntOptions = Empty;
                 return Empty;
             }
 
-            if (ReferenceEquals(options, _cachedSourceOptions) && _cachedIntOptions != null)
-            {
-                return _cachedIntOptions;
-            }
-
-            int optionsLength = options.Length;
-            int[] result = new int[optionsLength];
-            for (int i = 0; i < optionsLength; ++i)
-            {
-                if (options[i] is int intValue)
-                {
-                    result[i] = intValue;
-                }
-                else if (options[i] != null)
-                {
-                    try
-                    {
-                        result[i] = Convert.ToInt32(options[i]);
-                    }
-                    catch
-                    {
-                        result[i] = 0;
-                    }
-                }
-            }
-
-            _cachedSourceOptions = options;
-            _cachedIntOptions = result;
-
-            return result;
+            _cachedIntOptions = DropDownValueProvider<int>.Project(
+                options,
+                _cachedIntOptions,
+                ConvertOption
+            );
+            return _cachedIntOptions;
         }
     }
 }

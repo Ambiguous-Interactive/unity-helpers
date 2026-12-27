@@ -75,7 +75,7 @@ For `DotNetRandom`, `InternalState` takes precedence over the separate base64 `S
 
 `Attribute` and `AttributeModification` share the preset resolver and the same `[JsonConstructor]` restriction. Preserve the cached current value independently of the base value. The modification fields are mutable. The action uses a name under Normal and Pretty and a number under Fast unless a caller converter takes precedence.
 
-A handle's diagnostic JSON includes its `effect` field. The full `AttributeEffect` reaches `periodicEffects` and the `PeriodicEffectDefinition` records with their modification lists. It ignores cosmetic effects and behaviors. The direct diagnostic projection in `AttributeEffect.ToString` omits the periodic list. Check both entry points before changing that format.
+A handle's diagnostic JSON includes `effect` and `id`. It excludes the runtime link to the handler and the `IsActive` query. The full `AttributeEffect` reaches `periodicEffects` and the `PeriodicEffectDefinition` records with their modification lists. It ignores cosmetic effects and behaviors. The direct diagnostic projection in `AttributeEffect.ToString` omits the periodic list. Check both entry points before changing that format.
 
 ## Sprite settings and animation
 

@@ -470,10 +470,74 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
+      # A single slow fetch can consume the whole checkout step. Keep checkout's existing
+      # retries and time limits. No repository scripts are available before this step.
+      - name: Bound Windows Git transfers during checkout
+        id: checkout_git
+        shell: pwsh
+        timeout-minutes: 1
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $real = (Get-Command git -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
+          $guard = Join-Path $env:RUNNER_TEMP ("checkout-git-" + [guid]::NewGuid().ToString('N'))
+          $separator = [IO.Path]::PathSeparator
+          if (![IO.Path]::IsPathFullyQualified($guard) -or $guard.Contains($separator) -or
+              "$guard$env:PATH" -match '[\r\n]') { throw 'Invalid checkout path' }
+
+          # Build an app host with the installed SDK and no package sources or shell argument expansion.
+          $null = New-Item -ItemType Directory -Path $guard
+          Set-Location -LiteralPath $guard
+          dotnet new console --name git --output . --no-restore --no-update-check
+          if ($LASTEXITCODE) { throw 'Cannot create the checkout helper' }
+          @'
+          using System.Diagnostics;
+          string root = AppContext.BaseDirectory;
+          var start = new ProcessStartInfo(File.ReadAllText(Path.Combine(root, "original.txt")));
+          start.UseShellExecute = false;
+          foreach (string arg in args)
+          {
+              start.ArgumentList.Add(arg);
+          }
+          start.Environment["PATH"] = File.ReadAllText(Path.Combine(root, "path.txt"));
+          int index = 0;
+          while (index + 1 < args.Length && args[index] == "-c")
+          {
+              index += 2;
+          }
+          bool fetch = index < args.Length && args[index] == "fetch";
+          using Process child = Process.Start(start) ?? throw new InvalidOperationException();
+          if (child.WaitForExit(fetch ? 38000 : Timeout.Infinite))
+          {
+              return child.ExitCode;
+          }
+          Console.Error.WriteLine("Git fetch exceeded its checkout deadline.");
+          try
+          {
+              child.Kill(entireProcessTree: true);
+          }
+          catch (InvalidOperationException) when (child.HasExited)
+          {
+              return child.ExitCode;
+          }
+          if (!child.WaitForExit(3000))
+          {
+              Console.Error.WriteLine("Git process did not exit after cancellation.");
+              return 125;
+          }
+          return 124;
+          '@ | Set-Content -LiteralPath Program.cs -Encoding utf8
+          dotnet build git.csproj --source . --output bin/guard --nologo
+          if ($LASTEXITCODE) { throw 'Cannot build the checkout helper' }
+          $bin = Join-Path $guard 'bin/guard'
+          [IO.File]::WriteAllText((Join-Path $bin 'original.txt'), $real)
+          [IO.File]::WriteAllText((Join-Path $bin 'path.txt'), $env:PATH)
+          "path=$bin$separator$env:PATH" >> $env:GITHUB_OUTPUT
+
       - name: Checkout
         timeout-minutes: 3
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         env:
+          PATH: ${{ steps.checkout_git.outputs.path }}
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "30"
 

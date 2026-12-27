@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Tags
 {
     using System;
+    using System.Text.Json.Serialization;
     using System.Threading;
     using Core.Extension;
 
@@ -23,36 +24,59 @@ namespace WallstopStudios.UnityHelpers.Tags
     /// per instance using the handle ID.
     /// </para>
     /// <para>
-    /// Contains:
-    /// - A monotonically increasing unique <see cref="id"/>
-    /// - A reference to the applied <see cref="effect"/>
-    /// Equality and ordering are based solely on the ID.
+    /// Equality and ordering use only <see cref="id"/>. Copies refer to the same application.
+    /// On the main thread, remove a copy to end the application for every holder.
+    /// A default handle or one made with <see cref="CreateInstance(AttributeEffect)"/> has no handler.
+    /// Handles from direct attribute operations such as <see cref="Attribute.Add"/> have no handler either.
+    /// To undo such a change, call <see cref="Attribute.RemoveAttributeModification"/> on the attribute.
     /// </para>
-    /// <para>
-    /// Usage patterns:
     /// <code>
-    /// // Apply and store for later removal
-    /// EffectHandle? maybe = target.ApplyEffect(slow);
-    /// if (maybe.HasValue) _activeSlows.Add(maybe.Value);
-    ///
-    /// // Remove one instance (e.g., dispel one stack)
-    /// if (_activeSlows.Count > 0) {
-    ///     target.RemoveEffect(_activeSlows[0]);
-    ///     _activeSlows.RemoveAt(0);
+    /// if (target.TryApplyEffect(slow, 2f, out EffectHandle hold))
+    /// {
+    ///     using (hold)
+    ///     {
+    ///         // Leave the scope to release this hold early.
+    ///     }
     /// }
-    ///
-    /// // Refreshing timed effects (EffectHandler already supports resetDurationOnReapplication)
-    /// target.ApplyEffect(slow); // Reapplying can reset duration (if enabled)
     /// </code>
-    /// </para>
     /// </remarks>
     [Serializable]
     public readonly struct EffectHandle
         : IEquatable<EffectHandle>,
             IComparable<EffectHandle>,
-            IComparable
+            IComparable,
+            IDisposable
     {
         internal static long Id;
+
+        /// <summary>Whether this application is still registered on its original handler.</summary>
+        [JsonIgnore]
+        public bool IsActive
+        {
+            get
+            {
+                EffectHandler handler = Issuer?.Handler;
+                return handler != null && handler.IsHandleActive(this);
+            }
+        }
+
+        internal EffectLifetime Issuer
+        {
+            get
+            {
+                if (_issuer is WeakReference<EffectLifetime> pending)
+                {
+                    if (!pending.TryGetTarget(out EffectLifetime lifetime))
+                    {
+                        return null;
+                    }
+
+                    return lifetime;
+                }
+
+                return (EffectLifetime)_issuer;
+            }
+        }
 
         /// <summary>
         /// The AttributeEffect associated with this handle.
@@ -65,10 +89,15 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </summary>
         public readonly long id;
 
-        private EffectHandle(long id, AttributeEffect effect)
+        // Early handles share a weak link to the managed lifetime, never to a Unity object.
+        [NonSerialized]
+        private readonly object _issuer;
+
+        private EffectHandle(long id, AttributeEffect effect, EffectLifetime issuer, bool awakened)
         {
             this.id = id;
             this.effect = effect;
+            _issuer = awakened || issuer == null ? issuer : issuer.PendingLink;
         }
 
         /// <summary>
@@ -78,12 +107,42 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// <returns>A new EffectHandle with a unique ID.</returns>
         public static EffectHandle CreateInstance(AttributeEffect effect)
         {
-            return new EffectHandle(Interlocked.Increment(ref Id), effect);
+            return CreateInstance(effect, null);
+        }
+
+        internal static EffectHandle CreateInstance(
+            AttributeEffect effect,
+            EffectLifetime issuer,
+            bool awakened = true
+        )
+        {
+            long id = Interlocked.Increment(ref Id);
+            return new EffectHandle(id, effect, issuer, awakened);
         }
 
         internal static EffectHandle CreateInstanceInternal()
         {
-            return new EffectHandle(Interlocked.Increment(ref Id), null);
+            return CreateInstance(null, null);
+        }
+
+        /// <summary>Removes this application from its handler once, even if another copy also calls Remove.</summary>
+        /// <remarks>
+        /// Call on the main thread. Expired or unowned handles and destroyed targets are safe to ignore.
+        /// A failing removal callback propagates after teardown, as in <see cref="EffectHandler.RemoveEffect"/>.
+        /// </remarks>
+        public void Remove()
+        {
+            EffectHandler handler = Issuer?.Handler;
+            if (handler != null)
+            {
+                handler.RemoveEffect(this);
+            }
+        }
+
+        /// <summary>Calls <see cref="Remove"/> at the end of a scope.</summary>
+        public void Dispose()
+        {
+            Remove();
         }
 
         /// <summary>

@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     using System.Collections.Generic;
     using System.Threading;
     using NUnit.Framework;
+    using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
     [TestFixture]
@@ -14,23 +15,21 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
     internal sealed class PoolPurgeStrategyTests
     {
         private float _currentTime;
-        private bool _wasMemoryPressureEnabled;
+        private PoolPurgeSettingsScope _poolSettings;
 
         [SetUp]
         public void SetUp()
         {
             _currentTime = 1f;
             TestPoolItem.ResetIdCounter();
-            PoolPurgeSettings.ResetToDefaults();
-            _wasMemoryPressureEnabled = MemoryPressureMonitor.Enabled;
-            MemoryPressureMonitor.Enabled = false;
+            _poolSettings = PoolStateTestUtilities.UseDefaultSettings();
         }
 
         [TearDown]
         public void TearDown()
         {
-            PoolPurgeSettings.ResetToDefaults();
-            MemoryPressureMonitor.Enabled = _wasMemoryPressureEnabled;
+            _poolSettings?.Dispose();
+            _poolSettings = null;
         }
 
         [Test]
@@ -723,6 +722,57 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Pool
             TestContext.WriteLine($"After dispose, Get() returned item with Id={item.Id}");
 
             Assert.IsTrue(item != null, "Disposed pool should still produce items via Get()");
+        }
+
+        [TestCase(false, TestName = "PoolStrategy.RestoresPoliciesAfterSuccess")]
+        [TestCase(true, TestName = "PoolStrategy.RestoresPoliciesAfterFailedSetup")]
+        public void NestedPoolSetupRestoresActivePolicies(bool failSetup)
+        {
+            PoolPurgeSettings.DisableGlobally();
+            PoolPurgeSettings.DefaultGlobalIdleTimeoutSeconds = 675f;
+            PoolPurgeSettings.PurgeOnLowMemory = false;
+            PoolPurgeSettings.DefaultGlobalMaxPoolSize = 111;
+            PoolPurgeSettings.Configure<TestPoolItem>(options => options.MaxPoolSize = 51);
+            PoolPurgeSettings.ConfigureGenericFromSettings(
+                typeof(Queue<>),
+                new PoolPurgeTypeOptions { MaxPoolSize = 52 }
+            );
+            MemoryPressureMonitor.Enabled = true;
+            GlobalPoolRegistry.BudgetEnforcementEnabled = true;
+
+            if (failSetup)
+            {
+                InvalidOperationException interruption = new("Interrupted fixture setup.");
+                Assert.AreSame(
+                    interruption,
+                    Assert.Throws<InvalidOperationException>(() =>
+                        PoolStateTestUtilities.UseDefaultSettings(() => throw interruption)
+                    )
+                );
+            }
+            else
+            {
+                PoolPurgeStrategyTests inner = new();
+                inner.SetUp();
+                try
+                {
+                    Assert.IsFalse(GlobalPoolRegistry.BudgetEnforcementEnabled);
+                    inner.DefaultPoolOptionsUsesPeriodicTrigger();
+                }
+                finally
+                {
+                    inner.TearDown();
+                }
+            }
+
+            Assert.IsFalse(PoolPurgeSettings.GlobalEnabled);
+            Assert.AreEqual(675f, PoolPurgeSettings.DefaultGlobalIdleTimeoutSeconds);
+            Assert.IsFalse(PoolPurgeSettings.PurgeOnLowMemory);
+            Assert.AreEqual(111, PoolPurgeSettings.DefaultGlobalMaxPoolSize);
+            Assert.AreEqual(51, PoolPurgeSettings.GetEffectiveOptions<TestPoolItem>().MaxPoolSize);
+            Assert.AreEqual(52, PoolPurgeSettings.GetEffectiveOptions<Queue<int>>().MaxPoolSize);
+            Assert.IsTrue(MemoryPressureMonitor.Enabled);
+            Assert.IsTrue(GlobalPoolRegistry.BudgetEnforcementEnabled);
         }
 
         private float TestTimeProvider()

@@ -5,8 +5,11 @@
 - **Pass named constants or variables to methods.** Compute nested method calls, constructors, and
   other argument expressions on their own lines, so a failing operation has a distinct stack location.
   Sweep the surrounding modified production class instead of fixing only the reviewed call site.
-- **Use shared finite checks.** `WallMath.IsFinite` and its extensions cover numeric scalars and
-  Unity vectors/colors. Reuse them instead of adding private per-component copies.
+- **Use the package's helpers in its own code.** Use `WallMath.IsFinite(value)` or `value.IsFinite()`
+  for floats, doubles, Unity vectors and colors. Keep range checks separate. Use individual NaN
+  or infinity tests only when those cases have different meanings. During review, check the whole
+  diff for existing helpers that simplify validation, copying, comparisons and collection access.
+  Preserve the caller's semantics and measure alternatives on frequently executed paths.
 - **Scope editor cleanup.** `EditorUi.BeginProgressScope()` returns the existing readonly
   `DisposableScope`; `UndoGroupScope.Begin(name)` owns a grouped Undo operation. Declare progress
   after Undo so it clears first. Check the Undo scope's `IsHeld` before mutations. Reused leases avoid
