@@ -980,7 +980,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             bool hadGetter = getters.TryGetValue(key, out Func<object, Attribute> previous);
             try
             {
-                getters[key] = getters[Health];
+                Assert.IsTrue(
+                    getters.TryGetValue(Health, out Func<object, Attribute> healthGetter)
+                );
+                getters[key] = healthGetter;
                 EffectHandle handle = handler.ApplyEffect(effect).Value;
 
                 Assert.AreEqual(107f, stats.health.CurrentValue);
