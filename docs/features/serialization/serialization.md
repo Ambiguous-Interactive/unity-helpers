@@ -129,12 +129,16 @@ head still load with their spare capacity, subject to
 `SerializationCapacityLimits.MaximumRestoredCapacity`. A null root deque or cyclic buffer
 writes an empty payload.
 
-Keep the same backend and declared type when reading and writing byte buffers. The typed
-protobuf-net wrapper stores raw bytes. The generated wrapper packs integers, and the
-protobuf-net fallback for `object` and interface writes keeps individual integer fields.
+When saving byte buffers, use the concrete type and record which backend wrote the file.
+The typed protobuf-net wrapper stores raw bytes. The generated wrapper packs integers.
 The encodings can overlap. For example, the raw bytes `80 01` represent two items, but the
-packed reader sees one item with value 128. To migrate, load the original save with its
-writer's backend, check its contents and save again with the destination backend.
+packed reader sees one item with value 128. To migrate a typed save, keep a backup, read
+it with the original backend and verify the items before saving with the new backend.
+
+The protobuf-net fallback for `object` or interface writes stores individual integer
+fields. The typed protobuf-net wrapper can reject these files. Keep the originals and
+verify the item count and contents with a reader that supports those fields before
+migrating. See [the byte buffer compatibility issue](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1796).
 
 A save in the older layout whose item count does not match its items is refused. A save that was cut
 short cannot always be recognized, so it can load with missing items.

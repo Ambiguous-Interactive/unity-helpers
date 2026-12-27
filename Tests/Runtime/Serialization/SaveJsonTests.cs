@@ -317,6 +317,35 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
+        public void PayloadFactoryCanUseTheByteArrayConverter()
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            options.Converters.Insert(0, new PayloadFactory());
+            RandomState value = new(5, 7, 1.25, new byte[] { 0, 1, 255 });
+            string text = Serializer.JsonStringify(value, options);
+            StringAssert.Contains("\"Payload\":\"AAH/\"", text);
+            Assert.AreEqual(value, Serializer.JsonDeserialize<RandomState>(text, options: options));
+            RandomState restored = Serializer.JsonDeserialize<RandomState>(
+                "{\"Payload\":\"AAH/\"}",
+                options: options
+            );
+            CollectionAssert.AreEqual(value.Payload, restored.Payload);
+        }
+
+        [TestCase(true)]
+        [TestCase(false)]
+        public void InterfaceConverterCanHandleANullableGaussian(bool claimNullable)
+        {
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            Type claim = claimNullable ? typeof(double?) : typeof(double);
+            options.Converters.Insert(0, new GaussianConverter(claim));
+            RandomState value = new(5, 7, 1.25);
+            string text = Serializer.JsonStringify(value, options);
+            StringAssert.Contains("\"Gaussian\":\"sample\"", text);
+            Assert.AreEqual(value, Serializer.JsonDeserialize<RandomState>(text, options: options));
+        }
+
+        [Test]
         public void PayloadEnumerationErrorsKeepTheirOriginalException()
         {
             JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
@@ -446,6 +475,57 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             );
         }
 #endif
+
+        private sealed class PayloadFactory : JsonConverterFactory
+        {
+            public override bool CanConvert(Type typeToConvert)
+            {
+                return typeToConvert == typeof(IReadOnlyList<byte>);
+            }
+
+            public override JsonConverter CreateConverter(
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                return JsonMetadataServices.ByteArrayConverter;
+            }
+        }
+
+        private sealed class GaussianConverter : JsonConverter<IFormattable>
+        {
+            private readonly Type _claim;
+
+            internal GaussianConverter(Type claim)
+            {
+                _claim = claim;
+            }
+
+            public override bool CanConvert(Type typeToConvert)
+            {
+                return typeToConvert == _claim;
+            }
+
+            public override IFormattable Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                Assert.AreEqual("sample", reader.GetString());
+                return 1.25;
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                IFormattable value,
+                JsonSerializerOptions options
+            )
+            {
+                Assert.AreEqual(1.25, value);
+                writer.WriteStringValue("sample");
+            }
+        }
 
         private sealed class InvalidPayload
             : JsonConverter<IReadOnlyList<byte>>,

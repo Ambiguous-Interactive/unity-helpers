@@ -183,7 +183,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                 options,
                 JsonMetadataServices.DoubleConverter
             );
-            JsonConverter converter = JsonMetadataServices.GetNullableConverter(element);
+            // A reference converter already accepts a boxed double or null.
+            JsonConverter converter = element.Converter.Type.IsValueType
+                ? JsonMetadataServices.GetNullableConverter(element)
+                : element.Converter;
             return JsonMetadataServices.CreateValueInfo<double?>(options, converter);
         }
 

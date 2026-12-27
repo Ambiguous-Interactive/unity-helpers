@@ -47,8 +47,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
                     if (
                         selected == null
                         || selected is JsonConverterFactory
-                        || !selected.Type.IsAssignableFrom(typeof(T))
-                        || (selected.Type.IsValueType && selected.Type != typeof(T))
+                        || !CompatibleConverterTypes(typeof(T), selected.Type)
                     )
                     {
                         throw new InvalidOperationException(
@@ -61,6 +60,28 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters
             }
 
             return null;
+        }
+
+        private static bool CompatibleConverterTypes(Type declared, Type converter)
+        {
+            // A factory can target a concrete implementation of a declared interface.
+            if (declared.IsValueType && converter.IsValueType)
+            {
+                return declared == converter;
+            }
+
+            return Accepts(declared, converter) || Accepts(converter, declared);
+        }
+
+        private static bool Accepts(Type target, Type source)
+        {
+            // A non-null nullable value is boxed as its underlying type.
+            if (target.IsInterface)
+            {
+                source = Nullable.GetUnderlyingType(source) ?? source;
+            }
+
+            return target.IsAssignableFrom(source);
         }
 
         private static BoundingBox3D ReadBox(Vector3 min, Vector3 max)
