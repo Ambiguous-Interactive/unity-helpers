@@ -1119,7 +1119,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Runtime.Random
         }
 
         [TestCaseSource(nameof(EveryMixedJsonContinuation))]
-        [WallstopStudios.UnityHelpers.Tests.Core.SkipUnderIL2CPP]
         public void MixedContinuationSurvivesJsonRestore(IRandom random, bool primeCaches)
         {
             RandomState saved = PrepareMixedContinuation(random, primeCaches);

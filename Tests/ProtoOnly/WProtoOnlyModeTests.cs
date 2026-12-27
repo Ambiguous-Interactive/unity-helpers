@@ -14,6 +14,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto;
+#if WALLSTOP_PROTO_ONLY
+    using WallstopStudios.UnityHelpers.Core.DataStructure;
+#endif
 
     [TestFixture]
     [Category("Fast")]
@@ -515,6 +518,36 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
 #if WALLSTOP_PROTO_ONLY
+        [TestCase(false)]
+        [TestCase(true)]
+        public void VectorBuffersReadReleasedPayloadsWithoutARootMarshal(bool legacy)
+        {
+            // Released buffers containing Vector3.one and Vector3.zero with one spare slot.
+            const string Released = "CAMQAhoPDQAAgD8VAACAPx0AAIA/GgAgAg==";
+            const string Current = "Cg8NAACAPxUAAIA/HQAAgD8KABAD";
+            byte[] expected = Convert.FromBase64String(Current);
+            byte[] source = legacy ? Convert.FromBase64String(Released) : expected;
+            Assert.IsTrue(WProtoRootMarshalProvider.TryGet(out IWProtoFormatter<Vector3> root));
+            try
+            {
+                WProtoRootMarshalProvider.Register<Vector3>(null);
+                CyclicBuffer<Vector3> buffer = Serializer.ProtoDeserialize<CyclicBuffer<Vector3>>(
+                    source
+                );
+                Assert.AreEqual(3, buffer.Capacity);
+                CollectionAssert.AreEqual(new[] { Vector3.one, Vector3.zero }, buffer);
+                CollectionAssert.AreEqual(expected, Serializer.ProtoSerialize(buffer));
+                Deque<Vector3> deque = Serializer.ProtoDeserialize<Deque<Vector3>>(expected);
+                Assert.AreEqual(3, deque.Capacity);
+                CollectionAssert.AreEqual(buffer, deque);
+                CollectionAssert.AreEqual(expected, Serializer.ProtoSerialize(deque));
+            }
+            finally
+            {
+                WProtoRootMarshalProvider.Register(root);
+            }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void DeclaredRandomRootsRemainUsableByProtoComparers(bool abstractRoot)

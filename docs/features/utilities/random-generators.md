@@ -139,7 +139,15 @@ cached bits, bytes or Gaussian samples.
 
 Managed generators expose `InternalState` as a `RandomState` snapshot and accept a snapshot in
 their constructors. Save the snapshot with the package's JSON or protobuf serializer. Restore it
-with the same generator type. For IL2CPP players, use WallstopProto.
+with the same generator type. For IL2CPP players, use WallstopProto or the
+[Normal, Pretty or Fast JSON preset](../serialization/serialization.md#read-only-data-in-fast-mode).
+
+Fast JSON saves from 3.8.0 can contain only the `SerializedState` of a `DotNetRandom`.
+On a runtime that supports this snapshot, loading it resumes the raw `NextUint()` sequence.
+The old file omitted the seed, draw count, partial bit and byte buffers and cached Gaussian
+sample, so those start at their defaults. A save that includes `InternalState` always uses
+that state, even if `SerializedState` appears first. Without a usable snapshot,
+`DotNetRandom` refuses to replay more than 1,000,000 draws from the seed.
 
 Generators that implement value comparison use their full replay state. Two copies can have the same
 next raw word and different next coin flips if one has consumed more cached bits. Sets and dictionaries

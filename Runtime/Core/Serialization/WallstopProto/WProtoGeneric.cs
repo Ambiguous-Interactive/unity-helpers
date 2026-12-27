@@ -129,6 +129,10 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
 
         private static IWProtoScalarFormatter<T> _scalar;
         private static IWProtoFormatter<T> _message;
+#if WALLSTOP_PROTO_ONLY && UNITY_5_3_OR_NEWER
+        private static IWProtoFormatter<T> _memberSurrogate;
+#endif
+
         private static bool _resolved;
 
         /// <summary>
@@ -399,6 +403,16 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
             _message = null;
         }
 
+#if WALLSTOP_PROTO_ONLY && UNITY_5_3_OR_NEWER
+        /// <summary>Supplies a member codec for a closed generic when no regular formatter exists.</summary>
+        /// <param name="formatter">The built-in surrogate for this member type.</param>
+        internal static void RegisterMemberSurrogate(IWProtoFormatter<T> formatter)
+        {
+            _memberSurrogate = formatter;
+            Reset();
+        }
+#endif
+
         /// <summary>
         /// Reports whether a scalar member is left off the wire.
         /// </summary>
@@ -456,7 +470,11 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
                 && !WProtoFormatterProvider.TryGet(out message)
             )
             {
+#if WALLSTOP_PROTO_ONLY && UNITY_5_3_OR_NEWER
+                message = _memberSurrogate;
+#else
                 message = null;
+#endif
             }
 
             _scalar = scalar;

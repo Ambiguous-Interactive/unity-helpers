@@ -114,6 +114,32 @@ Version 3.4.0 changed the field numbers of `CyclicBuffer<T>` and `SparseSet` whe
 root of a protobuf save. Both layouts load, and new saves use the current one. Versions 3.4.0 to
 3.8.0 read the older layout wrong, so load such a file with a later version and save it again.
 
+Unity 2021.3 IL2CPP players can load both layouts for `CyclicBuffer<Vector3>` and the ordered
+`Deque<Vector3>` wrapper. When protobuf-net handles a buffer of structs, the package supplies
+the array reader and writer for the element type. Custom structs still need a working protobuf
+contract in the player.
+
+With `WALLSTOP_PROTO_ONLY`, generic wrappers can also read and write `Vector3` elements.
+The built-in member codec uses the same surrogate as a concrete vector field. A custom
+root marshal still applies only when the vector itself is the root.
+
+For vectors, a deque or cyclic buffer saved through `object` or an interface uses the same
+layout as a typed write. Older vector deque files that stored the capacity separately from the
+head still load with their spare capacity, subject to
+`SerializationCapacityLimits.MaximumRestoredCapacity`. A null root deque or cyclic buffer
+writes an empty payload.
+
+When saving byte buffers, use the concrete type and record which backend wrote the file.
+The typed protobuf-net wrapper stores raw bytes. The generated wrapper packs integers.
+The encodings can overlap. For example, the raw bytes `80 01` represent two items, but the
+packed reader sees one item with value 128. To migrate a typed save, keep a backup, read
+it with the original backend and verify the items before saving with the new backend.
+
+The protobuf-net fallback for `object` or interface writes stores individual integer
+fields. The typed protobuf-net wrapper can reject these files. Keep the originals and
+verify the item count and contents with a reader that supports those fields before
+migrating. See [the byte buffer compatibility issue](https://github.com/Ambiguous-Interactive/unity-helpers/issues/1796).
+
 A save in the older layout whose item count does not match its items is refused. A save that was cut
 short cannot always be recognized, so it can load with missing items.
 
@@ -530,8 +556,14 @@ or `WhenWritingDefault`.
 An explicit `[JsonPropertyName]` takes precedence over the naming policy, even for an empty
 name. If a naming policy throws or returns null, the write fails.
 
-Random number generators, `RandomState`, `Attribute` and `AttributeModification` mark the
-members that fast mode must save.
+The Normal, Pretty and Fast presets preserve the state of each built-in managed random
+generator. `RandomState` keeps partially consumed bits and bytes, the cached Gaussian sample
+and a numeric array named `Payload`. The name stays the same under a custom naming policy.
+An empty array and a null payload remain distinct.
+
+For `Attribute`, both the base value and the current value survive a save. Active modifications
+are omitted. Call `ClearCache()` after loading if you intend to recalculate the current value.
+For `AttributeModification`, Normal and Pretty use action names and Fast uses numbers.
 
 With its Normal, Pretty and Fast presets, `Serializer` provides contracts for `BoundingBox3D`, `Circle`, `Sphere`,
 `Line2D`, `Line3D` and `Parabola`. Normal and Pretty keep the calculated properties. Fast saves the
@@ -545,7 +577,7 @@ origin keeps that thickness when loaded.
 
 The options from `CreateNormalJsonOptions`, `CreatePrettyJsonOptions` and `CreateFastJsonOptions`
 start with an empty resolver chain. Pass them to `Serializer` while they are still mutable to use
-the geometry contracts. You can change member names with `PropertyNamingPolicy` and add converters
+the preset contracts. You can change member names with `PropertyNamingPolicy` and add converters
 before the first call. For a concrete save type, a converter that opts into `HandleNull`
 receives null saves from both the text and UTF-8 writers. It can write a sentinel or reject
 the save with a `JsonException`. On failure the caller's byte buffer stays unchanged.
@@ -586,14 +618,14 @@ replacing every preset enum converter, customize the original factory result. A 
 `new JsonSerializerOptions(options)` relies on those converters to identify the preset.
 
 If you disable `System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault`, `Serializer` still
-supports these six geometry types. A class that contains a geometry value needs its own
-contract, even if it has only a parameterized constructor. For roots without metadata, a fresh
-preset stays mutable on failure so you can supply a resolver and retry. Writes with those options still throw
-`InvalidOperationException`. With the shared defaults or a preset already using geometry metadata,
+supports these six geometry types, the concrete managed generators, `RandomState`, `Attribute`
+and `AttributeModification`. A class containing one of these values needs its own contract.
+For roots without metadata, a fresh preset stays mutable on failure so you can supply a resolver
+and retry. Writes with those options still throw `InvalidOperationException`. With the shared
+defaults or options already using the preset resolver,
 writes without a contract throw `SerializationCorruptDataException` with an inner
 `NotSupportedException`. Reads throw `SerializationCorruptDataException` with the
-corresponding inner exception, and the
-`TryJsonDeserialize` methods still return `false`.
+corresponding inner exception, and the `TryJsonDeserialize` methods still return `false`.
 
 To save a read-only member of your own type, put
 `[JsonIgnore(Condition = JsonIgnoreCondition.Never)]` on a property or `[JsonInclude]` on a field.
@@ -604,8 +636,11 @@ A property marked this way is written even when it is null and `DefaultIgnoreCon
 it. The geometry types need the Unity converters. The FastPOCO options and a plain
 `JsonSerializerOptions` do not have them, so writing any of these types except `Parabola` throws.
 
-Fast saves that 3.8.0 and earlier wrote for these types hold no data, so they load as default values.
-The missing values cannot be recovered. `Parabola` still refuses such a save.
+Older Fast saves containing only `{}` load with default constructor arguments. The original
+values cannot be recovered. `Parabola` still refuses such a save. Fast saves from 3.8.0 can
+also contain just the `Payload` array of a `RandomState` or a
+[`DotNetRandom` snapshot](../utilities/random-generators.md#saving-and-restoring-a-generator).
+The presets restore the data present in those saves.
 
 The [JSON sample](https://github.com/Ambiguous-Interactive/unity-helpers/blob/main/Samples~/Serialization%20-%20JSON/README.md)
 shows how to opt four Unity fields in with `[JsonInclude]`. The example checks each value
@@ -1383,12 +1418,11 @@ Three boundaries are worth knowing:
   `ObjectDefaultConverter<T>`, which System.Text.Json also builds with `MakeGenericType`. Give such a
   type [`[WJsonContract]`](#generated-json-code) or its own converter, or serialize it with
   WallstopProto, which generates a formatter per closure for exactly this reason.
-- **In Unity 2021.3 IL2CPP players, some package types cannot be saved as JSON.** System.Text.Json
-  builds the converter of a type with a constructor by reflection, and that code is missing there.
-  With the package presets this affects the random generators, `Attribute` and `AttributeModification`.
-  Saving or loading one throws. Copy the values into a class of your own there, or use a Mono player
-  or Unity 2022.3 or newer. For geometry, keep the
-  [preset contracts](./serialization.md#read-only-data-in-fast-mode).
+- **In Unity 2021.3 IL2CPP players, keep the [preset contracts](#read-only-data-in-fast-mode).**
+  `Serializer` provides constructor and member metadata for geometry, the built-in managed
+  generators, `RandomState`, `Attribute` and `AttributeModification`. A custom resolver or
+  direct call to System.Text.Json can still require constructor converters that the player
+  did not compile.
 
 Registering the container's converter is necessary but not sufficient on its own. A converter that
 delegates to `JsonSerializer.Deserialize<List<T>>` makes System.Text.Json resolve that list through

@@ -150,6 +150,12 @@ namespace WallstopStudios.UnityHelpers.Core.DataStructure
             ProtoBuf.Meta.RuntimeTypeModel.RegisterRepeatedSerializer(
                 ProtoBuf.Serializers.RepeatedSerializer.CreateList<T>()
             );
+#if ENABLE_IL2CPP && !UNITY_2022_3_OR_NEWER
+            if (typeof(T).IsValueType)
+            {
+                ProtobufCollectionCodecs.RegisterDeque<T>();
+            }
+#endif
         }
 #endif
 

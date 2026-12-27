@@ -33,14 +33,15 @@ filesystem paths and must match their resource folders.
 
 ## Editor JSON files
 
-Keep your existing profiles, sprite sheet settings and validation tools. The editor uses
+Keep your existing profiles, sprite sheet settings, animation configurations and validation tools. The editor uses
 [generated JSON code](../serialization/serialization.md#generated-json-code) for these operations.
 
-| Operation                          | How the editor handles the data                                                                                                                                                                                        |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Save or load sprite profiles       | The Sprite Settings Applier copies each `SpriteSettings` with Normal JSON. Unity stores the profiles as an asset. The check that compares the whole list uses System.Text.Json.                                        |
-| Save or load sprite sheet settings | The extractor writes `SpriteSheetConfig` as Pretty text and reads it with Normal options. This includes the optional `CachedAlgorithmResult`. Loading upgrades older versions in memory and leaves the file untouched. |
-| Export validation results          | `ValidationReport.ToJson` writes the document, findings and failures. Both the default indented report and the compact form keep the same field order and schema version.                                              |
+| Operation                               | How the editor handles the data                                                                                                                                                                                        |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Save or load sprite profiles            | The Sprite Settings Applier copies each `SpriteSettings` with Normal JSON. Unity stores the profiles as an asset. The check that compares the whole list uses System.Text.Json.                                        |
+| Save or load sprite sheet settings      | The extractor writes `SpriteSheetConfig` as Pretty text and reads it with Normal options. This includes the optional `CachedAlgorithmResult`. Loading upgrades older versions in memory and leaves the file untouched. |
+| Save or load an animation configuration | [Animation Creator](#animation-creator) writes an `AnimationCreatorConfig` as Pretty text. Normal reads restore the clip entries, sprite references, curve keys and wrap modes.                                        |
+| Export validation results               | `ValidationReport.ToJson` writes the document, findings and failures. Both the default indented report and the compact form keep the same field order and schema version.                                              |
 
 Use the Normal or Pretty preset when reading or writing these types yourself. They store data in
 public fields. Fast excludes fields by default and writes `{}` for a non-null instance.
@@ -879,18 +880,26 @@ caller can inspect or remove it.
   `AnimationCurve` drives FPS across the clip — the **Flat / Ease In / Ease Out / Sync** buttons give
   you a starting shape. Use `Curve` for an attack that snaps and then holds.
 - **Preview** plays a clip entry before you create anything.
-- **Configuration Persistence** saves the whole window state to `.animation-creator.json` in a source
-  folder, so the next person to import that folder gets your settings. A staging failure keeps the
-  previous config. Unsupported `File.Replace` also refuses replacement and preserves that config.
-  Null, empty, and whitespace-only config folders are rejected before file access; folders with
-  spaces inside their names remain valid. Saving or deleting configs writes the files immediately
-  without refreshing unrelated project assets. This also applies to `StreamingAssets` folders.
+- **Configuration Persistence** stores the settings and clips in `.animation-creator.json`
+  in a source folder. The next person to import that folder gets your settings.
+  **Save to All Sources** takes one snapshot of the current settings and sprite identities for
+  each save. The window reuses that snapshot across folders. If a frame could not be identified,
+  the next folder gets a fresh lookup. Each folder saves independently. A staging failure or
+  unsupported `File.Replace` leaves the previous file in place.
+  Null, empty and whitespace-only folder paths are rejected before file access. Spaces within a
+  folder name are valid. Saving or deleting files leaves unrelated project assets alone, including
+  when you save under `StreamingAssets`.
+- **Load Config from First Source** prepares every clip before changing your settings.
+  A missing clip entry, a null animation list or a missing key within a curve rejects the file
+  and leaves your edits in the window. Older files that omit the list still open with no clips.
+  Calling `AnimationCreatorConfig.DeserializeCurve` directly returns the default frame rate
+  for a missing list, an empty list or a list with a missing key.
   New saves identify every sprite by its asset GUID and local file ID, preserving frame order and
   duplicates when a sheet moves. Loading indexes each shared asset once per configuration, including
-  frames shared across animations. Nonempty `frameReferences` take precedence over `framePaths`;
-  unavailable identities are skipped with a warning instead of selecting another sprite. Older
-  path-only entries still load the first sprite at each path; they cannot recover slice identities
-  that were never saved. Filtering inspects every sprite within a shared asset by its own name.
+  frames shared across animations. Nonempty `frameReferences` take precedence over `framePaths`.
+  The window skips unavailable identities with a warning. Older path-only entries still load the
+  first sprite at each path. They cannot recover slice identities that were never saved. Filtering
+  inspects every sprite within a shared asset by its own name.
   File changes are not reversed by Unity Undo.
 
 > **Visual Demo**

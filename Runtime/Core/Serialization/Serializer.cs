@@ -74,7 +74,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         private static readonly object MetadataGate = new();
         private static readonly ConditionalWeakTable<
             JsonSerializerOptions,
-            GeometryJsonTypeInfoResolver
+            PresetJsonTypeInfoResolver
         > PresetResolvers = new();
 
         static SerializerEncoding()
@@ -84,9 +84,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             PrettyJsonOptions = GetPrettyJsonOptions();
             FastJsonOptions = GetFastJsonOptions();
             FastPocoJsonOptions = GetFastPocoJsonOptions();
-            NormalJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
-            PrettyJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
-            FastJsonOptions.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default;
+            NormalJsonOptions.TypeInfoResolver = PresetJsonTypeInfoResolver.Default;
+            PrettyJsonOptions.TypeInfoResolver = PresetJsonTypeInfoResolver.Default;
+            FastJsonOptions.TypeInfoResolver = PresetJsonTypeInfoResolver.Default;
             /* Compile the closed curve enum converters on Unity 2021.3 IL2CPP. Keep the public
                options unchanged so a caller can still append a WrapMode converter in Fast mode. */
             NormalJsonOptions.Converters.Insert(0, new JsonStringEnumConverter<WrapMode>());
@@ -184,20 +184,20 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             // Leave options mutable so the caller can add a missing root contract and retry.
             if (
                 !JsonSerializer.IsReflectionEnabledByDefault
-                && !GeometryJsonTypeInfoResolver.SupportsWithoutReflection(type)
+                && !PresetJsonTypeInfoResolver.SupportsWithoutReflection(type)
             )
             {
                 return options;
             }
 
-            if (!PresetResolvers.TryGetValue(options, out GeometryJsonTypeInfoResolver resolver))
+            if (!PresetResolvers.TryGetValue(options, out PresetJsonTypeInfoResolver resolver))
             {
                 if (!HasPresetConverters(options))
                 {
                     return options;
                 }
 
-                resolver = GeometryJsonTypeInfoResolver.Default;
+                resolver = PresetJsonTypeInfoResolver.Default;
             }
 
             // Concurrent first reads and writes share one setup. Run no user code under the lock.
@@ -256,8 +256,8 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
         /// </param>
         private static void AddPackageConverters(JsonSerializerOptions options, bool stringEnums)
         {
-            // The caller can replace every enum converter without opting out of geometry.
-            PresetResolvers.Add(options, GeometryJsonTypeInfoResolver.Default);
+            // The caller can replace every enum converter without opting out of preset metadata.
+            PresetResolvers.Add(options, PresetJsonTypeInfoResolver.Default);
             IList<JsonConverter> converters = options.Converters;
             converters.Add(WGuidConverter.Instance);
             converters.Add(RangeConverterFactory.Instance);
@@ -443,16 +443,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             object
         > ProtoDeserializeTypeFromROSFast;
         private static readonly Type NoRootMarker = typeof(void);
-
-        // Legacy protobuf-net delegates require Mono; WallstopProto supplies the AOT path.
-        private static readonly ConcurrentDictionary<
-            Type,
-            Func<object, byte[]>
-        > SpecialCollectionSerializers = new();
-        private static readonly ConcurrentDictionary<
-            Type,
-            Func<byte[], object>
-        > SpecialCollectionDeserializers = new();
 
         private static readonly MethodInfo SerializeDequeWrapperMethod =
             typeof(Serializer).GetMethod(
@@ -1443,9 +1433,13 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
         internal static byte[] SerializeSpecialCollection<T>(T input)
         {
-            Type type = typeof(T);
-            Func<object, byte[]> serializer = SpecialCollectionSerializers.GetOrAdd(
-                type,
+            if (input == null)
+            {
+                return Array.Empty<byte>();
+            }
+
+            Func<object, byte[]> serializer = ProtobufCollectionCodecs.Writers.GetOrAdd(
+                input.GetType(),
                 SpecialCollectionSerializerFactory
             );
             return serializer(input);
@@ -1458,6 +1452,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
         internal static byte[] SerializeDequeWrapper<T>(Deque<T> input)
         {
+#if ENABLE_IL2CPP && !UNITY_2022_3_OR_NEWER
+            LegacySequenceItems<T>.EnsureInitialized();
+#endif
             DequeProtoWrapper<T> wrapper = new()
             {
                 Items = input.ToArray(),
@@ -1468,6 +1465,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
         internal static Deque<T> DeserializeDequeWrapper<T>(byte[] data)
         {
+#if ENABLE_IL2CPP && !UNITY_2022_3_OR_NEWER
+            LegacySequenceItems<T>.EnsureInitialized();
+#endif
             using MemoryStream ms = new(data, writable: false);
             DequeProtoWrapper<T> wrapper =
                 (DequeProtoWrapper<T>)
@@ -1475,15 +1475,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
             int itemCount = wrapper.Items?.Length ?? 0;
             // Match Deque capacity reconciliation without allocating from a bare payload claim.
-            int capacity = wrapper.Capacity;
-            if (capacity <= 0)
-            {
-                capacity = 0 < itemCount ? itemCount : Deque<T>.DefaultCapacity;
-            }
-
-            capacity = SerializationCapacityLimits.Clamp(capacity, itemCount);
-
-            Deque<T> result = new(capacity);
+            Deque<T> result = new(wrapper.GetRestoredCapacity());
             for (int i = 0; i < itemCount; ++i)
             {
                 result.PushBack(wrapper.Items[i]);
@@ -1493,6 +1485,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
         internal static byte[] SerializeCyclicBufferWrapper<T>(CyclicBuffer<T> input)
         {
+#if ENABLE_IL2CPP && !UNITY_2022_3_OR_NEWER
+            LegacySequenceItems<T>.EnsureInitialized();
+#endif
             T[] items = null;
             int count = input.Count;
             if (0 < count)
@@ -1514,6 +1509,9 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
         internal static CyclicBuffer<T> DeserializeCyclicBufferWrapper<T>(byte[] data)
         {
+#if ENABLE_IL2CPP && !UNITY_2022_3_OR_NEWER
+            LegacySequenceItems<T>.EnsureInitialized();
+#endif
             using MemoryStream ms = new(data, writable: false);
             if (ReleasedCollectionLayout.IsCyclicBuffer(data))
             {
@@ -1856,7 +1854,7 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
 
         private static object DeserializeSpecialCollection(byte[] data, Type type)
         {
-            Func<byte[], object> deserializer = SpecialCollectionDeserializers.GetOrAdd(
+            Func<byte[], object> deserializer = ProtobufCollectionCodecs.Readers.GetOrAdd(
                 type,
                 SpecialCollectionDeserializerFactory
             );
@@ -1915,6 +1913,15 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             {
                 return data => DeserializeSparseSetWrapper(data);
             }
+
+#if ENABLE_IL2CPP && !UNITY_2022_3_OR_NEWER
+            // A save may arrive before the first instance, including through a runtime Type.
+            RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+            if (ProtobufCollectionCodecs.Readers.TryGetValue(type, out Func<byte[], object> read))
+            {
+                return read;
+            }
+#endif
 
             Type genericDef = type.GetGenericTypeDefinition();
             Type elementType = type.GetGenericArguments()[0];
@@ -3143,7 +3150,22 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                     return SerializeCollectionWithWrapper(input, ref buffer);
                 }
 
-                if (CollectionShape<T>.IsSpecialCollection)
+                bool useRuntime = ShouldUseRuntimeTypeForProtobuf(
+                    declared,
+                    input,
+                    forceRuntimeType
+                );
+                if (
+                    CollectionShape<T>.IsSpecialCollection
+                    || (
+                        useRuntime
+                        && input != null
+                        && IsSpecialCollectionType(input.GetType())
+                        // Preserve the backed sparse arrays and individually encoded byte values.
+                        && input is not SparseSet
+                        && input is not IReadOnlyList<byte>
+                    )
+                )
                 {
                     byte[] result = SerializeSpecialCollection(input);
                     int length = result.Length;
@@ -3161,12 +3183,6 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
                 using Utils.PooledResource<PooledBufferStream> lease = PooledBufferStream.Rent(
                     out PooledBufferStream stream
                 );
-                bool useRuntime = ShouldUseRuntimeTypeForProtobuf(
-                    declared,
-                    input,
-                    forceRuntimeType
-                );
-
                 if (useRuntime)
                 {
                     ProtoBuf.Serializer.NonGeneric.Serialize(stream, input);
@@ -4400,6 +4416,24 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization
             internal static readonly bool IsSpecialCollection = IsSpecialCollectionType(typeof(T));
             internal static readonly bool IsSerializableList = IsSerializableListType(typeof(T));
         }
+
+#if ENABLE_IL2CPP && !UNITY_2022_3_OR_NEWER
+        private static class LegacySequenceItems<T>
+        {
+            static LegacySequenceItems()
+            {
+                // Both wrapper layouts store T[]. protobuf-net handles byte[] as a single blob.
+                if (typeof(T).IsValueType && typeof(T) != typeof(byte))
+                {
+                    ProtoBuf.Meta.RuntimeTypeModel.RegisterRepeatedSerializer(
+                        ProtoBuf.Serializers.RepeatedSerializer.CreateVector<T>()
+                    );
+                }
+            }
+
+            internal static void EnsureInitialized() { }
+        }
+#endif
 
         private static class LegacyCollectionWrapper<T>
         {

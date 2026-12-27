@@ -62,6 +62,12 @@ namespace WallstopStudios.UnityHelpers.Core.Serialization.WallstopProto
                 }
 
                 Install(WProtoProviderRegistrar.Instance);
+#if WALLSTOP_PROTO_ONLY && UNITY_5_3_OR_NEWER
+                // Generic wrappers need the vector member codec independently of any root override.
+                WProtoGeneric<UnityEngine.Vector3>.RegisterMemberSurrogate(
+                    new Vector3MarshalFormatter()
+                );
+#endif
 
                 Volatile.Write(ref _registered, true);
             }

@@ -1,11 +1,12 @@
 # JSON costs in the editor and sample
 
 The [route inventory](../InternalDocs/json-routes.md) explains which settings, reports and
-samples the package reads. These measurements on 2026-12-26 compare the same serializer
+samples the package reads. The first set of measurements on 2026-12-26 compares the same serializer
 with the original types and with their generated contracts. Each test uses the Unity Mono
 runtime, compiler and engine assemblies from the indicated version, 2021.3.45f1 or
 2022.3.45f1. The measurements cover managed code in a Linux process. They exclude disk I/O,
-asset import, editor startup and IL2CPP compilation.
+asset import, editor startup and IL2CPP compilation. The [Animation Creator](#animation-creator)
+comparison includes a separate workload with file writes.
 
 ## Operations
 
@@ -126,3 +127,58 @@ the measured operations and inputs. Measure your own workloads before adopting a
 [Generated JSON and custom converters](./json-codegen-performance.md) describes the separate
 synthetic save comparison. [The JSON guide](../../docs/features/serialization/serialization.md#generated-json-code)
 covers eligibility, options and fallback behavior.
+
+## Animation Creator
+
+A separate comparison on 2026-12-27 used Unity 2021.3.45f1 and 2022.3.45f1 Mono on Linux.
+The control used the original `AnimationCreatorConfig` and nested types from `78e2c1c9c`.
+The generated arm included all four [animation contracts](../InternalDocs/json-routes.md#sprite-settings-and-animation).
+Both used the same package serializer. A small configuration had one clip, eight sprite references
+and three curve keys with varying weights. A large one had 32 clips of 16 references and eight keys each.
+Their Pretty files measured 2,852 and 147,556 UTF-8 bytes. Names included non-ASCII characters
+and repeated references pointed at shared sheets.
+
+Each size used seven pairs of fresh processes in alternating order. Registration ran before the
+first Pretty text write and Normal text read. The first round trip includes all three steps.
+After warming up, the small case timed 256 operations per direction and the large case timed 16. The table shows medians per operation. The last column counts faster generated runs.
+The payload check compares saved bytes and the complete settings after loading.
+
+| Unity  | Clips | Operation        | Original µs | Generated µs | Original B | Generated B | Wins |
+| ------ | ----: | ---------------- | ----------: | -----------: | ---------: | ----------: | ---: |
+| 2021.3 |     1 | First round trip |   189,023.0 |    146,936.8 |  1,066,392 |     633,928 |  7/7 |
+| 2021.3 |     1 | Write            |        38.2 |         19.3 |      9,098 |       7,138 |  7/7 |
+| 2021.3 |     1 | Read             |        48.8 |         13.5 |      5,560 |       2,936 |  7/7 |
+| 2021.3 |    32 | First round trip |   179,398.0 |    143,432.9 |  2,809,368 |   2,197,400 |  7/7 |
+| 2021.3 |    32 | Write            |     2,135.5 |      1,041.8 |    510,852 |     409,124 |  7/7 |
+| 2021.3 |    32 | Read             |     2,364.8 |        636.8 |    295,498 |     181,226 |  7/7 |
+| 2022.3 |     1 | First round trip |   186,849.4 |    163,815.7 |  1,067,120 |     636,544 |  7/7 |
+| 2022.3 |     1 | Write            |        41.4 |         21.0 |      9,098 |       7,140 |  7/7 |
+| 2022.3 |     1 | Read             |        51.7 |         15.3 |      5,560 |       2,936 |  7/7 |
+| 2022.3 |    32 | First round trip |   189,324.4 |    154,282.2 |  2,810,192 |   2,198,320 |  7/7 |
+| 2022.3 |    32 | Write            |     2,162.1 |      1,076.7 |    510,852 |     409,124 |  7/7 |
+| 2022.3 |    32 | Read             |     2,355.9 |        659.0 |    295,498 |     181,226 |  7/7 |
+
+Registration allocated more memory with the four additional contracts. First use still allocated
+less overall for both sizes. In a separate build that changed only the contract annotations and
+partial declarations, the generator emitted 33,194 bytes of additional C# for the four codecs.
+The focused editor assembly grew from 70,144 to 76,800 bytes on both profiles. It contained
+the tested settings and report models with their support code. These editor contracts do not
+ship in a player.
+
+### Saving across three folders
+
+A second workload timed five repeated **Save to All Sources** calls per process, each writing
+16 clips with 16 frames each and no curves to three temporary folders. The harness compiled
+the window's persistence methods with simulated asset lookups, Undo, logging and UI calls.
+This comparison includes real `DurableFile` file writes. Editor startup, asset import and native
+lookup costs are outside the measurements.
+
+| Unity  | Original ms | Current ms | Original B | Current B | Wins |
+| ------ | ----------: | ---------: | ---------: | --------: | ---: |
+| 2021.3 |        6.13 |       4.86 |    592,226 |   300,792 |  7/7 |
+| 2022.3 |        7.24 |       5.09 |    592,226 |   300,792 |  7/7 |
+
+Both arms wrote the same 46,044 bytes per folder. Capturing a complete snapshot once reduced
+the identity lookups per call from 768 to 256. A separate failure check blocked one folder's
+write, verified that its prior file survived and retried successfully. A skipped frame caused a
+new capture for the next folder. File synchronization and local storage can affect elapsed time.

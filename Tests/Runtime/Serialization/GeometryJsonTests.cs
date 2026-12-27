@@ -299,7 +299,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             {
                 options.TypeInfoResolver = JsonTypeInfoResolver.Combine(
                     new TupleResolver(),
-                    GeometryJsonTypeInfoResolver.Default
+                    PresetJsonTypeInfoResolver.Default
                 );
             }
             else
@@ -344,19 +344,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
             };
             JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
             int callbacks = 0;
-            options.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default.WithAddedModifier(
-                info =>
+            options.TypeInfoResolver = PresetJsonTypeInfoResolver.Default.WithAddedModifier(info =>
+            {
+                if (info.Type == typeof(PlayerSave) || info.Type == typeof(Circle))
                 {
-                    if (info.Type == typeof(PlayerSave) || info.Type == typeof(Circle))
+                    ++callbacks;
+                    foreach (JsonPropertyInfo property in info.Properties)
                     {
-                        ++callbacks;
-                        foreach (JsonPropertyInfo property in info.Properties)
-                        {
-                            property.Name = "saved_" + property.Name;
-                        }
+                        property.Name = "saved_" + property.Name;
                     }
                 }
-            );
+            });
             const string Saved =
                 "{\"saved_Progress\":[\"56\"],\"saved_GOLD_COUNT\":56,\"saved_Area\":{\"saved_center\":{\"x\":1,\"y\":2},\"saved_radius\":3}}";
             string text = Serializer.JsonStringify(save, options);
@@ -381,20 +379,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         {
             JsonSerializerOptions options = Serializer.CreateFastJsonOptions();
             int callbacks = 0;
-            options.TypeInfoResolver = GeometryJsonTypeInfoResolver.Default.WithAddedModifier(
-                info =>
+            options.TypeInfoResolver = PresetJsonTypeInfoResolver.Default.WithAddedModifier(info =>
+            {
+                if (info.Type == typeof(BoundingBox3D))
                 {
-                    if (info.Type == typeof(BoundingBox3D))
+                    ++callbacks;
+                    Assert.AreEqual(JsonTypeInfoKind.Object, info.Kind);
+                    foreach (JsonPropertyInfo property in info.Properties)
                     {
-                        ++callbacks;
-                        Assert.AreEqual(JsonTypeInfoKind.Object, info.Kind);
-                        foreach (JsonPropertyInfo property in info.Properties)
-                        {
-                            property.Name = "saved_" + property.Name;
-                        }
+                        property.Name = "saved_" + property.Name;
                     }
                 }
-            );
+            });
             BoundingBox3D box = new(Vector3.zero, Vector3.one);
             const string Text =
                 "{\"saved_min\":{\"x\":0,\"y\":0,\"z\":0},\"saved_max\":{\"x\":1,\"y\":1,\"z\":1}}";
@@ -415,7 +411,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                 ? Serializer.CreateFastJsonOptions()
                 : Serializer.CreateNormalJsonOptions();
             int callbacks = 0;
-            IJsonTypeInfoResolver preset = GeometryJsonTypeInfoResolver.Default.WithAddedModifier(
+            IJsonTypeInfoResolver preset = PresetJsonTypeInfoResolver.Default.WithAddedModifier(
                 info =>
                 {
                     if (info.Type == typeof(Circle))
@@ -557,7 +553,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
                     return null;
                 }
 
-                return GeometryJsonTypeInfoResolver.Default.GetTypeInfo(type, Options);
+                return PresetJsonTypeInfoResolver.Default.GetTypeInfo(type, Options);
             }
         }
 

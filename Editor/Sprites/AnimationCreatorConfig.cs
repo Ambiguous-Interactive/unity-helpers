@@ -7,6 +7,7 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     using System;
     using System.Collections.Generic;
     using UnityEngine;
+    using WallstopStudios.UnityHelpers.Core.Serialization.WallstopJson;
     using WallstopStudios.UnityHelpers.Core.Animation;
 
     /// <summary>
@@ -14,7 +15,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
     /// Stored alongside sprite source folders as {folderPath}/.animation-creator.json.
     /// </summary>
     [Serializable]
-    public sealed class AnimationCreatorConfig
+    [WJsonContract]
+    public sealed partial class AnimationCreatorConfig
     {
         /// <summary>
         /// Configuration file name (without leading path).
@@ -154,30 +156,63 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// <param name="keyframes">The keyframes to deserialize.</param>
         /// <param name="preWrapMode">The pre-wrap mode for the curve.</param>
         /// <param name="postWrapMode">The post-wrap mode for the curve.</param>
-        /// <returns>An AnimationCurve.</returns>
+        /// <returns>The supplied curve, or the default frame rate if the list is null, empty or contains a missing key.</returns>
         public static AnimationCurve DeserializeCurve(
             List<CurveKeyframe> keyframes,
             WrapMode preWrapMode,
             WrapMode postWrapMode
         )
         {
+            return TryDeserializeCurve(
+                keyframes,
+                preWrapMode,
+                postWrapMode,
+                out AnimationCurve curve
+            )
+                ? curve
+                : CreateDefaultCurve();
+        }
+
+        /// <summary>
+        /// Distinguishes an omitted curve from an incomplete one before replacing a draft.
+        /// </summary>
+        internal static bool TryDeserializeCurve(
+            List<CurveKeyframe> keyframes,
+            WrapMode preWrapMode,
+            WrapMode postWrapMode,
+            out AnimationCurve curve
+        )
+        {
             if (keyframes == null || keyframes.Count == 0)
             {
-                return AnimationCurve.Constant(0f, 1f, AnimationData.DefaultFramesPerSecond);
+                curve = CreateDefaultCurve();
+                return true;
             }
 
             Keyframe[] unityKeyframes = new Keyframe[keyframes.Count];
             for (int i = 0; i < keyframes.Count; ++i)
             {
-                unityKeyframes[i] = keyframes[i].ToKeyframe();
+                CurveKeyframe key = keyframes[i];
+                if (key == null)
+                {
+                    curve = null;
+                    return false;
+                }
+
+                unityKeyframes[i] = key.ToKeyframe();
             }
 
-            AnimationCurve curve = new(unityKeyframes)
+            curve = new AnimationCurve(unityKeyframes)
             {
                 preWrapMode = preWrapMode,
                 postWrapMode = postWrapMode,
             };
-            return curve;
+            return true;
+        }
+
+        private static AnimationCurve CreateDefaultCurve()
+        {
+            return AnimationCurve.Constant(0f, 1f, AnimationData.DefaultFramesPerSecond);
         }
 
         /// <summary>
@@ -185,7 +220,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// Does not include transient/UI-only fields like showPreview.
         /// </summary>
         [Serializable]
-        public sealed class AnimationDataEntry
+        [WJsonContract]
+        public sealed partial class AnimationDataEntry
         {
             /// <summary>
             /// Name of the animation clip.
@@ -247,7 +283,8 @@ namespace WallstopStudios.UnityHelpers.Editor.Sprites
         /// Serializable version of AnimationCurve keyframes.
         /// </summary>
         [Serializable]
-        public sealed class CurveKeyframe
+        [WJsonContract]
+        public sealed partial class CurveKeyframe
         {
             /// <summary>
             /// The time of the keyframe.

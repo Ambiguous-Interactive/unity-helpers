@@ -7,6 +7,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
     using System;
     using System.Collections.Generic;
     using System.IO;
+    using System.Text.Json;
+    using System.Text.Json.Serialization;
     using System.Text.RegularExpressions;
     using NUnit.Framework;
     using UnityEditor;
@@ -14,7 +16,9 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
     using UnityEngine.TestTools;
     using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Animation;
+    using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Editor.Sprites;
+    using WallstopStudios.UnityHelpers.Editor.Utils;
     using WallstopStudios.UnityHelpers.Tests.Core;
     using WallstopStudios.UnityHelpers.Utils;
 
@@ -251,6 +255,84 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
             Assert.IsFalse(result);
         }
 
+        [TestCase("null", false, TestName = "ConfigLoad.NullRoot.PreservesDraft")]
+        [TestCase("{", true, TestName = "ConfigLoad.Truncated.PreservesDraft")]
+        [TestCase(
+            "{\"animationEntries\":[{\"framerateMode\":\"unknown\"}]}",
+            true,
+            TestName = "ConfigLoad.InvalidEnum.PreservesDraft"
+        )]
+        [TestCase(
+            "{\"spriteNameRegex\":\"bad\",\"autoRefresh\":false,\"animationEntries\":null}",
+            true,
+            TestName = "ConfigLoad.NullList.PreservesDraft"
+        )]
+        [TestCase(
+            "{\"spriteNameRegex\":\"bad\",\"autoRefresh\":false,\"animationEntries\":[{},null]}",
+            true,
+            TestName = "ConfigLoad.NullEntryAfterClip.PreservesDraft"
+        )]
+        [TestCase(
+            "{\"spriteNameRegex\":\"bad\",\"autoRefresh\":false,\"animationEntries\":[{},{\"curveKeyframes\":[{},null]}]}",
+            true,
+            TestName = "ConfigLoad.NullCurveKeyAfterClip.PreservesDraft"
+        )]
+        public void RejectedSettingsPreserveTheUnsavedClipAndTheFile(string text, bool logged)
+        {
+            _window.spriteNameRegex = "^draft";
+            _window.autoRefresh = true;
+            AnimationData draft = new() { animationName = "unsaved", framesPerSecond = 42f };
+            _window.animationData.Add(draft);
+            string path = AnimationCreatorConfig.GetConfigPath(_tempFolderAbsolute);
+            File.WriteAllText(path, text);
+            byte[] original = File.ReadAllBytes(path);
+            if (logged)
+            {
+                LogAssert.Expect(LogType.Error, new Regex("Failed to load config"));
+            }
+
+            Assert.IsFalse(_window.LoadConfig(_tempFolder));
+            Assert.AreEqual("^draft", _window.spriteNameRegex);
+            Assert.IsTrue(_window.autoRefresh);
+            Assert.AreEqual(1, _window.animationData.Count);
+            Assert.AreSame(draft, _window.animationData[0]);
+            Assert.AreEqual(42f, draft.framesPerSecond);
+            CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+            File.WriteAllText(path, "{\"version\":0,\"spriteNameRegex\":\"^new\"}");
+            Assert.IsTrue(_window.LoadConfig(_tempFolder));
+            Assert.AreEqual("^new", _window.spriteNameRegex);
+            Assert.IsEmpty(_window.animationData);
+        }
+
+        [Test]
+        public void CallerEntryConverterCannotEraseTheUnsavedClip()
+        {
+            AnimationData draft = new() { animationName = "keep me" };
+            _window.animationData.Add(draft);
+            const string Text = "{\"spriteNameRegex\":\"bad\",\"animationEntries\":[{}]}";
+            JsonSerializerOptions options = Serializer.CreateNormalJsonOptions();
+            EntryConverter converter = new();
+            options.Converters.Insert(0, converter);
+            Assert.IsFalse(Serializer.IsJsonGenerated<AnimationCreatorConfig>(options));
+            Assert.Throws<SerializationCorruptDataException>(() =>
+                _window.ApplyConfigToCurrentState(
+                    Serializer.JsonDeserialize<AnimationCreatorConfig>(Text, options: options)
+                )
+            );
+            Assert.AreEqual(1, converter.Reads);
+            Assert.AreSame(draft, _window.animationData[0]);
+            converter.ReturnNull = true;
+            AnimationCreatorConfig config = Serializer.JsonDeserialize<AnimationCreatorConfig>(
+                Text,
+                options: options
+            );
+            LogAssert.Expect(LogType.Error, new Regex("Animation entry 0 is null"));
+            _window.ApplyConfigToCurrentState(config);
+            Assert.AreEqual(2, converter.Reads);
+            Assert.AreSame(draft, _window.animationData[0]);
+            Assert.AreEqual(".*", _window.spriteNameRegex);
+        }
+
         [Test]
         public void LoadConfigAppliesSettings()
         {
@@ -453,6 +535,65 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
 
             Assert.IsTrue(result);
             Assert.AreEqual("^AutoLoaded_.*$", _window.spriteNameRegex);
+        }
+
+        [Test]
+        public void SaveAllKeepsIndependentDestinationsAndRecapturesMovedSprites()
+        {
+            Sprite[] sprites = CreateSpriteSheet();
+            AnimationData clip = new()
+            {
+                animationName = "run",
+                frames = { sprites[1], sprites[0], sprites[1] },
+            };
+            _window.animationData.Add(clip);
+            string[] folders =
+            {
+                _tempFolder + "/one",
+                _tempFolder + "/two",
+                _tempFolder + "/three",
+            };
+            string[] paths = new string[folders.Length];
+            for (int i = 0; i < folders.Length; ++i)
+            {
+                string childName = Path.GetFileName(folders[i]);
+                Assert.That(AssetDatabase.CreateFolder(_tempFolder, childName), Is.Not.Empty);
+                DefaultAsset folder = AssetDatabase.LoadAssetAtPath<DefaultAsset>(folders[i]);
+                Assert.IsTrue(folder != null);
+                _window.animationSources.Add(folder);
+                paths[i] = AnimationCreatorConfig.GetConfigPath(folders[i]);
+            }
+
+            Assert.AreEqual(3, _window.SaveAllConfigs());
+            byte[] prior = File.ReadAllBytes(paths[0]);
+            CollectionAssert.AreEqual(prior, File.ReadAllBytes(paths[1]));
+            CollectionAssert.AreEqual(prior, File.ReadAllBytes(paths[2]));
+            string moved = _tempFolder + "/moved.asset";
+            Assert.IsEmpty(AssetDatabase.MoveAsset(AssetDatabase.GetAssetPath(sprites[0]), moved));
+            _window.spriteNameRegex = "^changed";
+            string blocked = paths[1] + DurableFile.TemporarySuffix + DurableFile.OwnershipSuffix;
+            Directory.CreateDirectory(blocked);
+            LogAssert.Expect(LogType.Error, new Regex("Failed to save config"));
+            Assert.AreEqual(2, _window.SaveAllConfigs());
+            byte[] current = File.ReadAllBytes(paths[0]);
+            CollectionAssert.AreEqual(prior, File.ReadAllBytes(paths[1]));
+            CollectionAssert.AreEqual(current, File.ReadAllBytes(paths[2]));
+            AnimationCreatorConfig config = Serializer.JsonDeserialize<AnimationCreatorConfig>(
+                File.ReadAllText(paths[2])
+            );
+            Assert.AreEqual("^changed", config.spriteNameRegex);
+            CollectionAssert.AreEqual(
+                new[] { moved, moved, moved },
+                config.animationEntries[0].framePaths
+            );
+            Directory.Delete(blocked);
+            Assert.AreEqual(3, _window.SaveAllConfigs());
+            CollectionAssert.AreEqual(current, File.ReadAllBytes(paths[1]));
+            Assert.IsTrue(_window.LoadConfig(folders[1]));
+            CollectionAssert.AreEqual(
+                new[] { sprites[1], sprites[0], sprites[1] },
+                _window.animationData[0].frames
+            );
         }
 
         [Test]
@@ -796,7 +937,8 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
                 sprite.name = "Run_" + index;
                 AssetDatabase.AddObjectToAsset(sprite, path);
             }
-            AssetDatabase.SaveAssets();
+            EditorUtility.SetDirty(texture);
+            Assert.IsTrue(ScopedAssetSave.TrySave(texture, out string error), error);
             AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
             List<Sprite> sprites = new();
             foreach (UnityEngine.Object asset in AssetDatabase.LoadAllAssetsAtPath(path))
@@ -809,6 +951,38 @@ namespace WallstopStudios.UnityHelpers.Tests.Tools
             Assert.That(sprites, Has.Count.EqualTo(count));
             sprites.Sort((left, right) => string.CompareOrdinal(left.name, right.name));
             return sprites.ToArray();
+        }
+
+        private sealed class EntryConverter
+            : JsonConverter<AnimationCreatorConfig.AnimationDataEntry>
+        {
+            internal int Reads;
+            internal bool ReturnNull;
+
+            public override AnimationCreatorConfig.AnimationDataEntry Read(
+                ref Utf8JsonReader reader,
+                Type typeToConvert,
+                JsonSerializerOptions options
+            )
+            {
+                ++Reads;
+                if (ReturnNull)
+                {
+                    reader.Skip();
+                    return null;
+                }
+
+                throw new JsonException();
+            }
+
+            public override void Write(
+                Utf8JsonWriter writer,
+                AnimationCreatorConfig.AnimationDataEntry value,
+                JsonSerializerOptions options
+            )
+            {
+                throw new NotSupportedException();
+            }
         }
     }
 #endif

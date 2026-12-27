@@ -12,12 +12,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     using NUnit.Framework;
     using UnityEngine;
     using WallstopStudios.UnityHelpers.Core.DataStructure;
+    using WallstopStudios.UnityHelpers.Core.Helper;
     using WallstopStudios.UnityHelpers.Core.Math;
     using WallstopStudios.UnityHelpers.Core.Random;
     using WallstopStudios.UnityHelpers.Core.Serialization;
     using WallstopStudios.UnityHelpers.Core.Serialization.JsonConverters;
     using WallstopStudios.UnityHelpers.Tags;
-    using WallstopStudios.UnityHelpers.Tests.Core;
     using Attribute = WallstopStudios.UnityHelpers.Tags.Attribute;
 
     /// <summary>
@@ -28,6 +28,10 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
     [NUnit.Framework.Category("Serialization")]
     public sealed class FastJsonRoundTripTests
     {
+        private static readonly RestorableGlobal<RandomState> EngineState = new(
+            () => UnityRandom.Instance.InternalState,
+            state => new UnityRandom(state)
+        );
         private static readonly Guid Seed = new("00010203-0405-0607-0809-0a0b0c0d0e0f");
 
         private static IEnumerable<TestCaseData> Generators()
@@ -150,16 +154,18 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [TestCaseSource(nameof(Generators))]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void GeneratorsResumeTheirSequence(Action verify)
         {
             verify();
         }
 
         [Test]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
+        [Parallelizable(ParallelScope.None)]
         public void UnityRandomResumesItsSequence()
         {
+            using RestorableGlobal<RandomState>.Scope scope = EngineState.Borrow(
+                UnityRandom.Instance.InternalState
+            );
             UnityRandom random = new(42);
             VerifyGenerator(random);
         }
@@ -171,14 +177,12 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [TestCaseSource(nameof(AttributeValues))]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void AttributeModificationsKeepTheirData(Action verify)
         {
             verify();
         }
 
         [Test]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void AttributesKeepTheirValues()
         {
             Attribute health = new(baseValue: 100f, currentValue: 125f);
@@ -199,7 +203,6 @@ namespace WallstopStudios.UnityHelpers.Tests.Serialization
         }
 
         [Test]
-        [SkipUnderIL2CPP(RunsOnUnity2022 = true)]
         public void EmptyFastSavesFromOlderVersionsStillLoad()
         {
             byte[] empty = Encoding.UTF8.GetBytes("{}");
