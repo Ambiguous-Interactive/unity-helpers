@@ -53,39 +53,11 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
                 return EmptyFactory;
             }
 
-            T[] previous = Array.Empty<T>();
             return DropDownValueProvider.CreateMethodFactory<T>(
                 resolved,
                 providerType,
-                attributeName,
-                Read
+                attributeName
             );
-
-            T[] Read(object result)
-            {
-                if (result == null)
-                {
-                    previous = Array.Empty<T>();
-                    return previous;
-                }
-
-                if (result is not IEnumerable<T> enumerable)
-                {
-                    Debug.LogWarning(
-                        $"{attributeName}: Method '{providerType.FullName}.{methodName}' returned incompatible type '{result.GetType().FullName}'. Expected {typeof(T).Name}[] or IEnumerable<{typeof(T).Name}>."
-                    );
-                    previous = Array.Empty<T>();
-                    return previous;
-                }
-
-                DropDownSnapshot<T> snapshot = new(previous, typeof(T));
-                foreach (T entry in enumerable.AsValueEnumerableRequired())
-                {
-                    snapshot.Add(entry);
-                }
-                previous = snapshot.Finish();
-                return previous;
-            }
         }
 
         // A caller can edit the last projection even when its backing options are unchanged.
@@ -287,23 +259,52 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             MethodInfo method,
             Type providerType,
             string attributeName,
-            Func<object, T[]> read
+            Func<object, T[]> convert = null
         )
         {
+            // Construct one reader for the lifetime of the attribute. Typed providers can
+            // compare their values directly without a second closure or a conversion delegate.
             Func<object[], object> invoke = null;
+            T[] previous = Array.Empty<T>();
             return () =>
             {
                 try
                 {
                     invoke ??= ReflectionHelpers.GetStaticMethodInvoker(method);
-                    // A lazy provider can throw at any point through enumerator disposal.
-                    return read(invoke(Array.Empty<object>()));
+                    object result = invoke(Array.Empty<object>());
+                    if (convert != null)
+                    {
+                        return convert(result);
+                    }
+
+                    if (result is IEnumerable<T> enumerable)
+                    {
+                        DropDownSnapshot<T> snapshot = new(previous, typeof(T));
+                        foreach (T entry in enumerable.AsValueEnumerableRequired())
+                        {
+                            snapshot.Add(entry);
+                        }
+                        previous = snapshot.Finish();
+                        return previous;
+                    }
+                    if (result != null)
+                    {
+                        Debug.LogWarning(
+                            $"{attributeName}: Method '{providerType.FullName}.{method.Name}' returned incompatible type '{result.GetType().FullName}'. Expected {typeof(T).Name}[] or IEnumerable<{typeof(T).Name}>."
+                        );
+                    }
                 }
                 catch (Exception error)
                 {
+                    // A lazy provider can throw at any point through enumerator disposal.
                     LogProviderFailure(error, providerType, method, attributeName);
-                    return read(null);
+                    if (convert != null)
+                    {
+                        return convert(null);
+                    }
                 }
+                previous = Array.Empty<T>();
+                return previous;
             };
         }
 
@@ -597,27 +598,37 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
 
                 // Only index exact built-in types. A List<T> subclass can change enumeration order.
                 Type sourceType = result.GetType();
-                if (
-                    _valueType == typeof(string)
-                    && (sourceType == typeof(string[]) || sourceType == typeof(List<string>))
-                )
+                if (IsExactSource<string>(sourceType))
                 {
-                    _invalidIndices?.Clear();
                     _previous = BoxOptions((IList<string>)result, _previous);
                 }
-                else if (
-                    _valueType == typeof(int)
-                    && (sourceType == typeof(int[]) || sourceType == typeof(List<int>))
-                )
+                else if (IsExactSource<int>(sourceType))
                 {
-                    _invalidIndices?.Clear();
                     _previous = BoxOptions((IList<int>)result, _previous);
+                }
+                else if (IsExactSource<float>(sourceType))
+                {
+                    _previous = BoxOptions((IList<float>)result, _previous);
+                }
+                else if (IsExactSource<double>(sourceType))
+                {
+                    _previous = BoxOptions((IList<double>)result, _previous);
                 }
                 else
                 {
                     _previous = ReadConverted(result);
+                    return _previous;
                 }
+
+                _invalidIndices?.Clear();
+                _lastCount = _previous.Length;
                 return _previous;
+            }
+
+            private bool IsExactSource<T>(Type sourceType)
+            {
+                return _valueType == typeof(T)
+                    && (sourceType == typeof(T[]) || sourceType == typeof(List<T>));
             }
 
             private object[] ReadConverted(object result)

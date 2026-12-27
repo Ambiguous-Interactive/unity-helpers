@@ -402,6 +402,114 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             Assert.AreEqual(6, stats.notifications.Count);
         }
 
+        [TestCase(true, false, TestName = "FirstFieldLookup.ShorterReplacement")]
+        [TestCase(true, true, TestName = "FirstFieldLookup.LongerReplacement")]
+        [TestCase(false, false, TestName = "LaterFieldLookup.ShorterReplacement")]
+        [TestCase(false, true, TestName = "LaterFieldLookup.LongerReplacement")]
+        public void ReplacingAGrantDuringFieldLookupKeepsOnlyTheNewBonuses(bool first, bool grow)
+        {
+            TestAttributesComponent stats = CreateStats();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            Dictionary<string, Func<object, Attribute>> getters =
+                AttributeUtilities.GetOptimizedAttributeFields(typeof(TestAttributesComponent));
+            string field = first ? Health : Armor;
+            Assert.IsTrue(getters.TryGetValue(field, out Func<object, Attribute> original));
+            try
+            {
+                getters[field] = owner =>
+                {
+                    getters[field] = original;
+                    stats.ForceRemoveAttributeModifications(handle);
+                    effect.modifications.Clear();
+                    effect.modifications.Add(
+                        new AttributeModification(Health, ModificationAction.Addition, 3f)
+                    );
+                    if (grow)
+                    {
+                        effect.modifications.Add(default);
+                        effect.modifications.Add(
+                            new AttributeModification(Health, ModificationAction.Addition, 2f)
+                        );
+                    }
+                    stats.ForceApplyAttributeModifications(handle);
+                    return original(owner);
+                };
+                stats.ForceApplyAttributeModifications(handle);
+                Assert.AreEqual(grow ? 105f : 103f, stats.health.CurrentValue);
+                Assert.AreEqual(50f, stats.armor.CurrentValue);
+                int priorNotifications = first ? 0 : 2;
+                Assert.AreEqual(priorNotifications + (grow ? 2 : 1), stats.notifications.Count);
+                stats.ForceRemoveAttributeModifications(handle);
+                Assert.AreEqual(100f, stats.health.CurrentValue);
+                Assert.AreEqual(50f, stats.armor.CurrentValue);
+                Assert.AreEqual(priorNotifications + (grow ? 4 : 2), stats.notifications.Count);
+            }
+            finally
+            {
+                getters[field] = original;
+            }
+        }
+
+        [TestCase(false, TestName = "ShorterReplacementDropsUnusedGrantEntries")]
+        [TestCase(true, TestName = "LongerReplacementSurvivesGrantStorageGrowth")]
+        public void ReapplyingACopiedHandleDuringNotificationKeepsOnlyTheNewGrant(bool grow)
+        {
+            TestAttributesComponent stats = CreateStats();
+            AttributeEffect effect = CreateHealthGrant();
+            effect.modifications.Add(
+                new AttributeModification(Armor, ModificationAction.Addition, 7f)
+            );
+            EffectHandle handle = EffectHandle.CreateInstance(effect);
+            EffectHandle copy = handle;
+            bool replaced = false;
+            stats.OnAttributeModified += (_, _, _) =>
+            {
+                if (replaced)
+                {
+                    return;
+                }
+
+                replaced = true;
+                stats.ForceRemoveAttributeModifications(copy);
+                effect.modifications.Clear();
+                effect.modifications.Add(
+                    new AttributeModification(Armor, ModificationAction.Addition, 4f)
+                );
+                if (grow)
+                {
+                    effect.modifications.Add(default);
+                    effect.modifications.Add(
+                        new AttributeModification(Health, ModificationAction.Addition, 3f)
+                    );
+                }
+                stats.ForceApplyAttributeModifications(copy);
+            };
+
+            stats.ForceApplyAttributeModifications(handle);
+            Assert.IsTrue(replaced);
+            Assert.AreEqual(grow ? 103f : 100f, stats.health.CurrentValue);
+            Assert.AreEqual(54f, stats.armor.CurrentValue);
+            Assert.AreEqual(grow ? 4 : 3, stats.notifications.Count);
+            Assert.AreEqual((Health, 105f, 100f), stats.notifications[1]);
+            Assert.AreEqual((Armor, 50f, 54f), stats.notifications[2]);
+
+            stats.notifications.Clear();
+            stats.ForceRemoveAttributeModifications(handle);
+            stats.ForceRemoveAttributeModifications(copy);
+            Assert.AreEqual(100f, stats.health.CurrentValue);
+            Assert.AreEqual(50f, stats.armor.CurrentValue);
+            Assert.AreEqual(grow ? 2 : 1, stats.notifications.Count);
+            Assert.AreEqual((Armor, 54f, 50f), stats.notifications[0]);
+            if (grow)
+            {
+                Assert.AreEqual((Health, 103f, 100f), stats.notifications[1]);
+            }
+        }
+
         [Test]
         public void EditingTheListDuringApplicationStillGrantsAndReleasesTheOriginalEntries()
         {

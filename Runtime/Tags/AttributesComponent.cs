@@ -10,12 +10,6 @@ namespace WallstopStudios.UnityHelpers.Tags
     using UnityEngine;
     using Utils;
     using WallstopStudios.UnityHelpers.Core.Extension;
-    using GrantList = System.Collections.Generic.List<(
-        AttributeModification modification,
-        Attribute target,
-        float previous,
-        float current
-    )>;
 
     /// <summary>
     /// Abstract base class for components that contain Attribute fields to be modified by effects.
@@ -54,7 +48,7 @@ namespace WallstopStudios.UnityHelpers.Tags
     [RequireComponent(typeof(EffectHandler))]
     public abstract class AttributesComponent : MonoBehaviour
     {
-        private const int MaxRetainedGrantLists = 128;
+        private const int MaxRetainedGrants = 128;
         private const int MaxRetainedModifiersPerGrant = 512;
 
         /// <summary>
@@ -70,8 +64,8 @@ namespace WallstopStudios.UnityHelpers.Tags
         protected EffectHandler _effectHandler;
 
         private Dictionary<string, Func<object, Attribute>> _attributeFieldGetters;
-        private readonly Dictionary<EffectHandle, (GrantList entries, long version)> _grants;
-        private LocalPool<GrantList> _grantPool;
+        private readonly Dictionary<EffectHandle, AttributeGrant> _grants;
+        private LocalPool<AttributeGrant> _grantPool;
         private long _grantVersion;
 
         /// <summary>
@@ -79,7 +73,7 @@ namespace WallstopStudios.UnityHelpers.Tags
         /// </summary>
         protected AttributesComponent()
         {
-            _grants = new Dictionary<EffectHandle, (GrantList entries, long version)>();
+            _grants = new Dictionary<EffectHandle, AttributeGrant>();
         }
 
         /// <summary>
@@ -142,50 +136,39 @@ namespace WallstopStudios.UnityHelpers.Tags
                 return;
             }
 
-            GrantList grants = RentGrantList(effect.modifications.Count);
+            AttributeGrant grant = RentGrant(effect.modifications.Count);
             long version = ++_grantVersion;
             bool registered = false;
+            bool applied = false;
             try
             {
-                // An apply notification can edit the definition. Only fill in targets as we reach them.
-                foreach (AttributeModification modification in effect.modifications)
-                {
-                    grants.Add((modification, null, 0f, 0f));
-                }
-
-                int count = grants.Count;
+                // A custom getter can remove or replace the grant even on the first lookup.
+                grant.Capture(effect.modifications, version);
+                _grants.Add(handle, grant);
+                registered = true;
+                int count = grant.Count;
                 for (int i = 0; i < count; ++i)
                 {
-                    AttributeModification modification = grants[i].modification;
-                    if (!TryGetAttribute(modification.attribute, out Attribute attribute))
+                    string field = grant.GetFieldName(i);
+                    bool found = TryGetAttribute(field, out Attribute attribute);
+                    if (grant.Version != version)
+                    {
+                        return;
+                    }
+
+                    if (!found)
                     {
                         continue;
                     }
 
-                    if (!registered)
-                    {
-                        _grants.Add(handle, (grants, version));
-                        registered = true;
-                    }
-
-                    grants[i] = (modification, attribute, 0f, 0f);
+                    applied = true;
                     float oldValue = attribute;
-                    // The snapshot distinguishes siblings that share the attribute and the handle.
-                    attribute.ApplyTemporaryModification(modification, handle, grants);
+                    grant.Apply(i, attribute, handle);
                     float currentValue = attribute;
-                    OnAttributeModified?.Invoke(modification.attribute, oldValue, currentValue);
+                    OnAttributeModified?.Invoke(field, oldValue, currentValue);
 
-                    // A subscriber can remove and reapply the same handle, even reusing the same list.
-                    if (
-                        i + 1 < count
-                        && (
-                            !_grants.TryGetValue(
-                                handle,
-                                out (GrantList entries, long version) current
-                            )
-                            || current.version != version
-                        )
-                    )
+                    // The callback may reapply the same handle with this exact pooled object.
+                    if (grant.Version != version)
                     {
                         return;
                     }
@@ -193,9 +176,10 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
             finally
             {
-                if (!registered)
+                // Keep empty grants retryable without disturbing a replacement.
+                if (!registered || (!applied && grant.Version == version && _grants.Remove(handle)))
                 {
-                    ReturnGrantList(grants);
+                    ReturnGrant(grant);
                 }
             }
         }
@@ -250,13 +234,10 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
 
             // The handler no longer visits this component. External references to its stats may survive.
-            foreach (KeyValuePair<EffectHandle, (GrantList entries, long version)> entry in _grants)
+            foreach (KeyValuePair<EffectHandle, AttributeGrant> entry in _grants)
             {
-                foreach ((_, Attribute target, _, _) in entry.Value.entries)
-                {
-                    target?.RemoveTemporaryModifications(entry.Key, entry.Value.entries);
-                }
-                ReturnGrantList(entry.Value.entries);
+                entry.Value.Release(entry.Key, recordChanges: false);
+                ReturnGrant(entry.Value);
             }
             _grants.Clear();
             _grantPool?.Clear();
@@ -304,36 +285,31 @@ namespace WallstopStudios.UnityHelpers.Tags
             InternalApplyAttributeModifications(attributeModifications, sourceHandle);
         }
 
-        private GrantList RentGrantList(int count)
+        private AttributeGrant RentGrant(int count)
         {
-            _grantPool ??= new LocalPool<GrantList>(
-                () => new GrantList(),
-                list => list.Clear(),
-                maxRetained: MaxRetainedGrantLists
+            _grantPool ??= new LocalPool<AttributeGrant>(
+                () => new AttributeGrant(),
+                grant => grant.Clear(),
+                maxRetained: MaxRetainedGrants
             );
-            // A large definition gets exact storage without enlarging an ordinary pooled list.
+            // Large definitions get exact storage without growing a reusable snapshot.
             if (MaxRetainedModifiersPerGrant < count)
             {
-                return new GrantList(count);
+                return new AttributeGrant();
             }
 
-            GrantList entries = _grantPool.Rent();
-            if (entries.Capacity < count)
-            {
-                entries.Capacity = count;
-            }
-            return entries;
+            return _grantPool.Rent();
         }
 
-        private void ReturnGrantList(GrantList entries)
+        private void ReturnGrant(AttributeGrant grant)
         {
-            if (MaxRetainedModifiersPerGrant < entries.Capacity)
+            if (MaxRetainedModifiersPerGrant < grant.Capacity)
             {
-                entries.Clear();
+                grant.Clear();
                 return;
             }
 
-            _grantPool.Return(entries);
+            _grantPool.Return(grant);
         }
 
         private void InternalApplyAttributeModifications(
@@ -409,7 +385,7 @@ namespace WallstopStudios.UnityHelpers.Tags
 
         private void InternalRemoveAttributeModifications(EffectHandle handle)
         {
-            if (!_grants.Remove(handle, out (GrantList entries, long version) grant))
+            if (!_grants.Remove(handle, out AttributeGrant grant))
             {
                 return;
             }
@@ -417,36 +393,24 @@ namespace WallstopStudios.UnityHelpers.Tags
             Exception firstFailure = null;
             try
             {
-                // Reuse the detached snapshot for notifications so every grant is gone before callbacks.
-                GrantList entries = grant.entries;
-                for (int i = 0; i < entries.Count; ++i)
+                // Remove every contribution before the first notification can reapply the handle.
+                grant.Release(handle, recordChanges: true);
+                for (int i = 0; i < grant.Count; ++i)
                 {
-                    (AttributeModification modification, Attribute target, _, _) = entries[i];
-                    if (target == null)
-                    {
-                        continue;
-                    }
-                    float previous = target;
-                    _ = target.RemoveTemporaryModifications(handle, entries);
-                    entries[i] = (modification, target, previous, target);
-                }
-
-                foreach (
-                    (
-                        AttributeModification modification,
-                        Attribute target,
-                        float previous,
-                        float current
-                    ) in entries
-                )
-                {
-                    if (target == null)
+                    if (
+                        !grant.TryGetChange(
+                            i,
+                            out string field,
+                            out float previous,
+                            out float current
+                        )
+                    )
                     {
                         continue;
                     }
                     try
                     {
-                        OnAttributeModified?.Invoke(modification.attribute, previous, current);
+                        OnAttributeModified?.Invoke(field, previous, current);
                     }
                     catch (Exception notificationFailure)
                     {
@@ -460,7 +424,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
             finally
             {
-                ReturnGrantList(grant.entries);
+                ReturnGrant(grant);
             }
 
             if (firstFailure != null)

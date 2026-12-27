@@ -5,24 +5,48 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
 {
     using System;
     using System.Collections.Generic;
+    using WallstopStudios.UnityHelpers.Core.Helper;
 
     // Compare a possibly lazy provider against the last public result in one pass.
-    internal struct DropDownSnapshot<T>
+    // This builder lives only for the duration of a single enumeration.
+    internal ref struct DropDownSnapshot<T>
     {
+        private const int InitialCapacity = 4;
+        private static readonly bool CompareByValue = typeof(T).IsPrimitive || typeof(T).IsEnum;
         private readonly T[] _previous;
         private readonly Type _valueType;
-        private List<T> _changed;
-        private int _matched;
+        private T[] _changed;
+        private int _count;
 
         internal DropDownSnapshot(T[] previous, Type valueType)
         {
             _previous = previous;
             _valueType = valueType;
             _changed = null;
-            _matched = 0;
+            _count = 0;
         }
 
-        private static bool Matches(object value, object prior, Type valueType)
+        private static bool Matches(T value, T prior, Type valueType)
+        {
+            // Typed providers should not box a pair of numbers for each unchanged option.
+            if (ObjectsTypeTraits<T>.IsValueType)
+            {
+                if (typeof(T) == typeof(float))
+                {
+                    return BitConverter.SingleToInt32Bits((float)(object)value)
+                        == BitConverter.SingleToInt32Bits((float)(object)prior);
+                }
+                if (typeof(T) == typeof(double))
+                {
+                    return BitConverter.DoubleToInt64Bits((double)(object)value)
+                        == BitConverter.DoubleToInt64Bits((double)(object)prior);
+                }
+                return CompareByValue && EqualityComparer<T>.Default.Equals(value, prior);
+            }
+            return MatchesBoxed(value, prior, valueType);
+        }
+
+        private static bool MatchesBoxed(object value, object prior, Type valueType)
         {
             if (ReferenceEquals(value, prior))
             {
@@ -30,6 +54,7 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
             }
 
             // Only compare known scalar types by value. Custom equality can ignore fields.
+            // Signed zero and distinct NaN payloads can be visible to option consumers.
             if (valueType == typeof(float))
             {
                 return value is float single
@@ -51,38 +76,51 @@ namespace WallstopStudios.UnityHelpers.Core.Attributes
         {
             if (_changed == null)
             {
-                if (_matched < _previous.Length && Matches(value, _previous[_matched], _valueType))
+                if (_count < _previous.Length && Matches(value, _previous[_count], _valueType))
                 {
-                    ++_matched;
+                    ++_count;
                     return;
                 }
 
-                _changed = new List<T>(_previous.Length);
-                for (int i = 0; i < _matched; ++i)
-                {
-                    _changed.Add(_previous[i]);
-                }
+                // A same-length edit needs only the replacement array. Never mutate a published result.
+                int capacity = _count < _previous.Length ? _previous.Length : NextCapacity(_count);
+                _changed = new T[capacity];
+                Array.Copy(_previous, _changed, _count);
             }
-            _changed.Add(value);
+            else if (_count == _changed.Length)
+            {
+                Array.Resize(ref _changed, NextCapacity(_count));
+            }
+            _changed[_count] = value;
+            ++_count;
+        }
+
+        private static int NextCapacity(int count)
+        {
+            return count == 0 ? InitialCapacity : (int)Math.Min(int.MaxValue, 2L * count);
         }
 
         internal T[] Finish()
         {
             if (_changed != null)
             {
-                return _changed.ToArray();
+                if (_count != _changed.Length)
+                {
+                    Array.Resize(ref _changed, _count);
+                }
+                return _changed;
             }
-            if (_matched == _previous.Length)
+            if (_count == _previous.Length)
             {
                 return _previous;
             }
-            if (_matched == 0)
+            if (_count == 0)
             {
                 return Array.Empty<T>();
             }
 
-            T[] shorter = new T[_matched];
-            Array.Copy(_previous, shorter, _matched);
+            T[] shorter = new T[_count];
+            Array.Copy(_previous, shorter, _count);
             return shorter;
         }
     }

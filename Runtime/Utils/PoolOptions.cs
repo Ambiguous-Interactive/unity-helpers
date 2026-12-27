@@ -4,6 +4,7 @@
 namespace WallstopStudios.UnityHelpers.Utils
 {
     using System;
+    using Core.Helper;
 
     /// <summary>
     /// Configuration options for <see cref="WallstopGenericPool{T}"/> auto-purging behavior.
@@ -259,7 +260,7 @@ namespace WallstopStudios.UnityHelpers.Utils
                 );
             }
 
-            if (idleSeconds <= 0f || float.IsNaN(idleSeconds) || float.IsInfinity(idleSeconds))
+            if (idleSeconds <= 0f || !WallMath.IsFinite(idleSeconds))
             {
                 throw new ArgumentOutOfRangeException(
                     nameof(idleSeconds),

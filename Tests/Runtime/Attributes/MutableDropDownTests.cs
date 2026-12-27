@@ -33,6 +33,7 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             Provider<object[]>.Values = null;
             Provider<KeyValuePair<string, int>[]>.Values = null;
             Provider<float[]>.Values = null;
+            Provider<double[]>.Values = null;
             Provider<IEnumerable<string>>.Values = null;
             yield return null;
             LogAssert.NoUnexpectedReceived();
@@ -193,6 +194,43 @@ namespace WallstopStudios.UnityHelpers.Tests.Attributes
             values[0] = BitConverter.Int32BitsToSingle(int.MinValue);
             Assert.AreEqual(int.MinValue, BitConverter.SingleToInt32Bits((float)inline.Options[0]));
             Assert.AreEqual(int.MinValue, BitConverter.SingleToInt32Bits((float)method.Options[0]));
+        }
+
+        [Test]
+        public void TypedProviderKeepsExactDoubleBitsAcrossEditsAndResizes()
+        {
+            double[] source = { 1d, 2d, 3d, 4d, 0d };
+            Provider<double[]>.Values = source;
+            Func<double[]> read = DropDownValueProvider<double>.FromMethod(
+                typeof(Provider<double[]>),
+                nameof(Provider<double[]>.Read),
+                nameof(WValueDropDownAttribute)
+            );
+            WValueDropDownAttribute attribute = new(
+                typeof(Provider<double[]>),
+                nameof(Provider<double[]>.Read)
+            );
+            object[] boxed = attribute.Options;
+            Assert.AreSame(boxed, attribute.Options);
+            double[] first = read();
+            Assert.AreSame(first, read());
+            source[4] = BitConverter.Int64BitsToDouble(long.MinValue);
+            object[] updated = attribute.Options;
+            Assert.AreNotSame(boxed, updated);
+            Assert.AreSame(updated, attribute.Options);
+            Assert.AreEqual(0L, BitConverter.DoubleToInt64Bits((double)boxed[4]));
+            Assert.AreEqual(long.MinValue, BitConverter.DoubleToInt64Bits((double)updated[4]));
+            double[] changed = read();
+            Assert.AreNotSame(first, changed);
+            Assert.AreEqual(0L, BitConverter.DoubleToInt64Bits(first[4]));
+            Assert.AreEqual(long.MinValue, BitConverter.DoubleToInt64Bits(changed[4]));
+            Assert.AreSame(changed, read());
+            CollectionAssert.AreEqual(source, changed);
+            Provider<double[]>.Values = new[] { 1d, 2d };
+            CollectionAssert.AreEqual(Provider<double[]>.Values, read());
+            Provider<double[]>.Values = source;
+            CollectionAssert.AreEqual(source, read());
+            Assert.AreEqual(long.MinValue, BitConverter.DoubleToInt64Bits(changed[4]));
         }
 
         [Test]

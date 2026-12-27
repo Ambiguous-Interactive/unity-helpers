@@ -157,7 +157,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                     !durationSeconds.HasValue
                     || (
                         effect.durationType == ModifierDurationType.Duration
-                        && float.IsFinite(durationSeconds.Value)
+                        && WallMath.IsFinite(durationSeconds.Value)
                         && 0f <= durationSeconds.Value
                     )
                 );
@@ -168,7 +168,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             float currentTime
         )
         {
-            return float.IsFinite(timing.startTime) && float.IsFinite(currentTime)
+            return WallMath.IsFinite(timing.startTime) && WallMath.IsFinite(currentTime)
                 ? CompensatedTime.HasElapsed(
                     timing.startTime,
                     currentTime,
@@ -279,7 +279,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                         or EffectStackingMode.Replace
                     )
                 || maximumStacks < 0
-                || !float.IsFinite(duration)
+                || !WallMath.IsFinite(duration)
                 || duration < 0f
             )
             {
@@ -626,7 +626,7 @@ namespace WallstopStudios.UnityHelpers.Tags
             }
 
             double timeRemaining =
-                float.IsFinite(timing.startTime) && float.IsFinite(currentTime)
+                WallMath.IsFinite(timing.startTime) && WallMath.IsFinite(currentTime)
                     ? CompensatedTime.RemainingDuration(
                         timing.startTime,
                         timing.duration,
@@ -1823,9 +1823,9 @@ namespace WallstopStudios.UnityHelpers.Tags
                     handleId,
                     out (float startTime, float duration, bool hasOverride) timing
                 )
-                && float.IsFinite(timing.startTime)
-                && float.IsFinite(timing.duration)
-                && float.IsFinite(currentTime)
+                && WallMath.IsFinite(timing.startTime)
+                && WallMath.IsFinite(timing.duration)
+                && WallMath.IsFinite(currentTime)
                 && !runtimeState.IsNextTickWithin(timing.startTime, timing.duration)
             )
             {
@@ -1856,7 +1856,7 @@ namespace WallstopStudios.UnityHelpers.Tags
                 return null;
             }
 
-            if (!float.IsFinite(timing.startTime) || !float.IsFinite(timing.duration))
+            if (!WallMath.IsFinite(timing.startTime) || !WallMath.IsFinite(timing.duration))
             {
                 return null;
             }

@@ -1005,10 +1005,17 @@ namespace WallstopStudios.UnityHelpers.Tests.Tags
             {
                 EffectHandle original = target.ApplyEffect(effect).Value;
                 Assert.AreEqual(1, first.AppliedTargetCount);
+                CosmeticGrant started = new(first);
+                CosmeticGrant copy = started;
+                int originalHash = started.GetHashCode();
                 Object.DestroyImmediate(first); // UNH-SUPPRESS UNH001: replace one component while the handle is active
                 Assert.AreEqual(1, RecordingCosmeticComponent.RemovedCount);
                 RecordingCosmeticComponent replacement =
                     template.gameObject.AddComponent<RecordingCosmeticComponent>();
+                Assert.IsTrue(started.Equals(copy));
+                Assert.AreEqual(originalHash, started.GetHashCode());
+                Assert.AreNotEqual(default(CosmeticGrant), started);
+                Assert.AreNotEqual(started, new CosmeticGrant(replacement));
                 original.Dispose();
                 Assert.AreEqual(1, ReentrantCosmeticComponent.RemovedCount);
                 Assert.AreEqual(1, RecordingCosmeticComponent.RemovedCount);
